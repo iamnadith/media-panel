@@ -1,24 +1,17 @@
-import AnimateItems from '@/components/AnimateItems';
-import PhotoLinks from '@/photo/PhotoLinks';
-import SiteGrid from '@/components/SiteGrid';
 import {
+  GRID_THUMBNAILS_TO_SHOW_MAX,
   ogImageDescriptionForPhoto,
   titleForPhoto,
 } from '@/photo';
-import PhotoGrid from '@/photo/PhotoGrid';
-import PhotoLarge from '@/photo/PhotoLarge';
-import { cc } from '@/utility/css';
 import { Metadata } from 'next';
-import { BASE_URL } from '@/site/config';
 import {
   getPhoto,
   getPhotosTakenAfterPhotoInclusive,
   getPhotosTakenBeforePhoto,
 } from '@/services/postgres';
 import { redirect } from 'next/navigation';
-import { absolutePathForPhotoImage } from '@/site/paths';
-
-const THUMBNAILS_TO_SHOW_MAX = 12;
+import { absolutePathForPhoto, absolutePathForPhotoImage } from '@/site/paths';
+import PhotoDetailPage from '@/photo/PhotoDetailPage';
 
 export const runtime = 'edge';
 
@@ -34,6 +27,7 @@ export async function generateMetadata({
   const title = titleForPhoto(photo);
   const description = ogImageDescriptionForPhoto(photo);
   const images = absolutePathForPhotoImage(photo);
+  const url = absolutePathForPhoto(photo);
 
   return {
     title,
@@ -42,7 +36,7 @@ export async function generateMetadata({
       title,
       images,
       description,
-      url: `${BASE_URL}/p/${photo.idShort}`,
+      url,
     },
     twitter: {
       title,
@@ -67,36 +61,16 @@ export default async function PhotoPage({
   const photosBefore = await getPhotosTakenBeforePhoto(photo, 1);
   const photosAfter = await getPhotosTakenAfterPhotoInclusive(
     photo,
-    THUMBNAILS_TO_SHOW_MAX + 1,
+    GRID_THUMBNAILS_TO_SHOW_MAX + 1,
   );
   const photos = photosBefore.concat(photosAfter);
 
   return <>
     {children}
-    <div className="md:space-y-8">
-      <AnimateItems
-        animateFromAppState
-        items={[<PhotoLarge
-          key={photo.id}
-          photo={photo}
-          priority
-          prefetchShare
-        />]}
-      />
-      <SiteGrid
-        sideFirstOnMobile
-        contentMain={<PhotoGrid
-          photos={photosAfter.slice(1)}
-          animateOnFirstLoadOnly
-        />}
-        contentSide={<div className={cc(
-          'grid grid-cols-2',
-          'md:flex md:gap-4',
-          'user-select-none',
-        )}>
-          <PhotoLinks photo={photo} photos={photos} />
-        </div>}
-      />
-    </div>
+    <PhotoDetailPage
+      photo={photo}
+      photos={photos}
+      photosGrid={photosAfter.slice(1)}
+    />
   </>;
 }

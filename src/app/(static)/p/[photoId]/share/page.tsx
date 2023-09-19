@@ -4,11 +4,11 @@ import { redirect } from 'next/navigation';
 
 export const runtime = 'edge';
 
-interface Props {
+export default async function Share({
+  params: { photoId },
+}: {
   params: { photoId: string }
-}
-
-export default async function Share({ params: { photoId }}: Props) {
+}) {
   const photo = await getPhoto(photoId);
 
   if (!photo) { return redirect('/'); }
