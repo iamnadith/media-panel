@@ -14,7 +14,7 @@ export async function GET(
   _: Request,
   context: { params: { tag: string } },
 ) {
-  const tag = context.params.tag;
+  const { tag } = context.params;
 
   const [
     photos,
