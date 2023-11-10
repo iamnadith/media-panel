@@ -10,7 +10,7 @@ export default function EditButton ({
 }) {
   return (
     <Link
-      title="Edit"
+      title={label}
       href={href}
       className="button"
     >
