@@ -1,6 +1,6 @@
 import { generateMetaForFocalLength, getFocalLengthFromString } from '@/focal';
 import FocalLengthOverview from '@/focal/FocalLengthOverview';
-import { getPhotosFocalDataCached } from '@/focal/data';
+import { getPhotosFocalLengthDataCached } from '@/focal/data';
 import { INFINITE_SCROLL_GRID_PHOTO_INITIAL } from '@/photo';
 import { PATH_ROOT } from '@/site/paths';
 import type { Metadata } from 'next';
@@ -8,7 +8,7 @@ import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
 const getPhotosFocalDataCachedCached = cache((focal: number) =>
-  getPhotosFocalDataCached({
+  getPhotosFocalLengthDataCached({
     focal,
     limit: INFINITE_SCROLL_GRID_PHOTO_INITIAL,
   }));
