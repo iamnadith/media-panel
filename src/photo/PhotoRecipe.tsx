@@ -58,7 +58,7 @@ export default function PhotoRecipe({
       'component-surface shadow-xs',
       'space-y-3',
     )}>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1">
         <PhotoFilmSimulation {...{ simulation, className: 'grow' }} />
         <div className="bg-dim border-medium rounded-md px-1">
           <span>DR</span>
@@ -66,7 +66,7 @@ export default function PhotoRecipe({
         </div>
       </div>
       <div
-        className="uppercase space-y-3"
+        className="uppercase space-y-2"
       >
         <div>
           {whiteBalanceFormatted.length <= 8 && 'AWB: '}
@@ -80,17 +80,17 @@ export default function PhotoRecipe({
             <span className="text-extra-dim">{')'}</span>
           </>}
         </div>
-        <div className="flex gap-3 *:w-full">
+        <div className="flex gap-2 *:w-full">
           {renderDataSquare('Highlight', highlight)}
           {renderDataSquare('Shadow', shadow)}
         </div>
-        <div className="flex gap-3 *:w-full">
+        <div className="flex gap-2 *:w-full">
           {/* TODO: Confirm color vs saturation label */}
           {renderDataSquare('Color', color)}
           {renderDataSquare('Sharp', sharpness)}
           {renderDataSquare('Clarity', clarity)}
         </div>
-        <div className="flex gap-3 *:w-full">
+        <div className="flex gap-2 *:w-full">
           {renderDataSquare('Chrome', colorChromeEffect)}
           {renderDataSquare('FX Blue', colorChromeFXBlue)}
         </div>
