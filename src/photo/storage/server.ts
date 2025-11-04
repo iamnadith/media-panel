@@ -14,7 +14,7 @@ import { MediaType, TranscodeStatus } from '..';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
-import { promises as fs } from 'fs';
+import { promises as fs, existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
 
@@ -22,10 +22,19 @@ const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 4;
 const PREVIEW_MAX_WIDTH = 720;
 
-const ffmpegBinary = (ffmpegStatic as unknown as string) || undefined;
-const ffprobeBinary = typeof ffprobeStatic === 'string'
+const resolvedFfmpegBinary = typeof ffmpegStatic === 'string'
+  ? ffmpegStatic
+  : undefined;
+const resolvedFfprobeBinary = typeof ffprobeStatic === 'string'
   ? ffprobeStatic
   : (ffprobeStatic as { path?: string }).path;
+
+const ffmpegBinary = resolvedFfmpegBinary && existsSync(resolvedFfmpegBinary)
+  ? resolvedFfmpegBinary
+  : undefined;
+const ffprobeBinary = resolvedFfprobeBinary && existsSync(resolvedFfprobeBinary)
+  ? resolvedFfprobeBinary
+  : undefined;
 
 if (ffmpegBinary) {
   ffmpeg.setFfmpegPath(ffmpegBinary);
