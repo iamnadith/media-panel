@@ -46,23 +46,23 @@ export type MediaType = (typeof MEDIA_TYPES)[number];
 export const TRANSCODE_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
 export type TranscodeStatus = (typeof TRANSCODE_STATUSES)[number];
 
-export const ACCEPTED_PHOTO_FILE_TYPES = [
+export const ACCEPTED_PHOTO_FILE_TYPES: string[] = [
   'image/jpg',
   'image/jpeg',
   'image/png',
-] as const;
+];
 
-export const ACCEPTED_VIDEO_FILE_TYPES = [
+export const ACCEPTED_VIDEO_FILE_TYPES: string[] = [
   'video/mp4',
   'video/quicktime',
   'video/webm',
   'video/x-matroska',
-] as const;
+];
 
-export const ACCEPTED_MEDIA_FILE_TYPES = [
+export const ACCEPTED_MEDIA_FILE_TYPES: string[] = [
   ...ACCEPTED_PHOTO_FILE_TYPES,
   ...ACCEPTED_VIDEO_FILE_TYPES,
-] as const;
+];
 
 export const MAX_PHOTO_UPLOAD_SIZE_IN_BYTES = 50_000_000;
 
