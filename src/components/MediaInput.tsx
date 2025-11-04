@@ -132,10 +132,6 @@ export default function MediaInput({
                     fileUploadIndex: i,
                     fileUploadName: file.name,
                   });
-                  const inputExtension = file.name
-                    .split('.')
-                    .pop()?.toLowerCase();
-
                   const isInputPng = inputExtension === 'png';
                   
                   const outputExtension = (shouldResize && mediaType === 'photo')
