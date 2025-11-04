@@ -636,7 +636,6 @@ export const syncPhotoAction = async (
           });
           if (convertedMediaResult?.url) {
             urlToDelete = photo.url;
-            applyConvertedMediaToPhoto(photo, convertedMediaResult);
           }
         }
 
