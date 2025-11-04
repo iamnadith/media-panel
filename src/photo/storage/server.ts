@@ -72,7 +72,9 @@ const probeVideo = async (inputPath: string): Promise<VideoMetadata> =>
       const durationSeconds = videoStream?.duration
         ? parseFloat(videoStream.duration)
         : data.format?.duration
-          ? parseFloat(data.format.duration)
+          ? typeof data.format.duration === 'string'
+            ? parseFloat(data.format.duration)
+            : data.format.duration
           : undefined;
       const frameRateRaw = videoStream?.avg_frame_rate;
       let frameRate: number | undefined;
