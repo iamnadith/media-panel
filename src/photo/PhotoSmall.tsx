@@ -2,6 +2,8 @@ import {
   Photo,
   altTextForPhoto,
   doesPhotoNeedBlurCompatibility,
+  getMediaAspectRatio,
+  isVideoMedia,
 } from '.';
 import { PhotoSetCategory } from '../category';
 import ImageSmall from '@/components/image/ImageSmall';
@@ -11,6 +13,7 @@ import { pathForPhoto } from '@/app/path';
 import { SHOULD_PREFETCH_ALL_LINKS } from '@/app/config';
 import { useRef } from 'react';
 import useVisibility from '@/utility/useVisibility';
+import { LuPlay } from 'react-icons/lu';
 
 export default function PhotoSmall({
   photo,
@@ -30,6 +33,9 @@ export default function PhotoSmall({
 
   useVisibility({ ref, onVisible });
 
+  const isVideo = isVideoMedia(photo);
+  const posterSrc = isVideo ? photo.posterUrl : photo.url;
+
   return (
     <Link
       ref={ref}
@@ -44,13 +50,36 @@ export default function PhotoSmall({
       )}
       prefetch={prefetch}
     >
-      <ImageSmall
-        src={photo.url}
-        aspectRatio={photo.aspectRatio}
-        blurDataURL={photo.blurData}
-        blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
-        alt={altTextForPhoto(photo)}
-      />
+      {isVideo
+        ? <div
+          className={clsx(
+            'relative w-full h-full',
+            'bg-black flex items-center justify-center',
+          )}
+          style={{ aspectRatio: getMediaAspectRatio(photo) }}
+        >
+          {posterSrc
+            ? <img
+              src={posterSrc}
+              alt={altTextForPhoto(photo)}
+              className="w-full h-full object-cover"
+              loading="lazy"
+            />
+            : <div className="flex items-center justify-center w-full h-full text-white/70 text-xs uppercase tracking-wide">
+              Video
+            </div>}
+          <div className="absolute inset-0 bg-black/20" />
+          <span className="absolute inset-0 flex items-center justify-center text-white">
+            <LuPlay size={16} className="drop-shadow" />
+          </span>
+        </div>
+        : <ImageSmall
+          src={photo.url}
+          aspectRatio={photo.aspectRatio}
+          blurDataURL={photo.blurData}
+          blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
+          alt={altTextForPhoto(photo)}
+        />}
     </Link>
   );
 };

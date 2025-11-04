@@ -59,7 +59,10 @@ import {
 } from '@/app/config';
 import { generateAiImageQueries } from './ai/server';
 import { createStreamableValue } from '@ai-sdk/rsc';
-import { convertUploadToPhoto } from './storage/server';
+import {
+  convertUploadToMedia,
+  type ConvertUploadToMediaResult,
+} from './storage/server';
 import { UrlAddStatus } from '@/admin/AdminUploadsClient';
 import { convertStringToArray } from '@/utility/string';
 import { after } from 'next/server';
@@ -76,6 +79,40 @@ import {
 } from '@/album/server';
 import { addPhotoAlbumIds } from '@/album/query';
 
+const applyConvertedMediaToPhoto = (
+  photo: PhotoDbInsert,
+  converted: ConvertUploadToMediaResult,
+) => {
+  photo.url = converted.url;
+  photo.mediaType = converted.mediaType;
+  photo.posterUrl = converted.posterUrl;
+  photo.previewUrl = converted.previewUrl;
+  photo.durationSeconds = converted.durationSeconds;
+  photo.frameRate = converted.frameRate;
+  photo.mediaWidth = converted.mediaWidth;
+  photo.mediaHeight = converted.mediaHeight;
+  photo.transcodeStatus = converted.transcodeStatus;
+  photo.transcodeError = converted.transcodeError;
+  if (converted.mediaType === 'photo') {
+    photo.transcodeStatus = undefined;
+    photo.transcodeError = undefined;
+    photo.posterUrl = undefined;
+    photo.previewUrl = undefined;
+    photo.durationSeconds = undefined;
+    photo.frameRate = undefined;
+    photo.mediaWidth = undefined;
+    photo.mediaHeight = undefined;
+  }
+  if (
+    converted.mediaType === 'video' &&
+    converted.mediaWidth &&
+    converted.mediaHeight
+  ) {
+    photo.aspectRatio = converted.mediaWidth / converted.mediaHeight;
+    photo.blurData = undefined;
+  }
+};
+
 // Private actions
 
 export const createPhotoAction = async (formData: FormData) =>
@@ -87,13 +124,13 @@ export const createPhotoAction = async (formData: FormData) =>
 
     const albumTitles = getAlbumTitlesFromFormData(formData);
 
-    const updatedUrl = await convertUploadToPhoto({
+    const convertedMedia = await convertUploadToMedia({
       uploadUrl: photo.url,
       shouldStripGpsData,
     });
     
-    if (updatedUrl) {
-      photo.url = updatedUrl;
+    if (convertedMedia?.url) {
+      applyConvertedMediaToPhoto(photo, convertedMedia);
       await insertPhoto(photo);
       await addAlbumTitlesToPhoto(albumTitles, photo.id, false);
       await propagateRecipeTitleIfNecessary(formData, photo);
@@ -149,9 +186,10 @@ const addUpload = async ({
   });
 
   if (formDataFromExif) {
-    if (AI_CONTENT_GENERATION_ENABLED) {
-      onStreamUpdate?.('Generating AI text');
-    }
+    const extensionLower = formDataFromExif.extension?.toLowerCase();
+    const isVideoUpload = extensionLower
+      ? ['mp4', 'mov', 'webm', 'mkv'].includes(extensionLower)
+      : false;
 
     const title = _title || formDataFromExif.title;
     const caption = formDataFromExif.caption;
@@ -159,25 +197,33 @@ const addUpload = async ({
 
     const uniqueTags = _uniqueTags || await getUniqueTags();
 
-    const {
-      title: aiTitle,
-      caption: aiCaption,
-      tags: aiTags,
-      semantic,
-    } = await generateAiImageQueries({
-      imageBase64: imageResizedBase64,
-      textFieldsToGenerate: getAiTextFieldsToGenerate(
-        AI_TEXT_AUTO_GENERATED_FIELDS,
-        Boolean(title),
-        Boolean(caption),
-        Boolean(tags),
-      ),
-      existingTitle: title,
-      uniqueTags,
-    });
+    let aiGenerated = {
+      title: undefined as string | undefined,
+      caption: undefined as string | undefined,
+      tags: undefined as string | undefined,
+      semantic: undefined as string | undefined,
+    };
+
+    if (AI_CONTENT_GENERATION_ENABLED && !isVideoUpload) {
+      onStreamUpdate?.('Generating AI text');
+      aiGenerated = await generateAiImageQueries({
+        imageBase64: imageResizedBase64,
+        textFieldsToGenerate: getAiTextFieldsToGenerate(
+          AI_TEXT_AUTO_GENERATED_FIELDS,
+          Boolean(title),
+          Boolean(caption),
+          Boolean(tags),
+        ),
+        existingTitle: title,
+        uniqueTags,
+      });
+    }
+
+    const { title: aiTitle, caption: aiCaption, tags: aiTags, semantic } = aiGenerated;
 
     const form: Partial<PhotoFormData> = {
       ...formDataFromExif,
+      mediaType: isVideoUpload ? 'video' : 'photo',
       title: title || aiTitle,
       caption: caption || aiCaption,
       tags: tags || aiTags,
@@ -191,17 +237,17 @@ const addUpload = async ({
 
     onStreamUpdate?.('Transferring to photo storage');
 
-    const updatedUrl = await convertUploadToPhoto({
+    const convertedMedia = await convertUploadToMedia({
       uploadUrl: url,
       fileBytes,
       shouldStripGpsData,
     });
-    if (updatedUrl) {
+    if (convertedMedia?.url) {
       const subheadFinal = 'Adding to database';
       onStreamUpdate?.(subheadFinal);
       const photo =
         await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(form);
-      photo.url = updatedUrl;
+      applyConvertedMediaToPhoto(photo, convertedMedia);
       await insertPhoto(photo);
       if (albumIds.length > 0) {
         await addPhotoAlbumIds([photo.id], albumIds);
@@ -314,13 +360,14 @@ export const updatePhotoAction = async (formData: FormData) =>
    
     let urlToDelete: string | undefined;
     if (await shouldBackfillPhotoStorage(photo)) {
-      const url = await convertUploadToPhoto({
+      const convertedMedia = await convertUploadToMedia({
         uploadUrl: photo.url,
         shouldDeleteOrigin: false,
+        mediaType: photo.mediaType,
       });
-      if (url) {
+      if (convertedMedia?.url) {
         urlToDelete = photo.url;
-        photo.url = url;
+        applyConvertedMediaToPhoto(photo, convertedMedia);
       }
     }
 
@@ -575,19 +622,21 @@ export const syncPhotoAction = async (
       const uniqueTags = await getUniqueTags();
 
       let urlToDelete: string | undefined;
+      let convertedMediaResult: ConvertUploadToMediaResult | undefined;
       if (formDataFromExif) {
         if (await shouldBackfillPhotoStorage(photo) || shouldStripGpsData) {
           // Anonymize storage url on update if necessary by
           // re-running image upload transfer logic
-          const url = await convertUploadToPhoto({
+          convertedMediaResult = await convertUploadToMedia({
             uploadUrl: photo.url,
             fileBytes,
             shouldStripGpsData,
             shouldDeleteOrigin: false,
+            mediaType: photo.mediaType,
           });
-          if (url) {
+          if (convertedMediaResult?.url) {
             urlToDelete = photo.url;
-            photo.url = url;
+            applyConvertedMediaToPhoto(photo, convertedMediaResult);
           }
         }
 
@@ -623,6 +672,9 @@ export const syncPhotoAction = async (
             ...!photo.semanticDescription &&
               { semanticDescription: aiSemanticDescription },
           });
+        if (convertedMediaResult) {
+          applyConvertedMediaToPhoto(photoFormDbInsert, convertedMediaResult);
+        }
 
         await updatePhoto(photoFormDbInsert)
           .then(async () => {

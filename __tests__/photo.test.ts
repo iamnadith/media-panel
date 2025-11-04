@@ -2,6 +2,7 @@ import { descriptionForPhoto, Photo } from '@/photo';
 
 const PHOTO: Partial<Photo> = {
   takenAt: new Date('2025-01-01 12:00:00'),
+  mediaType: 'photo',
 };
 
 const PHOTO_SEMANTIC: Partial<Photo> = {

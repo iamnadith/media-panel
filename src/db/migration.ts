@@ -101,6 +101,31 @@ export const MIGRATIONS: Migration[] = [{
     DROP COLUMN IF EXISTS latitude,
     DROP COLUMN IF EXISTS longitude;
   `),
+}, {
+  label: '09: Media Metadata',
+  fields: [
+    'media_type',
+    'duration_seconds',
+    'frame_rate',
+    'media_width',
+    'media_height',
+    'poster_url',
+    'preview_url',
+    'transcode_status',
+    'transcode_error',
+  ],
+  run: () => sql`
+    ALTER TABLE photos
+    ADD COLUMN IF NOT EXISTS media_type VARCHAR(10) DEFAULT 'photo',
+    ADD COLUMN IF NOT EXISTS duration_seconds REAL,
+    ADD COLUMN IF NOT EXISTS frame_rate REAL,
+    ADD COLUMN IF NOT EXISTS media_width INTEGER,
+    ADD COLUMN IF NOT EXISTS media_height INTEGER,
+    ADD COLUMN IF NOT EXISTS poster_url VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS preview_url VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS transcode_status VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS transcode_error TEXT
+  `,
 }];
 
 export const migrationForError = (e: any) =>

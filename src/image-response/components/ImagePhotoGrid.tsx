@@ -1,6 +1,6 @@
 /* eslint-disable jsx-a11y/alt-text */
 
-import { Photo } from '@/photo';
+import { Photo, isVideoMedia } from '@/photo';
 import { NextImageSize } from '@/platforms/next-image';
 import { IS_PREVIEW } from '@/app/config';
 import {
@@ -53,34 +53,65 @@ export default async function ImagePhotoGrid({
 
   const doOptimizedFilesExist = await doAllPhotosHaveOptimizedFiles(photos);
 
-  const renderPhoto = ({ id, url }: Photo, width: number, height: number) =>
-    <div
-      key={id}
-      style={{
-        display: 'flex',
-        width,
-        height,
-        overflow: 'hidden',
-        filter: 'saturate(1.1)',
-      }}
-    >
-      <img {...{
-        src: getOptimizedPhotoUrl({
-          imageUrl: url,
-          size: nextImageWidth,
-          addBypassSecret: IS_PREVIEW,
-          compatibilityMode: !doOptimizedFilesExist,
-        }),
-        style: {
-          ...imageStyle,
-          width: '100%',
-          ...imagePosition === 'center' && {
-            height: '100%',
+  const renderPhoto = (photo: Photo, width: number, height: number) => {
+    const isVideo = isVideoMedia(photo);
+    const posterSrc = photo.posterUrl;
+
+    if (isVideo && !posterSrc) {
+      return (
+        <div
+          key={photo.id}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            width,
+            height,
+            backgroundColor: '#111',
+            color: '#fff',
+            fontSize: 18,
+            fontWeight: 600,
+            letterSpacing: 1,
+            textTransform: 'uppercase',
+          }}
+        >
+          Video
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={photo.id}
+        style={{
+          display: 'flex',
+          width,
+          height,
+          overflow: 'hidden',
+          filter: 'saturate(1.1)',
+        }}
+      >
+        <img {...{
+          src: isVideo
+            ? posterSrc
+            : getOptimizedPhotoUrl({
+              imageUrl: photo.url,
+              size: nextImageWidth,
+              addBypassSecret: IS_PREVIEW,
+              compatibilityMode: !doOptimizedFilesExist,
+            }),
+          style: {
+            ...imageStyle,
+            width: '100%',
+            ...imagePosition === 'center' && {
+              height: '100%',
+            },
+            objectFit: 'cover',
           },
-          objectFit: 'cover',
-        },
-      }} />
-    </div>;
+        }} />
+      </div>
+    );
+  };
 
   return (
     <div

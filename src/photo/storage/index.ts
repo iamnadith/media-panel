@@ -8,9 +8,12 @@ import {
   getStorageUrlsForPrefix,
   uploadFileFromClient,
 } from '@/platforms/storage';
-import { Photo } from '..';
+import { MediaType, Photo, isVideoMedia } from '..';
 
 const PREFIX_PHOTO = 'photo';
+const PREFIX_VIDEO = 'video';
+const PREFIX_POSTER = 'poster';
+const PREFIX_PREVIEW = 'preview';
 const PREFIX_UPLOAD = 'upload';
 
 const EXTENSION_DEFAULT = 'jpg';
@@ -74,8 +77,14 @@ export const getOptimizedUrlsFromPhotoUrl = (url: string) => {
 export const isUploadPathnameValid = (pathname?: string) =>
   pathname?.match(new RegExp(`(?:${PREFIX_UPLOAD})\.[a-z]{1,4}`, 'i'));
 
+export const generateRandomFileNameForMedia = (mediaType: MediaType) =>
+  generateFileNameWithId(mediaType === 'video' ? PREFIX_VIDEO : PREFIX_PHOTO);
+
 export const generateRandomFileNameForPhoto = () =>
-  generateFileNameWithId(PREFIX_PHOTO);
+  generateRandomFileNameForMedia('photo');
+
+export const generateRandomFileNameForVideo = () =>
+  generateRandomFileNameForMedia('video');
 
 export const getStorageUploadUrls = () =>
   getStorageUrlsForPrefix(`${PREFIX_UPLOAD}-`);
@@ -83,11 +92,32 @@ export const getStorageUploadUrls = () =>
 export const getStoragePhotoUrls = () =>
   getStorageUrlsForPrefix(`${PREFIX_PHOTO}-`);
 
+export const uploadMediaFromClient = (
+  file: File | Blob,
+  {
+    extension = EXTENSION_DEFAULT,
+    mediaType = 'photo',
+  }: {
+    extension?: string
+    mediaType?: MediaType
+  } = {},
+) =>
+  uploadFileFromClient(
+    file,
+    PREFIX_UPLOAD,
+    extension ?? (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4'),
+  ).then(url => ({
+    url,
+    mediaType,
+    extension: extension ?? (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4'),
+  }));
+
 export const uploadPhotoFromClient = (
   file: File | Blob,
   extension = EXTENSION_DEFAULT,
 ) =>
-  uploadFileFromClient(file, PREFIX_UPLOAD, extension);
+  uploadMediaFromClient(file, { extension, mediaType: 'photo' })
+    .then(({ url }) => url);
 
 const getSuffixFromNextImageSize = (nextSize: NextImageSize) =>
   OPTIMIZED_FILE_SIZES.find(({ size }) => size === nextSize)?.suffix
@@ -132,11 +162,17 @@ const getTestOptimizedPhotoUrl = (url: string) => {
   });
 };
 
-export const doesPhotoUrlHaveOptimizedFiles = async (url: string) =>
-  fetch(getTestOptimizedPhotoUrl(url)).then(res => res.ok);
+export const doesPhotoUrlHaveOptimizedFiles = async (
+  url: string,
+  mediaType: MediaType = 'photo',
+) => mediaType === 'video'
+  ? true
+  : fetch(getTestOptimizedPhotoUrl(url)).then(res => res.ok);
 
 export const doAllPhotosHaveOptimizedFiles = async (photos: Photo[]) =>
-  Promise.all(photos.map(({ url }) => fetch(getTestOptimizedPhotoUrl(url))))
+  Promise.all(photos
+    .filter(photo => !isVideoMedia(photo))
+    .map(({ url }) => fetch(getTestOptimizedPhotoUrl(url))))
     .then(urls => urls.every(url => url.ok))
     .catch(() => false);
 
@@ -146,6 +182,8 @@ export const getStorageUrlsForPhoto = async ({ url }: Photo) => {
     if (fileNameBase.endsWith('-sm')) { return 1; }
     if (fileNameBase.endsWith('-md')) { return 2; }
     if (fileNameBase.endsWith('-lg')) { return 3; }
+    if (fileNameBase.endsWith(`-${PREFIX_POSTER}`)) { return 4; }
+    if (fileNameBase.endsWith(`-${PREFIX_PREVIEW}`)) { return 5; }
     return 0;
   };
 

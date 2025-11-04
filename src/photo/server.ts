@@ -33,6 +33,7 @@ import { getCompatibleExifValue } from '@/utility/exif';
 const IMAGE_WIDTH_BLUR = 200;
 const IMAGE_WIDTH_DEFAULT = 200;
 const IMAGE_QUALITY_DEFAULT = 80;
+const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'];
 
 export const extractImageDataFromBlobPath = async (
   blobPath: string, {
@@ -60,6 +61,9 @@ export const extractImageDataFromBlobPath = async (
     fileExtension: extension,
     fileId: blobId,
   } = getFileNamePartsFromStorageUrl(url);
+  const isVideo = extension
+    ? VIDEO_FILE_EXTENSIONS.includes(extension.toLowerCase())
+    : false;
 
   let dataExif: ExifData | undefined;
   let dataExifr: any | undefined;
@@ -79,7 +83,7 @@ export const extractImageDataFromBlobPath = async (
     : undefined;
 
   try {
-    if (fileBytes) {
+    if (fileBytes && !isVideo) {
       const parser = ExifParserFactory.create(Buffer.from(fileBytes));
 
       // Data for form
@@ -119,25 +123,38 @@ export const extractImageDataFromBlobPath = async (
 
   if (error) { console.log(error); }
 
-  const colorFields = updateColorFields
+  const colorFields = updateColorFields && !isVideo
     ? await getColorFieldsForPhotoForm(url)
+    : undefined;
+
+  const baseFormFields = includeInitialPhotoFields
+    ? {
+      hidden: 'false',
+      favorite: 'false',
+      extension,
+      url,
+    }
     : undefined;
 
   return {
     blobId,
-    ...dataExif && {
-      formDataFromExif: {
-        ...includeInitialPhotoFields && {
-          hidden: 'false',
-          favorite: 'false',
-          extension,
-          url,
+    ...(dataExif
+      ? {
+        formDataFromExif: {
+          ...baseFormFields,
+          ...generateBlurData && { blurData },
+          ...convertExifToFormData(dataExif, dataExifr, film, recipe),
+          ...colorFields,
         },
-        ...generateBlurData && { blurData },
-        ...convertExifToFormData(dataExif, dataExifr, film, recipe),
-        ...colorFields,
-      },
-    },
+      }
+      : baseFormFields
+        ? {
+          formDataFromExif: {
+            ...baseFormFields,
+            ...colorFields,
+          },
+        }
+        : {}),
     imageResizedBase64,
     shouldStripGpsData,
     fileBytes,

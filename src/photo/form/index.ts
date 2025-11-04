@@ -1,4 +1,11 @@
-import { DEFAULT_ASPECT_RATIO, Photo, PhotoDbInsert } from '..';
+import {
+  DEFAULT_ASPECT_RATIO,
+  MEDIA_TYPES,
+  MediaType,
+  Photo,
+  PhotoDbInsert,
+  TRANSCODE_STATUSES,
+} from '..';
 import {
   generateLocalNaivePostgresString,
   generateLocalPostgresString,
@@ -112,6 +119,61 @@ const FORM_METADATA = (
     capitalize: true,
     validateStringMaxLength: STRING_MAX_LENGTH_LONG,
     shouldHide: () => !aiTextGeneration,
+  },
+  mediaType: {
+    section: 'media',
+    label: 'media type',
+    readOnly: true,
+  },
+  durationSeconds: {
+    section: 'media',
+    label: 'duration (seconds)',
+    readOnly: true,
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  frameRate: {
+    section: 'media',
+    label: 'frame rate (fps)',
+    readOnly: true,
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  mediaWidth: {
+    section: 'media',
+    label: 'width (px)',
+    readOnly: true,
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  mediaHeight: {
+    section: 'media',
+    label: 'height (px)',
+    readOnly: true,
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  posterUrl: {
+    section: 'media',
+    label: 'poster url',
+    note: 'Override automatically generated cover frame',
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  previewUrl: {
+    section: 'media',
+    label: 'preview url',
+    note: 'Override generated autoplay preview clip',
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  transcodeStatus: {
+    section: 'media',
+    label: 'transcode status',
+    readOnly: true,
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
+  },
+  transcodeError: {
+    section: 'media',
+    type: 'textarea',
+    label: 'transcode error',
+    readOnly: true,
+    hideIfEmpty: true,
+    shouldHide: ({ mediaType }) => mediaType !== 'video',
   },
   albums: {
     section: 'text',
@@ -427,6 +489,28 @@ export const convertFormDataToPhotoDbInsert = (
     aspectRatio: photoForm.aspectRatio
       ? roundToNumber(parseFloat(photoForm.aspectRatio), 6)
       : DEFAULT_ASPECT_RATIO,
+    mediaType: MEDIA_TYPES.includes(photoForm.mediaType as MediaType)
+      ? photoForm.mediaType as MediaType
+      : 'photo',
+    durationSeconds: photoForm.durationSeconds
+      ? parseFloat(photoForm.durationSeconds)
+      : undefined,
+    frameRate: photoForm.frameRate
+      ? parseFloat(photoForm.frameRate)
+      : undefined,
+    mediaWidth: photoForm.mediaWidth
+      ? parseInt(photoForm.mediaWidth)
+      : undefined,
+    mediaHeight: photoForm.mediaHeight
+      ? parseInt(photoForm.mediaHeight)
+      : undefined,
+    posterUrl: photoForm.posterUrl || undefined,
+    previewUrl: photoForm.previewUrl || undefined,
+    transcodeStatus: photoForm.transcodeStatus &&
+      TRANSCODE_STATUSES.includes(photoForm.transcodeStatus as any)
+      ? photoForm.transcodeStatus as PhotoDbInsert['transcodeStatus']
+      : undefined,
+    transcodeError: photoForm.transcodeError || undefined,
     focalLength: photoForm.focalLength
       ? parseInt(photoForm.focalLength)
       : undefined,
@@ -459,6 +543,16 @@ export const convertFormDataToPhotoDbInsert = (
       : undefined,
     excludeFromFeeds: photoForm.excludeFromFeeds === 'true',
     hidden: photoForm.hidden === 'true',
+    ...(photoForm.mediaType !== 'video' && {
+      durationSeconds: undefined,
+      frameRate: undefined,
+      mediaWidth: undefined,
+      mediaHeight: undefined,
+      posterUrl: undefined,
+      previewUrl: undefined,
+      transcodeStatus: undefined,
+      transcodeError: undefined,
+    }),
     ...generateTakenAtFields(photoForm),
   };
 };

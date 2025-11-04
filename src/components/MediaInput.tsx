@@ -3,14 +3,18 @@
 import { useRef, RefObject } from 'react';
 import { pngToJpegWithExif, jpgToJpegWithExif } from '@/utility/exif-client';
 import { clsx } from 'clsx/lite';
-import { ACCEPTED_PHOTO_FILE_TYPES } from '@/photo';
+import {
+  ACCEPTED_MEDIA_FILE_TYPES,
+  ACCEPTED_VIDEO_FILE_TYPES,
+  MediaType,
+} from '@/photo';
 import { FiUploadCloud } from 'react-icons/fi';
 import { MAX_IMAGE_SIZE } from '@/platforms/next-image';
 import ProgressButton from './primitives/ProgressButton';
 import { useAppState } from '@/app/AppState';
 import { useAppText } from '@/i18n/state/client';
 
-export default function ImageInput({
+export default function MediaInput({
   ref: inputRefExternal,
   id = 'file',
   onStart,
@@ -26,10 +30,11 @@ export default function ImageInput({
   id?: string
   onStart?: () => void
   onBlobReady?: (args: {
-    blob: Blob,
-    extension?: string,
-    hasMultipleUploads?: boolean,
-    isLastBlob?: boolean,
+    blob: Blob
+    extension?: string
+    hasMultipleUploads?: boolean
+    isLastBlob?: boolean
+    mediaType: MediaType
   }) => Promise<any>
   shouldResize?: boolean
   maxSize?: number
@@ -100,7 +105,7 @@ export default function ImageInput({
             id={id}
             type="file"
             className="hidden!"
-            accept={ACCEPTED_PHOTO_FILE_TYPES.join(',')}
+            accept={ACCEPTED_MEDIA_FILE_TYPES.join(',')}
             disabled={disabled}
             multiple
             onChange={async e => {
@@ -110,6 +115,16 @@ export default function ImageInput({
                 setUploadState?.({ filesLength: files.length });
                 for (let i = 0; i < files.length; i++) {
                   const file = files[i];
+                  const normalizedMime = file.type?.toLowerCase() ?? '';
+                  const isVideoByMime =
+                    normalizedMime.startsWith('video/') ||
+                    ACCEPTED_VIDEO_FILE_TYPES.some(type => type === normalizedMime);
+                  const isVideoByExtension = ['mp4', 'mov', 'webm', 'mkv']
+                    .includes((inputExtension ?? '').toLowerCase());
+                  const mediaType: MediaType =
+                    isVideoByMime || isVideoByExtension
+                      ? 'video'
+                      : 'photo';
                   setUploadState?.({
                     fileUploadIndex: i,
                     fileUploadName: file.name,
@@ -120,7 +135,7 @@ export default function ImageInput({
 
                   const isInputPng = inputExtension === 'png';
                   
-                  const outputExtension = shouldResize
+                  const outputExtension = (shouldResize && mediaType === 'photo')
                     ? 'jpeg'
                     : inputExtension;
                   
@@ -128,11 +143,12 @@ export default function ImageInput({
                     extension: outputExtension,
                     hasMultipleUploads: files.length > 1,
                     isLastBlob: i === files.length - 1,
+                    mediaType,
                   };
 
                   let blob: Blob | File = file;
                   
-                  if (shouldResize) {
+                  if (shouldResize && mediaType === 'photo') {
                     if (isInputPng) {
                       // Use specialized PNG <> JPEG converter
                       // for EXIF preservation
@@ -159,6 +175,15 @@ export default function ImageInput({
                       ...callbackArgs,
                       blob,
                     });
+                    // Warn if unsupported type detected
+                    if (
+                      mediaType === 'video' &&
+                      !isVideoByMime
+                    ) {
+                      console.warn(
+                        `Uploading video with non-whitelisted MIME type: ${file.type}`,
+                      );
+                    }
                   }
                 }
               } else {

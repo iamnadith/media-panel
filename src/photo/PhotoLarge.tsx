@@ -4,6 +4,8 @@ import {
   Photo,
   altTextForPhoto,
   doesPhotoNeedBlurCompatibility,
+  getMediaAspectRatio,
+  isVideoMedia,
   shouldShowCameraDataForPhoto,
   shouldShowExifDataForPhoto,
   shouldShowFilmDataForPhoto,
@@ -51,6 +53,25 @@ import { lensFromPhoto } from '@/lens';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
 import { Album } from '@/album';
+import { LuPlay } from 'react-icons/lu';
+
+const formatVideoDuration = (seconds?: number) => {
+  if (seconds === undefined || Number.isNaN(seconds)) {
+    return undefined;
+  }
+  const totalSeconds = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  const segments = [
+    hours > 0 ? hours.toString() : undefined,
+    (hours > 0 || minutes > 0)
+      ? minutes.toString().padStart(hours > 0 ? 2 : 1, '0')
+      : undefined,
+    secs.toString().padStart(hours > 0 || minutes > 0 ? 2 : 1, '0'),
+  ].filter(Boolean) as string[];
+  return segments.join(':');
+};
 
 export default function PhotoLarge({
   photo,
@@ -131,7 +152,10 @@ export default function PhotoLarge({
 
   const appText = useAppText();
 
-  const showZoomControls = _showZoomControls && areZoomControlsShown;
+  const isVideo = isVideoMedia(photo);
+  const mediaAspectRatio = getMediaAspectRatio(photo);
+
+  const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
   const selectZoomImageElement = useCallback(
     (container: HTMLElement | null) => Array
       .from(container?.getElementsByTagName('img') ?? [])
@@ -166,6 +190,24 @@ export default function PhotoLarge({
   const showTagsContent = tags.length > 0;
   const showRecipeContent = showRecipe && shouldShowRecipeDataForPhoto(photo);
   const showFilmContent = showFilm && shouldShowFilmDataForPhoto(photo);
+  const showVideoMeta =
+    isVideo &&
+    (
+      photo.durationSeconds ||
+      (photo.mediaWidth && photo.mediaHeight) ||
+      photo.frameRate ||
+      (photo.transcodeStatus && photo.transcodeStatus !== 'ready')
+    );
+  const videoDurationText = formatVideoDuration(photo.durationSeconds);
+  const videoFrameRateText = photo.frameRate
+    ? new Intl.NumberFormat(undefined, {
+      maximumFractionDigits: 2,
+      minimumFractionDigits: 0,
+    }).format(photo.frameRate)
+    : undefined;
+  const videoResolutionText = photo.mediaWidth && photo.mediaHeight
+    ? `${photo.mediaWidth} × ${photo.mediaHeight}`
+    : undefined;
 
   useVisibility({ ref, onVisible });
 
@@ -199,9 +241,9 @@ export default function PhotoLarge({
   // Restrict width for landscape photos
   // (portrait photos are always height restricted)
   const matteContentWidthForAspectRatio =
-    photo.aspectRatio > 3 / 2 + 0.1
+    mediaAspectRatio > 3 / 2 + 0.1
       ? 'w-[90%]'
-      : photo.aspectRatio >= 1
+      : mediaAspectRatio >= 1
         ? 'w-[80%]'
         : undefined;
 
@@ -213,23 +255,66 @@ export default function PhotoLarge({
       arePhotosMatted && 'h-[90%]',
       arePhotosMatted && matteContentWidthForAspectRatio,
     )}>
-      <ZoomControls
-        ref={refZoomControls}
-        selectImageElement={selectZoomImageElement}
-        {...{ isEnabled: showZoomControls, shouldZoomOnFKeydown }}
-      >
-        <ImageLarge
-          className={clsx(arePhotosMatted && 'h-full')}
-          classNameImage={clsx(arePhotosMatted &&
-            'object-contain w-full h-full')}
-          alt={altTextForPhoto(photo)}
-          src={photo.url}
-          aspectRatio={photo.aspectRatio}
-          blurDataURL={photo.blurData}
-          blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
-          priority={priority}
-        />
-      </ZoomControls>
+      {showZoomControls
+        ? <ZoomControls
+          ref={refZoomControls}
+          selectImageElement={selectZoomImageElement}
+          {...{ isEnabled: showZoomControls, shouldZoomOnFKeydown }}
+        >
+          <ImageLarge
+            className={clsx(arePhotosMatted && 'h-full')}
+            classNameImage={clsx(arePhotosMatted &&
+              'object-contain w-full h-full')}
+            alt={altTextForPhoto(photo)}
+            src={photo.url}
+            aspectRatio={photo.aspectRatio}
+            blurDataURL={photo.blurData}
+            blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
+            priority={priority}
+          />
+        </ZoomControls>
+        : <div className={clsx(
+          'relative w-full h-full',
+          arePhotosMatted && 'flex items-center justify-center',
+        )}>
+          {isVideo
+            ? <video
+              className={clsx(
+                'max-h-full w-full',
+                arePhotosMatted ? 'object-contain' : 'object-cover',
+                'rounded-md bg-black',
+              )}
+              style={{ aspectRatio: mediaAspectRatio }}
+              poster={photo.posterUrl ?? undefined}
+              playsInline
+              autoPlay
+              muted
+              loop
+              controls
+              preload="metadata"
+            >
+              <source src={photo.url} type={`video/${photo.extension ?? 'mp4'}`} />
+              {(photo.previewUrl && photo.previewUrl !== photo.url) &&
+                <source src={photo.previewUrl} />}
+              Sorry, your browser does not support embedded videos.
+            </video>
+            : <ImageLarge
+              className={clsx(arePhotosMatted && 'h-full')}
+              classNameImage={clsx(arePhotosMatted &&
+                'object-contain w-full h-full')}
+              alt={altTextForPhoto(photo)}
+              src={photo.url}
+              aspectRatio={photo.aspectRatio}
+              blurDataURL={photo.blurData}
+              blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
+              priority={priority}
+            />}
+          {isVideo &&
+            <div className="absolute top-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/60 text-white text-sm font-semibold backdrop-blur-sm">
+              <LuPlay size={16} />
+              <span>Video</span>
+            </div>}
+        </div>}
       <div className={clsx(
         'absolute inset-0',
         'flex items-center justify-center',
@@ -275,6 +360,7 @@ export default function PhotoLarge({
       // Only specify dark background when MATTE_COLOR is not configured
       : !MATTE_COLOR && 'dark:bg-gray-700/30'),
   );
+  const shouldWrapInLink = !showZoomControls && !isVideo;
 
   return (
     <AppGrid
@@ -284,13 +370,17 @@ export default function PhotoLarge({
         ? <div className={largePhotoContainerClassName}>
           {renderLargePhoto}
         </div>
-        : <Link
+        : shouldWrapInLink
+          ? <Link
           href={pathForPhoto({ photo })}
           className={largePhotoContainerClassName}
           prefetch={prefetch}
         >
           {renderLargePhoto}
-        </Link>}
+        </Link>
+          : <div className={largePhotoContainerClassName}>
+            {renderLargePhoto}
+          </div>}
       classNameSide="relative"
       sideHiddenOnMobile={false}
       contentSide={
@@ -362,6 +452,31 @@ export default function PhotoLarge({
                 <div className="float-end md:hidden">
                   {renderAdminMenu}
                 </div>
+                {showVideoMeta &&
+                  <ul className="text-medium space-y-1">
+                    {videoDurationText &&
+                      <li>
+                        Duration · {videoDurationText}
+                      </li>}
+                    {videoResolutionText &&
+                      <li>
+                        Resolution · {videoResolutionText}
+                      </li>}
+                    {videoFrameRateText &&
+                      <li>
+                        Frame Rate · {videoFrameRateText} fps
+                      </li>}
+                    {photo.transcodeStatus && photo.transcodeStatus !== 'ready' &&
+                      <li>
+                        Status · {photo.transcodeStatus}
+                        {photo.transcodeError &&
+                          <Tooltip content={photo.transcodeError} sideOffset={4}>
+                            <span className="ml-1 text-error underline decoration-dotted cursor-help">
+                              Details
+                            </span>
+                          </Tooltip>}
+                      </li>}
+                  </ul>}
                 {showExifContent &&
                   <>
                     <ul className="text-medium">

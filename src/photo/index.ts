@@ -40,11 +40,29 @@ export const RELATED_GRID_PHOTOS_TO_SHOW = 12;
 
 export const DEFAULT_ASPECT_RATIO = 1.5;
 
+export const MEDIA_TYPES = ['photo', 'video'] as const;
+export type MediaType = (typeof MEDIA_TYPES)[number];
+
+export const TRANSCODE_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
+export type TranscodeStatus = (typeof TRANSCODE_STATUSES)[number];
+
 export const ACCEPTED_PHOTO_FILE_TYPES = [
   'image/jpg',
   'image/jpeg',
   'image/png',
-];
+] as const;
+
+export const ACCEPTED_VIDEO_FILE_TYPES = [
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'video/x-matroska',
+] as const;
+
+export const ACCEPTED_MEDIA_FILE_TYPES = [
+  ...ACCEPTED_PHOTO_FILE_TYPES,
+  ...ACCEPTED_VIDEO_FILE_TYPES,
+] as const;
 
 export const MAX_PHOTO_UPLOAD_SIZE_IN_BYTES = 50_000_000;
 
@@ -78,6 +96,15 @@ export interface PhotoDbInsert extends PhotoExif {
   id: string
   url: string
   extension: string
+  mediaType: MediaType
+  durationSeconds?: number
+  frameRate?: number
+  mediaWidth?: number
+  mediaHeight?: number
+  posterUrl?: string
+  previewUrl?: string
+  transcodeStatus?: TranscodeStatus
+  transcodeError?: string
   blurData?: string
   caption?: string
   semanticDescription?: string
@@ -104,6 +131,15 @@ export interface PhotoDb extends
 
 // Parsed db response
 export interface Photo extends Omit<PhotoDb, 'recipeData' | 'colorData'> {
+  mediaType: MediaType
+  durationSeconds?: number
+  frameRate?: number
+  mediaWidth?: number
+  mediaHeight?: number
+  posterUrl?: string
+  previewUrl?: string
+  transcodeStatus?: TranscodeStatus
+  transcodeError?: string
   focalLengthFormatted?: string
   focalLengthIn35MmFormatFormatted?: string
   fNumberFormatted?: string
@@ -121,8 +157,31 @@ export const parsePhotoFromDb = (photoDbRaw: PhotoDb): Photo => {
   const photoDb = camelcaseKeys(
     photoDbRaw as unknown as Record<string, unknown>,
   ) as unknown as PhotoDb;
+  const mediaType = (photoDb.mediaType ?? 'photo') as MediaType;
+  const durationSeconds = photoDb.durationSeconds != null
+    ? Number(photoDb.durationSeconds)
+    : undefined;
+  const frameRate = photoDb.frameRate != null
+    ? Number(photoDb.frameRate)
+    : undefined;
+  const mediaWidth = photoDb.mediaWidth != null
+    ? Number(photoDb.mediaWidth)
+    : undefined;
+  const mediaHeight = photoDb.mediaHeight != null
+    ? Number(photoDb.mediaHeight)
+    : undefined;
+  const transcodeStatus = photoDb.transcodeStatus &&
+    TRANSCODE_STATUSES.includes(photoDb.transcodeStatus as any)
+    ? photoDb.transcodeStatus as TranscodeStatus
+    : undefined;
   return {
     ...photoDb,
+    mediaType,
+    durationSeconds,
+    frameRate,
+    mediaWidth,
+    mediaHeight,
+    transcodeStatus,
     tags: photoDb.tags ?? [],
     focalLengthFormatted:
       photoDb.focalLength
@@ -384,6 +443,15 @@ export const downloadFileNameForPhoto = (photo: Photo) =>
   photo.title
     ? `${parameterize(photo.title)}.${photo.extension}`
     : photo.url.split('/').pop() || 'download';
+
+export const isPhotoMedia = (photo: Photo) => photo.mediaType === 'photo';
+
+export const isVideoMedia = (photo: Photo) => photo.mediaType === 'video';
+
+export const getMediaAspectRatio = (photo: Photo) =>
+  photo.mediaType === 'video' && photo.mediaWidth && photo.mediaHeight
+    ? photo.mediaWidth / photo.mediaHeight
+    : photo.aspectRatio || DEFAULT_ASPECT_RATIO;
 
 export const doesPhotoNeedBlurCompatibility = (photo: Photo) =>
   isBefore(photo.updatedAt, new Date('2024-05-07'));

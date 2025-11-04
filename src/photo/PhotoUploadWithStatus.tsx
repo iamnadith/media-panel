@@ -2,14 +2,14 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { PATH_ADMIN_UPLOADS, pathForAdminUploadUrl } from '@/app/path';
-import ImageInput from '../components/ImageInput';
+import MediaInput from '../components/MediaInput';
 import { clsx } from 'clsx/lite';
 import { useAppState } from '@/app/AppState';
 import { RefObject, useTransition, useRef, useEffect } from 'react';
 import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
-import { uploadPhotoFromClient } from './storage';
+import { uploadMediaFromClient } from './storage';
 
 export default function PhotoUploadWithStatus({
   inputRef,
@@ -92,7 +92,7 @@ export default function PhotoUploadWithStatus({
         showButton ? 'flex' : 'hidden',
         'items-center',
       )}>
-        <ImageInput
+        <MediaInput
           ref={inputRef}
           id={inputId}
           shouldResize={shouldResize}
@@ -108,6 +108,7 @@ export default function PhotoUploadWithStatus({
             extension, 
             hasMultipleUploads,
             isLastBlob,
+            mediaType,
           }) => {
             if (debug) {
               setUploadState?.({
@@ -119,11 +120,14 @@ export default function PhotoUploadWithStatus({
                 },
               });
             } else {
-              return uploadPhotoFromClient(
+              return uploadMediaFromClient(
                 blob,
-                extension,
+                {
+                  extension,
+                  mediaType,
+                },
               )
-                .then(async url => {
+                .then(async ({ url }) => {
                   if (isLastBlob) {
                     await onLastUpload?.();
                     shouldResetUploadStateAfterPending.current = true;
