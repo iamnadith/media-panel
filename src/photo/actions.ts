@@ -197,16 +197,14 @@ const addUpload = async ({
 
     const uniqueTags = _uniqueTags || await getUniqueTags();
 
-    let aiGenerated = {
-      title: undefined as string | undefined,
-      caption: undefined as string | undefined,
-      tags: undefined as string | undefined,
-      semantic: undefined as string | undefined,
-    };
+    let aiTitle: string | undefined;
+    let aiCaption: string | undefined;
+    let aiTags: string | undefined;
+    let semantic: string | undefined;
 
     if (AI_CONTENT_GENERATION_ENABLED && !isVideoUpload) {
       onStreamUpdate?.('Generating AI text');
-      aiGenerated = await generateAiImageQueries({
+      const aiGenerated = await generateAiImageQueries({
         imageBase64: imageResizedBase64,
         textFieldsToGenerate: getAiTextFieldsToGenerate(
           AI_TEXT_AUTO_GENERATED_FIELDS,
@@ -217,9 +215,11 @@ const addUpload = async ({
         existingTitle: title,
         uniqueTags,
       });
+      aiTitle = aiGenerated.title;
+      aiCaption = aiGenerated.caption;
+      aiTags = aiGenerated.tags;
+      semantic = aiGenerated.semantic;
     }
-
-    const { title: aiTitle, caption: aiCaption, tags: aiTags, semantic } = aiGenerated;
 
     const form: Partial<PhotoFormData> = {
       ...formDataFromExif,
