@@ -116,6 +116,9 @@ export default function MediaInput({
                 for (let i = 0; i < files.length; i++) {
                   const file = files[i];
                   const normalizedMime = file.type?.toLowerCase() ?? '';
+                  const inputExtension = file.name
+                    .split('.')
+                    .pop()?.toLowerCase();
                   const isVideoByMime =
                     normalizedMime.startsWith('video/') ||
                     ACCEPTED_VIDEO_FILE_TYPES.some(type => type === normalizedMime);
