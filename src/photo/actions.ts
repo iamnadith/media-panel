@@ -82,6 +82,13 @@ import { addPhotoAlbumIds } from '@/album/query';
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
 
+const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
+  fileName
+    ?.replace(/\.[^/.]+$/, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 const applyConvertedMediaToPhoto = (
   photo: PhotoDbInsert,
   converted: ConvertUploadToMediaResult,
@@ -123,13 +130,8 @@ export const createPhotoAction = async (formData: FormData) =>
     const shouldStripGpsData = formData.get('shouldStripGpsData') === 'true';
     const originalFileNameFromForm =
       formData.get('uploadOriginalFileName')?.toString();
-    const originalTitleFromFileName = originalFileNameFromForm
-      ? originalFileNameFromForm
-        .replace(/\.[^/.]+$/, '')
-        .replace(/[-_]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      : undefined;
+    const originalTitleFromFileName =
+      deriveTitleFromOriginalFileName(originalFileNameFromForm);
 
     const photo =
       await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(formData);
@@ -219,13 +221,8 @@ const addUpload = async ({
       ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
         ? formDataFromExif.uploadOriginalFileName
         : undefined);
-    const originalTitleFromFileName = resolvedOriginalFileName
-      ? resolvedOriginalFileName
-        .replace(/\.[^/.]+$/, '')
-        .replace(/[-_]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-      : undefined;
+    const originalTitleFromFileName =
+      deriveTitleFromOriginalFileName(resolvedOriginalFileName);
 
     const title = _title || formDataFromExif.title;
     const caption = formDataFromExif.caption;
@@ -688,7 +685,11 @@ export const syncPhotoAction = async (
             ? 'video'
             : photo.mediaType;
         const originalFileNameFromExif =
-          formDataFromExif.uploadOriginalFileName;
+          typeof formDataFromExif.uploadOriginalFileName === 'string'
+            ? formDataFromExif.uploadOriginalFileName
+            : undefined;
+        const derivedTitleFromOriginalFileName =
+          deriveTitleFromOriginalFileName(originalFileNameFromExif);
         if (await shouldBackfillPhotoStorage(photo) || shouldStripGpsData) {
           // Anonymize storage url on update if necessary by
           // re-running image upload transfer logic
@@ -726,17 +727,44 @@ export const syncPhotoAction = async (
           }
         });
 
+        const hasFormTitle =
+          Boolean(formDataFromExif.title?.trim()) ||
+          Boolean(formDataFromPhoto.title?.trim());
+        const shouldSeedTitleFromOriginal =
+          Boolean(derivedTitleFromOriginalFileName) && !hasFormTitle;
+
+        const mergedFormData: Partial<PhotoFormData> = {
+          ...formDataFromPhoto,
+          ...formDataFromExif,
+          ...!BLUR_ENABLED && { blurData: undefined },
+        };
+
+        if (shouldSeedTitleFromOriginal) {
+          mergedFormData.title = derivedTitleFromOriginalFileName;
+        } else if (!photo.title && !mergedFormData.title && atTitle) {
+          mergedFormData.title = atTitle;
+        }
+
+        if (!photo.caption && !mergedFormData.caption && aiCaption) {
+          mergedFormData.caption = aiCaption;
+        }
+
+        if (photo.tags.length === 0 && !mergedFormData.tags && aiTags) {
+          mergedFormData.tags = aiTags;
+        }
+
+        if (
+          !photo.semanticDescription &&
+          !mergedFormData.semanticDescription &&
+          aiSemanticDescription
+        ) {
+          mergedFormData.semanticDescription = aiSemanticDescription;
+        }
+
         const photoFormDbInsert =
-          await convertFormDataToPhotoDbInsertAndLookupRecipeTitle({
-            ...formDataFromPhoto,
-            ...formDataFromExif,
-            ...!BLUR_ENABLED && { blurData: undefined },
-            ...!photo.title && { title: atTitle },
-            ...!photo.caption && { caption: aiCaption },
-            ...photo.tags.length === 0 && { tags: aiTags },
-            ...!photo.semanticDescription &&
-              { semanticDescription: aiSemanticDescription },
-          });
+          await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(
+            mergedFormData,
+          );
         if (convertedMediaResult) {
           applyConvertedMediaToPhoto(photoFormDbInsert, convertedMediaResult);
         }
