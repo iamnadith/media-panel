@@ -165,7 +165,32 @@ export const extractImageDataFromBlobPath = async (
     };
   }
 
+  if (!formDataFromExif) {
+    const fallback: Partial<PhotoFormData> = {};
+    if (extension) {
+      fallback.extension = extension;
+    }
+    if (derivedOriginalFileName) {
+      fallback.uploadOriginalFileName = derivedOriginalFileName;
+    }
+    if (derivedOriginalTitle) {
+      fallback.title = derivedOriginalTitle;
+    }
+    if (isVideo) {
+      fallback.mediaType = 'video';
+    }
+    if (Object.keys(fallback).length > 0) {
+      formDataFromExif = fallback;
+    }
+  }
+
   if (formDataFromExif) {
+    if (isVideo && !formDataFromExif.mediaType) {
+      formDataFromExif.mediaType = 'video';
+    }
+    if (!formDataFromExif.extension && extension) {
+      formDataFromExif.extension = extension;
+    }
     if (derivedOriginalFileName) {
       formDataFromExif.uploadOriginalFileName = derivedOriginalFileName;
     }

@@ -5,11 +5,12 @@ import { doesPhotoUrlHaveOptimizedFiles } from '../storage';
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 
 const resolveExtension = (photo: Photo | PhotoDbInsert) => {
-  if (typeof photo.extension === 'string' && photo.extension.length > 0) {
-    return photo.extension.toLowerCase();
-  }
   const { fileExtension } = getFileNamePartsFromStorageUrl(photo.url);
-  return fileExtension?.toLowerCase();
+  const normalizedFromUrl = fileExtension?.toLowerCase();
+  const normalizedFromPhoto = typeof photo.extension === 'string'
+    ? photo.extension.toLowerCase()
+    : undefined;
+  return normalizedFromUrl ?? normalizedFromPhoto;
 };
 
 // Used to anonymize storage/create optimized files if necessary
