@@ -68,6 +68,19 @@ const IMAGE_QUALITY =
     : 75;
 
 const nextConfig: NextConfig = {
+  experimental: {
+    serverComponentsExternalPackages: [
+      'fluent-ffmpeg',
+      'ffmpeg-static',
+      'ffprobe-static',
+    ],
+  },
+  outputFileTracingIncludes: {
+    '/**/convertUploadToMedia': [
+      './node_modules/ffmpeg-static/ffmpeg',
+      './node_modules/ffprobe-static/bin/ffprobe',
+    ],
+  },
   images: {
     imageSizes: [200],
     qualities: [75, IMAGE_QUALITY],
