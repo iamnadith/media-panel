@@ -73,15 +73,23 @@ export const cloudflareR2Copy = async (
 ) => {
   const name = fileNameSource.split('.')[0];
   const extension = fileNameSource.split('.')[1];
-  const Key = addRandomSuffix
+  const destinationKey = addRandomSuffix
     ? `${name}-${generateStorageId()}.${extension}`
     : fileNameDestination;
+  const encodedCopySource = [
+    CLOUDFLARE_R2_BUCKET,
+    fileNameSource,
+  ].map(segment => encodeURIComponent(segment))
+    .join('/')
+    // Preserve forward slashes if they were part of the key
+    .replace(/%2F/g, '/');
+
   return cloudflareR2Client().send(new CopyObjectCommand({
     Bucket: CLOUDFLARE_R2_BUCKET,
-    CopySource: `${CLOUDFLARE_R2_BUCKET}/${fileNameSource}`,
-    Key,
+    CopySource: `/${encodedCopySource}`,
+    Key: destinationKey,
   }))
-    .then(() => urlForKey(fileNameDestination));
+    .then(() => urlForKey(destinationKey));
 };
 
 export const cloudflareR2List = async (
