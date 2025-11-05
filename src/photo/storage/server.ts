@@ -17,7 +17,7 @@ import os from 'os';
 import path from 'path';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
-const PREVIEW_DURATION_SECONDS = 4;
+const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_WIDTH = 720;
 
 type FfmpegModule = typeof import('fluent-ffmpeg');

@@ -120,9 +120,20 @@ export const createPhotoAction = async (formData: FormData) =>
     const shouldStripGpsData = formData.get('shouldStripGpsData') === 'true';
     const originalFileNameFromForm =
       formData.get('uploadOriginalFileName')?.toString();
+    const originalTitleFromFileName = originalFileNameFromForm
+      ? originalFileNameFromForm
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      : undefined;
 
     const photo =
       await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(formData);
+
+    if (!photo.title && originalTitleFromFileName) {
+      photo.title = originalTitleFromFileName;
+    }
 
     const albumTitles = getAlbumTitlesFromFormData(formData);
 
@@ -195,6 +206,17 @@ const addUpload = async ({
     const isVideoUpload = extensionLower
       ? ['mp4', 'mov', 'webm', 'mkv'].includes(extensionLower)
       : false;
+    const resolvedOriginalFileName = originalFileName
+      ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
+        ? formDataFromExif.uploadOriginalFileName
+        : undefined);
+    const originalTitleFromFileName = resolvedOriginalFileName
+      ? resolvedOriginalFileName
+        .replace(/\.[^/.]+$/, '')
+        .replace(/[-_]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      : undefined;
 
     const title = _title || formDataFromExif.title;
     const caption = formDataFromExif.caption;
@@ -229,7 +251,7 @@ const addUpload = async ({
     const form: Partial<PhotoFormData> = {
       ...formDataFromExif,
       mediaType: isVideoUpload ? 'video' : 'photo',
-      title: title || aiTitle,
+      title: title || aiTitle || originalTitleFromFileName,
       caption: caption || aiCaption,
       tags: tags || aiTags,
       excludeFromFeeds,
@@ -246,7 +268,7 @@ const addUpload = async ({
       uploadUrl: url,
       fileBytes,
       shouldStripGpsData,
-      originalFileName,
+      originalFileName: resolvedOriginalFileName,
     });
     if (convertedMedia?.url) {
       const subheadFinal = 'Adding to database';

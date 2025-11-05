@@ -69,6 +69,12 @@ export const extractImageDataFromBlobPath = async (
   const derivedOriginalFileName = derivedOriginalBase
     ? `${derivedOriginalBase}${extension ? `.${extension}` : ''}`
     : fileName;
+  const derivedOriginalTitle = derivedOriginalBase
+    ? derivedOriginalBase
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    : undefined;
   const isVideo = extension
     ? VIDEO_FILE_EXTENSIONS.includes(extension.toLowerCase())
     : false;
@@ -144,27 +150,33 @@ export const extractImageDataFromBlobPath = async (
     }
     : undefined;
 
+  let formDataFromExif: Partial<PhotoFormData> | undefined;
+  if (dataExif) {
+    formDataFromExif = {
+      ...baseFormFields,
+      ...generateBlurData && { blurData },
+      ...convertExifToFormData(dataExif, dataExifr, film, recipe),
+      ...colorFields,
+    };
+  } else if (baseFormFields) {
+    formDataFromExif = {
+      ...baseFormFields,
+      ...colorFields,
+    };
+  }
+
+  if (formDataFromExif) {
+    if (derivedOriginalFileName) {
+      formDataFromExif.uploadOriginalFileName = derivedOriginalFileName;
+    }
+    if (!formDataFromExif.title && derivedOriginalTitle) {
+      formDataFromExif.title = derivedOriginalTitle;
+    }
+  }
+
   return {
     blobId,
-    ...(dataExif
-      ? {
-        formDataFromExif: {
-          ...baseFormFields,
-          ...generateBlurData && { blurData },
-          ...convertExifToFormData(dataExif, dataExifr, film, recipe),
-          ...colorFields,
-          uploadOriginalFileName: derivedOriginalFileName,
-        },
-      }
-      : baseFormFields
-        ? {
-          formDataFromExif: {
-            ...baseFormFields,
-            ...colorFields,
-            uploadOriginalFileName: derivedOriginalFileName,
-          },
-        }
-        : {}),
+    ...formDataFromExif && { formDataFromExif },
     imageResizedBase64,
     shouldStripGpsData,
     fileBytes,

@@ -14,6 +14,15 @@ export type UrlAddStatus = StorageListItem & {
   progress?: number
 };
 
+const deriveTitleFromFileName = (fileName?: string) =>
+  fileName
+    ? fileName
+      .replace(/\.[^/.]+$/, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    : '';
+
 export default function AdminUploadsClient({
   urls,
   uniqueTags,
@@ -23,12 +32,18 @@ export default function AdminUploadsClient({
   uniqueTags: Tags
   uniqueAlbums: Albums
 }) {
-  const [urlAddStatuses, setUrlAddStatuses] = useState<UrlAddStatus[]>(urls);
+  const urlsWithDefaults = useMemo(() => urls.map(item => ({
+    ...item,
+    draftTitle: deriveTitleFromFileName(item.fileName),
+  })), [urls]);
+
+  const [urlAddStatuses, setUrlAddStatuses] =
+    useState<UrlAddStatus[]>(urlsWithDefaults);
 
   useEffect(() => {
     // Overwrite local state when server state changes
-    setUrlAddStatuses(urls);
-  }, [urls]);
+    setUrlAddStatuses(urlsWithDefaults);
+  }, [urlsWithDefaults]);
 
   const uploadUrls = useMemo(() => urlAddStatuses
     .map(({ url }) => url), [urlAddStatuses]);
