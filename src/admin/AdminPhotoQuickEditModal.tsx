@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useMemo, useState, useTransition } from 'react';
+import { FormEvent, useEffect, useMemo, useState, useTransition } from 'react';
 import Modal from '@/components/Modal';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import FieldsetTag from '@/tag/FieldsetTag';
@@ -12,6 +12,7 @@ import { convertStringToArray } from '@/utility/string';
 import { toastSuccess, toastWarning } from '@/toast';
 import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
+import { createPortal } from 'react-dom';
 
 const arraysEqual = (a: string[], b: string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
@@ -27,6 +28,11 @@ export default function AdminPhotoQuickEditModal({
 }) {
   const router = useRouter();
   const { registerAdminUpdate } = useAppState();
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
 
   const initialForm = useMemo(() => convertPhotoToFormData(photo), [photo]);
   const initialTitle = initialForm.title ?? '';
@@ -84,7 +90,11 @@ export default function AdminPhotoQuickEditModal({
     });
   };
 
-  return (
+  if (!isMounted || typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
     <Modal onClose={onClose}>
       <form
         className="space-y-5 p-4 sm:p-5"
@@ -135,6 +145,7 @@ export default function AdminPhotoQuickEditModal({
           </LoaderButton>
         </div>
       </form>
-    </Modal>
+    </Modal>,
+    document.body,
   );
 }
