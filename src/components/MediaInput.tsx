@@ -35,6 +35,7 @@ export default function MediaInput({
     hasMultipleUploads?: boolean
     isLastBlob?: boolean
     mediaType: MediaType
+    originalFileName: string
   }) => Promise<any>
   shouldResize?: boolean
   maxSize?: number
@@ -143,6 +144,7 @@ export default function MediaInput({
                     hasMultipleUploads: files.length > 1,
                     isLastBlob: i === files.length - 1,
                     mediaType,
+                    originalFileName: file.name,
                   };
 
                   let blob: Blob | File = file;

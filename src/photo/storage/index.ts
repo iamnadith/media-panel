@@ -6,6 +6,7 @@ import {
   generateFileNameWithId,
   getFileNamePartsFromStorageUrl,
   getStorageUrlsForPrefix,
+  sanitizeStorageFileNameBase,
   uploadFileFromClient,
 } from '@/platforms/storage';
 import { MediaType, Photo, isVideoMedia } from '..';
@@ -75,7 +76,8 @@ export const getOptimizedUrlsFromPhotoUrl = (url: string) => {
 };
 
 export const isUploadPathnameValid = (pathname?: string) =>
-  pathname?.match(new RegExp(`(?:${PREFIX_UPLOAD})\.[a-z]{1,4}`, 'i'));
+  pathname?.match(new RegExp(`(?:${PREFIX_UPLOAD}[-\\w]*)\\.[a-z0-9]{1,8}`, 'i')) ||
+  pathname?.match(/^[a-z0-9][a-z0-9._-]*\.[a-z0-9]{1,8}$/i);
 
 export const generateRandomFileNameForMedia = (mediaType: MediaType) =>
   generateFileNameWithId(mediaType === 'video' ? PREFIX_VIDEO : PREFIX_PHOTO);
@@ -97,20 +99,35 @@ export const uploadMediaFromClient = (
   {
     extension = EXTENSION_DEFAULT,
     mediaType = 'photo',
+    originalFileName,
   }: {
     extension?: string
     mediaType?: MediaType
+    originalFileName?: string
   } = {},
-) =>
-  uploadFileFromClient(
+) => {
+  const normalizedOriginalBase = originalFileName
+    ? sanitizeStorageFileNameBase(
+      originalFileName.replace(/\.[^/.]+$/, ''),
+    )
+    : undefined;
+  const extensionToUse =
+    extension ?? (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4');
+  const uploadBase = mediaType === 'video' && normalizedOriginalBase
+    ? `${PREFIX_UPLOAD}-${normalizedOriginalBase}`
+    : PREFIX_UPLOAD;
+  return uploadFileFromClient(
     file,
-    PREFIX_UPLOAD,
-    extension ?? (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4'),
+    uploadBase,
+    extensionToUse,
+    { addRandomSuffix: mediaType !== 'video' },
   ).then(url => ({
     url,
     mediaType,
-    extension: extension ?? (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4'),
+    extension: extensionToUse,
+    originalFileName,
   }));
+};
 
 export const uploadPhotoFromClient = (
   file: File | Blob,

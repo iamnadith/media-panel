@@ -118,6 +118,8 @@ const applyConvertedMediaToPhoto = (
 export const createPhotoAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
     const shouldStripGpsData = formData.get('shouldStripGpsData') === 'true';
+    const originalFileNameFromForm =
+      formData.get('uploadOriginalFileName')?.toString();
 
     const photo =
       await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(formData);
@@ -127,6 +129,7 @@ export const createPhotoAction = async (formData: FormData) =>
     const convertedMedia = await convertUploadToMedia({
       uploadUrl: photo.url,
       shouldStripGpsData,
+      originalFileName: originalFileNameFromForm,
     });
     
     if (convertedMedia?.url) {
@@ -145,6 +148,7 @@ export const createPhotoAction = async (formData: FormData) =>
 const addUpload = async ({
   url,
   title: _title,
+  originalFileName,
   albumIds = [],
   tags: _tags,
   favorite,
@@ -156,9 +160,10 @@ const addUpload = async ({
   onStreamUpdate,
   onFinish,
   shouldRevalidateAllKeysAndPaths,
-}:{
+:{
   url: string
   title?: string
+  originalFileName?: string
   albumIds?: string[]
   tags?: string
   favorite?: string
@@ -241,6 +246,7 @@ const addUpload = async ({
       uploadUrl: url,
       fileBytes,
       shouldStripGpsData,
+      originalFileName,
     });
     if (convertedMedia?.url) {
       const subheadFinal = 'Adding to database';
@@ -268,6 +274,7 @@ export const addUploadAction = async (args: Parameters<typeof addUpload>[0]) =>
 export const addUploadsAction = async ({
   uploadUrls,
   uploadTitles,
+  uploadOriginalFileNames,
   shouldRevalidateAllKeysAndPaths = true,
   albumTitles,
   tags,
@@ -278,10 +285,11 @@ export const addUploadsAction = async ({
   takenAtNaiveLocal,
 }: Omit<
   Parameters<typeof addUpload>[0],
-  'url' | 'onStreamUpdate' | 'onFinish' | 'albumIds'
+  'url' | 'onStreamUpdate' | 'onFinish' | 'albumIds' | 'originalFileName'
 > & {
   uploadUrls: string[]
   uploadTitles: string[]
+  uploadOriginalFileNames?: (string | undefined)[]
   shouldRevalidateAllKeysAndPaths?: boolean
   albumTitles?: string[]
 }) =>
@@ -317,11 +325,13 @@ export const addUploadsAction = async ({
           currentUploadUrl = url;
           progress = 0;
           const title = uploadTitles[index];
+          const originalFileName = uploadOriginalFileNames?.[index];
           streamUpdate('Parsing EXIF data');
 
           await addUpload({
             url,
             title,
+            originalFileName,
             albumIds,
             tags,
             favorite,

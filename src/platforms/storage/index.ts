@@ -78,6 +78,19 @@ export const getFileNamePartsFromStorageUrl = (url: string) => {
   };
 };
 
+export const sanitizeStorageFileNameBase = (base?: string, fallback?: string) => {
+  if (!base) { return fallback ?? 'media'; }
+  const normalized = base
+    .normalize('NFKD')
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/_+/g, '_')
+    .replace(/^-+|[-.]+$/g, '')
+    .toLowerCase();
+  const trimmed = normalized.slice(0, 120);
+  return trimmed.length > 0 ? trimmed : (fallback ?? 'media');
+};
+
 export const labelForStorage = (type: StorageType): string => {
   switch (type) {
     case 'vercel-blob': return 'Vercel Blob';
@@ -129,13 +142,23 @@ export const uploadFileFromClient = async (
   file: File | Blob,
   fileNameBase: string,
   extension: string,
+  options?: {
+    addRandomSuffix?: boolean
+  },
 ) => (
   CURRENT_STORAGE === 'cloudflare-r2' ||
   CURRENT_STORAGE === 'aws-s3' ||
   CURRENT_STORAGE === 'minio'
-)
-  ? uploadFromClientViaPresignedUrl(file, fileNameBase, extension, true)
-  : vercelBlobUploadFromClient(file, `${fileNameBase}.${extension}`);
+) ? uploadFromClientViaPresignedUrl(
+    file,
+    fileNameBase,
+    extension,
+    options?.addRandomSuffix ?? true,
+  )
+  : vercelBlobUploadFromClient(
+    file,
+    `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
+  );
 
 export const putFile = (
   file: Buffer,

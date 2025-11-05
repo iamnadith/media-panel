@@ -28,7 +28,8 @@ type VirtualFields =
   'visibility' |
   'favorite' |
   'applyRecipeTitleGlobally' |
-  'shouldStripGpsData';
+  'shouldStripGpsData' |
+  'uploadOriginalFileName';
 
 export type FormFields = keyof PhotoDbInsert | VirtualFields;
 
@@ -185,6 +186,13 @@ const FORM_METADATA = (
     type: 'text',
     label: 'visibility',
     excludeFromInsert: true,
+  },
+  uploadOriginalFileName: {
+    section: 'text',
+    label: 'original file name',
+    excludeFromInsert: true,
+    hideModificationStatus: true,
+    type: 'hidden',
   },
   excludeFromFeeds: {
     section: 'text',

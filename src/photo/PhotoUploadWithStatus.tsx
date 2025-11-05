@@ -109,6 +109,7 @@ export default function PhotoUploadWithStatus({
             hasMultipleUploads,
             isLastBlob,
             mediaType,
+            originalFileName,
           }) => {
             if (debug) {
               setUploadState?.({
@@ -125,6 +126,7 @@ export default function PhotoUploadWithStatus({
                 {
                   extension,
                   mediaType,
+                  originalFileName,
                 },
               )
                 .then(async ({ url }) => {
@@ -137,7 +139,7 @@ export default function PhotoUploadWithStatus({
                     } else {
                       startTransition(() => hasMultipleUploads
                         ? router.push(PATH_ADMIN_UPLOADS)
-                        : router.push(pathForAdminUploadUrl(url)));
+                        : router.push(pathForAdminUploadUrl(url, undefined, originalFileName)));
                     }
                   }
                 })

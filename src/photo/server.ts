@@ -1,6 +1,7 @@
 import {
   deleteFilesWithPrefix,
   getFileNamePartsFromStorageUrl,
+  sanitizeStorageFileNameBase,
 } from '@/platforms/storage';
 import { convertFormDataToPhotoDbInsert } from '@/photo/form';
 import {
@@ -60,7 +61,18 @@ export const extractImageDataFromBlobPath = async (
   const {
     fileExtension: extension,
     fileId: blobId,
+    fileName,
+    fileNameBase,
   } = getFileNamePartsFromStorageUrl(url);
+  const sanitizedUploadBase = fileNameBase
+    ? sanitizeStorageFileNameBase(fileNameBase)
+    : undefined;
+  const derivedOriginalBase = fileNameBase
+    ? fileNameBase.replace(new RegExp(`^${'upload'}-+`, 'i'), '')
+    : undefined;
+  const derivedOriginalFileName = derivedOriginalBase
+    ? `${derivedOriginalBase}${extension ? `.${extension}` : ''}`
+    : fileName;
   const isVideo = extension
     ? VIDEO_FILE_EXTENSIONS.includes(extension.toLowerCase())
     : false;
@@ -145,6 +157,7 @@ export const extractImageDataFromBlobPath = async (
           ...generateBlurData && { blurData },
           ...convertExifToFormData(dataExif, dataExifr, film, recipe),
           ...colorFields,
+          uploadOriginalFileName: derivedOriginalFileName,
         },
       }
       : baseFormFields
@@ -152,6 +165,7 @@ export const extractImageDataFromBlobPath = async (
           formDataFromExif: {
             ...baseFormFields,
             ...colorFields,
+            uploadOriginalFileName: derivedOriginalFileName,
           },
         }
         : {}),

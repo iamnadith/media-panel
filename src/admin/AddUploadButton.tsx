@@ -12,6 +12,7 @@ import IconAddUpload from '@/components/icons/IconAddUpload';
 export default function AddUploadButton({
   url,
   title,
+  originalFileName,
   onAddStart,
   onAddFinish,
   shouldRedirectToAdminPhotos,
@@ -19,6 +20,7 @@ export default function AddUploadButton({
 }: {
   url: string
   title?: string
+  originalFileName?: string
   onAddStart?: () => void
   onAddFinish?: (success: boolean) => void
   shouldRedirectToAdminPhotos: boolean
@@ -37,6 +39,7 @@ export default function AddUploadButton({
         addUploadAction({
           url,
           title,
+          originalFileName,
           takenAtLocal: generateLocalPostgresString(),
           takenAtNaiveLocal: generateLocalNaivePostgresString(),
         })

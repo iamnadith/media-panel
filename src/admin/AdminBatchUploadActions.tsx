@@ -33,6 +33,7 @@ const UPLOAD_BATCH_SIZE = 2;
 export default function AdminBatchUploadActions({
   uploadUrls,
   uploadTitles,
+  uploadOriginalFileNames,
   uniqueAlbums,
   uniqueTags,
   isAdding,
@@ -44,6 +45,7 @@ export default function AdminBatchUploadActions({
 }: {
   uploadUrls: string[]
   uploadTitles: string[]
+  uploadOriginalFileNames: (string | undefined)[]
   uniqueAlbums: Albums
   uniqueTags?: Tags
   isAdding: boolean
@@ -71,6 +73,7 @@ export default function AdminBatchUploadActions({
   const addUploadUrls = async (
     urls: string[],
     titles: string[],
+    originals: (string | undefined)[],
     isFinalBatch: boolean,
   ) => {
     const { tags, favorite, excludeFromFeeds, hidden } = formData;
@@ -78,6 +81,7 @@ export default function AdminBatchUploadActions({
       const stream = await addUploadsAction({
         uploadUrls: urls,
         uploadTitles: titles,
+        uploadOriginalFileNames: originals,
         ...showBulkSettings && {
           albumTitles: albumTitles?.split(','),
           tags,
@@ -212,9 +216,12 @@ export default function AdminBatchUploadActions({
                         .splice(0, UPLOAD_BATCH_SIZE);
                       const nextTitles = titlesToAdd
                         .splice(0, UPLOAD_BATCH_SIZE);
+                      const nextOriginals = uploadOriginalFileNames
+                        .splice(0, UPLOAD_BATCH_SIZE);
                       await addUploadUrls(
                         nextBatch,
                         nextTitles,
+                        nextOriginals,
                         uploadsToAdd.length === 0,
                       );
                     }

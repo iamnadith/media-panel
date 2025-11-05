@@ -1,4 +1,4 @@
-import { PARAM_UPLOAD_TITLE, PATH_ADMIN } from '@/app/path';
+import { PARAM_UPLOAD_ORIGINAL_NAME, PARAM_UPLOAD_TITLE, PATH_ADMIN } from '@/app/path';
 import { extractImageDataFromBlobPath } from '@/photo/server';
 import { redirect } from 'next/navigation';
 import {
@@ -27,6 +27,10 @@ interface Params {
 export default async function UploadPage({ params, searchParams }: Params) {
   const uploadPath = (await params).uploadPath;
   const title = (await searchParams)[PARAM_UPLOAD_TITLE];
+  const originalFileNameParam = (await searchParams)[PARAM_UPLOAD_ORIGINAL_NAME];
+  const originalFileName = typeof originalFileNameParam === 'string'
+    ? decodeURIComponent(originalFileNameParam)
+    : undefined;
 
   const [
     albums,
@@ -84,6 +88,9 @@ export default async function UploadPage({ params, searchParams }: Params) {
     }
     if (typeof title === 'string') {
       formDataFromExif.title = title;
+    }
+    if (originalFileName) {
+      formDataFromExif.uploadOriginalFileName = originalFileName;
     }
   }
 

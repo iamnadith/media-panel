@@ -41,7 +41,12 @@ export default function AdminUploadsTableRow({
   const {
     fileExtension,
     fileId,
+    fileName,
   } = getFileNamePartsFromStorageUrl(url);
+
+  const derivedOriginalFileName = fileName
+    ? fileName.replace(new RegExp(`^${'upload'}-+`, 'i'), '')
+    : undefined;
 
   const extension = fileExtension?.toUpperCase();
 
@@ -134,6 +139,7 @@ export default function AdminUploadsTableRow({
                   <AddUploadButton
                     url={url}
                     title={draftTitle}
+                    originalFileName={derivedOriginalFileName}
                     onAddStart={() => updateStatus({
                       status: 'adding',
                       statusMessage: 'Adding ...',
@@ -144,7 +150,11 @@ export default function AdminUploadsTableRow({
                     tooltipSide="bottom"
                   />
                   <EditButton
-                    path={pathForAdminUploadUrl(url, draftTitle)}
+                    path={pathForAdminUploadUrl(
+                      url,
+                      draftTitle,
+                      derivedOriginalFileName,
+                    )}
                     disabled={isRowLoading}
                     tooltip="Review EXIF details before adding"
                     hideText="always"

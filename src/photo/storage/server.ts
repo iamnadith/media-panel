@@ -4,6 +4,7 @@ import {
   getFileNamePartsFromStorageUrl,
   moveFile,
   putFile,
+  sanitizeStorageFileNameBase,
 } from '@/platforms/storage';
 import { removeGpsData, resizeImageToBytes } from '../server';
 import {

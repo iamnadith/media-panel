@@ -89,6 +89,7 @@ export const PATH_API_PRESIGNED_URL = `${PATH_API_STORAGE}/presigned-url`;
 const EDIT = 'edit';
 const IMAGE = 'image';
 export const PARAM_UPLOAD_TITLE = 'title';
+export const PARAM_UPLOAD_ORIGINAL_NAME = 'original';
 export const PARAM_SELECT = 'select';
 
 // Special characters
@@ -140,9 +141,17 @@ const getAlbumSlug = (albumOrAlbumSlug: AlbumOrAlbumSlug) =>
     ? albumOrAlbumSlug
     : albumOrAlbumSlug.slug;
 
-export const pathForAdminUploadUrl = (url: string, title?: string) =>
-  // eslint-disable-next-line max-len
-  `${PATH_ADMIN_UPLOADS}/${encodeURIComponent(url)}${title ? `?${PARAM_UPLOAD_TITLE}=${encodeURIComponent(title)}` : ''}`;
+export const pathForAdminUploadUrl = (
+  url: string,
+  title?: string,
+  originalFileName?: string,
+) => {
+  const params = new URLSearchParams();
+  if (title) { params.set(PARAM_UPLOAD_TITLE, title); }
+  if (originalFileName) { params.set(PARAM_UPLOAD_ORIGINAL_NAME, originalFileName); }
+  const queryString = params.toString();
+  return `${PATH_ADMIN_UPLOADS}/${encodeURIComponent(url)}${queryString ? `?${queryString}` : ''}`;
+};
 
 export const pathForAdminPhotoEdit = (photo: PhotoOrPhotoId) =>
   `${PATH_ADMIN_PHOTOS}/${getPhotoId(photo)}/${EDIT}`;

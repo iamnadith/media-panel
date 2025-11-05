@@ -34,6 +34,10 @@ export default function AdminUploadsClient({
     .map(({ url }) => url), [urlAddStatuses]);
   const uploadTitles = useMemo(() => urlAddStatuses
     .map(({ draftTitle }) => draftTitle ?? ''), [urlAddStatuses]);
+  const uploadOriginalFileNames = useMemo(() => urlAddStatuses
+    .map(({ fileName }) => fileName
+      ? fileName.replace(new RegExp(`^${'upload'}-+`, 'i'), '')
+      : undefined), [urlAddStatuses]);
 
   const [isAdding, setIsAdding] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -41,11 +45,12 @@ export default function AdminUploadsClient({
   return (
     <div className="space-y-4">
       {(urls.length > 1 || isAdding) &&
-        <AdminBatchUploadActions {...{
-          uploadUrls,
-          uploadTitles,
-          uniqueAlbums,
-          uniqueTags,
+      <AdminBatchUploadActions {...{
+        uploadUrls,
+        uploadTitles,
+        uploadOriginalFileNames,
+        uniqueAlbums,
+        uniqueTags,
           isAdding,
           setIsAdding,
           setUrlAddStatuses,
