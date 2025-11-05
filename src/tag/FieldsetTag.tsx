@@ -46,6 +46,7 @@ export default function FieldsetTag(props: {
         label="Tags"
         value={tags}
         tagOptions={convertTagsForForm(tagOptions, appText)}
+        tagOptionsShouldParameterize
         onChange={tags => {
           onChange(tags);
           const validationMessage = getValidationMessageForTags(tags) ?? '';

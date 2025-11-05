@@ -70,9 +70,17 @@ export default function TagInput({
     options.map(({ value }) => value)
   , [options]);
 
+  const optionValuesNormalized = useMemo(() =>
+    new Set(optionValues.map(option => parameterize(option)))
+  , [optionValues]);
+
   const selectedOptions = useMemo(() =>
     convertStringToArray(value, shouldParameterize) ?? []
   , [value, shouldParameterize]);
+
+  const selectedOptionsNormalized = useMemo(() =>
+    new Set(selectedOptions.map(option => parameterize(option)))
+  , [selectedOptions]);
 
   const hasReachedLimit = useMemo(() =>
     limit !== undefined &&
@@ -84,23 +92,15 @@ export default function TagInput({
     ? parameterize(inputText)
     : inputText.trim();
   const isInputTextUnique = useMemo(() => {
-    if (shouldParameterize) {
-      // Check already-parameterized values
-      return inputTextFormatted &&
-      !optionValues.includes(inputTextFormatted) &&
-      !selectedOptions.includes(inputTextFormatted);
-    } else {
-      // Parameterize for check only
-      const inputTextParameterized = parameterize(inputTextFormatted);
-      return inputTextFormatted &&
-      !optionValues
-        .map(value => parameterize(value))
-        .includes((inputTextParameterized)) &&
-      !selectedOptions
-        .map(value => parameterize(value))
-        .includes(inputTextParameterized);
-    }
-  }, [shouldParameterize, inputTextFormatted, optionValues, selectedOptions]);
+    const normalized = parameterize(inputTextFormatted);
+    if (!inputTextFormatted || !normalized) { return false; }
+    return !optionValuesNormalized.has(normalized) &&
+      !selectedOptionsNormalized.has(normalized);
+  }, [
+    inputTextFormatted,
+    optionValuesNormalized,
+    selectedOptionsNormalized,
+  ]);
 
   const optionsFiltered = useMemo<AnnotatedTag[]>(() => hasReachedLimit
     ? [{ value: limitValidationMessage ?? `Limit reached (${limit})` }]
@@ -109,14 +109,15 @@ export default function TagInput({
       : []
     ).concat(options
       .filter(({ value, label }) =>{
-        // Make value and key searchable
-        const key = `${value}-${label}`;
-        return !selectedOptions.includes(key) && (
-          !inputTextFormatted ||
-          (shouldParameterize
-            ? key.includes(inputTextFormatted)
-            : (parameterize(key)).includes(parameterize(inputTextFormatted)))
-        );
+        const key = `${value}-${label ?? ''}`;
+        if (selectedOptionsNormalized.has(parameterize(value))) {
+          return false;
+        }
+        if (!inputTextFormatted) { return true; }
+        return shouldParameterize
+          ? key.includes(inputTextFormatted)
+          : (parameterize(key))
+            .includes(parameterize(inputTextFormatted));
       }))
   , [
     hasReachedLimit,
@@ -126,7 +127,7 @@ export default function TagInput({
     limit,
     limitValidationMessage,
     options,
-    selectedOptions,
+    selectedOptionsNormalized,
     shouldParameterize,
   ]);
 
