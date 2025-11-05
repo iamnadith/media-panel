@@ -160,7 +160,7 @@ const addUpload = async ({
   onStreamUpdate,
   onFinish,
   shouldRevalidateAllKeysAndPaths,
-:{
+}: {
   url: string
   title?: string
   originalFileName?: string
