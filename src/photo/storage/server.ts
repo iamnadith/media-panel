@@ -11,9 +11,6 @@ import {
   getOptimizedPhotoFileMeta,
 } from '.';
 import { MediaType, TranscodeStatus } from '..';
-import ffmpeg from 'fluent-ffmpeg';
-import ffmpegStatic from 'ffmpeg-static';
-import ffprobeStatic from 'ffprobe-static';
 import { promises as fs, existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -22,28 +19,71 @@ const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 4;
 const PREVIEW_MAX_WIDTH = 720;
 
-const resolvedFfmpegBinary = typeof ffmpegStatic === 'string'
-  ? ffmpegStatic
-  : undefined;
-const resolvedFfprobeBinary = typeof ffprobeStatic === 'string'
-  ? ffprobeStatic
-  : (ffprobeStatic as { path?: string }).path;
+type FfmpegModule = typeof import('fluent-ffmpeg');
 
-const ffmpegBinary = resolvedFfmpegBinary && existsSync(resolvedFfmpegBinary)
-  ? resolvedFfmpegBinary
-  : undefined;
-const ffprobeBinary = resolvedFfprobeBinary && existsSync(resolvedFfprobeBinary)
-  ? resolvedFfprobeBinary
-  : undefined;
+type VideoTooling = {
+  ffmpeg?: FfmpegModule
+  ffmpegBinary?: string
+  ffprobeBinary?: string
+  canProcess: boolean
+};
 
-if (ffmpegBinary) {
-  ffmpeg.setFfmpegPath(ffmpegBinary);
-}
-if (ffprobeBinary) {
-  ffmpeg.setFfprobePath(ffprobeBinary);
-}
+let videoToolingPromise: Promise<VideoTooling> | undefined;
 
-const CAN_PROCESS_VIDEO = Boolean(ffmpegBinary && ffprobeBinary);
+const loadVideoTooling = async (): Promise<VideoTooling> => {
+  try {
+    const [{ default: ffmpegModule }, ffmpegStaticModule, ffprobeStaticModule] = await Promise.all([
+      import('fluent-ffmpeg').catch(() => ({ default: undefined as unknown as FfmpegModule })),
+      import('ffmpeg-static').catch(() => ({ default: undefined as unknown as string | undefined })),
+      import('ffprobe-static').catch(() => ({ default: undefined as unknown as string | { path?: string } | undefined })),
+    ]);
+
+    const ffmpeg = ffmpegModule ?? undefined;
+
+    let ffmpegBinary: string | undefined;
+    const ffmpegStaticValue = (ffmpegStaticModule as { default?: string }).default ?? ffmpegStaticModule;
+    if (typeof ffmpegStaticValue === 'string' && existsSync(ffmpegStaticValue)) {
+      ffmpegBinary = ffmpegStaticValue;
+    }
+
+    let ffprobeBinary: string | undefined;
+    const ffprobeStaticValue = (ffprobeStaticModule as { default?: string | { path?: string } }).default ?? ffprobeStaticModule;
+    if (typeof ffprobeStaticValue === 'string' && existsSync(ffprobeStaticValue)) {
+      ffprobeBinary = ffprobeStaticValue;
+    } else if (ffprobeStaticValue && typeof ffprobeStaticValue === 'object' && 'path' in ffprobeStaticValue) {
+      const candidate = ffprobeStaticValue.path;
+      if (candidate && existsSync(candidate)) {
+        ffprobeBinary = candidate;
+      }
+    }
+
+    if (ffmpeg && ffmpegBinary) {
+      ffmpeg.setFfmpegPath(ffmpegBinary);
+    }
+    if (ffmpeg && ffprobeBinary) {
+      ffmpeg.setFfprobePath(ffprobeBinary);
+    }
+
+    const canProcess = Boolean(ffmpeg && ffmpegBinary && ffprobeBinary);
+
+    return {
+      ffmpeg,
+      ffmpegBinary,
+      ffprobeBinary,
+      canProcess,
+    };
+  } catch (error) {
+    console.warn('Video tooling unavailable', error);
+    return {
+      canProcess: false,
+    };
+  }
+};
+
+const getVideoTooling = () => {
+  videoToolingPromise = videoToolingPromise ?? loadVideoTooling();
+  return videoToolingPromise;
+};
 
 type VideoMetadata = {
   durationSeconds?: number
@@ -70,9 +110,12 @@ const withTempDir = async <T>(callback: (tempDir: string) => Promise<T>) => {
   }
 };
 
-const probeVideo = async (inputPath: string): Promise<VideoMetadata> =>
+const probeVideo = async (
+  inputPath: string,
+  ffmpegInstance: FfmpegModule,
+): Promise<VideoMetadata> =>
   new Promise((resolve, reject) => {
-    ffmpeg(inputPath).ffprobe((error, data) => {
+    ffmpegInstance(inputPath).ffprobe((error, data) => {
       if (error) {
         reject(error);
         return;
@@ -109,17 +152,19 @@ const generateVideoDerivatives = async ({
   inputPath,
   fileNameBase,
   durationSeconds,
+  ffmpegInstance,
 }: {
   tempDir: string
   inputPath: string
   fileNameBase: string
   durationSeconds?: number
+  ffmpegInstance: FfmpegModule
 }) => {
   const posterFilePath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
   const previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
   const midpoint = Math.max((durationSeconds ?? 0) / 2, 0);
   await new Promise<void>((resolve, reject) => {
-    ffmpeg(inputPath)
+    ffmpegInstance(inputPath)
       .seekInput(midpoint)
       .frames(1)
       .outputOptions(['-qscale:v 2'])
@@ -130,7 +175,7 @@ const generateVideoDerivatives = async ({
   });
   const previewSeek = Math.max(midpoint - PREVIEW_DURATION_SECONDS / 2, 0);
   await new Promise<void>((resolve, reject) => {
-    ffmpeg(inputPath)
+    ffmpegInstance(inputPath)
       .seekInput(previewSeek)
       .duration(PREVIEW_DURATION_SECONDS)
       .videoCodec('libx264')
@@ -228,45 +273,46 @@ export const convertUploadToMedia = async ({
     ? moveFile(uploadUrl, fileName)
     : copyFile(uploadUrl, fileName));
 
+  const videoTooling = await getVideoTooling();
+  const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
+
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
   let transcodeStatus: ConvertUploadToMediaResult['transcodeStatus'] =
-    CAN_PROCESS_VIDEO ? 'processing' : 'failed';
+    canProcessVideo ? 'processing' : 'failed';
   let transcodeError: string | undefined =
-    CAN_PROCESS_VIDEO ? undefined : 'FFmpeg binaries are unavailable';
+    canProcessVideo ? undefined : 'Video processing unavailable';
   let metadata: VideoMetadata = {};
 
-  try {
-    metadata = await withTempDir(async (tempDir) => {
-      const inputPath = path.join(tempDir, `source.${extension || 'mp4'}`);
-      await fs.writeFile(inputPath, Buffer.from(fileBytes));
-      const probed = CAN_PROCESS_VIDEO
-        ? await probeVideo(inputPath)
-        : {};
-      if (!CAN_PROCESS_VIDEO) {
+  if (canProcessVideo && videoTooling.ffmpeg) {
+    try {
+      metadata = await withTempDir(async (tempDir) => {
+        const inputPath = path.join(tempDir, `source.${extension || 'mp4'}`);
+        await fs.writeFile(inputPath, Buffer.from(fileBytes));
+        const probed = await probeVideo(inputPath, videoTooling.ffmpeg!);
+        try {
+          const { posterFilePath, previewFilePath } = await generateVideoDerivatives({
+            tempDir,
+            inputPath,
+            fileNameBase,
+            durationSeconds: probed.durationSeconds,
+            ffmpegInstance: videoTooling.ffmpeg!,
+          });
+          const posterBuffer = await fs.readFile(posterFilePath);
+          const previewBuffer = await fs.readFile(previewFilePath);
+          posterUrl = await putFile(posterBuffer, `${fileNameBase}-poster.jpg`);
+          previewUrl = await putFile(previewBuffer, `${fileNameBase}-preview.mp4`);
+          transcodeStatus = 'ready';
+        } catch (error: any) {
+          transcodeStatus = 'failed';
+          transcodeError = error?.message || 'Video derivative generation failed';
+        }
         return probed;
-      }
-      try {
-        const { posterFilePath, previewFilePath } = await generateVideoDerivatives({
-          tempDir,
-          inputPath,
-          fileNameBase,
-          durationSeconds: probed.durationSeconds,
-        });
-        const posterBuffer = await fs.readFile(posterFilePath);
-        const previewBuffer = await fs.readFile(previewFilePath);
-        posterUrl = await putFile(posterBuffer, `${fileNameBase}-poster.jpg`);
-        previewUrl = await putFile(previewBuffer, `${fileNameBase}-preview.mp4`);
-        transcodeStatus = 'ready';
-      } catch (error: any) {
-        transcodeStatus = 'failed';
-        transcodeError = error?.message || 'Video derivative generation failed';
-      }
-      return probed;
-    });
-  } catch (error: any) {
-    transcodeStatus = 'failed';
-    transcodeError = error?.message || 'Video processing failed';
+      });
+    } catch (error: any) {
+      transcodeStatus = 'failed';
+      transcodeError = error?.message || 'Video processing failed';
+    }
   }
 
   return {
