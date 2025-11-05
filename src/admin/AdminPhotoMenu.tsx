@@ -1,6 +1,6 @@
 'use client';
 
-import { ComponentProps, useMemo } from 'react';
+import { ComponentProps, useMemo, useState } from 'react';
 import {
   getPathComponents,
   PATH_ROOT,
@@ -34,6 +34,8 @@ import { KEY_COMMANDS } from '@/photo/key-commands';
 import { useAppText } from '@/i18n/state/client';
 import IconLock from '@/components/icons/IconLock';
 import IconTrash from '@/components/icons/IconTrash';
+import IconTag from '@/components/icons/IconTag';
+import AdminPhotoQuickEditModal from './AdminPhotoQuickEditModal';
 
 export default function AdminPhotoMenu({
   photo,
@@ -48,6 +50,7 @@ export default function AdminPhotoMenu({
   showKeyCommands?: boolean
 }) {
   const { isUserSignedIn, registerAdminUpdate } = useAppState();
+  const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
 
   const appText = useAppText();
 
@@ -72,6 +75,13 @@ export default function AdminPhotoMenu({
       />,
       href: pathForAdminPhotoEdit(photo.id),
       ...showKeyCommands && { keyCommand: KEY_COMMANDS.edit },
+    }, {
+      label: appText.admin.quickEdit,
+      icon: <IconTag
+        size={16}
+        className="translate-x-[-1px] translate-y-[0.5px]"
+      />,
+      action: () => setIsQuickEditOpen(true),
     }];
     if (includeFavorite) {
       items.push({
@@ -148,6 +158,7 @@ export default function AdminPhotoMenu({
     shouldRedirectFav,
     redirectPathOnPrivateToggle,
     revalidatePhoto,
+    setIsQuickEditOpen,
   ]);
 
   const sectionDelete: MoreMenuSection = useMemo(() => ({
@@ -190,10 +201,18 @@ export default function AdminPhotoMenu({
 
   return (
     isUserSignedIn
-      ? <MoreMenu {...{
-        ...props,
-        sections,
-      }}/>
+      ? <>
+        <MoreMenu {...{
+          ...props,
+          sections,
+        }}/>
+        {isQuickEditOpen &&
+          <AdminPhotoQuickEditModal
+            photo={photo}
+            onClose={() => setIsQuickEditOpen(false)}
+            onUpdated={() => revalidatePhoto?.(photo.id)}
+          />}
+      </>
       : null
   );
 }

@@ -128,6 +128,7 @@ export const TEXT: I18N = {
     appInsights: 'Uygulama Analizi',
     appConfig: 'Uygulama Yapılandırması',
     edit: 'Düzenle',
+    quickEdit: 'Quick Edit',
     favorite: 'Favori',
     unfavorite: 'Favoriden Çıkar',
     private: 'Gizli Yap',

@@ -47,7 +47,7 @@ import {
   extractImageDataFromBlobPath,
   propagateRecipeTitleIfNecessary,
 } from './server';
-import { TAG_FAVS, Tags, isPhotoFav, isTagFavs } from '@/tag';
+import { TAG_FAVS, Tags, isPhotoFav, isTagFavs, isTagPrivate } from '@/tag';
 import { convertPhotoToPhotoDbInsert, Photo, PhotoDbInsert } from '.';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import { AiImageQuery, getAiImageQuery, getAiTextFieldsToGenerate } from './ai';
@@ -431,6 +431,69 @@ export const updatePhotoAction = async (formData: FormData) =>
     revalidateAllKeysAndPaths();
 
     redirect(PATH_ADMIN_PHOTOS);
+  });
+
+export const updatePhotoQuickMetaAction = async ({
+  photoId,
+  title,
+  tags,
+}: {
+  photoId: string
+  title?: string
+  tags?: string
+}) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getPhoto(photoId, true);
+    if (!photo) {
+      return {
+        success: false,
+        error: 'Photo not found',
+      } as const;
+    }
+
+    const trimmedTitle = title?.trim() ?? '';
+    const hasTitleChange =
+      title !== undefined &&
+      (photo.title?.trim() ?? '') !== trimmedTitle;
+    if (hasTitleChange) {
+      photo.title = trimmedTitle || undefined;
+    }
+
+    let hasTagsChange = false;
+    if (tags !== undefined) {
+      const parsedTags = convertStringToArray(tags) ?? [];
+      const normalizedTags = Array.from(
+        new Set(parsedTags.map(tag => tag.trim()).filter(Boolean)),
+      );
+      const reservedTags = photo.tags.filter(tag =>
+        isTagFavs(tag) || isTagPrivate(tag),
+      );
+      const mergedTags = [
+        ...reservedTags,
+        ...normalizedTags.filter(tag => !reservedTags.includes(tag)),
+      ];
+      const existingTags = photo.tags ?? [];
+      hasTagsChange = existingTags.length !== mergedTags.length ||
+        existingTags.some((tag, index) => tag !== mergedTags[index]);
+      if (hasTagsChange) {
+        photo.tags = mergedTags;
+      }
+    }
+
+    if (!hasTitleChange && !hasTagsChange) {
+      return {
+        success: true,
+        updated: false,
+      } as const;
+    }
+
+    await updatePhoto(convertPhotoToPhotoDbInsert(photo));
+    revalidatePhoto(photoId);
+
+    return {
+      success: true,
+      updated: true,
+    } as const;
   });
 
 export const tagMultiplePhotosAction = async (

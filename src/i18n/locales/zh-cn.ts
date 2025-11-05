@@ -128,6 +128,7 @@ export const TEXT: I18N = {
     appInsights: '应用分析',
     appConfig: '应用配置',
     edit: '编辑',
+    quickEdit: '快速编辑',
     favorite: '收藏',
     unfavorite: '取消收藏',
     private: '设为私密',

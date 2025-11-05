@@ -128,6 +128,7 @@ export const TEXT: I18N = {
     appInsights: 'Insights do aplicativo',
     appConfig: 'Configuração da aplicação',
     edit: 'Editar',
+    quickEdit: 'Quick Edit',
     favorite: 'Favoritar',
     unfavorite: 'Remover dos favoritos',
     private: 'Tornar Privado',

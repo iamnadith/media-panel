@@ -127,6 +127,7 @@ export const TEXT = {
     appInsights: 'App Insights',
     appConfig: 'App Configuration',
     edit: 'Edit',
+    quickEdit: 'Quick Edit',
     favorite: 'Favorite',
     unfavorite: 'Unfavorite',
     private: 'Make Private',
