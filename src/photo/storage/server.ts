@@ -64,7 +64,11 @@ const loadVideoTooling = async (): Promise<VideoTooling> => {
       ffmpeg.setFfprobePath(ffprobeBinary);
     }
 
-    const canProcess = Boolean(ffmpeg && ffmpegBinary && ffprobeBinary);
+    const canProcess = Boolean(
+      (ffmpeg as unknown) &&
+      (ffmpegBinary ?? '') &&
+      (ffprobeBinary ?? ''),
+    );
 
     return {
       ffmpeg,
