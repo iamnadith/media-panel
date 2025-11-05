@@ -466,6 +466,11 @@ export default function PhotoForm({
           invalidateSwr?.();
         }}
       >
+        <input
+          type="hidden"
+          name="uploadOriginalFileName"
+          value={formData.uploadOriginalFileName ?? ''}
+        />
         {/* Fields */}
         <AnchorSections
           className="mt-6 space-y-5 *:space-y-5"
