@@ -55,7 +55,7 @@ export const TEXT = {
     nextShort: 'Next',
   },
   footer: {
-    madeWith: 'Made with',
+    madeWith: 'Powered By',
   },
   sort: {
     sort: 'Sort',

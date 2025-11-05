@@ -18,14 +18,17 @@ export const SHOULD_PREFETCH_ALL_LINKS: boolean | undefined = undefined;
 
 // TEMPLATE META
 
-export const TEMPLATE_TITLE = 'Photo Blog';
-export const TEMPLATE_DESCRIPTION = 'Store photos with original camera data';
+export const TEMPLATE_TITLE = 'Media Panel';
+export const TEMPLATE_DESCRIPTION = 'Store photos and videos with EXIF metadata support.';
 
 // SOURCE CODE
 
-export const TEMPLATE_REPO_OWNER  = 'sambecker';
+export const TEMPLATE_REPO_OWNER  = 'iamnadith';
+export const TEMPLATE_REPO_OWNER1  = '@nadithpro';
 export const TEMPLATE_REPO_NAME   = 'exif-photo-blog';
 export const TEMPLATE_REPO_BRANCH = 'main';
+export const PORTFOLIO_URL =
+  `https://nadith.pro`;
 export const TEMPLATE_REPO_URL =
   `https://github.com/${TEMPLATE_REPO_OWNER}/${TEMPLATE_REPO_NAME}`;
 export const TEMPLATE_REPO_URL_FORK = `${TEMPLATE_REPO_URL}/fork`;

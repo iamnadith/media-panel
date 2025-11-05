@@ -1,4 +1,4 @@
-import { TEMPLATE_REPO_NAME, TEMPLATE_REPO_URL } from '@/app/config';
+import { TEMPLATE_REPO_NAME, TEMPLATE_REPO_URL, TEMPLATE_REPO_OWNER1, PORTFOLIO_URL } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
 import { clsx } from 'clsx/lite';
 import Link from 'next/link';
@@ -13,7 +13,8 @@ export default function RepoLink() {
         {footer.madeWith}
       </span>
       <Link
-        href={TEMPLATE_REPO_URL}
+        // href={TEMPLATE_REPO_URL}
+        href={PORTFOLIO_URL}
         target="_blank"
         className={clsx(
           'flex items-center gap-0.5',
@@ -25,7 +26,8 @@ export default function RepoLink() {
           size={16}
           className="translate-y-[0.5px] hidden xs:inline-block"
         />
-        {TEMPLATE_REPO_NAME}
+        {/* {TEMPLATE_REPO_NAME} */}
+        {TEMPLATE_REPO_OWNER1}
       </Link>
     </span>
   );
