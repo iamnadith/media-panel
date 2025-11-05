@@ -68,7 +68,7 @@ export const getFileNamePartsFromStorageUrl = (url: string) => {
     fileNameBase = '',
     fileId = '',
     fileExtension = '',
-  ] = url.match(/^(.+)\/((-*[a-z0-9]+-*([a-z0-9-]+))\.([a-z]{1,4}))$/i) ?? [];
+  ] = url.match(/^(.+)\/((-*[a-z0-9]+-*([a-z0-9-]+))\.([a-z0-9]{1,8}))$/i) ?? [];
   return {
     urlBase,
     fileName,
