@@ -1,9 +1,16 @@
 'use client';
 
-import { FormEvent, useEffect, useMemo, useState, useTransition } from 'react';
+import {
+  FormEvent,
+  useEffect,
+  useMemo,
+  useState,
+  useTransition,
+} from 'react';
 import Modal from '@/components/Modal';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import FieldsetTag from '@/tag/FieldsetTag';
+import FieldsetAlbum from '@/album/FieldsetAlbum';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import { Photo } from '@/photo';
 import { convertPhotoToFormData } from '@/photo/form';
@@ -13,11 +20,24 @@ import { toastSuccess, toastWarning } from '@/toast';
 import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import { createPortal } from 'react-dom';
-import { Tags } from '@/tag';
+import type { Tags } from '@/tag';
+import type { Albums } from '@/album';
 import { getUniqueTagsAction } from '@/tag/actions';
+import {
+  getAlbumsWithMetaAction,
+  getAlbumTitlesForPhotoAction,
+} from '@/album/actions';
 
 const arraysEqual = (a: string[], b: string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
+
+const arraysEqualCaseInsensitive = (a: string[], b: string[]) => {
+  if (a.length !== b.length) { return false; }
+  const normalize = (value: string) => value.trim().toLocaleLowerCase();
+  const normalizedA = a.map(normalize).sort();
+  const normalizedB = b.map(normalize).sort();
+  return normalizedA.every((value, index) => value === normalizedB[index]);
+};
 
 export default function AdminPhotoQuickEditModal({
   photo,
@@ -32,33 +52,12 @@ export default function AdminPhotoQuickEditModal({
   const { registerAdminUpdate } = useAppState();
   const [isMounted, setIsMounted] = useState(false);
   const [uniqueTags, setUniqueTags] = useState<Tags>();
+  const [albums, setAlbums] = useState<Albums>();
   const [isLoadingTags, setIsLoadingTags] = useState(false);
+  const [isLoadingAlbums, setIsLoadingAlbums] = useState(false);
 
   useEffect(() => {
     setIsMounted(true);
-  }, []);
-
-  useEffect(() => {
-    let isSubscribed = true;
-    setIsLoadingTags(true);
-    getUniqueTagsAction()
-      .then(tags => {
-        if (isSubscribed) {
-          setUniqueTags(tags);
-        }
-      })
-      .catch(error => {
-        console.error(error);
-        setUniqueTags([]);
-      })
-      .finally(() => {
-        if (isSubscribed) {
-          setIsLoadingTags(false);
-        }
-      });
-    return () => {
-      isSubscribed = false;
-    };
   }, []);
 
   const initialForm = useMemo(() => convertPhotoToFormData(photo), [photo]);
@@ -71,8 +70,51 @@ export default function AdminPhotoQuickEditModal({
 
   const [title, setTitle] = useState(initialTitle);
   const [tags, setTags] = useState(initialTags);
+  const [albumTitles, setAlbumTitles] = useState('');
+  const [initialAlbumArray, setInitialAlbumArray] = useState<string[]>([]);
   const [tagErrorMessage, setTagErrorMessage] = useState('');
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    let isSubscribed = true;
+    setIsLoadingTags(true);
+    setIsLoadingAlbums(true);
+    (async () => {
+      try {
+        const [
+          fetchedTags,
+          fetchedAlbums,
+          fetchedAlbumTitles,
+        ] = await Promise.all([
+          getUniqueTagsAction(),
+          getAlbumsWithMetaAction(),
+          getAlbumTitlesForPhotoAction(photo.id),
+        ]);
+        if (!isSubscribed) { return; }
+        setUniqueTags(fetchedTags);
+        setAlbums(fetchedAlbums);
+        const albumTitlesFromServer = fetchedAlbumTitles ?? [];
+        setInitialAlbumArray(albumTitlesFromServer);
+        setAlbumTitles(albumTitlesFromServer.join(', '));
+      } catch (error) {
+        console.error(error);
+        if (isSubscribed) {
+          setUniqueTags([]);
+          setAlbums([]);
+          setInitialAlbumArray([]);
+          setAlbumTitles('');
+        }
+      } finally {
+        if (isSubscribed) {
+          setIsLoadingTags(false);
+          setIsLoadingAlbums(false);
+        }
+      }
+    })();
+    return () => {
+      isSubscribed = false;
+    };
+  }, [photo.id]);
 
   useEffect(() => {
     if (!uniqueTags) { return; }
@@ -98,9 +140,15 @@ export default function AdminPhotoQuickEditModal({
   }, [tags, uniqueTags]);
 
   const currentTagArray = convertStringToArray(tags) ?? [];
+  const currentAlbumArray = convertStringToArray(albumTitles, false) ?? [];
   const hasTitleChanged = title.trim() !== initialTitle.trim();
   const hasTagsChanged = !arraysEqual(initialTagArray, currentTagArray);
-  const hasChanges = hasTitleChanged || hasTagsChanged;
+  const hasAlbumsChanged = !arraysEqualCaseInsensitive(
+    currentAlbumArray,
+    initialAlbumArray,
+  );
+  const hasChanges = hasTitleChanged || hasTagsChanged || hasAlbumsChanged;
+  const isMetadataLoading = isLoadingTags || isLoadingAlbums;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -119,6 +167,7 @@ export default function AdminPhotoQuickEditModal({
           photoId: photo.id,
           title,
           tags,
+          albumTitles,
         });
         if (!result?.success) {
           toastWarning(result?.error ?? 'Unable to update photo');
@@ -155,7 +204,7 @@ export default function AdminPhotoQuickEditModal({
             Quick Edit
           </h2>
           <p className="text-sm text-dim">
-            Update the title or tags without leaving the photo.
+            Update the title, tags, or albums without leaving the photo.
           </p>
         </div>
         <div className="space-y-4">
@@ -166,6 +215,7 @@ export default function AdminPhotoQuickEditModal({
             isModified={hasTitleChanged}
             spellCheck
             capitalize
+            readOnly={isPending}
           />
           <FieldsetTag
             tags={tags}
@@ -175,6 +225,17 @@ export default function AdminPhotoQuickEditModal({
             openOnLoad
             note="Separate with commas"
             loading={isLoadingTags}
+            isModified={hasTagsChanged}
+            readOnly={isPending}
+          />
+          <FieldsetAlbum
+            albumOptions={albums ?? []}
+            value={albumTitles}
+            onChange={setAlbumTitles}
+            loading={isLoadingAlbums}
+            isModified={hasAlbumsChanged}
+            readOnly={isPending || isLoadingAlbums}
+            note="Separate with commas"
           />
         </div>
         <div className="flex justify-end gap-2">
@@ -191,7 +252,12 @@ export default function AdminPhotoQuickEditModal({
             hideText="never"
             primary
             isLoading={isPending}
-            disabled={!hasChanges || Boolean(tagErrorMessage)}
+            disabled={
+              isPending ||
+              isMetadataLoading ||
+              !hasChanges ||
+              Boolean(tagErrorMessage)
+            }
           >
             Save
           </LoaderButton>

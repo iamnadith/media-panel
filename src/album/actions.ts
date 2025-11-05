@@ -1,13 +1,39 @@
 'use server';
 
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
-import { addPhotoAlbumIds, deleteAlbum, updateAlbum } from './query';
+import {
+  addPhotoAlbumIds,
+  deleteAlbum,
+  updateAlbum,
+  getAlbumsWithMeta,
+  getAlbumTitlesForPhoto,
+} from './query';
 import { revalidateAllKeysAndPaths } from '@/photo/cache';
 import { redirect } from 'next/navigation';
 import { PATH_ADMIN_ALBUMS, PATH_ROOT, pathForAlbum } from '@/app/path';
 import { convertFormDataToAlbum } from './form';
 import { Album } from '.';
 import { createAlbumsAndGetIds } from './server';
+
+export const getAlbumsWithMetaAction = async () =>
+  runAuthenticatedAdminServerAction(async () => {
+    try {
+      return await getAlbumsWithMeta();
+    } catch (error) {
+      console.error('Error fetching albums with metadata', error);
+      return [];
+    }
+  });
+
+export const getAlbumTitlesForPhotoAction = async (photoId: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    try {
+      return await getAlbumTitlesForPhoto(photoId);
+    } catch (error) {
+      console.error(`Error fetching album titles for photo ${photoId}`, error);
+      return [];
+    }
+  });
 
 export const updateAlbumAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {

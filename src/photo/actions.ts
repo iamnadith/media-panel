@@ -77,7 +77,7 @@ import {
   createAlbumsAndGetIds,
   upgradeTagToAlbum,
 } from '@/album/server';
-import { addPhotoAlbumIds } from '@/album/query';
+import { addPhotoAlbumIds, getAlbumTitlesForPhoto } from '@/album/query';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -437,10 +437,12 @@ export const updatePhotoQuickMetaAction = async ({
   photoId,
   title,
   tags,
+  albumTitles,
 }: {
   photoId: string
   title?: string
   tags?: string
+  albumTitles?: string
 }) =>
   runAuthenticatedAdminServerAction(async () => {
     const photo = await getPhoto(photoId, true);
@@ -480,14 +482,43 @@ export const updatePhotoQuickMetaAction = async ({
       }
     }
 
-    if (!hasTitleChange && !hasTagsChange) {
+    let hasAlbumsChange = false;
+    let dedupedAlbumTitles: string[] = [];
+    if (albumTitles !== undefined) {
+      const rawAlbumTitles = convertStringToArray(albumTitles, false) ?? [];
+      const seen = new Set<string>();
+      const normalize = (value: string) => value.trim().toLocaleLowerCase();
+      dedupedAlbumTitles = rawAlbumTitles.reduce<string[]>((acc, title) => {
+        const trimmedTitle = title.trim();
+        if (!trimmedTitle) { return acc; }
+        const normalized = normalize(trimmedTitle);
+        if (seen.has(normalized)) { return acc; }
+        seen.add(normalized);
+        acc.push(trimmedTitle);
+        return acc;
+      }, []);
+      const existingAlbumTitles = await getAlbumTitlesForPhoto(photoId);
+      const existingNormalized = new Set(
+        existingAlbumTitles.map(value => normalize(value)),
+      );
+      hasAlbumsChange =
+        existingNormalized.size !== seen.size ||
+        Array.from(existingNormalized).some(value => !seen.has(value));
+      if (hasAlbumsChange) {
+        await addAlbumTitlesToPhoto(dedupedAlbumTitles, photoId);
+      }
+    }
+
+    if (!hasTitleChange && !hasTagsChange && !hasAlbumsChange) {
       return {
         success: true,
         updated: false,
       } as const;
     }
 
-    await updatePhoto(convertPhotoToPhotoDbInsert(photo));
+    if (hasTitleChange || hasTagsChange) {
+      await updatePhoto(convertPhotoToPhotoDbInsert(photo));
+    }
     revalidatePhoto(photoId);
 
     return {
