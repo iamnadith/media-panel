@@ -68,13 +68,11 @@ const IMAGE_QUALITY =
     : 75;
 
 const nextConfig: NextConfig = {
-  experimental: {
-    serverComponentsExternalPackages: [
-      'fluent-ffmpeg',
-      'ffmpeg-static',
-      'ffprobe-static',
-    ],
-  },
+  serverExternalPackages: [
+    'fluent-ffmpeg',
+    'ffmpeg-static',
+    'ffprobe-static',
+  ],
   outputFileTracingIncludes: {
     '/**/convertUploadToMedia': [
       './node_modules/ffmpeg-static/ffmpeg',
@@ -104,3 +102,4 @@ const nextConfig: NextConfig = {
 module.exports = process.env.ANALYZE === 'true'
   ? require('@next/bundle-analyzer')()(nextConfig)
   : nextConfig;
+
