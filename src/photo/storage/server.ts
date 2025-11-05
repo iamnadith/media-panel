@@ -257,16 +257,30 @@ export const convertUploadToMedia = async ({
 }): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
+    fileName: uploadFileName,
   } = getFileNamePartsFromStorageUrl(uploadUrl);
   const extensionFromUpload = fileExtension?.toLowerCase() ?? '';
-  const originalBase = originalFileName
-    ? sanitizeStorageFileNameBase(originalFileName.replace(/\.[^/.]+$/, ''))
+  const fallbackBaseFromUpload = uploadFileName
+    ? sanitizeStorageFileNameBase(uploadFileName.replace(/\.[^/.]+$/, ''))
     : undefined;
-  const extensionFromOriginal = originalFileName?.split('.').pop()?.toLowerCase();
+  const providedOriginalFileName = originalFileName?.trim();
+  const baseFromOriginal = providedOriginalFileName
+    ? sanitizeStorageFileNameBase(
+      providedOriginalFileName.replace(/\.[^/.]+$/, ''),
+    )
+    : undefined;
+  const extensionFromOriginal = providedOriginalFileName
+    ?.split('.')
+    .pop()
+    ?.toLowerCase();
   const mediaType = determineMediaType(extensionFromUpload, explicitMediaType);
-  const extension = extensionFromUpload || extensionFromOriginal || (mediaType === 'photo' ? 'jpg' : 'mp4');
-  const fileNameBase = mediaType === 'video' && originalBase
-    ? originalBase
+  const extension = (
+    extensionFromUpload ||
+    extensionFromOriginal ||
+    (mediaType === 'photo' ? 'jpg' : 'mp4')
+  ).toLowerCase();
+  const fileNameBase = mediaType === 'video'
+    ? (baseFromOriginal || fallbackBaseFromUpload || generateRandomFileNameForMedia('video'))
     : generateRandomFileNameForMedia(mediaType);
   const fileName = `${fileNameBase}.${extension}`;
   const fileBytes = providedFileBytes ??

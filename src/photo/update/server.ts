@@ -7,4 +7,7 @@ export const shouldBackfillPhotoStorage = async (
   photo: Photo | PhotoDbInsert,
 ) =>
   photo.url.includes(photo.id) ||
+  (!photo.posterUrl && photo.mediaType === 'video') ||
+  (photo.mediaType === 'video' && (!photo.previewUrl || photo.transcodeStatus !== 'ready')) ||
+  (photo.mediaType === 'video' && /\/upload-/.test(photo.url)) ||
   !await doesPhotoUrlHaveOptimizedFiles(photo.url, photo.mediaType);
