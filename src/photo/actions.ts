@@ -413,7 +413,9 @@ export const updatePhotoAction = async (formData: FormData) =>
         originalFileName: originalFileNameFromForm,
       });
       if (convertedMedia?.url) {
-        urlToDelete = photo.url;
+        if (convertedMedia.url !== photo.url) {
+          urlToDelete = photo.url;
+        }
         applyConvertedMediaToPhoto(photo, convertedMedia);
       }
     }
@@ -690,7 +692,13 @@ export const syncPhotoAction = async (
             : undefined;
         const derivedTitleFromOriginalFileName =
           deriveTitleFromOriginalFileName(originalFileNameFromExif);
-        if (await shouldBackfillPhotoStorage(photo) || shouldStripGpsData) {
+        const shouldForceVideoRefresh = inferredMediaType === 'video';
+
+        if (
+          shouldForceVideoRefresh ||
+          await shouldBackfillPhotoStorage(photo) ||
+          shouldStripGpsData
+        ) {
           // Anonymize storage url on update if necessary by
           // re-running image upload transfer logic
           convertedMediaResult = await convertUploadToMedia({
@@ -701,7 +709,10 @@ export const syncPhotoAction = async (
             mediaType: inferredMediaType,
             originalFileName: originalFileNameFromExif,
           });
-          if (convertedMediaResult?.url) {
+          if (
+            convertedMediaResult?.url &&
+            convertedMediaResult.url !== photo.url
+          ) {
             urlToDelete = photo.url;
           }
         }
@@ -727,11 +738,26 @@ export const syncPhotoAction = async (
           }
         });
 
-        const hasFormTitle =
-          Boolean(formDataFromExif.title?.trim()) ||
-          Boolean(formDataFromPhoto.title?.trim());
+        const existingTitleFromPhoto =
+          formDataFromPhoto.title?.trim() ?? '';
+        const existingTitleFromExif =
+          formDataFromExif.title?.trim() ?? '';
+        const derivedTitleNormalized =
+          derivedTitleFromOriginalFileName?.toLowerCase();
+        const existingTitleNormalized =
+          existingTitleFromPhoto.toLowerCase();
         const shouldSeedTitleFromOriginal =
-          Boolean(derivedTitleFromOriginalFileName) && !hasFormTitle;
+          Boolean(derivedTitleFromOriginalFileName) &&
+          existingTitleFromPhoto.length === 0 &&
+          existingTitleFromExif.length === 0;
+        const shouldRefreshVideoTitle =
+          inferredMediaType === 'video' &&
+          Boolean(derivedTitleFromOriginalFileName) &&
+          (
+            existingTitleFromPhoto.length === 0 ||
+            (derivedTitleNormalized &&
+              existingTitleNormalized === derivedTitleNormalized)
+          );
 
         const mergedFormData: Partial<PhotoFormData> = {
           ...formDataFromPhoto,
@@ -739,7 +765,10 @@ export const syncPhotoAction = async (
           ...!BLUR_ENABLED && { blurData: undefined },
         };
 
-        if (shouldSeedTitleFromOriginal) {
+        if (
+          (shouldRefreshVideoTitle || shouldSeedTitleFromOriginal) &&
+          derivedTitleFromOriginalFileName
+        ) {
           mergedFormData.title = derivedTitleFromOriginalFileName;
         } else if (!photo.title && !mergedFormData.title && atTitle) {
           mergedFormData.title = atTitle;
