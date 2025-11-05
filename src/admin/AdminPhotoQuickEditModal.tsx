@@ -39,29 +39,6 @@ export default function AdminPhotoQuickEditModal({
   }, []);
 
   useEffect(() => {
-    if (!uniqueTags) { return; }
-    const currentTags = convertStringToArray(tags) ?? [];
-    if (currentTags.length === 0) { return; }
-    const existingTags = new Set(uniqueTags.map(({ tag }) => tag));
-    const merged = [...uniqueTags];
-    let hasChanges = false;
-    currentTags.forEach(tagValue => {
-      if (!existingTags.has(tagValue)) {
-        merged.push({
-          tag: tagValue,
-          count: 1,
-          lastModified: new Date(),
-        });
-        existingTags.add(tagValue);
-        hasChanges = true;
-      }
-    });
-    if (hasChanges) {
-      setUniqueTags(merged);
-    }
-  }, [tags, uniqueTags]);
-
-  useEffect(() => {
     let isSubscribed = true;
     setIsLoadingTags(true);
     getUniqueTagsAction()
@@ -96,6 +73,29 @@ export default function AdminPhotoQuickEditModal({
   const [tags, setTags] = useState(initialTags);
   const [tagErrorMessage, setTagErrorMessage] = useState('');
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (!uniqueTags) { return; }
+    const currentTags = convertStringToArray(tags) ?? [];
+    if (currentTags.length === 0) { return; }
+    const existingTags = new Set(uniqueTags.map(({ tag }) => tag));
+    const merged = [...uniqueTags];
+    let hasChanges = false;
+    currentTags.forEach(tagValue => {
+      if (!existingTags.has(tagValue)) {
+        merged.push({
+          tag: tagValue,
+          count: 1,
+          lastModified: new Date(),
+        });
+        existingTags.add(tagValue);
+        hasChanges = true;
+      }
+    });
+    if (hasChanges) {
+      setUniqueTags(merged);
+    }
+  }, [tags, uniqueTags]);
 
   const currentTagArray = convertStringToArray(tags) ?? [];
   const hasTitleChanged = title.trim() !== initialTitle.trim();
