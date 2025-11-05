@@ -238,11 +238,21 @@ export const convertUploadToMedia = async ({
   shouldDeleteOrigin?: boolean
   mediaType?: MediaType
 }): Promise<ConvertUploadToMediaResult> => {
-  const { fileExtension } = getFileNamePartsFromStorageUrl(uploadUrl);
-  const extension = (fileExtension || '').toLowerCase();
-  const mediaType = determineMediaType(extension, explicitMediaType);
-  const fileNameBase = generateRandomFileNameForMedia(mediaType);
-  const fileName = `${fileNameBase}.${extension || (mediaType === 'photo' ? 'jpg' : 'mp4')}`;
+  const {
+    fileExtension,
+    fileName: uploadFileName,
+  } = getFileNamePartsFromStorageUrl(uploadUrl);
+  const extensionFromUpload = fileExtension?.toLowerCase() ?? '';
+  const originalBase = originalFileName
+    ? sanitizeStorageFileNameBase(originalFileName.replace(/\.[^/.]+$/, ''))
+    : undefined;
+  const extensionFromOriginal = originalFileName?.split('.').pop()?.toLowerCase();
+  const mediaType = determineMediaType(extensionFromUpload, explicitMediaType);
+  const extension = extensionFromUpload || extensionFromOriginal || (mediaType === 'photo' ? 'jpg' : 'mp4');
+  const fileNameBase = mediaType === 'video' && originalBase
+    ? originalBase
+    : generateRandomFileNameForMedia(mediaType);
+  const fileName = `${fileNameBase}.${extension}`;
   const fileBytes = providedFileBytes ??
     await fetch(uploadUrl).then(res => res.arrayBuffer());
 
