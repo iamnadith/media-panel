@@ -18,6 +18,7 @@ import path from 'path';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 10;
+const PREVIEW_MAX_DURATION_RATIO = 0.3;
 const PREVIEW_MAX_WIDTH = 720;
 
 type FfmpegModule = typeof import('fluent-ffmpeg');
@@ -190,14 +191,20 @@ const generateVideoDerivatives = async ({
       .on('error', reject)
       .run();
   });
+  const previewDuration = safeDuration > 0
+    ? Math.min(
+      PREVIEW_DURATION_SECONDS,
+      Math.max(1, safeDuration * PREVIEW_MAX_DURATION_RATIO),
+    )
+    : PREVIEW_DURATION_SECONDS;
   const previewSeek = Math.min(
-    Math.max(midpoint - PREVIEW_DURATION_SECONDS / 2, 0),
-    Math.max(safeDuration - PREVIEW_DURATION_SECONDS, 0),
+    Math.max(midpoint - previewDuration / 2, 0),
+    Math.max(safeDuration - previewDuration, 0),
   );
   await new Promise<void>((resolve, reject) => {
     ffmpegInstance(inputPath)
       .seekInput(previewSeek)
-      .duration(PREVIEW_DURATION_SECONDS)
+      .duration(previewDuration)
       .videoCodec('libx264')
       .noAudio()
       .outputOptions([

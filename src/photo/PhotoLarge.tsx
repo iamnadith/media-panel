@@ -56,6 +56,38 @@ import { useAppText } from '@/i18n/state/client';
 import { Album } from '@/album';
 import { LuPlay } from 'react-icons/lu';
 
+const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  qt: 'video/quicktime',
+  webm: 'video/webm',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+};
+
+const getVideoMimeType = (extension?: string | null) => {
+  if (!extension) { return undefined; }
+  const normalized = extension.toLocaleLowerCase();
+  return VIDEO_EXTENSION_TO_MIME[normalized] ?? undefined;
+};
+
+const getExtensionFromUrl = (url?: string | null) => {
+  if (!url) { return undefined; }
+  try {
+    const { pathname } = new URL(url);
+    const lastSegment = pathname.split('/').pop();
+    if (!lastSegment) { return undefined; }
+    const [, ext = ''] = lastSegment.split('.').slice(-2);
+    return ext || undefined;
+  } catch {
+    const path = url.split('?')[0] ?? '';
+    const segment = path.split('/').pop() ?? '';
+    const parts = segment.split('.');
+    return parts.length > 1 ? parts.pop() : undefined;
+  }
+};
+
 const formatVideoDuration = (seconds?: number) => {
   if (seconds === undefined || Number.isNaN(seconds)) {
     return undefined;
@@ -289,6 +321,7 @@ export default function PhotoLarge({
                 arePhotosMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black',
               )}
+              src={photo.url}
               style={{ aspectRatio: mediaAspectRatio }}
               poster={photo.posterUrl ?? undefined}
               playsInline
@@ -298,9 +331,22 @@ export default function PhotoLarge({
               controls
               preload="metadata"
             >
-              <source src={photo.url} type={`video/${photo.extension ?? 'mp4'}`} />
-              {(photo.previewUrl && photo.previewUrl !== photo.url) &&
-                <source src={photo.previewUrl} />}
+              {(() => {
+                const primaryExtension =
+                  photo.extension ?? getExtensionFromUrl(photo.url) ?? 'mp4';
+                const primaryType =
+                  getVideoMimeType(primaryExtension) ?? 'video/mp4';
+                return <source src={photo.url} type={primaryType} />;
+              })()}
+              {(photo.previewUrl && photo.previewUrl !== photo.url) && (() => {
+                const previewType = getVideoMimeType(
+                  getExtensionFromUrl(photo.previewUrl),
+                );
+                return <source
+                  src={photo.previewUrl}
+                  type={previewType ?? 'video/mp4'}
+                />;
+              })()}
               Sorry, your browser does not support embedded videos.
             </video>
             : <ImageLarge
