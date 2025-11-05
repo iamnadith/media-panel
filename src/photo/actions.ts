@@ -79,6 +79,9 @@ import {
 } from '@/album/server';
 import { addPhotoAlbumIds } from '@/album/query';
 
+const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
+const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
+
 const applyConvertedMediaToPhoto = (
   photo: PhotoDbInsert,
   converted: ConvertUploadToMediaResult,
@@ -137,10 +140,16 @@ export const createPhotoAction = async (formData: FormData) =>
 
     const albumTitles = getAlbumTitlesFromFormData(formData);
 
+    const extensionLower = photo.extension?.toLowerCase();
+    const mediaTypeForUpload = extensionLower &&
+      VIDEO_EXTENSION_SET.has(extensionLower)
+      ? 'video'
+      : photo.mediaType;
     const convertedMedia = await convertUploadToMedia({
       uploadUrl: photo.url,
       shouldStripGpsData,
       originalFileName: originalFileNameFromForm,
+      mediaType: mediaTypeForUpload,
     });
     
     if (convertedMedia?.url) {
@@ -204,7 +213,7 @@ const addUpload = async ({
   if (formDataFromExif) {
     const extensionLower = formDataFromExif.extension?.toLowerCase();
     const isVideoUpload = extensionLower
-      ? ['mp4', 'mov', 'webm', 'mkv'].includes(extensionLower)
+      ? VIDEO_EXTENSION_SET.has(extensionLower)
       : false;
     const resolvedOriginalFileName = originalFileName
       ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
@@ -269,6 +278,7 @@ const addUpload = async ({
       fileBytes,
       shouldStripGpsData,
       originalFileName: resolvedOriginalFileName,
+      mediaType: isVideoUpload ? 'video' : 'photo',
     });
     if (convertedMedia?.url) {
       const subheadFinal = 'Adding to database';
@@ -384,6 +394,8 @@ export const addUploadsAction = async ({
 
 export const updatePhotoAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
+    const originalFileNameFromForm =
+      formData.get('uploadOriginalFileName')?.toString();
     const photo =
       await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(formData);
 
@@ -392,10 +404,16 @@ export const updatePhotoAction = async (formData: FormData) =>
    
     let urlToDelete: string | undefined;
     if (await shouldBackfillPhotoStorage(photo)) {
+      const extensionLower = photo.extension?.toLowerCase();
+      const mediaTypeForBackfill = extensionLower &&
+        VIDEO_EXTENSION_SET.has(extensionLower)
+        ? 'video'
+        : photo.mediaType;
       const convertedMedia = await convertUploadToMedia({
         uploadUrl: photo.url,
         shouldDeleteOrigin: false,
-        mediaType: photo.mediaType,
+        mediaType: mediaTypeForBackfill,
+        originalFileName: originalFileNameFromForm,
       });
       if (convertedMedia?.url) {
         urlToDelete = photo.url;
@@ -656,6 +674,21 @@ export const syncPhotoAction = async (
       let urlToDelete: string | undefined;
       let convertedMediaResult: ConvertUploadToMediaResult | undefined;
       if (formDataFromExif) {
+        const extensionLowerFromExif = formDataFromExif.extension?.toLowerCase();
+        const extensionLower = extensionLowerFromExif ||
+          photo.extension?.toLowerCase();
+        const isVideoByExtension = extensionLower
+          ? VIDEO_EXTENSION_SET.has(extensionLower)
+          : false;
+        if (isVideoByExtension) {
+          formDataFromExif.mediaType = 'video';
+        }
+        const inferredMediaType =
+          photo.mediaType === 'video' || isVideoByExtension
+            ? 'video'
+            : photo.mediaType;
+        const originalFileNameFromExif =
+          formDataFromExif.uploadOriginalFileName;
         if (await shouldBackfillPhotoStorage(photo) || shouldStripGpsData) {
           // Anonymize storage url on update if necessary by
           // re-running image upload transfer logic
@@ -664,7 +697,8 @@ export const syncPhotoAction = async (
             fileBytes,
             shouldStripGpsData,
             shouldDeleteOrigin: false,
-            mediaType: photo.mediaType,
+            mediaType: inferredMediaType,
+            originalFileName: originalFileNameFromExif,
           });
           if (convertedMediaResult?.url) {
             urlToDelete = photo.url;
