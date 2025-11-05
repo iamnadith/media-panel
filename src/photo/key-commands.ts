@@ -5,6 +5,7 @@ export const KEY_COMMANDS = {
   prev: ['J', 'ARROWLEFT'],
   next: ['L', 'ARROWRIGHT'],
   edit: 'E',
+  quickEdit: 'Q',
   favorite: 'P',
   unfavorite: 'X',
   togglePrivate: 'M',

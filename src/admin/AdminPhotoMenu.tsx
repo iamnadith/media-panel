@@ -81,6 +81,7 @@ export default function AdminPhotoMenu({
         size={16}
         className="translate-x-[-1px] translate-y-[0.5px]"
       />,
+      ...showKeyCommands && { keyCommand: KEY_COMMANDS.quickEdit },
       action: () => setIsQuickEditOpen(true),
     }];
     if (includeFavorite) {
