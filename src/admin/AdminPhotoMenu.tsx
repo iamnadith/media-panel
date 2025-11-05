@@ -36,6 +36,7 @@ import IconLock from '@/components/icons/IconLock';
 import IconTrash from '@/components/icons/IconTrash';
 import IconTag from '@/components/icons/IconTag';
 import AdminPhotoQuickEditModal from './AdminPhotoQuickEditModal';
+import useKeydownHandler from '@/utility/useKeydownHandler';
 
 export default function AdminPhotoMenu({
   photo,
@@ -51,6 +52,14 @@ export default function AdminPhotoMenu({
 }) {
   const { isUserSignedIn, registerAdminUpdate } = useAppState();
   const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
+
+  useKeydownHandler({
+    keys: [KEY_COMMANDS.quickEdit],
+    onKeyDown: event => {
+      if (event.metaKey || !isUserSignedIn) { return; }
+      setIsQuickEditOpen(true);
+    },
+  });
 
   const appText = useAppText();
 
