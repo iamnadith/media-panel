@@ -167,7 +167,19 @@ const generateVideoDerivatives = async ({
 }) => {
   const posterFilePath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
   const previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
-  const midpoint = Math.max((durationSeconds ?? 0) / 2, 0);
+  const safeDuration = durationSeconds ?? 0;
+  const desiredStart = 60; // 1 minute
+  const desiredEnd = 300; // 5 minutes
+  const windowStart = safeDuration >= desiredStart
+    ? desiredStart
+    : Math.max(safeDuration * 0.5, 0);
+  const windowEnd = safeDuration >= desiredEnd
+    ? desiredEnd
+    : Math.max(windowStart, safeDuration);
+  const midpoint = Math.max(
+    windowStart + (windowEnd - windowStart) / 2,
+    0,
+  );
   await new Promise<void>((resolve, reject) => {
     ffmpegInstance(inputPath)
       .seekInput(midpoint)
@@ -178,7 +190,10 @@ const generateVideoDerivatives = async ({
       .on('error', reject)
       .run();
   });
-  const previewSeek = Math.max(midpoint - PREVIEW_DURATION_SECONDS / 2, 0);
+  const previewSeek = Math.min(
+    Math.max(midpoint - PREVIEW_DURATION_SECONDS / 2, 0),
+    Math.max(safeDuration - PREVIEW_DURATION_SECONDS, 0),
+  );
   await new Promise<void>((resolve, reject) => {
     ffmpegInstance(inputPath)
       .seekInput(previewSeek)
@@ -231,16 +246,17 @@ export const convertUploadToMedia = async ({
   shouldStripGpsData,
   shouldDeleteOrigin = true,
   mediaType: explicitMediaType,
+  originalFileName,
 }: {
   uploadUrl: string
   fileBytes?: ArrayBuffer
   shouldStripGpsData?: boolean
   shouldDeleteOrigin?: boolean
   mediaType?: MediaType
+  originalFileName?: string
 }): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
-    fileName: uploadFileName,
   } = getFileNamePartsFromStorageUrl(uploadUrl);
   const extensionFromUpload = fileExtension?.toLowerCase() ?? '';
   const originalBase = originalFileName

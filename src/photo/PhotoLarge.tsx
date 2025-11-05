@@ -36,7 +36,8 @@ import {
 } from '@/app/config';
 import AdminPhotoMenu from '@/admin/AdminPhotoMenu';
 import { RevalidatePhoto } from './InfinitePhotoScroll';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import PhotoDate from './PhotoDate';
 import { useAppState } from '@/app/AppState';
@@ -142,6 +143,10 @@ export default function PhotoLarge({
   const refZoomControls = useRef<ZoomControlsRef>(null);
   const refPhotoRecipe = useRef<HTMLDivElement>(null);
   const refPhotoFilm = useRef<HTMLDivElement>(null);
+  const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
+  useEffect(() => {
+    setIsVideoZoomOpen(false);
+  }, [photo.id]);
 
   const {
     areZoomControlsShown,
@@ -362,7 +367,8 @@ export default function PhotoLarge({
   );
   const shouldWrapInLink = !showZoomControls && !isVideo;
 
-  return (
+return (
+  <>
     <AppGrid
       containerRef={ref}
       className={className}
@@ -372,12 +378,12 @@ export default function PhotoLarge({
         </div>
         : shouldWrapInLink
           ? <Link
-          href={pathForPhoto({ photo })}
-          className={largePhotoContainerClassName}
-          prefetch={prefetch}
-        >
-          {renderLargePhoto}
-        </Link>
+            href={pathForPhoto({ photo })}
+            className={largePhotoContainerClassName}
+            prefetch={prefetch}
+          >
+            {renderLargePhoto}
+          </Link>
           : <div className={largePhotoContainerClassName}>
             {renderLargePhoto}
           </div>}
@@ -549,7 +555,7 @@ export default function PhotoLarge({
                     'flex gap-1 translate-y-[0.5px]',
                     'translate-x-[-2.5px]',
                   )}>
-                    {showZoomControls &&
+                    {showZoomControls ?
                       <LoaderButton
                         tooltip={appText.tooltip.zoom}
                         icon={<LuExpand size={15} />}
@@ -557,7 +563,16 @@ export default function PhotoLarge({
                         styleAs="link"
                         className="text-medium translate-y-[0.25px]"
                         hideFocusOutline
-                      />}
+                      />
+                      : isVideo &&
+                        <LoaderButton
+                          tooltip={appText.tooltip.zoom}
+                          icon={<LuExpand size={15} />}
+                          onClick={() => setIsVideoZoomOpen(true)}
+                          styleAs="link"
+                          className="text-medium translate-y-[0.25px]"
+                          hideFocusOutline
+                        />}
                     {shouldShare &&
                       <ShareButton
                         tooltip={appText.tooltip.sharePhoto}
@@ -603,5 +618,72 @@ export default function PhotoLarge({
           </MaskedScroll>
         </div>}
     />
-  );
+    {isVideo &&
+      <VideoZoomOverlay
+        open={isVideoZoomOpen}
+        onClose={() => setIsVideoZoomOpen(false)}
+        videoUrl={photo.url}
+        posterUrl={photo.posterUrl ?? undefined}
+      />}
+  </>
+);
 };
+
+function VideoZoomOverlay({
+  open,
+  onClose,
+  videoUrl,
+  posterUrl,
+}: {
+  open: boolean
+  onClose: () => void
+  videoUrl: string
+  posterUrl?: string
+}) {
+  useEffect(() => {
+    if (!open) { return; }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { onClose(); }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = originalOverflow;
+    };
+  }, [open, onClose]);
+
+  if (!open || typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-5xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <button
+          type="button"
+          className="absolute top-3 right-3 rounded-full bg-black/70 text-white px-3 py-1 text-sm"
+          onClick={onClose}
+        >
+          Close
+        </button>
+        <video
+          className="w-full h-full max-h-[80vh] object-contain rounded-md bg-black"
+          src={videoUrl}
+          poster={posterUrl}
+          controls
+          autoPlay
+          playsInline
+        />
+      </div>
+    </div>,
+    document.body,
+  );
+}

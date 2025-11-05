@@ -1,7 +1,6 @@
 import {
   deleteFilesWithPrefix,
   getFileNamePartsFromStorageUrl,
-  sanitizeStorageFileNameBase,
 } from '@/platforms/storage';
 import { convertFormDataToPhotoDbInsert } from '@/photo/form';
 import {
@@ -64,9 +63,6 @@ export const extractImageDataFromBlobPath = async (
     fileName,
     fileNameBase,
   } = getFileNamePartsFromStorageUrl(url);
-  const sanitizedUploadBase = fileNameBase
-    ? sanitizeStorageFileNameBase(fileNameBase)
-    : undefined;
   const derivedOriginalBase = fileNameBase
     ? fileNameBase.replace(new RegExp(`^${'upload'}-+`, 'i'), '')
     : undefined;

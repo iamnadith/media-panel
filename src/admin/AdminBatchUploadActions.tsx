@@ -211,12 +211,16 @@ export default function AdminBatchUploadActions({
                   const uploadsToAdd = uploadUrls.slice();
                   const titlesToAdd = uploadTitles.slice();
                   try {
+                    const originalsToAdd =
+                      uploadOriginalFileNames
+                        ? [...uploadOriginalFileNames]
+                        : [];
                     while (uploadsToAdd.length > 0) {
                       const nextBatch = uploadsToAdd
                         .splice(0, UPLOAD_BATCH_SIZE);
                       const nextTitles = titlesToAdd
                         .splice(0, UPLOAD_BATCH_SIZE);
-                      const nextOriginals = uploadOriginalFileNames
+                      const nextOriginals = originalsToAdd
                         .splice(0, UPLOAD_BATCH_SIZE);
                       await addUploadUrls(
                         nextBatch,
