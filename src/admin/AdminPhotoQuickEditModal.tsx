@@ -13,6 +13,8 @@ import { toastSuccess, toastWarning } from '@/toast';
 import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import { createPortal } from 'react-dom';
+import { Tags } from '@/tag';
+import { getUniqueTagsAction } from '@/tag/actions';
 
 const arraysEqual = (a: string[], b: string[]) =>
   a.length === b.length && a.every((value, index) => value === b[index]);
@@ -29,9 +31,34 @@ export default function AdminPhotoQuickEditModal({
   const router = useRouter();
   const { registerAdminUpdate } = useAppState();
   const [isMounted, setIsMounted] = useState(false);
+  const [uniqueTags, setUniqueTags] = useState<Tags>();
+  const [isLoadingTags, setIsLoadingTags] = useState(false);
 
   useEffect(() => {
     setIsMounted(true);
+  }, []);
+
+  useEffect(() => {
+    let isSubscribed = true;
+    setIsLoadingTags(true);
+    getUniqueTagsAction()
+      .then(tags => {
+        if (isSubscribed) {
+          setUniqueTags(tags);
+        }
+      })
+      .catch(error => {
+        console.error(error);
+        setUniqueTags([]);
+      })
+      .finally(() => {
+        if (isSubscribed) {
+          setIsLoadingTags(false);
+        }
+      });
+    return () => {
+      isSubscribed = false;
+    };
   }, []);
 
   const initialForm = useMemo(() => convertPhotoToFormData(photo), [photo]);
@@ -119,10 +146,12 @@ export default function AdminPhotoQuickEditModal({
           />
           <FieldsetTag
             tags={tags}
+            tagOptions={uniqueTags}
             onChange={setTags}
             onError={setTagErrorMessage}
             openOnLoad
             note="Separate with commas"
+            loading={isLoadingTags}
           />
         </div>
         <div className="flex justify-end gap-2">
