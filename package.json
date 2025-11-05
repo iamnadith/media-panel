@@ -69,8 +69,8 @@
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.0",
     "@types/culori": "^4.0.1",
-    "@types/jest": "^30.0.0",
     "@types/fluent-ffmpeg": "^2.1.24",
+    "@types/jest": "^30.0.0",
     "@types/node": "^24.9.2",
     "@types/pg": "^8.15.6",
     "@types/react": "19.2.2",
@@ -92,7 +92,9 @@
       "@vercel/speed-insights",
       "oxc-resolver",
       "sharp",
-      "unrs-resolver"
+      "unrs-resolver",
+      "ffmpeg-static",
+      "ffprobe-static"
     ]
   }
 }
