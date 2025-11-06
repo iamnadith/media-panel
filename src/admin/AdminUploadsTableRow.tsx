@@ -144,7 +144,16 @@ export default function AdminUploadsTableRow({
                       status: 'adding',
                       statusMessage: 'Adding ...',
                     })}
-                    onAddFinish={removeRow}
+                    onAddFinish={didSucceed => {
+                      if (didSucceed) {
+                        removeRow();
+                      } else {
+                        updateStatus({
+                          status: undefined,
+                          statusMessage: 'Add failed. Fix issues and retry.',
+                        });
+                      }
+                    }}
                     shouldRedirectToAdminPhotos={shouldRedirectAfterAction}
                     disabled={isRowLoading}
                     tooltipSide="bottom"
