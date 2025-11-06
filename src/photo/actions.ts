@@ -2,6 +2,7 @@
 
 import {
   insertPhoto,
+  deletePhoto,
   deletePhotoTagGlobally,
   updatePhoto,
   renamePhotoTagGlobally,
@@ -14,6 +15,8 @@ import {
   getPhotosNeedingRecipeTitleCount,
   updateColorDataForPhoto,
   getColorDataForPhotos,
+  getPhotoByStorageUrl,
+  getPhotosByStorageUrl,
 } from '@/photo/query';
 import { PhotoQueryOptions, areOptionsSensitive } from '@/db';
 import {
@@ -48,7 +51,12 @@ import {
   propagateRecipeTitleIfNecessary,
 } from './server';
 import { TAG_FAVS, Tags, isPhotoFav, isTagFavs, isTagPrivate } from '@/tag';
-import { convertPhotoToPhotoDbInsert, Photo, PhotoDbInsert } from '.';
+import {
+  convertPhotoToPhotoDbInsert,
+  Photo,
+  PhotoDbInsert,
+  stripUploadPrefix,
+} from '.';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import { AiImageQuery, getAiImageQuery, getAiTextFieldsToGenerate } from './ai';
 import { streamOpenAiImageQuery } from '@/platforms/openai';
@@ -85,6 +93,7 @@ const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
 const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
   fileName
     ?.replace(/\.[^/.]+$/, '')
+    .replace(new RegExp(`^${'upload'}-+`, 'i'), '')
     .replace(/[-_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -139,6 +148,8 @@ export const createPhotoAction = async (formData: FormData) =>
     if (!photo.title && originalTitleFromFileName) {
       photo.title = originalTitleFromFileName;
     }
+    const normalizedTitle = normalizeTitle(photo.title);
+    photo.title = normalizedTitle ?? photo.title ?? undefined;
 
     const albumTitles = getAlbumTitlesFromFormData(formData);
 
@@ -267,6 +278,8 @@ const addUpload = async ({
       takenAt: formDataFromExif.takenAt || takenAtLocal,
       takenAtNaive: formDataFromExif.takenAtNaive || takenAtNaiveLocal,
     };
+    const normalizedFormTitle = normalizeTitle(form.title);
+    form.title = normalizedFormTitle ?? form.title;
 
     onStreamUpdate?.('Transferring to photo storage');
 
@@ -278,12 +291,31 @@ const addUpload = async ({
       mediaType: isVideoUpload ? 'video' : 'photo',
     });
     if (convertedMedia?.url) {
-      const subheadFinal = 'Adding to database';
+      const matchingPhotos = await getPhotosByStorageUrl(convertedMedia.url);
+      const [existingPhoto, ...duplicatePhotos] = matchingPhotos;
+      const isUpdatingExisting = Boolean(existingPhoto);
+      const subheadFinal = isUpdatingExisting
+        ? 'Updating existing media'
+        : 'Adding to database';
       onStreamUpdate?.(subheadFinal);
       const photo =
         await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(form);
       applyConvertedMediaToPhoto(photo, convertedMedia);
-      await insertPhoto(photo);
+      if (existingPhoto) {
+        photo.id = existingPhoto.id;
+        photo.priorityOrder = photo.priorityOrder ?? existingPhoto.priorityOrder ?? undefined;
+        if (!photo.tags && existingPhoto.tags?.length) {
+          photo.tags = existingPhoto.tags;
+        }
+        await updatePhoto(photo);
+      } else {
+        await insertPhoto(photo);
+      }
+      if (duplicatePhotos.length > 0) {
+        await Promise.all(
+          duplicatePhotos.map(({ id }) => deletePhoto(id)),
+        );
+      }
       if (albumIds.length > 0) {
         await addPhotoAlbumIds([photo.id], albumIds);
       }
@@ -396,6 +428,9 @@ export const updatePhotoAction = async (formData: FormData) =>
     const photo =
       await convertFormDataToPhotoDbInsertAndLookupRecipeTitle(formData);
 
+    const normalizedUpdatedTitle = normalizeTitle(photo.title);
+    photo.title = normalizedUpdatedTitle ?? photo.title ?? undefined;
+
     const albumTitles = getAlbumTitlesFromFormData(formData);
     await addAlbumTitlesToPhoto(albumTitles, photo.id);
    
@@ -453,12 +488,21 @@ export const updatePhotoQuickMetaAction = async ({
       } as const;
     }
 
+    photo.title = normalizeTitle(photo.title) ?? photo.title ?? undefined;
+
     const trimmedTitle = title?.trim() ?? '';
+    const normalizedInputTitle =
+      title !== undefined
+        ? normalizeTitle(trimmedTitle) ?? ''
+        : undefined;
+    const existingTitleForComparison = photo.title?.trim() ?? '';
     const hasTitleChange =
       title !== undefined &&
-      (photo.title?.trim() ?? '') !== trimmedTitle;
+      existingTitleForComparison !== (normalizedInputTitle ?? existingTitleForComparison);
     if (hasTitleChange) {
-      photo.title = trimmedTitle || undefined;
+      photo.title = normalizedInputTitle && normalizedInputTitle.length > 0
+        ? normalizedInputTitle
+        : undefined;
     }
 
     let hasTagsChange = false;
@@ -866,6 +910,11 @@ export const syncPhotoAction = async (
           mergedFormData.title = derivedTitleFromOriginalFileName;
         } else if (!photo.title && !mergedFormData.title && atTitle) {
           mergedFormData.title = atTitle;
+        }
+
+        if (mergedFormData.title) {
+          const normalizedMergedTitle = normalizeTitle(mergedFormData.title);
+          mergedFormData.title = normalizedMergedTitle ?? mergedFormData.title;
         }
 
         if (!photo.caption && !mergedFormData.caption && aiCaption) {

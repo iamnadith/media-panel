@@ -15,6 +15,7 @@ import { MediaType, TranscodeStatus } from '..';
 import { promises as fs, existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
+import sleep from '@/utility/sleep';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 10;
@@ -91,11 +92,84 @@ const getVideoTooling = () => {
   return videoToolingPromise;
 };
 
+const conversionQueueState: {
+  tail: Promise<void>
+  inFlight: Map<string, Promise<ConvertUploadToMediaResult>>
+} = {
+  tail: Promise.resolve(),
+  inFlight: new Map(),
+};
+
+const enqueueConversion = <T>(task: () => Promise<T>) => {
+  const next = conversionQueueState.tail.then(() => task());
+  conversionQueueState.tail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+};
+
+const conversionKeyForArgs = ({
+  uploadUrl,
+  originalFileName,
+  mediaType,
+}: {
+  uploadUrl: string
+  originalFileName?: string
+  mediaType?: MediaType
+}) => {
+  const [normalizedUrl] = decodeURIComponent(uploadUrl ?? '').split('?');
+  const { fileName } = getFileNamePartsFromStorageUrl(normalizedUrl);
+  return [
+    normalizedUrl,
+    fileName,
+    originalFileName?.trim().toLowerCase() ?? '',
+    mediaType ?? '',
+  ].join('::');
+};
+
+type RetryOptions = {
+  attempts?: number
+  delayMs?: number
+  label?: string
+};
+
+const withRetry = async <T>(
+  operation: () => Promise<T>,
+  { attempts = 3, delayMs = 400, label }: RetryOptions = {},
+): Promise<T> => {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts) {
+        throw error;
+      }
+      if (label) {
+        console.warn(`Retrying ${label} (${attempt}/${attempts})`, error);
+      }
+      await sleep(delayMs * attempt);
+    }
+  }
+  throw lastError ?? new Error('Unknown retry error');
+};
+
 type VideoMetadata = {
   durationSeconds?: number
   frameRate?: number
   mediaWidth?: number
   mediaHeight?: number
+};
+
+type ConvertUploadToMediaArgs = {
+  uploadUrl: string
+  fileBytes?: ArrayBuffer
+  shouldStripGpsData?: boolean
+  shouldDeleteOrigin?: boolean
+  mediaType?: MediaType
+  originalFileName?: string
 };
 
 export type ConvertUploadToMediaResult = VideoMetadata & {
@@ -232,7 +306,10 @@ const storeOptimizedPhotos = async (
   const optimizedPhotoFileMeta = getOptimizedPhotoFileMeta(fileNameBase);
   for (const { fileName, size, quality } of optimizedPhotoFileMeta) {
     const resized = await resizeImageToBytes(fileBytes, size, quality);
-    await putFile(resized, fileName);
+    await withRetry(
+      () => putFile(resized, fileName),
+      { label: `put optimized photo ${fileName}` },
+    );
   }
   return url;
 };
@@ -247,21 +324,14 @@ const determineMediaType = (
       ? 'video'
       : 'photo';
 
-export const convertUploadToMedia = async ({
+const convertUploadToMediaInternal = async ({
   uploadUrl,
   fileBytes: providedFileBytes,
   shouldStripGpsData,
   shouldDeleteOrigin = true,
   mediaType: explicitMediaType,
   originalFileName,
-}: {
-  uploadUrl: string
-  fileBytes?: ArrayBuffer
-  shouldStripGpsData?: boolean
-  shouldDeleteOrigin?: boolean
-  mediaType?: MediaType
-  originalFileName?: string
-}): Promise<ConvertUploadToMediaResult> => {
+}: ConvertUploadToMediaArgs): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
     fileName: uploadFileName,
@@ -291,7 +361,15 @@ export const convertUploadToMedia = async ({
     : generateRandomFileNameForMedia(mediaType);
   const fileName = `${fileNameBase}.${extension}`;
   const fileBytes = providedFileBytes ??
-    await fetch(uploadUrl).then(res => res.arrayBuffer());
+    await withRetry(async () => {
+      const response = await fetch(uploadUrl);
+      if (!response.ok) {
+        throw new Error(`Failed to download upload (${response.status})`);
+      }
+      return response.arrayBuffer();
+    }, {
+      label: `download upload ${fileName}`,
+    });
 
   if (!fileBytes) {
     throw new Error(`Unable to retrieve bytes for upload ${uploadUrl}`);
@@ -301,17 +379,23 @@ export const convertUploadToMedia = async ({
     let destinationUrl: string;
     if (shouldStripGpsData) {
       const fileWithoutGps = await removeGpsData(fileBytes);
-      destinationUrl = await putFile(fileWithoutGps, fileName)
-        .then(async url => {
-          if (url && shouldDeleteOrigin) {
-            await deleteFile(uploadUrl);
-          }
-          return url;
-        });
+      destinationUrl = await withRetry(
+        () => putFile(fileWithoutGps, fileName),
+        { label: `store stripped photo ${fileName}` },
+      );
+      if (shouldDeleteOrigin) {
+        await withRetry(
+          () => deleteFile(uploadUrl),
+          { label: `cleanup original upload ${fileName}`, attempts: 2 },
+        ).catch(() => undefined);
+      }
     } else {
-      destinationUrl = await (shouldDeleteOrigin
-        ? moveFile(uploadUrl, fileName)
-        : copyFile(uploadUrl, fileName));
+      destinationUrl = await withRetry(
+        () => (shouldDeleteOrigin
+          ? moveFile(uploadUrl, fileName)
+          : copyFile(uploadUrl, fileName)),
+        { label: `transfer photo upload ${fileName}` },
+      );
     }
     const url = await storeOptimizedPhotos(destinationUrl, fileBytes);
     return {
@@ -321,9 +405,12 @@ export const convertUploadToMedia = async ({
     };
   }
 
-  const url = await (shouldDeleteOrigin
-    ? moveFile(uploadUrl, fileName)
-    : copyFile(uploadUrl, fileName));
+  const url = await withRetry(
+    () => (shouldDeleteOrigin
+      ? moveFile(uploadUrl, fileName)
+      : copyFile(uploadUrl, fileName)),
+    { label: `transfer media upload ${fileName}` },
+  );
 
   const videoTooling = await getVideoTooling();
   const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
@@ -352,8 +439,14 @@ export const convertUploadToMedia = async ({
           });
           const posterBuffer = await fs.readFile(posterFilePath);
           const previewBuffer = await fs.readFile(previewFilePath);
-          posterUrl = await putFile(posterBuffer, `${fileNameBase}-poster.jpg`);
-          previewUrl = await putFile(previewBuffer, `${fileNameBase}-preview.mp4`);
+          posterUrl = await withRetry(
+            () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
+            { label: `store video poster ${fileNameBase}` },
+          );
+          previewUrl = await withRetry(
+            () => putFile(previewBuffer, `${fileNameBase}-preview.mp4`),
+            { label: `store video preview ${fileNameBase}` },
+          );
           transcodeStatus = 'ready';
         } catch (error: any) {
           transcodeStatus = 'failed';
@@ -376,6 +469,23 @@ export const convertUploadToMedia = async ({
     transcodeError,
     ...metadata,
   };
+};
+
+export const convertUploadToMedia = async (
+  args: ConvertUploadToMediaArgs,
+): Promise<ConvertUploadToMediaResult> => {
+  const key = conversionKeyForArgs(args);
+  const inFlight = conversionQueueState.inFlight.get(key);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const promise = enqueueConversion(() => convertUploadToMediaInternal(args));
+  const wrapped = promise.finally(() => {
+    conversionQueueState.inFlight.delete(key);
+  });
+  conversionQueueState.inFlight.set(key, wrapped);
+  return wrapped;
 };
 
 export const convertUploadToPhoto = async (

@@ -23,6 +23,20 @@ import { PhotoUpdateStatus, generatePhotoUpdateStatus } from './update';
 import { AppTextState } from '@/i18n/state';
 import { PhotoColorData } from './color/client';
 
+const UPLOAD_PREFIX_REGEX = /^upload[-_\s]+/i;
+
+export const stripUploadPrefix = (value?: string | null) => {
+  if (!value) { return undefined; }
+  const trimmed = value.trim();
+  if (!trimmed) { return undefined; }
+  const stripped = trimmed.replace(UPLOAD_PREFIX_REGEX, '');
+  if (stripped !== trimmed) {
+    const normalized = stripped.trim();
+    return normalized.length > 0 ? normalized : undefined;
+  }
+  return trimmed;
+};
+
 // INFINITE SCROLL: FULL
 export const INFINITE_SCROLL_FULL_INITIAL =
   process.env.NODE_ENV === 'development' ? 2 : 12;
@@ -182,6 +196,7 @@ export const parsePhotoFromDb = (photoDbRaw: PhotoDb): Photo => {
     mediaWidth,
     mediaHeight,
     transcodeStatus,
+    title: stripUploadPrefix(photoDb.title),
     tags: photoDb.tags ?? [],
     focalLengthFormatted:
       photoDb.focalLength
@@ -228,6 +243,7 @@ export const convertPhotoToPhotoDbInsert = (
   photo: Photo,
 ): PhotoDbInsert => ({
   ...photo,
+  title: stripUploadPrefix(photo.title),
   takenAt: photo.takenAt.toISOString(),
   recipeData: JSON.stringify(photo.recipeData),
   colorData: JSON.stringify(photo.colorData),

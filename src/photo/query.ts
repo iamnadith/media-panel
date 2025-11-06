@@ -580,6 +580,18 @@ export const getPhoto = async (
       .then(photos => photos.length > 0 ? photos[0] : undefined);
   }, 'getPhoto');
 
+export const getPhotosByStorageUrl = async (url: string) =>
+  safelyQuery(
+    () => sql<PhotoDb>`SELECT * FROM photos WHERE url=${url} ORDER BY created_at ASC`
+      .then(({ rows }) => rows.map(parsePhotoFromDb)),
+    'getPhotosByStorageUrl',
+  );
+
+export const getPhotoByStorageUrl = async (url: string) =>
+  getPhotosByStorageUrl(url).then(photos =>
+    photos.length > 0 ? photos[0] : undefined,
+  );
+
 // Update queries
 
 const outdatedWhereClauses = [
