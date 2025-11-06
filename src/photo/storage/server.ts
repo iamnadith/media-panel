@@ -5,6 +5,7 @@ import {
   moveFile,
   putFile,
   sanitizeStorageFileNameBase,
+  deleteFilesWithPrefix,
   getStorageUrlsForPrefix,
   generateStorageId,
 } from '@/platforms/storage';
@@ -177,6 +178,7 @@ type ConvertUploadToMediaArgs = {
     posterUrl?: string
     previewUrl?: string
   }
+  preferredFileNameBase?: string
 };
 
 export type ConvertUploadToMediaResult = VideoMetadata & {
@@ -339,6 +341,7 @@ const convertUploadToMediaInternal = async ({
   mediaType: explicitMediaType,
   originalFileName,
   overwriteTarget,
+  preferredFileNameBase,
 }: ConvertUploadToMediaArgs): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
@@ -364,9 +367,10 @@ const convertUploadToMediaInternal = async ({
     extensionFromOriginal ||
     (mediaType === 'photo' ? 'jpg' : 'mp4')
   ).toLowerCase();
-  let fileNameBase = mediaType === 'video'
-    ? (baseFromOriginal || fallbackBaseFromUpload || generateRandomFileNameForMedia('video'))
-    : generateRandomFileNameForMedia(mediaType);
+  let fileNameBase = preferredFileNameBase
+    ?? (mediaType === 'video'
+      ? (baseFromOriginal || fallbackBaseFromUpload || generateRandomFileNameForMedia('video'))
+      : generateRandomFileNameForMedia(mediaType));
   const overwriteTargetFile = overwriteTarget?.url
     ? getFileNamePartsFromStorageUrl(overwriteTarget.url)
     : undefined;
@@ -405,17 +409,35 @@ const convertUploadToMediaInternal = async ({
     };
   };
 
-  const {
-    fileNameBase: uniqueFileNameBase,
-    fileName: uniqueFileName,
-  } = overwriteTargetFile?.fileName
-    ? {
-      fileNameBase,
-      fileName: overwriteTargetFile.fileName,
+  let fileName: string;
+  if (preferredFileNameBase) {
+    fileNameBase = preferredFileNameBase;
+    fileName = `${fileNameBase}.${extension}`;
+  } else {
+    const {
+      fileNameBase: uniqueFileNameBase,
+      fileName: uniqueFileName,
+    } = overwriteTargetFile?.fileName
+      ? {
+        fileNameBase,
+        fileName: overwriteTargetFile.fileName,
+      }
+      : await resolveUniqueDestination(fileNameBase, extension);
+    fileNameBase = uniqueFileNameBase;
+    fileName = uniqueFileName;
+  }
+
+  if (preferredFileNameBase || overwriteTargetFile?.fileNameBase) {
+    const prefixesToClear = new Set<string>();
+    if (preferredFileNameBase) { prefixesToClear.add(preferredFileNameBase); }
+    if (overwriteTargetFile?.fileNameBase) { prefixesToClear.add(overwriteTargetFile.fileNameBase); }
+    for (const prefix of prefixesToClear) {
+      if (prefix) {
+        await deleteFilesWithPrefix(prefix).catch(() => undefined);
+      }
     }
-    : await resolveUniqueDestination(fileNameBase, extension);
-  fileNameBase = uniqueFileNameBase;
-  const fileName = uniqueFileName;
+  }
+
   const fileBytes = providedFileBytes ??
     await withRetry(async () => {
       const response = await fetch(uploadUrl);
@@ -435,9 +457,6 @@ const convertUploadToMediaInternal = async ({
     let destinationUrl: string;
     if (shouldStripGpsData) {
       const fileWithoutGps = await removeGpsData(fileBytes);
-      if (overwriteTarget?.url) {
-        await deleteFile(overwriteTarget.url).catch(() => undefined);
-      }
       destinationUrl = await withRetry(
         () => putFile(fileWithoutGps, fileName),
         { label: `store stripped photo ${fileName}` },
@@ -465,11 +484,8 @@ const convertUploadToMediaInternal = async ({
       mediaType,
       transcodeStatus: 'ready',
     };
-  }
+    }
 
-  if (overwriteTarget?.url) {
-    await deleteFile(overwriteTarget.url).catch(() => undefined);
-  }
   const url = await withRetry(
     () => (shouldDeleteOrigin
       ? moveFile(uploadUrl, fileName)
@@ -504,16 +520,10 @@ const convertUploadToMediaInternal = async ({
           });
           const posterBuffer = await fs.readFile(posterFilePath);
           const previewBuffer = await fs.readFile(previewFilePath);
-          if (overwriteTarget?.posterUrl) {
-            await deleteFile(overwriteTarget.posterUrl).catch(() => undefined);
-          }
           posterUrl = await withRetry(
             () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
             { label: `store video poster ${fileNameBase}` },
           );
-          if (overwriteTarget?.previewUrl) {
-            await deleteFile(overwriteTarget.previewUrl).catch(() => undefined);
-          }
           previewUrl = await withRetry(
             () => putFile(previewBuffer, `${fileNameBase}-preview.mp4`),
             { label: `store video preview ${fileNameBase}` },

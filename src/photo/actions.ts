@@ -417,6 +417,9 @@ const addUpload = async ({
           previewUrl: overwriteExistingPhoto.previewUrl,
         }
         : overwriteTargetUrls,
+      preferredFileNameBase: (overwriteExistingPhoto || overwriteTargetUrls)
+        ? derivedBaseFromOriginal
+        : undefined,
     });
     if (convertedMedia?.url) {
       const matchingPhotosMap = new Map<string, Photo>();
