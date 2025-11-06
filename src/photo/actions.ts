@@ -292,6 +292,7 @@ const addUpload = async ({
   takenAtLocal,
   takenAtNaiveLocal,
   uniqueTags: _uniqueTags,
+  preferredFileNameBase,
   overwritePhotoId,
   overwriteTargetUrls,
   onStreamUpdate,
@@ -309,6 +310,7 @@ const addUpload = async ({
   takenAtLocal: string
   takenAtNaiveLocal: string
   uniqueTags?: Tags
+  preferredFileNameBase?: string
   overwritePhotoId?: string
   overwriteTargetUrls?: {
     url: string
@@ -425,8 +427,8 @@ const addUpload = async ({
           previewUrl: overwriteExistingPhoto.previewUrl,
         }
         : overwriteTargetUrls,
-      preferredFileNameBase: overwriteExistingPhoto || overwriteTargetUrls
-        ? preferredFileNameBase
+      preferredFileNameBase: (overwriteExistingPhoto || overwriteTargetUrls)
+        ? (preferredFileNameBase ?? derivedBaseFromOriginal ?? overwriteTargetFromArgs?.fileNameBase)
         : undefined,
     });
     if (convertedMedia?.url) {
@@ -493,6 +495,7 @@ export const addUploadsAction = async ({
   takenAtNaiveLocal,
   uploadOverwritePhotoIds,
   uploadOverwriteTargetUrls,
+  uploadPreferredFileNameBases,
 }: Omit<
   Parameters<typeof addUpload>[0],
   'url' | 'onStreamUpdate' | 'onFinish' | 'albumIds' | 'originalFileName'
@@ -508,6 +511,7 @@ export const addUploadsAction = async ({
     posterUrl?: string
     previewUrl?: string
   } | undefined)[]
+  uploadPreferredFileNameBases?: (string | undefined)[]
 }) =>
   runAuthenticatedAdminServerAction(async () => {
     const PROGRESS_TASK_COUNT = AI_CONTENT_GENERATION_ENABLED ? 5 : 4;
@@ -544,6 +548,7 @@ export const addUploadsAction = async ({
           const originalFileName = uploadOriginalFileNames?.[index];
           const overwritePhotoId = uploadOverwritePhotoIds?.[index];
           const overwriteTargetUrls = uploadOverwriteTargetUrls?.[index];
+          const preferredFileNameBase = uploadPreferredFileNameBases?.[index];
           streamUpdate('Parsing EXIF data');
 
           await addUpload({
@@ -558,6 +563,7 @@ export const addUploadsAction = async ({
             takenAtLocal,
             takenAtNaiveLocal,
             uniqueTags,
+            preferredFileNameBase,
             overwritePhotoId,
             overwriteTargetUrls,
             onStreamUpdate: streamUpdate,

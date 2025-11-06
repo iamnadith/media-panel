@@ -5,6 +5,7 @@ export type UploadMetadata = {
     posterUrl?: string
     previewUrl?: string
   }
+  preferredFileNameBase?: string
 };
 
 export interface UploadState {

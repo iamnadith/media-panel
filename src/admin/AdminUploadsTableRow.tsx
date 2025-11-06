@@ -155,6 +155,7 @@ export default function AdminUploadsTableRow({
                     originalFileName={derivedOriginalFileName}
                     overwritePhotoId={uploadMetadata?.overwritePhotoId}
                     overwriteTargetUrls={uploadMetadata?.overwriteTargetUrls}
+                    preferredFileNameBase={uploadMetadata?.preferredFileNameBase}
                     onAddStart={() => updateStatus({
                       status: 'adding',
                       statusMessage: 'Adding ...',

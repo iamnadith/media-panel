@@ -85,6 +85,7 @@ export default function AdminBatchUploadActions({
         uploadOriginalFileNames: originals,
         uploadOverwritePhotoIds: urls.map(url => metadataByUrl[url]?.overwritePhotoId),
         uploadOverwriteTargetUrls: urls.map(url => metadataByUrl[url]?.overwriteTargetUrls),
+        uploadPreferredFileNameBases: urls.map(url => metadataByUrl[url]?.preferredFileNameBase),
         ...showBulkSettings && {
           albumTitles: albumTitles?.split(','),
           tags,

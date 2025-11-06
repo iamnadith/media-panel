@@ -22,6 +22,7 @@ import Modal from '@/components/Modal';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { UploadMetadata } from '@/admin/upload';
+import { sanitizeStorageFileNameBase } from '@/platforms/storage';
 
 type ConflictResolution =
   | {
@@ -32,6 +33,7 @@ type ConflictResolution =
       posterUrl?: string
       previewUrl?: string
     }
+    preferredFileNameBase?: string
   }
   | { action: 'cancel' }
   | { action: 'rename', fileName: string, extension?: string };
@@ -45,6 +47,8 @@ type ConflictModalState = {
     url: string
     posterUrl?: string
     previewUrl?: string
+  }
+  preferredFileNameBase?: string
   }
   resolve: (resolution: ConflictResolution) => void
 };
@@ -157,6 +161,9 @@ export default function PhotoUploadWithStatus({
         canOverwrite,
         overwritePhotoId,
         overwriteTargetUrls,
+        preferredFileNameBase: sanitizeStorageFileNameBase(
+          fileName.replace(/\.[^/.]+$/, ''),
+        ),
         resolve,
       });
     }), []);
@@ -267,6 +274,7 @@ export default function PhotoUploadWithStatus({
                         overwriteMetadataForThisUpload = {
                           overwritePhotoId: decision.overwritePhotoId,
                           overwriteTargetUrls: decision.overwriteTargetUrls,
+                          preferredFileNameBase: decision.preferredFileNameBase,
                         };
                       } else {
                         console.warn('Overwrite requested but no target photo found; falling back to rename prompt.');
@@ -488,6 +496,7 @@ export default function PhotoUploadWithStatus({
                     action: 'overwrite',
                     overwritePhotoId: conflictModalState.overwritePhotoId,
                     overwriteTargetUrls: conflictModalState.overwriteTargetUrls,
+                    preferredFileNameBase: conflictModalState.preferredFileNameBase,
                   })}
                   disabled={!conflictModalState.canOverwrite}
                   tooltip={!conflictModalState.canOverwrite
