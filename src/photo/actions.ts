@@ -217,8 +217,24 @@ export const checkUploadConflictAction = async ({
       await getStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
     const uploadUrls =
       await getStorageUrlsForPrefix(`upload-${baseFromOriginal}`).catch(() => []);
-    const existingItem = [...finalUrls, ...uploadUrls]
-      .find(item => item.fileName.toLowerCase() === candidateFileName);
+
+    const findExistingMatch = async () => {
+      const combined = [...finalUrls, ...uploadUrls];
+      const exactMatch = combined.find(item =>
+        item.fileName.toLowerCase() === candidateFileName,
+      );
+      if (exactMatch) { return exactMatch; }
+
+      for (const item of finalUrls) {
+        const photos = await getPhotosByStorageUrl(item.url);
+        if (photos.length > 0) {
+          return item;
+        }
+      }
+      return undefined;
+    };
+
+    const existingItem = await findExistingMatch();
 
     let existingPhotoId: string | undefined;
     let existingPosterUrl: string | undefined;
@@ -226,14 +242,17 @@ export const checkUploadConflictAction = async ({
     if (existingItem?.url) {
       const existingPhotos = await getPhotosByStorageUrl(existingItem.url);
       if (existingPhotos.length > 0) {
-        existingPhotoId = existingPhotos[0].id;
-        existingPosterUrl = existingPhotos[0].posterUrl;
-        existingPreviewUrl = existingPhotos[0].previewUrl;
+        const [existingPhoto] = existingPhotos;
+        existingPhotoId = existingPhoto.id;
+        existingPosterUrl = existingPhoto.posterUrl;
+        existingPreviewUrl = existingPhoto.previewUrl;
       }
     }
 
+    const exists = Boolean(existingItem) || Boolean(existingPhotoId);
+
     return {
-      exists: Boolean(existingItem),
+      exists,
       existingUrl: existingItem?.url,
       existingFileName: existingItem?.fileName,
       existingPhotoId,

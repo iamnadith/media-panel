@@ -117,6 +117,13 @@ export default function AdminBatchUploadActions({
             .length;
           return update;
         });
+        if (data?.status === 'added' && setUploadState) {
+          const metadata = uploadState.uploadMetadataByUrl ?? {};
+          if (metadata[data.url]) {
+            const { [data.url]: _removed, ...remaining } = metadata;
+            setUploadState({ uploadMetadataByUrl: remaining });
+          }
+        }
         setAddingProgress((current = 0) => {
           const updatedProgress = (
             (
