@@ -5,6 +5,8 @@ import {
   moveFile,
   putFile,
   sanitizeStorageFileNameBase,
+  getStorageUrlsForPrefix,
+  generateStorageId,
 } from '@/platforms/storage';
 import { removeGpsData, resizeImageToBytes } from '../server';
 import {
@@ -356,10 +358,47 @@ const convertUploadToMediaInternal = async ({
     extensionFromOriginal ||
     (mediaType === 'photo' ? 'jpg' : 'mp4')
   ).toLowerCase();
-  const fileNameBase = mediaType === 'video'
+  let fileNameBase = mediaType === 'video'
     ? (baseFromOriginal || fallbackBaseFromUpload || generateRandomFileNameForMedia('video'))
     : generateRandomFileNameForMedia(mediaType);
-  const fileName = `${fileNameBase}.${extension}`;
+  const resolveUniqueDestination = async (
+    base: string,
+    ext: string,
+  ) => {
+    const normalizedBase = sanitizeStorageFileNameBase(base);
+    const normalizedExtension = ext.toLowerCase();
+    const existing = await getStorageUrlsForPrefix(normalizedBase)
+      .catch(() => []);
+    const existingNames = new Set(
+      existing.map(({ fileName }) => fileName.toLowerCase()),
+    );
+    let candidateBase = normalizedBase;
+    let candidateFileName = `${candidateBase}.${normalizedExtension}`;
+    let attempt = 0;
+    while (
+      existingNames.has(candidateFileName.toLowerCase()) &&
+      attempt < 10
+    ) {
+      const suffix = generateStorageId().slice(0, 6);
+      candidateBase = `${normalizedBase}-${suffix}`;
+      candidateFileName = `${candidateBase}.${normalizedExtension}`;
+      attempt += 1;
+    }
+    if (existingNames.has(candidateFileName.toLowerCase())) {
+      throw new Error(`Unable to resolve unique storage filename for ${normalizedBase}`);
+    }
+    return {
+      fileNameBase: candidateBase,
+      fileName: candidateFileName,
+    };
+  };
+
+  const {
+    fileNameBase: uniqueFileNameBase,
+    fileName: uniqueFileName,
+  } = await resolveUniqueDestination(fileNameBase, extension);
+  fileNameBase = uniqueFileNameBase;
+  const fileName = uniqueFileName;
   const fileBytes = providedFileBytes ??
     await withRetry(async () => {
       const response = await fetch(uploadUrl);

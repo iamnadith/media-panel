@@ -266,7 +266,24 @@ export const getStorageUrlsForPrefix = async (prefix = '') => {
       .catch(() => []));
   }
 
-  return urls
+  const dedupedByFileName = new Map<string, StorageListItem>();
+  for (const item of urls) {
+    const key = item.fileName.toLowerCase();
+    const existing = dedupedByFileName.get(key);
+    if (
+      !existing ||
+      (!existing.uploadedAt && item.uploadedAt) ||
+      (
+        existing.uploadedAt &&
+        item.uploadedAt &&
+        item.uploadedAt.getTime() > existing.uploadedAt.getTime()
+      )
+    ) {
+      dedupedByFileName.set(key, item);
+    }
+  }
+
+  return Array.from(dedupedByFileName.values())
     .sort((a, b) => {
       if (!a.uploadedAt) { return 1; }
       if (!b.uploadedAt) { return -1; }

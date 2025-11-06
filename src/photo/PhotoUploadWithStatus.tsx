@@ -111,30 +111,6 @@ export default function PhotoUploadWithStatus({
   const [conflictRenameError, setConflictRenameError] = useState('');
   const [conflictIsProcessing, setConflictIsProcessing] = useState(false);
   const conflictRenameInputRef = useRef<HTMLInputElement>(null);
-  const conflictCheckCache = useRef<Map<string, boolean>>(new Map());
-
-  const getConflictCacheKey = useCallback((fileName: string, extension?: string) =>
-    `${fileName.trim().toLowerCase()}|${extension?.toLowerCase() ?? ''}`,
-  []);
-
-  const checkConflictExists = useCallback(async (
-    fileName: string,
-    extension?: string,
-  ) => {
-    const key = getConflictCacheKey(fileName, extension);
-    const cached = conflictCheckCache.current.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const result = await checkUploadConflictAction({
-      originalFileName: fileName,
-      mediaType: 'video',
-      extension,
-    }).catch(() => ({ exists: false }));
-    const exists = Boolean(result?.exists);
-    conflictCheckCache.current.set(key, exists);
-    return exists;
-  }, [getConflictCacheKey]);
 
   const awaitConflictDecision = useCallback((
     fileName: string,
@@ -216,11 +192,12 @@ export default function PhotoUploadWithStatus({
               let resolvedExtension = extension;
               if (mediaType === 'video') {
                 try {
-                  const initialConflictExists = await checkConflictExists(
-                    resolvedOriginalFileName,
-                    resolvedExtension,
-                  );
-                  if (initialConflictExists) {
+                  const conflictResponse = await checkUploadConflictAction({
+                    originalFileName: resolvedOriginalFileName,
+                    mediaType,
+                    extension: resolvedExtension,
+                  });
+                  if (conflictResponse?.exists) {
                     const decision = await awaitConflictDecision(
                       resolvedOriginalFileName,
                       resolvedExtension,
@@ -239,17 +216,6 @@ export default function PhotoUploadWithStatus({
                       setUploadState?.({
                         fileUploadName: resolvedOriginalFileName,
                       });
-                      const conflictKey = getConflictCacheKey(
-                        resolvedOriginalFileName,
-                        resolvedExtension,
-                      );
-                      conflictCheckCache.current.set(conflictKey, false);
-                    } else if (decision.action === 'overwrite') {
-                      const conflictKey = getConflictCacheKey(
-                        resolvedOriginalFileName,
-                        resolvedExtension,
-                      );
-                      conflictCheckCache.current.set(conflictKey, false);
                     }
                     // Overwrite continues
                   }
@@ -407,20 +373,16 @@ export default function PhotoUploadWithStatus({
                       const baseName = `${nameWithoutExtension}.${finalExtension}`;
                       setConflictIsProcessing(true);
                       try {
-                        const renamedConflictExists = await checkConflictExists(
-                          baseName,
-                          finalExtension,
-                        );
-                        if (renamedConflictExists) {
+                        const renamedConflict = await checkUploadConflictAction({
+                          originalFileName: baseName,
+                          mediaType: 'video',
+                          extension: finalExtension,
+                        });
+                        if (renamedConflict?.exists) {
                           setConflictRenameError('A video with this name already exists. Choose another name.');
                           setConflictIsProcessing(false);
                           return;
                         }
-                        const conflictKey = getConflictCacheKey(
-                          baseName,
-                          finalExtension,
-                        );
-                        conflictCheckCache.current.set(conflictKey, false);
                         handleConflictResolve({
                           action: 'rename',
                           fileName: baseName,
