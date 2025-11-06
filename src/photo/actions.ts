@@ -55,6 +55,7 @@ import {
   convertPhotoToPhotoDbInsert,
   Photo,
   PhotoDbInsert,
+  normalizeTitle,
   stripUploadPrefix,
 } from '.';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';

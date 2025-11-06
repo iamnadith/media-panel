@@ -37,6 +37,16 @@ export const stripUploadPrefix = (value?: string | null) => {
   return trimmed;
 };
 
+const TITLE_STRIP_REGEX = /^upload[-_\s]+/i;
+
+export const normalizeTitle = (value?: string | null) => {
+  if (!value) { return undefined; }
+  const trimmed = value.trim();
+  if (!trimmed) { return undefined; }
+  const stripped = trimmed.replace(TITLE_STRIP_REGEX, '').trim();
+  return stripped.length > 0 ? stripped : undefined;
+};
+
 // INFINITE SCROLL: FULL
 export const INFINITE_SCROLL_FULL_INITIAL =
   process.env.NODE_ENV === 'development' ? 2 : 12;
