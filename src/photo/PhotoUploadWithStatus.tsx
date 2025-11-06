@@ -10,6 +10,7 @@ import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
+import { checkUploadConflictAction } from '@/photo/actions';
 
 export default function PhotoUploadWithStatus({
   inputRef,
@@ -121,12 +122,89 @@ export default function PhotoUploadWithStatus({
                 },
               });
             } else {
+              let resolvedOriginalFileName = originalFileName;
+              let resolvedExtension = extension;
+              if (mediaType === 'video') {
+                try {
+                  const conflict = await checkUploadConflictAction({
+                    originalFileName: resolvedOriginalFileName,
+                    mediaType,
+                    extension: resolvedExtension,
+                  });
+                  if (conflict?.exists) {
+                    const decisionRaw = window.prompt(
+                      [
+                        `A video named "${resolvedOriginalFileName}" already exists.`,
+                        'Type "overwrite" to replace it, "rename" to upload with a new name, or "cancel" to stop.',
+                      ].join('\n'),
+                      'overwrite',
+                    );
+                    const decision = decisionRaw?.trim().toLowerCase();
+                    if (!decision || decision === 'cancel') {
+                      setUploadState?.({
+                        isUploading: false,
+                        uploadError: '',
+                      });
+                      return;
+                    }
+                    if (decision !== 'overwrite' && decision !== 'rename') {
+                      setUploadState?.({
+                        isUploading: false,
+                        uploadError: '',
+                      });
+                      return;
+                    }
+                    if (decision === 'rename') {
+                      const renamed = window.prompt(
+                        'Enter a new file name (including extension):',
+                        resolvedOriginalFileName,
+                      );
+                      const trimmedRenamed = renamed?.trim();
+                      if (!trimmedRenamed) {
+                        setUploadState?.({
+                          isUploading: false,
+                          uploadError: '',
+                        });
+                        return;
+                      }
+                      resolvedOriginalFileName = trimmedRenamed;
+                      const newExtension =
+                        trimmedRenamed.includes('.')
+                          ? trimmedRenamed.split('.').pop()?.toLowerCase()
+                          : undefined;
+                      if (newExtension) {
+                        resolvedExtension = newExtension;
+                      } else if (resolvedExtension) {
+                        resolvedOriginalFileName =
+                          `${trimmedRenamed}.${resolvedExtension}`;
+                      }
+                      const renamedConflict = await checkUploadConflictAction({
+                        originalFileName: resolvedOriginalFileName,
+                        mediaType,
+                        extension: resolvedExtension,
+                      });
+                      if (renamedConflict?.exists) {
+                        window.alert(
+                          `A video named "${resolvedOriginalFileName}" already exists. Upload cancelled.`,
+                        );
+                        setUploadState?.({
+                          isUploading: false,
+                          uploadError: '',
+                        });
+                        return;
+                      }
+                    }
+                  }
+                } catch (conflictError) {
+                  console.error('Failed to check for existing media before upload', conflictError);
+                }
+              }
               return uploadMediaFromClient(
                 blob,
                 {
-                  extension,
+                  extension: resolvedExtension,
                   mediaType,
-                  originalFileName,
+                  originalFileName: resolvedOriginalFileName,
                 },
               )
                 .then(async ({ url }) => {
@@ -139,7 +217,11 @@ export default function PhotoUploadWithStatus({
                     } else {
                       startTransition(() => hasMultipleUploads
                         ? router.push(PATH_ADMIN_UPLOADS)
-                        : router.push(pathForAdminUploadUrl(url, undefined, originalFileName)));
+                        : router.push(pathForAdminUploadUrl(
+                          url,
+                          undefined,
+                          resolvedOriginalFileName,
+                        )));
                     }
                   }
                 })

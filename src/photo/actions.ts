@@ -53,6 +53,7 @@ import {
 import { TAG_FAVS, Tags, isPhotoFav, isTagFavs, isTagPrivate } from '@/tag';
 import {
   convertPhotoToPhotoDbInsert,
+  MediaType,
   Photo,
   PhotoDbInsert,
   normalizeTitle,
@@ -87,6 +88,10 @@ import {
   upgradeTagToAlbum,
 } from '@/album/server';
 import { addPhotoAlbumIds, getAlbumTitlesForPhoto } from '@/album/query';
+import {
+  getStorageUrlsForPrefix,
+  sanitizeStorageFileNameBase,
+} from '@/platforms/storage';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -174,6 +179,52 @@ export const createPhotoAction = async (formData: FormData) =>
       revalidateAllKeysAndPaths();
       redirect(PATH_ADMIN_PHOTOS);
     }
+  });
+
+export const checkUploadConflictAction = async ({
+  originalFileName,
+  mediaType,
+  extension,
+}: {
+  originalFileName?: string
+  mediaType?: MediaType
+  extension?: string
+}) =>
+  runAuthenticatedAdminServerAction(async () => {
+    if (!originalFileName || mediaType !== 'video') {
+      return {
+        exists: false,
+      };
+    }
+
+    const baseFromOriginal = sanitizeStorageFileNameBase(
+      originalFileName.replace(/\.[^/.]+$/, ''),
+    );
+    if (!baseFromOriginal) {
+      return {
+        exists: false,
+      };
+    }
+
+    const extensionLower = (
+      extension ||
+      originalFileName.split('.').pop() ||
+      'mp4'
+    ).toLowerCase();
+    const candidateFileName = `${baseFromOriginal}.${extensionLower}`;
+
+    const finalUrls =
+      await getStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
+    const uploadUrls =
+      await getStorageUrlsForPrefix(`upload-${baseFromOriginal}`).catch(() => []);
+    const existingItem = [...finalUrls, ...uploadUrls]
+      .find(item => item.fileName.toLowerCase() === candidateFileName);
+
+    return {
+      exists: Boolean(existingItem),
+      existingUrl: existingItem?.url,
+      existingFileName: existingItem?.fileName,
+    };
   });
 
 // Helper function for:
