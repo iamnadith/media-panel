@@ -89,7 +89,6 @@ import {
   upgradeTagToAlbum,
 } from '@/album/server';
 import { addPhotoAlbumIds, getAlbumTitlesForPhoto } from '@/album/query';
-import { sanitizeStorageFileNameBase } from '@/platforms/storage';
 import {
   getStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
