@@ -55,7 +55,7 @@ export default function AdminBatchUploadActions({
   setIsDeleting: Dispatch<SetStateAction<boolean>>
   onBatchActionComplete?: () => Promise<void>
 }) {
-  const { updateAdminData } = useAppState();
+  const { updateAdminData, uploadState, setUploadState } = useAppState();
 
   const [showBulkSettings, setShowBulkSettings] = useState(false);
   const [tagErrorMessage, setTagErrorMessage] = useState('');
@@ -78,10 +78,13 @@ export default function AdminBatchUploadActions({
   ) => {
     const { tags, favorite, excludeFromFeeds, hidden } = formData;
     try {
+      const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
       const stream = await addUploadsAction({
         uploadUrls: urls,
         uploadTitles: titles,
         uploadOriginalFileNames: originals,
+        uploadOverwritePhotoIds: urls.map(url => metadataByUrl[url]?.overwritePhotoId),
+        uploadOverwriteTargetUrls: urls.map(url => metadataByUrl[url]?.overwriteTargetUrls),
         ...showBulkSettings && {
           albumTitles: albumTitles?.split(','),
           tags,
@@ -233,6 +236,9 @@ export default function AdminBatchUploadActions({
                     setAddingProgress(1);
                     setIsAdding(false);
                     setIsAddingComplete(true);
+                    if (setUploadState) {
+                      setUploadState({ uploadMetadataByUrl: {} });
+                    }
                     await onBatchActionComplete?.();
                     await sleep(1000).then(() =>
                       router.push(PATH_ADMIN_PHOTOS));

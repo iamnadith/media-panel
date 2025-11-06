@@ -220,10 +220,25 @@ export const checkUploadConflictAction = async ({
     const existingItem = [...finalUrls, ...uploadUrls]
       .find(item => item.fileName.toLowerCase() === candidateFileName);
 
+    let existingPhotoId: string | undefined;
+    let existingPosterUrl: string | undefined;
+    let existingPreviewUrl: string | undefined;
+    if (existingItem?.url) {
+      const existingPhotos = await getPhotosByStorageUrl(existingItem.url);
+      if (existingPhotos.length > 0) {
+        existingPhotoId = existingPhotos[0].id;
+        existingPosterUrl = existingPhotos[0].posterUrl;
+        existingPreviewUrl = existingPhotos[0].previewUrl;
+      }
+    }
+
     return {
       exists: Boolean(existingItem),
       existingUrl: existingItem?.url,
       existingFileName: existingItem?.fileName,
+      existingPhotoId,
+      existingPosterUrl,
+      existingPreviewUrl,
     };
   });
 
@@ -242,6 +257,8 @@ const addUpload = async ({
   takenAtLocal,
   takenAtNaiveLocal,
   uniqueTags: _uniqueTags,
+  overwritePhotoId,
+  overwriteTargetUrls,
   onStreamUpdate,
   onFinish,
   shouldRevalidateAllKeysAndPaths,
@@ -257,6 +274,12 @@ const addUpload = async ({
   takenAtLocal: string
   takenAtNaiveLocal: string
   uniqueTags?: Tags
+  overwritePhotoId?: string
+  overwriteTargetUrls?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
   onStreamUpdate?: (
     statusMessage: string,
     status?: UrlAddStatus['status'],
@@ -280,6 +303,9 @@ const addUpload = async ({
     const isVideoUpload = extensionLower
       ? VIDEO_EXTENSION_SET.has(extensionLower)
       : false;
+    const overwriteExistingPhoto = overwritePhotoId
+      ? await getPhoto(overwritePhotoId, true)
+      : undefined;
     const resolvedOriginalFileName = originalFileName
       ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
         ? formDataFromExif.uploadOriginalFileName
@@ -341,10 +367,25 @@ const addUpload = async ({
       shouldStripGpsData,
       originalFileName: resolvedOriginalFileName,
       mediaType: isVideoUpload ? 'video' : 'photo',
+      overwriteTarget: overwriteExistingPhoto
+        ? {
+          url: overwriteExistingPhoto.url,
+          posterUrl: overwriteExistingPhoto.posterUrl,
+          previewUrl: overwriteExistingPhoto.previewUrl,
+        }
+        : overwriteTargetUrls,
     });
     if (convertedMedia?.url) {
-      const matchingPhotos = await getPhotosByStorageUrl(convertedMedia.url);
-      const [existingPhoto, ...duplicatePhotos] = matchingPhotos;
+      const matchingPhotosMap = new Map<string, Photo>();
+      if (overwriteExistingPhoto) {
+        matchingPhotosMap.set(overwriteExistingPhoto.id, overwriteExistingPhoto);
+      }
+      const photosByUrl = await getPhotosByStorageUrl(convertedMedia.url);
+      photosByUrl.forEach(photo => {
+        matchingPhotosMap.set(photo.id, photo);
+      });
+      const [existingPhoto, ...duplicatePhotos] =
+        Array.from(matchingPhotosMap.values());
       const isUpdatingExisting = Boolean(existingPhoto);
       const subheadFinal = isUpdatingExisting
         ? 'Updating existing media'
@@ -396,6 +437,8 @@ export const addUploadsAction = async ({
   excludeFromFeeds,
   takenAtLocal,
   takenAtNaiveLocal,
+  uploadOverwritePhotoIds,
+  uploadOverwriteTargetUrls,
 }: Omit<
   Parameters<typeof addUpload>[0],
   'url' | 'onStreamUpdate' | 'onFinish' | 'albumIds' | 'originalFileName'
@@ -405,6 +448,12 @@ export const addUploadsAction = async ({
   uploadOriginalFileNames?: (string | undefined)[]
   shouldRevalidateAllKeysAndPaths?: boolean
   albumTitles?: string[]
+  uploadOverwritePhotoIds?: (string | undefined)[]
+  uploadOverwriteTargetUrls?: ({
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  } | undefined)[]
 }) =>
   runAuthenticatedAdminServerAction(async () => {
     const PROGRESS_TASK_COUNT = AI_CONTENT_GENERATION_ENABLED ? 5 : 4;
@@ -439,6 +488,8 @@ export const addUploadsAction = async ({
           progress = 0;
           const title = uploadTitles[index];
           const originalFileName = uploadOriginalFileNames?.[index];
+          const overwritePhotoId = uploadOverwritePhotoIds?.[index];
+          const overwriteTargetUrls = uploadOverwriteTargetUrls?.[index];
           streamUpdate('Parsing EXIF data');
 
           await addUpload({
@@ -453,6 +504,8 @@ export const addUploadsAction = async ({
             takenAtLocal,
             takenAtNaiveLocal,
             uniqueTags,
+            overwritePhotoId,
+            overwriteTargetUrls,
             onStreamUpdate: streamUpdate,
             onFinish: () => {
               addedUploadUrls.push(url);

@@ -1,3 +1,12 @@
+export type UploadMetadata = {
+  overwritePhotoId?: string
+  overwriteTargetUrls?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
+};
+
 export interface UploadState {
   isUploading: boolean
   uploadError: string
@@ -6,6 +15,7 @@ export interface UploadState {
   fileUploadName: string
   fileUploadIndex: number
   filesLength: number
+  uploadMetadataByUrl: Record<string, UploadMetadata | undefined>
 }
 
 export const INITIAL_UPLOAD_STATE: UploadState = {
@@ -15,4 +25,5 @@ export const INITIAL_UPLOAD_STATE: UploadState = {
   fileUploadName: '',
   fileUploadIndex: 0,
   filesLength: 0,
+  uploadMetadataByUrl: {},
 };

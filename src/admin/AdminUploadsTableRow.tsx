@@ -12,6 +12,7 @@ import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import EditButton from './EditButton';
 import AddUploadButton from './AddUploadButton';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
+import { useAppState } from '@/app/AppState';
 
 export default function AdminUploadsTableRow({
   url,
@@ -37,6 +38,10 @@ export default function AdminUploadsTableRow({
   setUrlAddStatuses?: Dispatch<SetStateAction<UrlAddStatus[]>>
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const {
+    uploadState: { uploadMetadataByUrl },
+    setUploadState,
+  } = useAppState();
 
   const {
     fileExtension,
@@ -73,8 +78,16 @@ export default function AdminUploadsTableRow({
       : status));
   };
 
-  const removeRow = () => setUrlAddStatuses?.(statuses => statuses
-    .filter(({ url: urlToRemove }) => urlToRemove !== url));
+  const removeRow = () => {
+    setUrlAddStatuses?.(statuses => statuses
+      .filter(({ url: urlToRemove }) => urlToRemove !== url));
+    if (uploadMetadataByUrl && setUploadState) {
+      const { [url]: _removed, ...remaining } = uploadMetadataByUrl;
+      setUploadState({ uploadMetadataByUrl: remaining });
+    }
+  };
+
+  const uploadMetadata = uploadMetadataByUrl?.[url];
 
   return (
     <div
@@ -140,6 +153,8 @@ export default function AdminUploadsTableRow({
                     url={url}
                     title={draftTitle}
                     originalFileName={derivedOriginalFileName}
+                    overwritePhotoId={uploadMetadata?.overwritePhotoId}
+                    overwriteTargetUrls={uploadMetadata?.overwriteTargetUrls}
                     onAddStart={() => updateStatus({
                       status: 'adding',
                       statusMessage: 'Adding ...',

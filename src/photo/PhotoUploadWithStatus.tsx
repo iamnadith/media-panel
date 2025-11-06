@@ -21,6 +21,7 @@ import { checkUploadConflictAction } from '@/photo/actions';
 import Modal from '@/components/Modal';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
+import { UploadMetadata } from '@/admin/upload';
 
 type ConflictResolution =
   | { action: 'overwrite' }
@@ -60,6 +61,7 @@ export default function PhotoUploadWithStatus({
       fileUploadIndex,
       filesLength,
       debugDownload,
+      uploadMetadataByUrl,
     },
     setUploadState,
     resetUploadState,
@@ -190,6 +192,7 @@ export default function PhotoUploadWithStatus({
             } else {
               let resolvedOriginalFileName = originalFileName;
               let resolvedExtension = extension;
+              let overwriteMetadataForThisUpload: UploadMetadata | undefined;
               if (mediaType === 'video') {
                 try {
                   const conflictResponse = await checkUploadConflictAction({
@@ -217,6 +220,18 @@ export default function PhotoUploadWithStatus({
                         fileUploadName: resolvedOriginalFileName,
                       });
                     }
+                    if (decision.action === 'overwrite') {
+                      overwriteMetadataForThisUpload = {
+                        overwritePhotoId: conflictResponse?.existingPhotoId,
+                        overwriteTargetUrls: conflictResponse?.existingUrl
+                          ? {
+                            url: conflictResponse.existingUrl,
+                            posterUrl: conflictResponse.existingPosterUrl,
+                            previewUrl: conflictResponse.existingPreviewUrl,
+                          }
+                          : undefined,
+                      };
+                    }
                     // Overwrite continues
                   }
                 } catch (conflictError) {
@@ -232,6 +247,14 @@ export default function PhotoUploadWithStatus({
                 },
               )
                 .then(async ({ url }) => {
+                  if (overwriteMetadataForThisUpload) {
+                    setUploadState?.({
+                      uploadMetadataByUrl: {
+                        ...uploadMetadataByUrl,
+                        [url]: overwriteMetadataForThisUpload,
+                      },
+                    });
+                  }
                   if (isLastBlob) {
                     await onLastUpload?.();
                     shouldResetUploadStateAfterPending.current = true;

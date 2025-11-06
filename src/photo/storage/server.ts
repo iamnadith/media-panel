@@ -172,6 +172,11 @@ type ConvertUploadToMediaArgs = {
   shouldDeleteOrigin?: boolean
   mediaType?: MediaType
   originalFileName?: string
+  overwriteTarget?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
 };
 
 export type ConvertUploadToMediaResult = VideoMetadata & {
@@ -333,6 +338,7 @@ const convertUploadToMediaInternal = async ({
   shouldDeleteOrigin = true,
   mediaType: explicitMediaType,
   originalFileName,
+  overwriteTarget,
 }: ConvertUploadToMediaArgs): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
@@ -361,6 +367,12 @@ const convertUploadToMediaInternal = async ({
   let fileNameBase = mediaType === 'video'
     ? (baseFromOriginal || fallbackBaseFromUpload || generateRandomFileNameForMedia('video'))
     : generateRandomFileNameForMedia(mediaType);
+  const overwriteTargetFile = overwriteTarget?.url
+    ? getFileNamePartsFromStorageUrl(overwriteTarget.url)
+    : undefined;
+  if (overwriteTargetFile?.fileNameBase) {
+    fileNameBase = overwriteTargetFile.fileNameBase;
+  }
   const resolveUniqueDestination = async (
     base: string,
     ext: string,
@@ -396,7 +408,12 @@ const convertUploadToMediaInternal = async ({
   const {
     fileNameBase: uniqueFileNameBase,
     fileName: uniqueFileName,
-  } = await resolveUniqueDestination(fileNameBase, extension);
+  } = overwriteTargetFile?.fileName
+    ? {
+      fileNameBase,
+      fileName: overwriteTargetFile.fileName,
+    }
+    : await resolveUniqueDestination(fileNameBase, extension);
   fileNameBase = uniqueFileNameBase;
   const fileName = uniqueFileName;
   const fileBytes = providedFileBytes ??
@@ -418,6 +435,9 @@ const convertUploadToMediaInternal = async ({
     let destinationUrl: string;
     if (shouldStripGpsData) {
       const fileWithoutGps = await removeGpsData(fileBytes);
+      if (overwriteTarget?.url) {
+        await deleteFile(overwriteTarget.url).catch(() => undefined);
+      }
       destinationUrl = await withRetry(
         () => putFile(fileWithoutGps, fileName),
         { label: `store stripped photo ${fileName}` },
@@ -429,6 +449,9 @@ const convertUploadToMediaInternal = async ({
         ).catch(() => undefined);
       }
     } else {
+      if (overwriteTarget?.url) {
+        await deleteFile(overwriteTarget.url).catch(() => undefined);
+      }
       destinationUrl = await withRetry(
         () => (shouldDeleteOrigin
           ? moveFile(uploadUrl, fileName)
@@ -444,6 +467,9 @@ const convertUploadToMediaInternal = async ({
     };
   }
 
+  if (overwriteTarget?.url) {
+    await deleteFile(overwriteTarget.url).catch(() => undefined);
+  }
   const url = await withRetry(
     () => (shouldDeleteOrigin
       ? moveFile(uploadUrl, fileName)
@@ -478,10 +504,16 @@ const convertUploadToMediaInternal = async ({
           });
           const posterBuffer = await fs.readFile(posterFilePath);
           const previewBuffer = await fs.readFile(previewFilePath);
+          if (overwriteTarget?.posterUrl) {
+            await deleteFile(overwriteTarget.posterUrl).catch(() => undefined);
+          }
           posterUrl = await withRetry(
             () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
             { label: `store video poster ${fileNameBase}` },
           );
+          if (overwriteTarget?.previewUrl) {
+            await deleteFile(overwriteTarget.previewUrl).catch(() => undefined);
+          }
           previewUrl = await withRetry(
             () => putFile(previewBuffer, `${fileNameBase}-preview.mp4`),
             { label: `store video preview ${fileNameBase}` },

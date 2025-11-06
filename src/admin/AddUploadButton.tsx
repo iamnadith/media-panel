@@ -13,6 +13,8 @@ export default function AddUploadButton({
   url,
   title,
   originalFileName,
+  overwritePhotoId,
+  overwriteTargetUrls,
   onAddStart,
   onAddFinish,
   shouldRedirectToAdminPhotos,
@@ -21,6 +23,12 @@ export default function AddUploadButton({
   url: string
   title?: string
   originalFileName?: string
+  overwritePhotoId?: string
+  overwriteTargetUrls?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
   onAddStart?: () => void
   onAddFinish?: (success: boolean) => void
   shouldRedirectToAdminPhotos: boolean
@@ -40,6 +48,8 @@ export default function AddUploadButton({
           url,
           title,
           originalFileName,
+          overwritePhotoId,
+          overwriteTargetUrls,
           takenAtLocal: generateLocalPostgresString(),
           takenAtNaiveLocal: generateLocalNaivePostgresString(),
         })
