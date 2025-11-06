@@ -92,6 +92,7 @@ import { addPhotoAlbumIds, getAlbumTitlesForPhoto } from '@/album/query';
 import {
   getStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
+  getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
@@ -353,6 +354,13 @@ const addUpload = async ({
       (derivedBaseFromOriginal
         ? await getPhotoByFileNameBase(derivedBaseFromOriginal)
         : undefined);
+    const overwriteTargetFromArgs =
+      overwriteTargetUrls?.url
+        ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
+        : undefined;
+    const preferredFileNameBase = overwriteExistingPhoto
+      ? getFileNamePartsFromStorageUrl(overwriteExistingPhoto.url).fileNameBase
+      : overwriteTargetFromArgs?.fileNameBase ?? derivedBaseFromOriginal;
     const originalTitleFromFileName =
       deriveTitleFromOriginalFileName(resolvedOriginalFileName);
 
@@ -417,8 +425,8 @@ const addUpload = async ({
           previewUrl: overwriteExistingPhoto.previewUrl,
         }
         : overwriteTargetUrls,
-      preferredFileNameBase: (overwriteExistingPhoto || overwriteTargetUrls)
-        ? derivedBaseFromOriginal
+      preferredFileNameBase: overwriteExistingPhoto || overwriteTargetUrls
+        ? preferredFileNameBase
         : undefined,
     });
     if (convertedMedia?.url) {
