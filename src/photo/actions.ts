@@ -17,6 +17,7 @@ import {
   getColorDataForPhotos,
   getPhotoByStorageUrl,
   getPhotosByStorageUrl,
+  getPhotoByFileNameBase,
 } from '@/photo/query';
 import { PhotoQueryOptions, areOptionsSensitive } from '@/db';
 import {
@@ -239,6 +240,7 @@ export const checkUploadConflictAction = async ({
     let existingPhotoId: string | undefined;
     let existingPosterUrl: string | undefined;
     let existingPreviewUrl: string | undefined;
+    let existingUrl: string | undefined;
     if (existingItem?.url) {
       const existingPhotos = await getPhotosByStorageUrl(existingItem.url);
       if (existingPhotos.length > 0) {
@@ -246,6 +248,19 @@ export const checkUploadConflictAction = async ({
         existingPhotoId = existingPhoto.id;
         existingPosterUrl = existingPhoto.posterUrl;
         existingPreviewUrl = existingPhoto.previewUrl;
+        existingUrl = existingPhoto.url;
+      } else {
+        existingUrl = existingItem.url;
+      }
+    }
+
+    if (!existingPhotoId) {
+      const photoByBase = await getPhotoByFileNameBase(baseFromOriginal);
+      if (photoByBase) {
+        existingPhotoId = photoByBase.id;
+        existingPosterUrl = photoByBase.posterUrl;
+        existingPreviewUrl = photoByBase.previewUrl;
+        existingUrl = photoByBase.url;
       }
     }
 
@@ -253,7 +268,7 @@ export const checkUploadConflictAction = async ({
 
     return {
       exists,
-      existingUrl: existingItem?.url,
+      existingUrl,
       existingFileName: existingItem?.fileName,
       existingPhotoId,
       existingPosterUrl,

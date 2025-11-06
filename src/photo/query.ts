@@ -592,6 +592,20 @@ export const getPhotoByStorageUrl = async (url: string) =>
     photos.length > 0 ? photos[0] : undefined,
   );
 
+export const getPhotoByFileNameBase = async (fileNameBase: string) =>
+  safelyQuery(
+    () => sql<PhotoDb>`
+      SELECT * FROM photos
+      WHERE
+        url ILIKE ${`%/${fileNameBase}.%`} OR
+        url ILIKE ${`%/${fileNameBase}-%`}
+      ORDER BY updated_at DESC
+      LIMIT 1
+    `.then(({ rows }) => rows.map(parsePhotoFromDb))
+      .then(photos => photos.length > 0 ? photos[0] : undefined),
+    'getPhotoByFileNameBase',
+  );
+
 // Update queries
 
 const outdatedWhereClauses = [
