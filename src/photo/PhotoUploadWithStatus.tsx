@@ -5,12 +5,33 @@ import { PATH_ADMIN_UPLOADS, pathForAdminUploadUrl } from '@/app/path';
 import MediaInput from '../components/MediaInput';
 import { clsx } from 'clsx/lite';
 import { useAppState } from '@/app/AppState';
-import { RefObject, useTransition, useRef, useEffect } from 'react';
+import {
+  RefObject,
+  useTransition,
+  useRef,
+  useEffect,
+  useState,
+  useCallback,
+} from 'react';
 import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
 import { checkUploadConflictAction } from '@/photo/actions';
+import Modal from '@/components/Modal';
+import LoaderButton from '@/components/primitives/LoaderButton';
+import FieldsetWithStatus from '@/components/FieldsetWithStatus';
+
+type ConflictResolution =
+  | { action: 'overwrite' }
+  | { action: 'cancel' }
+  | { action: 'rename', fileName: string, extension?: string };
+
+type ConflictModalState = {
+  fileName: string
+  extension?: string
+  resolve: (resolution: ConflictResolution) => void
+};
 
 export default function PhotoUploadWithStatus({
   inputRef,
@@ -83,8 +104,77 @@ export default function PhotoUploadWithStatus({
     ? appText.utility.paginate(fileUploadIndex + 1, filesLength)
     : undefined;
 
+  const [conflictModalState, setConflictModalState] =
+    useState<ConflictModalState>();
+  const [isConflictRenameMode, setIsConflictRenameMode] = useState(false);
+  const [conflictRenameInput, setConflictRenameInput] = useState('');
+  const [conflictRenameError, setConflictRenameError] = useState('');
+  const [conflictIsProcessing, setConflictIsProcessing] = useState(false);
+  const conflictRenameInputRef = useRef<HTMLInputElement>(null);
+  const conflictCheckCache = useRef<Map<string, boolean>>(new Map());
+
+  const getConflictCacheKey = useCallback((fileName: string, extension?: string) =>
+    `${fileName.trim().toLowerCase()}|${extension?.toLowerCase() ?? ''}`,
+  []);
+
+  const checkConflictExists = useCallback(async (
+    fileName: string,
+    extension?: string,
+  ) => {
+    const key = getConflictCacheKey(fileName, extension);
+    const cached = conflictCheckCache.current.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const result = await checkUploadConflictAction({
+      originalFileName: fileName,
+      mediaType: 'video',
+      extension,
+    }).catch(() => ({ exists: false }));
+    const exists = Boolean(result?.exists);
+    conflictCheckCache.current.set(key, exists);
+    return exists;
+  }, [getConflictCacheKey]);
+
+  const awaitConflictDecision = useCallback((
+    fileName: string,
+    extension?: string,
+  ) =>
+    new Promise<ConflictResolution>(resolve => {
+      setConflictRenameInput(fileName);
+      setConflictRenameError('');
+      setConflictIsProcessing(false);
+      setIsConflictRenameMode(false);
+      setConflictModalState({
+        fileName,
+        extension,
+        resolve,
+      });
+    }), []);
+
+  const handleConflictResolve = useCallback((resolution: ConflictResolution) => {
+    setConflictModalState(previous => {
+      previous?.resolve(resolution);
+      return undefined;
+    });
+    setConflictRenameInput('');
+    setConflictRenameError('');
+    setIsConflictRenameMode(false);
+    setConflictIsProcessing(false);
+  }, []);
+
+  useEffect(() => {
+    if (isConflictRenameMode) {
+      requestAnimationFrame(() => {
+        conflictRenameInputRef.current?.focus();
+        conflictRenameInputRef.current?.select();
+      });
+    }
+  }, [isConflictRenameMode]);
+
   return (
-    <div className={clsx(
+    <>
+      <div className={clsx(
       'flex items-center gap-4',
       isUploading && 'cursor-not-allowed',
       className,
@@ -126,74 +216,42 @@ export default function PhotoUploadWithStatus({
               let resolvedExtension = extension;
               if (mediaType === 'video') {
                 try {
-                  const conflict = await checkUploadConflictAction({
-                    originalFileName: resolvedOriginalFileName,
-                    mediaType,
-                    extension: resolvedExtension,
-                  });
-                  if (conflict?.exists) {
-                    const decisionRaw = window.prompt(
-                      [
-                        `A video named "${resolvedOriginalFileName}" already exists.`,
-                        'Type "overwrite" to replace it, "rename" to upload with a new name, or "cancel" to stop.',
-                      ].join('\n'),
-                      'overwrite',
+                  const initialConflictExists = await checkConflictExists(
+                    resolvedOriginalFileName,
+                    resolvedExtension,
+                  );
+                  if (initialConflictExists) {
+                    const decision = await awaitConflictDecision(
+                      resolvedOriginalFileName,
+                      resolvedExtension,
                     );
-                    const decision = decisionRaw?.trim().toLowerCase();
-                    if (!decision || decision === 'cancel') {
+                    if (decision.action === 'cancel') {
                       setUploadState?.({
                         isUploading: false,
                         uploadError: '',
                       });
+                      resetUploadState?.();
                       return;
                     }
-                    if (decision !== 'overwrite' && decision !== 'rename') {
+                    if (decision.action === 'rename') {
+                      resolvedOriginalFileName = decision.fileName;
+                      resolvedExtension = decision.extension ?? resolvedExtension;
                       setUploadState?.({
-                        isUploading: false,
-                        uploadError: '',
+                        fileUploadName: resolvedOriginalFileName,
                       });
-                      return;
-                    }
-                    if (decision === 'rename') {
-                      const renamed = window.prompt(
-                        'Enter a new file name (including extension):',
+                      const conflictKey = getConflictCacheKey(
                         resolvedOriginalFileName,
+                        resolvedExtension,
                       );
-                      const trimmedRenamed = renamed?.trim();
-                      if (!trimmedRenamed) {
-                        setUploadState?.({
-                          isUploading: false,
-                          uploadError: '',
-                        });
-                        return;
-                      }
-                      resolvedOriginalFileName = trimmedRenamed;
-                      const newExtension =
-                        trimmedRenamed.includes('.')
-                          ? trimmedRenamed.split('.').pop()?.toLowerCase()
-                          : undefined;
-                      if (newExtension) {
-                        resolvedExtension = newExtension;
-                      } else if (resolvedExtension) {
-                        resolvedOriginalFileName =
-                          `${trimmedRenamed}.${resolvedExtension}`;
-                      }
-                      const renamedConflict = await checkUploadConflictAction({
-                        originalFileName: resolvedOriginalFileName,
-                        mediaType,
-                        extension: resolvedExtension,
-                      });
-                      if (renamedConflict?.exists) {
-                        window.alert(
-                          `A video named "${resolvedOriginalFileName}" already exists. Upload cancelled.`,
-                        );
-                        setUploadState?.({
-                          isUploading: false,
-                          uploadError: '',
-                        });
-                        return;
-                      }
+                      conflictCheckCache.current.set(conflictKey, false);
+                    } else if (decision.action === 'overwrite') {
+                      const conflictKey = getConflictCacheKey(
+                        resolvedOriginalFileName,
+                        resolvedExtension,
+                      );
+                      conflictCheckCache.current.set(conflictKey, false);
                     }
+                    // Overwrite continues
                   }
                 } catch (conflictError) {
                   console.error('Failed to check for existing media before upload', conflictError);
@@ -281,6 +339,127 @@ export default function PhotoUploadWithStatus({
         >
           Download
         </a>}
-    </div>
+      </div>
+      {conflictModalState &&
+        <Modal
+          onClose={() => handleConflictResolve({ action: 'cancel' })}
+          fast
+        >
+          <div className="p-4 sm:p-6 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">
+                Video already exists
+              </h2>
+              <p className="text-sm text-dim">
+                {isConflictRenameMode
+                  ? 'Update the file name below or go back to choose another option.'
+                  : `A video named "${conflictModalState.fileName}" is already in storage. Choose how you want to continue.`}
+              </p>
+            </div>
+            {isConflictRenameMode
+              ? <div className="space-y-3">
+                <FieldsetWithStatus
+                  label="File name"
+                  value={conflictRenameInput}
+                  onChange={setConflictRenameInput}
+                  error={conflictRenameError}
+                  inputRef={conflictRenameInputRef}
+                  placeholder="Enter file name with extension"
+                />
+                <div className="flex flex-col sm:flex-row justify-end gap-2">
+                  <LoaderButton
+                    onClick={() => {
+                      setIsConflictRenameMode(false);
+                      setConflictRenameError('');
+                    }}
+                    disabled={conflictIsProcessing}
+                  >
+                    Back
+                  </LoaderButton>
+                  <LoaderButton
+                    primary
+                    isLoading={conflictIsProcessing}
+                    onClick={async () => {
+                      if (!conflictModalState) { return; }
+                      const trimmed = conflictRenameInput.trim();
+                      if (!trimmed) {
+                        setConflictRenameError('File name is required.');
+                        return;
+                      }
+                      const hasExtension = trimmed.includes('.');
+                      const fallbackExtension =
+                        conflictModalState.extension ?? 'mp4';
+                      const extensionFromName = hasExtension
+                        ? trimmed.split('.').pop()?.toLowerCase()
+                        : undefined;
+                      const finalExtension = (extensionFromName ?? fallbackExtension)?.toLowerCase();
+                      if (!finalExtension) {
+                        setConflictRenameError('A file extension is required.');
+                        return;
+                      }
+                      const nameWithoutExtension = hasExtension
+                        ? trimmed.slice(0, trimmed.length - (extensionFromName?.length ?? 0) - 1)
+                        : trimmed;
+                      if (!nameWithoutExtension) {
+                        setConflictRenameError('Enter a file name before the extension.');
+                        return;
+                      }
+                      const baseName = `${nameWithoutExtension}.${finalExtension}`;
+                      setConflictIsProcessing(true);
+                      try {
+                        const renamedConflictExists = await checkConflictExists(
+                          baseName,
+                          finalExtension,
+                        );
+                        if (renamedConflictExists) {
+                          setConflictRenameError('A video with this name already exists. Choose another name.');
+                          setConflictIsProcessing(false);
+                          return;
+                        }
+                        const conflictKey = getConflictCacheKey(
+                          baseName,
+                          finalExtension,
+                        );
+                        conflictCheckCache.current.set(conflictKey, false);
+                        handleConflictResolve({
+                          action: 'rename',
+                          fileName: baseName,
+                          extension: finalExtension,
+                        });
+                      } catch (error) {
+                        console.error('Failed to verify renamed upload', error);
+                        setConflictRenameError('Unable to verify the file name. Try again.');
+                        setConflictIsProcessing(false);
+                      }
+                    }}
+                  >
+                    Upload with new name
+                  </LoaderButton>
+                </div>
+              </div>
+              : <div className="flex flex-col sm:flex-row justify-end gap-2">
+                <LoaderButton
+                  onClick={() => handleConflictResolve({ action: 'cancel' })}
+                >
+                  Cancel
+                </LoaderButton>
+                <LoaderButton
+                  onClick={() => {
+                    setIsConflictRenameMode(true);
+                    setConflictRenameError('');
+                  }}
+                >
+                  Upload with new name
+                </LoaderButton>
+                <LoaderButton
+                  primary
+                  onClick={() => handleConflictResolve({ action: 'overwrite' })}
+                >
+                  Overwrite current file
+                </LoaderButton>
+              </div>}
+          </div>
+        </Modal>}
+    </>
   );
 };
