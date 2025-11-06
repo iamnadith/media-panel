@@ -89,6 +89,7 @@ import {
   upgradeTagToAlbum,
 } from '@/album/server';
 import { addPhotoAlbumIds, getAlbumTitlesForPhoto } from '@/album/query';
+import { sanitizeStorageFileNameBase } from '@/platforms/storage';
 import {
   getStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
@@ -337,12 +338,21 @@ const addUpload = async ({
     const isVideoUpload = extensionLower
       ? VIDEO_EXTENSION_SET.has(extensionLower)
       : false;
-    const overwriteExistingPhoto = overwritePhotoId
-      ? await getPhoto(overwritePhotoId, true)
-      : undefined;
     const resolvedOriginalFileName = originalFileName
       ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
         ? formDataFromExif.uploadOriginalFileName
+        : undefined);
+    const derivedBaseFromOriginal = resolvedOriginalFileName
+      ? sanitizeStorageFileNameBase(
+        resolvedOriginalFileName.replace(/\.[^/.]+$/, ''),
+      )
+      : undefined;
+    const overwriteExistingPhoto =
+      (overwritePhotoId
+        ? await getPhoto(overwritePhotoId, true)
+        : undefined) ??
+      (derivedBaseFromOriginal
+        ? await getPhotoByFileNameBase(derivedBaseFromOriginal)
         : undefined);
     const originalTitleFromFileName =
       deriveTitleFromOriginalFileName(resolvedOriginalFileName);
