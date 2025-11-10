@@ -1,4 +1,13 @@
+import { NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
+import { isUploadPathnameValid } from '@/photo/storage';
+import {
+  CURRENT_STORAGE,
+  HAS_AWS_S3_STORAGE,
+  HAS_CLOUDFLARE_R2_STORAGE,
+  HAS_MINIO_STORAGE,
+} from '@/app/config';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   awsS3Client,
   awsS3PutObjectCommandForKey,
@@ -11,42 +20,71 @@ import {
   minioClient,
   minioPutObjectCommandForKey,
 } from '@/platforms/storage/minio';
-import { CURRENT_STORAGE } from '@/app/config';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+
+const PRESIGNED_URL_TTL_SECONDS = 60;
+
+const createSignedUrlForKey = (key: string) => {
+  switch (CURRENT_STORAGE) {
+    case 'aws-s3':
+      if (!HAS_AWS_S3_STORAGE) {
+        throw new Error('AWS S3 storage is not configured');
+      }
+      return getSignedUrl(
+        awsS3Client(),
+        awsS3PutObjectCommandForKey(key),
+        { expiresIn: PRESIGNED_URL_TTL_SECONDS },
+      );
+    case 'cloudflare-r2':
+      if (!HAS_CLOUDFLARE_R2_STORAGE) {
+        throw new Error('Cloudflare R2 storage is not configured');
+      }
+      return getSignedUrl(
+        cloudflareR2Client(),
+        cloudflareR2PutObjectCommandForKey(key),
+        { expiresIn: PRESIGNED_URL_TTL_SECONDS },
+      );
+    case 'minio':
+      if (!HAS_MINIO_STORAGE) {
+        throw new Error('MinIO storage is not configured');
+      }
+      return getSignedUrl(
+        minioClient(),
+        minioPutObjectCommandForKey(key),
+        { expiresIn: PRESIGNED_URL_TTL_SECONDS },
+      );
+    default:
+      throw new Error(`Presigned uploads are not supported for ${CURRENT_STORAGE}`);
+  }
+};
 
 export async function GET(
-  _: Request,
-  { params }: { params: Promise<{ key: string }> },
+  _request: Request,
+  { params }: { params: { key?: string } },
 ) {
-  const { key } = await params;
-
   const session = await auth();
-  if (session?.user && key) {
-    let client;
-    let command;
+  if (!session?.user) {
+    return NextResponse.json({ error: 'Unauthorized upload request' }, { status: 401 });
+  }
 
-    switch (CURRENT_STORAGE) {
-      case 'cloudflare-r2':
-        client = cloudflareR2Client();
-        command = cloudflareR2PutObjectCommandForKey(key);
-        break;
-      case 'minio':
-        client = minioClient();
-        command = minioPutObjectCommandForKey(key);
-        break;
-      default:
-        client = awsS3Client();
-        command = awsS3PutObjectCommandForKey(key);
-        break;
-    }
-    
-    const url = await getSignedUrl(client, command, { expiresIn: 3600 });
+  const key = params?.key ? decodeURIComponent(params.key) : '';
+  if (!key || !isUploadPathnameValid(key)) {
+    return NextResponse.json({ error: 'Invalid upload key' }, { status: 400 });
+  }
 
-    return new Response(
-      url,
-      { headers: { 'content-type': 'text/plain' } },
+  try {
+    const signedUrl = await createSignedUrlForKey(key);
+    return new NextResponse(signedUrl, {
+      status: 200,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    });
+  } catch (error) {
+    console.error('Failed to generate presigned upload URL', error);
+    return NextResponse.json(
+      { error: 'Unable to generate upload URL' },
+      { status: 500 },
     );
-  } else {
-    return new Response('Unauthorized request', { status: 401 });
   }
 }
