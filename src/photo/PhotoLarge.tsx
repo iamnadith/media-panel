@@ -176,8 +176,11 @@ export default function PhotoLarge({
   const refPhotoRecipe = useRef<HTMLDivElement>(null);
   const refPhotoFilm = useRef<HTMLDivElement>(null);
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   useEffect(() => {
-    setIsVideoZoomOpen(false);\n    setIsFullVideoPlaying(false);
+    setIsVideoZoomOpen(false);
+    setIsFullVideoPlaying(false);
   }, [photo.id]);
 
   const {
@@ -191,8 +194,6 @@ export default function PhotoLarge({
 
   const isVideo = isVideoMedia(photo);
   const mediaAspectRatio = getMediaAspectRatio(photo);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const currentVideoUrl = isFullVideoPlaying
     ? photo.url
     : (photo.previewUrl || photo.url);
@@ -747,4 +748,6 @@ function VideoZoomOverlay({
     document.body,
   );
 }
+
+
 
