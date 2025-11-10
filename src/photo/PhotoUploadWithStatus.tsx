@@ -251,7 +251,9 @@ export default function PhotoUploadWithStatus({
                             previewUrl: conflictResponse.existingPreviewUrl,
                           }
                           : undefined,
-                        preferredFileNameBase: conflictResponse.preferredFileNameBase,
+                        preferredFileNameBase: sanitizeStorageFileNameBase(
+                          (resolvedOriginalFileName || '').replace(/\.[^/.]+$/, ''),
+                        ),
                       } as UploadMetadata;
                     } else {
                       const decision = await awaitConflictDecision({
@@ -287,7 +289,9 @@ export default function PhotoUploadWithStatus({
                                 previewUrl: conflictResponse.existingPreviewUrl,
                               }
                               : undefined,
-                            preferredFileNameBase: conflictResponse.preferredFileNameBase,
+                            preferredFileNameBase: sanitizeStorageFileNameBase(
+                              (resolvedOriginalFileName || '').replace(/\.[^/.]+$/, ''),
+                            ),
                           } as UploadMetadata;
                         }
                       }
