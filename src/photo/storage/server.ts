@@ -429,8 +429,12 @@ const convertUploadToMediaInternal = async ({
 
   if (preferredFileNameBase || overwriteTargetFile?.fileNameBase) {
     const prefixesToClear = new Set<string>();
-    if (preferredFileNameBase) { prefixesToClear.add(preferredFileNameBase); }
-    if (overwriteTargetFile?.fileNameBase) { prefixesToClear.add(overwriteTargetFile.fileNameBase); }
+    if (preferredFileNameBase && preferredFileNameBase !== fileNameBase) {
+      prefixesToClear.add(preferredFileNameBase);
+    }
+    if (overwriteTargetFile?.fileNameBase && overwriteTargetFile.fileNameBase !== fileNameBase) {
+      prefixesToClear.add(overwriteTargetFile.fileNameBase);
+    }
     for (const prefix of prefixesToClear) {
       if (prefix) {
         await deleteFilesWithPrefix(prefix).catch(() => undefined);
