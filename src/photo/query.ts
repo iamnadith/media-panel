@@ -572,6 +572,22 @@ export const markTranscodeFailed = async (photoId: string) =>
     [photoId],
   ), `markTranscodeFailed: ${photoId}`);
 
+export const retryStaleProcessing = async (minutes: number) =>
+  safelyQuery(async () => query<{ updated: number }>(
+    `
+      WITH updated AS (
+        UPDATE photos
+        SET transcode_status='failed', updated_at=now()
+        WHERE media_type='video'
+          AND transcode_status='processing'
+          AND updated_at < (now() - ($1 || ' minutes')::interval)
+        RETURNING 1
+      )
+      SELECT COUNT(*)::int AS updated FROM updated
+    `,
+    [String(minutes)],
+  ).then(({ rows }) => rows[0]?.updated ?? 0), `retryStaleProcessing: ${minutes}`);
+
 export const getPhotosMeta = (options: PhotoQueryOptions = {}) =>
   safelyQuery(async () => {
     // eslint-disable-next-line max-len

@@ -15,7 +15,7 @@ import { IoArrowDown, IoArrowUp } from 'react-icons/io5';
 import { clsx } from 'clsx/lite';
 import AdminAppInfoIcon from './AdminAppInfoIcon';
 import { signOutAction } from '@/auth/actions';
-import { ComponentProps, useMemo } from 'react';
+import { ComponentProps, useMemo, useState } from 'react';
 import useIsKeyBeingPressed from '@/utility/useIsKeyBeingPressed';
 import IconPhoto from '@/components/icons/IconPhoto';
 import IconUpload from '@/components/icons/IconUpload';
@@ -34,6 +34,7 @@ import { MoreMenuSection } from '@/components/more/MoreMenu';
 import { FiXSquare } from 'react-icons/fi';
 import { useSelectPhotosState } from './select/SelectPhotosState';
 import IconAlbum from '@/components/icons/IconAlbum';
+import AdminTranscodeModal from './transcode/AdminTranscodeModal';
 
 export default function AdminAppMenu({
   isOpen,
@@ -42,6 +43,7 @@ export default function AdminAppMenu({
   isOpen?: boolean
   setIsOpen?: (isOpen: boolean) => void
 }) {
+  const [isTranscodeOpen, setIsTranscodeOpen] = useState(false);
   const {
     photosCountTotal = 0,
     photosCountNeedSync = 0,
@@ -123,6 +125,12 @@ export default function AdminAppMenu({
           className="translate-x-[-0.5px] translate-y-[0.5px]"
         />,
         href: PATH_ADMIN_PHOTOS,
+      });
+      // Insert Background Preview Generation entry after Manage Photos
+      items.push({
+        label: 'Generate previews',
+        icon: <IconBroom size={18} className="translate-y-[-0.5px]" />,
+        action: () => setIsTranscodeOpen(true),
       });
     }
     if (albumsCount) {
@@ -218,6 +226,7 @@ export default function AdminAppMenu({
   , [sectionUpload, sectionMain, sectionSignOut]);
 
   return (
+    <>
     <SwitcherItemMenu
       {...{ isOpen, setIsOpen }}
       icon={<div className="w-[28px] h-[28px] overflow-hidden">
@@ -240,5 +249,7 @@ export default function AdminAppMenu({
         '[&>*>*]:duration-300',
       )}
     />
+    <AdminTranscodeModal open={isTranscodeOpen} setOpen={setIsTranscodeOpen} />
+    </>
   );
 }
