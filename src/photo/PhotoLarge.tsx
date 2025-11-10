@@ -177,7 +177,7 @@ export default function PhotoLarge({
   const refPhotoFilm = useRef<HTMLDivElement>(null);
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
   useEffect(() => {
-    setIsVideoZoomOpen(false);
+    setIsVideoZoomOpen(false);\n    setIsFullVideoPlaying(false);
   }, [photo.id]);
 
   const {
@@ -191,6 +191,11 @@ export default function PhotoLarge({
 
   const isVideo = isVideoMedia(photo);
   const mediaAspectRatio = getMediaAspectRatio(photo);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
+  const currentVideoUrl = isFullVideoPlaying
+    ? photo.url
+    : (photo.previewUrl || photo.url);
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
   const selectZoomImageElement = useCallback(
@@ -316,36 +321,26 @@ export default function PhotoLarge({
         )}>
           {isVideo
             ? <video
+              ref={videoRef}
               className={clsx(
                 'max-h-full w-full',
                 arePhotosMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black',
               )}
-              src={photo.url}
+              src={currentVideoUrl}
               style={{ aspectRatio: mediaAspectRatio }}
               poster={photo.posterUrl ?? undefined}
               playsInline
-              autoPlay
-              muted
-              loop
-              controls
+              autoPlay={!isFullVideoPlaying}
+              muted={!isFullVideoPlaying}
+              loop={!isFullVideoPlaying}
+              controls={isFullVideoPlaying}
               preload="metadata"
             >
               {(() => {
-                const primaryExtension =
-                  photo.extension ?? getExtensionFromUrl(photo.url) ?? 'mp4';
-                const primaryType =
-                  getVideoMimeType(primaryExtension) ?? 'video/mp4';
-                return <source src={photo.url} type={primaryType} />;
-              })()}
-              {(photo.previewUrl && photo.previewUrl !== photo.url) && (() => {
-                const previewType = getVideoMimeType(
-                  getExtensionFromUrl(photo.previewUrl),
-                );
-                return <source
-                  src={photo.previewUrl}
-                  type={previewType ?? 'video/mp4'}
-                />;
+                const ext = getExtensionFromUrl(currentVideoUrl) || photo.extension || 'mp4';
+                const type = getVideoMimeType(ext) ?? 'video/mp4';
+                return <source src={currentVideoUrl} type={type} />;
               })()}
               Sorry, your browser does not support embedded videos.
             </video>
@@ -365,6 +360,25 @@ export default function PhotoLarge({
               <LuPlay size={16} />
               <span>Video</span>
             </div>}
+          {isVideo && !isFullVideoPlaying && (
+            <button
+              type="button"
+              aria-label="Play video"
+              className={clsx(
+                'absolute inset-0 grid place-items-center',
+                'bg-black/0 hover:bg-black/10 focus:bg-black/10 transition-colors',
+                'cursor-pointer'
+              )}
+              onClick={() => {
+                setIsFullVideoPlaying(true);
+                requestAnimationFrame(() => videoRef.current?.play().catch(() => {}));
+              }}
+            >
+              <span className="inline-flex items-center justify-center rounded-full bg-black/70 text-white w-16 h-16">
+                <LuPlay size={28} />
+              </span>
+            </button>
+          )}
         </div>}
       <div className={clsx(
         'absolute inset-0',
@@ -733,3 +747,4 @@ function VideoZoomOverlay({
     document.body,
   );
 }
+
