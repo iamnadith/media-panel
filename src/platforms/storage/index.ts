@@ -138,36 +138,37 @@ export const uploadFromClientViaPresignedUrl = async (
   const key = addRandomSuffix
     ? `${fileNameBase}-${generateStorageId()}.${extension}`
     : `${fileNameBase}.${extension}`;
-  const presignResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${key}`);
+
+  const presignResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`);
   if (!presignResponse.ok) {
     let errorMessage = 'Unable to create presigned upload URL.';
     try {
       const data = await presignResponse.clone().json() as { error?: string };
-      if (data?.error) {
-        errorMessage = data.error;
-      }
+      if (data?.error) errorMessage = data.error;
     } catch {
       const text = await presignResponse.text();
-      if (text) {
-        errorMessage = text;
-      }
+      if (text) errorMessage = text;
     }
     throw new Error(errorMessage);
   }
   const url = (await presignResponse.text()).trim();
 
+  const headers: Record<string, string> = {};
+  if (file instanceof File && file.type) headers['Content-Type'] = file.type;
+  if (CURRENT_STORAGE === 'aws-s3') headers['x-amz-acl'] = 'public-read';
+
   const uploadResponse = await fetch(url, {
     method: 'PUT',
     body: file,
-    headers: file instanceof File && file.type
-      ? { 'Content-Type': file.type }
-      : undefined,
+    headers: Object.keys(headers).length ? headers : undefined,
+    mode: 'cors',
   });
   if (!uploadResponse.ok) {
     const errorBody = await uploadResponse.text();
     throw new Error(errorBody || 'Upload failed. Check storage credentials or CORS configuration.');
   }
 
+  return `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
   return `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
 };
 
@@ -318,3 +319,6 @@ export const getStorageUrlsForPrefix = async (prefix = '') => {
 
 export const testStorageConnection = () =>
   getStorageUrlsForPrefix();
+
+
+
