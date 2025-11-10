@@ -1,6 +1,7 @@
 'use client';
 
 import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { clsx } from 'clsx/lite';
 import useClickInsideOutside from '@/utility/useClickInsideOutside';
@@ -66,7 +67,9 @@ export default function Modal({
     ignoreShouldRespondToKeyboardCommands: true,
   });
 
-  return (
+  if (typeof document === 'undefined') { return null; }
+
+  return createPortal(
     <motion.div
       className={clsx(
         'fixed inset-0 z-50 flex justify-center',
@@ -106,6 +109,7 @@ export default function Modal({
           {children}
         </div>]}
       />
-    </motion.div>
+    </motion.div>,
+    document.body,
   );
 };
