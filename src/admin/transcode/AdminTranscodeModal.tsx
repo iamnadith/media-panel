@@ -30,7 +30,7 @@ export default function AdminTranscodeModal({ open, setOpen }: {
   const [isRunning, setIsRunning] = useState(false);
   const [batchSize, setBatchSize] = useState<'1' | '2' | '3'>('1');
   const [adaptive, setAdaptive] = useState<'true' | 'false'>('true');
-  const [delayMs, setDelayMs] = useState<'250' | '500' | '800'>('300' as any);
+  const [delayMs, setDelayMs] = useState<'250' | '300' | '500' | '800'>('300');
   const [remaining, setRemaining] = useState<number | undefined>(undefined);
   const [processed, setProcessed] = useState(0);
   const [error, setError] = useState('');
@@ -86,24 +86,21 @@ export default function AdminTranscodeModal({ open, setOpen }: {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <FieldsetWithStatus
             label="Batch size"
-            type="select"
             value={batchSize}
             onChange={v => setBatchSize((v as any) || '1')}
-            options={[{ value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }]}
+            selectOptions={[{ value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }]}
           />
           <FieldsetWithStatus
             label="Adaptive throttle"
-            type="select"
             value={adaptive}
             onChange={v => setAdaptive((v as any) || 'true')}
-            options={[{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }]}
+            selectOptions={[{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }]}
           />
           <FieldsetWithStatus
             label="Base delay (ms)"
-            type="select"
             value={delayMs}
             onChange={v => setDelayMs((v as any) || '300')}
-            options={[{ value: '250', label: '250' }, { value: '300', label: '300' }, { value: '500', label: '500' }, { value: '800', label: '800' }]}
+            selectOptions={[{ value: '250', label: '250' }, { value: '300', label: '300' }, { value: '500', label: '500' }, { value: '800', label: '800' }]}
           />
         </div>
         <div className="flex items-center gap-2">
@@ -156,4 +153,5 @@ export default function AdminTranscodeModal({ open, setOpen }: {
     </Modal>
   ) : null;
 }
+
 
