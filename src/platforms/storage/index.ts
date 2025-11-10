@@ -138,12 +138,37 @@ export const uploadFromClientViaPresignedUrl = async (
   const key = addRandomSuffix
     ? `${fileNameBase}-${generateStorageId()}.${extension}`
     : `${fileNameBase}.${extension}`;
+  const presignResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${key}`);
+  if (!presignResponse.ok) {
+    let errorMessage = 'Unable to create presigned upload URL.';
+    try {
+      const data = await presignResponse.clone().json() as { error?: string };
+      if (data?.error) {
+        errorMessage = data.error;
+      }
+    } catch {
+      const text = await presignResponse.text();
+      if (text) {
+        errorMessage = text;
+      }
+    }
+    throw new Error(errorMessage);
+  }
+  const url = (await presignResponse.text()).trim();
 
-  const url = await fetch(`${PATH_API_PRESIGNED_URL}/${key}`)
-    .then((response) => response.text());
+  const uploadResponse = await fetch(url, {
+    method: 'PUT',
+    body: file,
+    headers: file instanceof File && file.type
+      ? { 'Content-Type': file.type }
+      : undefined,
+  });
+  if (!uploadResponse.ok) {
+    const errorBody = await uploadResponse.text();
+    throw new Error(errorBody || 'Upload failed. Check storage credentials or CORS configuration.');
+  }
 
-  return fetch(url, { method: 'PUT', body: file })
-    .then(() => `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`);
+  return `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
 };
 
 export const uploadFileFromClient = async (
