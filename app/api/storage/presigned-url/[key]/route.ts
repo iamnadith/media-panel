@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
 import { isUploadPathnameValid } from '@/photo/storage';
 import {
@@ -58,15 +58,16 @@ const createSignedUrlForKey = (key: string) => {
 };
 
 export async function GET(
-  _request: Request,
-  { params }: { params: { key?: string } },
+  _request: NextRequest,
+  context: { params: Promise<{ key: string }> },
 ) {
   const session = await auth();
   if (!session?.user) {
     return NextResponse.json({ error: 'Unauthorized upload request' }, { status: 401 });
   }
 
-  const key = params?.key ? decodeURIComponent(params.key) : '';
+  const { key: rawKey } = await context.params;
+  const key = rawKey ? decodeURIComponent(rawKey) : '';
   if (!key || !isUploadPathnameValid(key)) {
     return NextResponse.json({ error: 'Invalid upload key' }, { status: 400 });
   }
