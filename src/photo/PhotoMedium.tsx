@@ -41,17 +41,20 @@ export default function PhotoMedium({
   const ref = useRef<HTMLAnchorElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isVideoReady, setIsVideoReady] = useState(false);
-  const [showPreview, setShowPreview] = useState(false);
 
   useVisibility({ ref, onVisible });
   useVisibility({
     ref: videoRef,
+    onVisible: () => {
+      if (isVideoMedia(photo) && videoRef.current) {
+        videoRef.current.play().catch(() => {});
+      }
+    },
     onHidden: () => {
       if (videoRef.current) {
         videoRef.current.pause();
         videoRef.current.currentTime = 0;
       }
-      setShowPreview(false);
       setIsVideoReady(false);
     },
   });
@@ -100,41 +103,20 @@ export default function PhotoMedium({
                 'bg-black',
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
-              onMouseEnter={() => setShowPreview(true)}
-              onMouseLeave={() => {
-                if (videoRef.current) {
-                  videoRef.current.pause();
-                  videoRef.current.currentTime = 0;
-                }
-                setShowPreview(false);
-                setIsVideoReady(false);
-              }}
             >
-              {showPreview
-                ? <video
-                    ref={videoRef}
-                    className="w-full h-full object-cover"
-                    poster={photo.posterUrl ?? photo.url}
-                    playsInline
-                    muted
-                    loop
-                    preload="none"
-                    src={photo.previewUrl ?? photo.url}
-                    onLoadedData={() => {
-                      setIsVideoReady(true);
-                      videoRef.current?.play().catch(() => {});
-                    }}
-                  />
-                : <ImageMedium
-                    src={photo.posterUrl ?? photo.url}
-                    aspectRatio={photo.aspectRatio}
-                    blurDataURL={photo.blurData}
-                    blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
-                    className="flex object-cover w-full h-full"
-                    classNameImage="object-cover w-full h-full"
-                    alt={altTextForPhoto(photo)}
-                    priority={priority}
-                  />}
+              <video
+                ref={videoRef}
+                className="w-full h-full object-cover"
+                poster={photo.posterUrl ?? photo.url}
+                playsInline
+                muted
+                loop
+                preload="none"
+                src={photo.previewUrl ?? photo.url}
+                onLoadedData={() => {
+                  setIsVideoReady(true);
+                }}
+              />
               <div
                 className={clsx(
                   'absolute inset-0 pointer-events-none',
@@ -168,4 +150,5 @@ export default function PhotoMedium({
     </LinkWithStatus>
   );
 };
+
 
