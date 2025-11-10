@@ -22,6 +22,7 @@ import {
 } from '@/platforms/storage/minio';
 
 const PRESIGNED_URL_TTL_SECONDS = 60;
+export const runtime = 'nodejs';
 
 const createSignedUrlForKey = (key: string) => {
   switch (CURRENT_STORAGE) {
