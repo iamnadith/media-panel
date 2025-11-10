@@ -505,50 +505,56 @@ export default function PhotoUploadWithStatus({
                   </LoaderButton>
                 </div>
               </div>
-              : <div className="flex flex-col sm:flex-row justify-end gap-2">
-                <LoaderButton
-                  onClick={() => handleConflictResolve({ action: 'cancel' })}
-                >
-                  Cancel
-                </LoaderButton>
-                <LoaderButton
-                  onClick={() => handleConflictResolve({ action: 'skip' })}
-                >
-                  Skip this file
-                </LoaderButton>
-                <LoaderButton
-                  onClick={() => {
-                    setIsConflictRenameMode(true);
-                    setConflictRenameError('');
-                  }}
-                >
-                  Upload with new name
-                </LoaderButton>
-                <LoaderButton
-                  primary
-                  onClick={() => handleConflictResolve({
-                    action: 'overwrite',
-                    overwritePhotoId: conflictModalState.overwritePhotoId,
-                    overwriteTargetUrls: conflictModalState.overwriteTargetUrls,
-                    preferredFileNameBase: conflictModalState.preferredFileNameBase,
-                  })}
-                  disabled={!conflictModalState.canOverwrite}
-                  tooltip={!conflictModalState.canOverwrite
-                    ? 'No existing post found to overwrite'
-                    : undefined}
-                >
-                  Overwrite current file
-                </LoaderButton>
-                <LoaderButton
-                  primary
-                  onClick={() => handleConflictResolve({ action: 'overwriteAll' })}
-                  disabled={!conflictModalState.canOverwrite}
-                  tooltip={!conflictModalState.canOverwrite
-                    ? 'No existing post found to overwrite'
-                    : 'Apply overwrite to all remaining conflicts'}
-                >
-                  Overwrite all remaining
-                </LoaderButton>
+              : <div className="flex flex-col gap-2">
+                {/* Primary actions */}
+                <div className="flex justify-end gap-2">
+                  <LoaderButton
+                    primary
+                    onClick={() => handleConflictResolve({ action: 'overwriteAll' })}
+                    disabled={!conflictModalState.canOverwrite}
+                    tooltip={!conflictModalState.canOverwrite
+                      ? 'No existing post found to overwrite'
+                      : 'Apply overwrite to all remaining conflicts'}
+                  >
+                    Overwrite all remaining
+                  </LoaderButton>
+                  <LoaderButton
+                    primary
+                    onClick={() => handleConflictResolve({
+                      action: 'overwrite',
+                      overwritePhotoId: conflictModalState.overwritePhotoId,
+                      overwriteTargetUrls: conflictModalState.overwriteTargetUrls,
+                      preferredFileNameBase: conflictModalState.preferredFileNameBase,
+                    })}
+                    disabled={!conflictModalState.canOverwrite}
+                    tooltip={!conflictModalState.canOverwrite
+                      ? 'No existing post found to overwrite'
+                      : undefined}
+                  >
+                    Overwrite current file
+                  </LoaderButton>
+                </div>
+                {/* Secondary actions */}
+                <div className="flex justify-end gap-2">
+                  <LoaderButton
+                    onClick={() => {
+                      setIsConflictRenameMode(true);
+                      setConflictRenameError('');
+                    }}
+                  >
+                    Upload with new name
+                  </LoaderButton>
+                  <LoaderButton
+                    onClick={() => handleConflictResolve({ action: 'skip' })}
+                  >
+                    Skip this file
+                  </LoaderButton>
+                  <LoaderButton
+                    onClick={() => handleConflictResolve({ action: 'cancel' })}
+                  >
+                    Cancel
+                  </LoaderButton>
+                </div>
               </div>}
           </div>
         </Modal>}
