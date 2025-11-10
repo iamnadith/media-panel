@@ -492,7 +492,10 @@ export const getPhotosNearId = async (
   options: PhotoQueryOptions,
 ) =>
   safelyQuery(async () => {
-    const { limit } = options;
+    const { limit = 20 } = options;
+
+    const beforeCount = Math.max(0, Math.floor((limit - 1) / 2));
+    const afterCount = Math.max(0, (limit - 1) - beforeCount);
 
     const joins = getJoinsFromOptions(options);
 
@@ -516,10 +519,11 @@ export const getPhotosNearId = async (
         current AS (SELECT row_number FROM twi WHERE id = $${valuesIndex++})
         SELECT twi.*
         FROM twi, current
-        WHERE twi.row_number >= current.row_number - 1
-        LIMIT $${valuesIndex++}
+        WHERE twi.row_number BETWEEN GREATEST(current.row_number - $${valuesIndex++}, 1)
+                                 AND (current.row_number + $${valuesIndex++})
+        ORDER BY twi.row_number
       `,
-      [...wheresValues, photoId, limit],
+      [...wheresValues, photoId, beforeCount, afterCount],
     )
       .then(({ rows }) => {
         const photo = rows.find(({ id }) => id === photoId);
@@ -529,7 +533,7 @@ export const getPhotosNearId = async (
           indexNumber,
         };
       });
-  }, `getPhotosNearId: ${photoId}`);  
+  }, `getPhotosNearId: ${photoId}`);
 
 export const getPhotosMeta = (options: PhotoQueryOptions = {}) =>
   safelyQuery(async () => {
