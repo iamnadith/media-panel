@@ -130,7 +130,7 @@ export default function AdminAppMenu({
       items.push({
         label: 'Generate previews',
         icon: <IconBroom size={18} className="translate-y-[-0.5px]" />,
-        action: () => setIsTranscodeOpen(true),
+        action: () => { setIsOpen?.(false); setIsTranscodeOpen(true); },
       });
     }
     if (albumsCount) {
@@ -253,3 +253,4 @@ export default function AdminAppMenu({
     </>
   );
 }
+

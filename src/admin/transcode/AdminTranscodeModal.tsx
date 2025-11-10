@@ -80,7 +80,7 @@ export default function AdminTranscodeModal({ open, setOpen }: {
   }, []);
 
   return open ? (
-    <Modal onClose={() => setOpen(false)}>
+    <Modal anchor="center" onClose={() => setOpen(false)}>
       <Container padding="tight" className="p-4 sm:p-6 space-y-4">
         <div className="text-lg font-semibold">Background Preview Generation</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -153,5 +153,6 @@ export default function AdminTranscodeModal({ open, setOpen }: {
     </Modal>
   ) : null;
 }
+
 
 
