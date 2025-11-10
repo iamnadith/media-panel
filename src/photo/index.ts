@@ -55,9 +55,9 @@ export const INFINITE_SCROLL_FULL_MULTIPLE =
 
 // INFINITE SCROLL: GRID
 export const INFINITE_SCROLL_GRID_INITIAL =
-  process.env.NODE_ENV === 'development' ? 12 : 60;
+  process.env.NODE_ENV === 'development' ? 12 : 24;
 export const INFINITE_SCROLL_GRID_MULTIPLE =
-  process.env.NODE_ENV === 'development' ? 12 : 60;
+  process.env.NODE_ENV === 'development' ? 12 : 24;
 
 // Thumbnails below large photos on pages like /p/[photoId]
 export const RELATED_GRID_PHOTOS_TO_SHOW = 12;
@@ -481,3 +481,4 @@ export const getMediaAspectRatio = (photo: Photo) =>
 
 export const doesPhotoNeedBlurCompatibility = (photo: Photo) =>
   isBefore(photo.updatedAt, new Date('2024-05-07'));
+

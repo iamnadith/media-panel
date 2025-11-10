@@ -40,7 +40,7 @@ export default function PhotoMedium({
 } & PhotoSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [isVideoReady, setIsVideoReady] = useState(false);
+  const [isVideoReady, setIsVideoReady] = useState(false);\n  const [showPreview, setShowPreview] = useState(false);
 
   useVisibility({ ref, onVisible });
   useVisibility({
@@ -150,3 +150,4 @@ export default function PhotoMedium({
     </LinkWithStatus>
   );
 };
+
