@@ -49,7 +49,6 @@ type ConflictModalState = {
     previewUrl?: string
   }
   preferredFileNameBase?: string
-  }
   resolve: (resolution: ConflictResolution) => void
 };
 
