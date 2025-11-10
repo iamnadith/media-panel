@@ -36,6 +36,8 @@ type ConflictResolution =
     preferredFileNameBase?: string
   }
   | { action: 'cancel' }
+  | { action: 'skip' }
+  | { action: 'overwriteAll' }
   | { action: 'rename', fileName: string, extension?: string };
 
 type ConflictModalState = {
@@ -126,6 +128,7 @@ export default function PhotoUploadWithStatus({
 
   const [conflictModalState, setConflictModalState] =
     useState<ConflictModalState>();
+  const shouldOverwriteAllRef = useRef(false);
   const [isConflictRenameMode, setIsConflictRenameMode] = useState(false);
   const [conflictRenameInput, setConflictRenameInput] = useState('');
   const [conflictRenameError, setConflictRenameError] = useState('');
@@ -238,8 +241,20 @@ export default function PhotoUploadWithStatus({
                     extension: resolvedExtension,
                   });
                   if (conflictResponse?.exists) {
-                    const decision = await awaitConflictDecision(
-                      {
+                    if (shouldOverwriteAllRef.current && conflictResponse?.existingPhotoId) {
+                      overwriteMetadataForThisUpload = {
+                        overwritePhotoId: conflictResponse.existingPhotoId,
+                        overwriteTargetUrls: conflictResponse?.existingUrl
+                          ? {
+                            url: conflictResponse.existingUrl,
+                            posterUrl: conflictResponse.existingPosterUrl,
+                            previewUrl: conflictResponse.existingPreviewUrl,
+                          }
+                          : undefined,
+                        preferredFileNameBase: conflictResponse.preferredFileNameBase,
+                      } as UploadMetadata;
+                    } else {
+                      const decision = await awaitConflictDecision({
                         fileName: resolvedOriginalFileName,
                         extension: resolvedExtension,
                         canOverwrite: Boolean(conflictResponse?.existingPhotoId),
@@ -251,41 +266,52 @@ export default function PhotoUploadWithStatus({
                             previewUrl: conflictResponse.existingPreviewUrl,
                           }
                           : undefined,
-                      },
-                    );
-                    if (decision.action === 'cancel') {
-                      setUploadState?.({
-                        isUploading: false,
-                        uploadError: '',
                       });
-                      resetUploadState?.();
-                      return;
-                    }
-                    if (decision.action === 'rename') {
-                      resolvedOriginalFileName = decision.fileName;
-                      resolvedExtension = decision.extension ?? resolvedExtension;
-                      setUploadState?.({
-                        fileUploadName: resolvedOriginalFileName,
-                      });
-                    }
-                    if (decision.action === 'overwrite') {
-                      if (decision.overwritePhotoId) {
-                        overwriteMetadataForThisUpload = {
-                          overwritePhotoId: decision.overwritePhotoId,
-                          overwriteTargetUrls: decision.overwriteTargetUrls,
-                          preferredFileNameBase: decision.preferredFileNameBase,
-                        };
-                      } else {
-                        console.warn('Overwrite requested but no target photo found; falling back to rename prompt.');
-                        setUploadState?.({
-                          isUploading: false,
-                          uploadError: 'Unable to locate existing post to overwrite.',
-                        });
+                      if (decision.action === 'cancel') {
+                        setUploadState?.({ isUploading: false, uploadError: '' });
                         resetUploadState?.();
                         return;
                       }
+                      if (decision.action === 'skip') {
+                        return; // skip this file, continue loop
+                      }
+                      if (decision.action === 'overwriteAll') {
+                        if (conflictResponse?.existingPhotoId) {
+                          shouldOverwriteAllRef.current = true;
+                          overwriteMetadataForThisUpload = {
+                            overwritePhotoId: conflictResponse.existingPhotoId,
+                            overwriteTargetUrls: conflictResponse?.existingUrl
+                              ? {
+                                url: conflictResponse.existingUrl,
+                                posterUrl: conflictResponse.existingPosterUrl,
+                                previewUrl: conflictResponse.existingPreviewUrl,
+                              }
+                              : undefined,
+                            preferredFileNameBase: conflictResponse.preferredFileNameBase,
+                          } as UploadMetadata;
+                        }
+                      }
+                      if (decision.action === 'rename') {
+                        resolvedOriginalFileName = decision.fileName;
+                        resolvedExtension = decision.extension ?? resolvedExtension;
+                        setUploadState?.({ fileUploadName: resolvedOriginalFileName });
+                      }
+                      if (decision.action === 'overwrite') {
+                        if (decision.overwritePhotoId) {
+                          overwriteMetadataForThisUpload = {
+                            overwritePhotoId: decision.overwritePhotoId,
+                            overwriteTargetUrls: decision.overwriteTargetUrls,
+                            preferredFileNameBase: decision.preferredFileNameBase,
+                          };
+                        } else {
+                          console.warn('Overwrite requested but no target photo found; falling back to rename prompt.');
+                          setUploadState?.({ isUploading: false, uploadError: 'Unable to locate existing post to overwrite.' });
+                          resetUploadState?.();
+                          return;
+                        }
+                      }
+                      // Overwrite continues
                     }
-                    // Overwrite continues
                   }
                 } catch (conflictError) {
                   console.error('Failed to check for existing media before upload', conflictError);
@@ -482,6 +508,11 @@ export default function PhotoUploadWithStatus({
                   Cancel
                 </LoaderButton>
                 <LoaderButton
+                  onClick={() => handleConflictResolve({ action: 'skip' })}
+                >
+                  Skip this file
+                </LoaderButton>
+                <LoaderButton
                   onClick={() => {
                     setIsConflictRenameMode(true);
                     setConflictRenameError('');
@@ -503,6 +534,16 @@ export default function PhotoUploadWithStatus({
                     : undefined}
                 >
                   Overwrite current file
+                </LoaderButton>
+                <LoaderButton
+                  primary
+                  onClick={() => handleConflictResolve({ action: 'overwriteAll' })}
+                  disabled={!conflictModalState.canOverwrite}
+                  tooltip={!conflictModalState.canOverwrite
+                    ? 'No existing post found to overwrite'
+                    : 'Apply overwrite to all remaining conflicts'}
+                >
+                  Overwrite all remaining
                 </LoaderButton>
               </div>}
           </div>
