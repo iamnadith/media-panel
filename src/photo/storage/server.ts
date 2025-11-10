@@ -19,6 +19,7 @@ import { promises as fs, existsSync } from 'fs';
 import os from 'os';
 import path from 'path';
 import sleep from '@/utility/sleep';
+import { TRANSCODE_VIDEOS_ON_ADD } from '@/app/config';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 10;
@@ -499,16 +500,17 @@ const convertUploadToMediaInternal = async ({
 
   const videoTooling = await getVideoTooling();
   const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
+  const shouldTranscodeNow = TRANSCODE_VIDEOS_ON_ADD && canProcessVideo;
 
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
   let transcodeStatus: ConvertUploadToMediaResult['transcodeStatus'] =
-    canProcessVideo ? 'processing' : 'failed';
+    shouldTranscodeNow ? 'processing' : 'pending';
   let transcodeError: string | undefined =
-    canProcessVideo ? undefined : 'Video processing unavailable';
+    shouldTranscodeNow ? undefined : (canProcessVideo ? 'Transcoding deferred' : 'Video processing unavailable');
   let metadata: VideoMetadata = {};
 
-  if (canProcessVideo && videoTooling.ffmpeg) {
+  if (shouldTranscodeNow && videoTooling.ffmpeg) {
     try {
       metadata = await withTempDir(async (tempDir) => {
         const inputPath = path.join(tempDir, `source.${extension || 'mp4'}`);

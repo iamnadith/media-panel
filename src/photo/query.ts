@@ -535,6 +535,43 @@ export const getPhotosNearId = async (
       });
   }, `getPhotosNearId: ${photoId}`);
 
+// Background transcode helpers
+export const countPendingVideoTranscodes = async () =>
+  safelyQuery(async () => query<{ count: string }>(
+    `
+      SELECT COUNT(*)::text AS count
+      FROM photos
+      WHERE media_type='video'
+        AND (poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status <> 'ready')
+    `,
+  ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countPendingVideoTranscodes');
+
+export const claimPendingVideoTranscodes = async (limit: number) =>
+  safelyQuery(async () => query<{ id: string }>(
+    `
+      WITH cte AS (
+        SELECT id
+        FROM photos
+        WHERE media_type='video'
+          AND (poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status <> 'ready')
+          AND (transcode_status IS NULL OR transcode_status = 'failed')
+        ORDER BY created_at DESC
+        LIMIT $1
+      )
+      UPDATE photos p
+      SET transcode_status='processing', updated_at=now()
+      WHERE p.id IN (SELECT id FROM cte)
+      RETURNING p.id
+    `,
+    [limit],
+  ).then(({ rows }) => rows.map(r => r.id)), 'claimPendingVideoTranscodes');
+
+export const markTranscodeFailed = async (photoId: string) =>
+  safelyQuery(async () => query(
+    `UPDATE photos SET transcode_status='failed', updated_at=now() WHERE id=$1`,
+    [photoId],
+  ), `markTranscodeFailed: ${photoId}`);
+
 export const getPhotosMeta = (options: PhotoQueryOptions = {}) =>
   safelyQuery(async () => {
     // eslint-disable-next-line max-len

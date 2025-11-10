@@ -31,6 +31,7 @@ import SharedHoverProvider from '@/components/shared-hover/SharedHoverProvider';
 import { PATH_FEED_JSON, PATH_RSS_XML } from '@/app/path';
 import SelectPhotosProvider from '@/admin/select/SelectPhotosProvider';
 import AdminBatchEditPanel from '@/admin/select/AdminBatchEditPanel';
+import AdminTranscodePanel from '@/admin/transcode/AdminTranscodePanel';
 import Script from 'next/script';
 
 import '../tailwind.css';
@@ -130,6 +131,7 @@ export default function RootLayout({
                               revalidatePath('/admin', 'layout');
                             }}
                           />
+                          <AdminTranscodePanel />
                           {children}
                         </div>
                       </main>

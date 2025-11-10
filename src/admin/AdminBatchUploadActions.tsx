@@ -28,7 +28,8 @@ import FieldsetVisibility from '@/photo/visibility/FieldsetVisibility';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
 
-const UPLOAD_BATCH_SIZE = 2;
+// Process one upload per server action to reduce serverless timeouts on Vercel
+const UPLOAD_BATCH_SIZE = 1;
 
 export default function AdminBatchUploadActions({
   uploadUrls,
@@ -239,6 +240,8 @@ export default function AdminBatchUploadActions({
                         nextOriginals,
                         uploadsToAdd.length === 0,
                       );
+                      // Brief pause between server actions to reduce 500s under load
+                      await sleep(250);
                     }
                     setButtonText('Complete');
                     setAddingProgress(1);
