@@ -554,7 +554,7 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
         FROM photos
         WHERE media_type='video'
           AND (poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status <> 'ready')
-          AND (transcode_status IS NULL OR transcode_status = 'failed')
+          AND (transcode_status IS NULL OR transcode_status IN ('failed','pending'))
         ORDER BY created_at DESC
         LIMIT $1
       )
