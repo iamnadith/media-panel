@@ -102,7 +102,7 @@ export default function PhotoMedium({
                 'relative w-full h-full overflow-hidden',
                 'bg-black',
               )}
-              style={{ aspectRatio: getMediaAspectRatio(photo) }}
+              // Fill the grid tile; parent sets aspect ratio
             >
               <video
                 ref={videoRef}
