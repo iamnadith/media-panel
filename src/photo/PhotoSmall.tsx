@@ -7,6 +7,7 @@ import {
 } from '.';
 import { PhotoSetCategory } from '../category';
 import ImageSmall from '@/components/image/ImageSmall';
+import { IMAGE_WIDTH_SMALL } from '@/components/image';
 import Link from 'next/link';
 import { clsx } from 'clsx/lite';
 import { pathForPhoto } from '@/app/path';
@@ -53,10 +54,13 @@ export default function PhotoSmall({
       {isVideo
         ? <div
           className={clsx(
-            'relative w-full h-full',
+            'relative',
             'bg-black flex items-center justify-center',
           )}
-          style={{ aspectRatio: getMediaAspectRatio(photo) }}
+          style={{
+            aspectRatio: getMediaAspectRatio(photo),
+            width: IMAGE_WIDTH_SMALL,
+          }}
         >
           {posterSrc
             ? <img
