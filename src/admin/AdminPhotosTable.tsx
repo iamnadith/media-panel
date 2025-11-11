@@ -73,7 +73,7 @@ export default function AdminPhotosTable({
           )}>
             <span
               key={photo.id}
-              className="lg:min-w-[50%] flex items-center gap-1.5"
+              className="lg:w-[50%] min-w-0 flex items-center gap-1.5"
             >
               <span className={clsx(
                 'truncate',
