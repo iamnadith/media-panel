@@ -344,6 +344,7 @@ const convertUploadToMediaInternal = async ({
   originalFileName,
   overwriteTarget,
   preferredFileNameBase,
+  deferTranscode,
 }: ConvertUploadToMediaArgs): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
@@ -501,7 +502,7 @@ const convertUploadToMediaInternal = async ({
 
   const videoTooling = await getVideoTooling();
   const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
-  const shouldTranscodeNow = !args.deferTranscode && canProcessVideo;
+  const shouldTranscodeNow = !deferTranscode && canProcessVideo;
 
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
