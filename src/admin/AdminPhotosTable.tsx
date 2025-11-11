@@ -73,7 +73,7 @@ export default function AdminPhotosTable({
           )}>
             <span
               key={photo.id}
-              className="lg:w-[50%] min-w-0 flex items-center gap-1.5"
+              className="lg:w-[70%] min-w-0 flex items-center gap-1.5"
             >
               <span className={clsx(
                 'truncate',
@@ -112,7 +112,7 @@ export default function AdminPhotosTable({
             </span>
             <div className={clsx(
               'flex min-w-0 gap-1.5 w-full',
-              'lg:w-[50%] uppercase',
+              'lg:w-[30%] uppercase',
               'text-dim',
             )}>
               <PhotoDate
