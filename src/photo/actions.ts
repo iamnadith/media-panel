@@ -67,6 +67,7 @@ import {
   AI_TEXT_AUTO_GENERATED_FIELDS,
   AI_CONTENT_GENERATION_ENABLED,
   BLUR_ENABLED,
+  TRANSCODE_VIDEOS_ON_ADD,
 } from '@/app/config';
 import { generateAiImageQueries } from './ai/server';
 import { createStreamableValue } from '@ai-sdk/rsc';
@@ -420,6 +421,8 @@ const addUpload = async ({
       shouldStripGpsData,
       originalFileName: resolvedOriginalFileName,
       mediaType: isVideoUpload ? 'video' : 'photo',
+      // Defer transcode during Add when configured
+      deferTranscode: isVideoUpload ? !TRANSCODE_VIDEOS_ON_ADD : false,
       overwriteTarget: overwriteExistingPhoto
         ? {
           url: overwriteExistingPhoto.url,

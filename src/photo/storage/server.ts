@@ -180,6 +180,7 @@ type ConvertUploadToMediaArgs = {
     previewUrl?: string
   }
   preferredFileNameBase?: string
+  deferTranscode?: boolean
 };
 
 export type ConvertUploadToMediaResult = VideoMetadata & {
@@ -500,7 +501,7 @@ const convertUploadToMediaInternal = async ({
 
   const videoTooling = await getVideoTooling();
   const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
-  const shouldTranscodeNow = TRANSCODE_VIDEOS_ON_ADD && canProcessVideo;
+  const shouldTranscodeNow = !args.deferTranscode && canProcessVideo;
 
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
