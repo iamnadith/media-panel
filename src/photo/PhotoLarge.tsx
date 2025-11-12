@@ -319,7 +319,7 @@ export default function PhotoLarge({
       try {
         const tracks: TextTrackList = v.textTracks as any;
         const count = tracks?.length ?? 0;
-        setHasTextTracks(count > 0);
+        setHasTextTracks(count > 0 || (subtitleTracks?.length ?? 0) > 0);
         if (count > 0) {
           for (let i = 0; i < count; i++) {
             const t = tracks[i];
@@ -346,14 +346,14 @@ export default function PhotoLarge({
         (v.textTracks as any)?.removeEventListener?.('removetrack', refresh);
       } catch {}
     };
-  }, [isVideo, captionsOn, activeCaptionIndex, currentVideoUrl]);
+  }, [isVideo, captionsOn, activeCaptionIndex, currentVideoUrl, subtitleTracks]);
 
   const toggleCaptions = () => {
     const v = videoRef.current;
     if (!v) { return; }
     const tracks: any = v.textTracks as any;
     const count = tracks?.length ?? 0;
-    if (count <= 0) { return; }
+    if (count <= 0) { setCaptionsOn(!captionsOn); try { window.localStorage.setItem('videoCaptionsOn', !captionsOn ? '1' : '0'); } catch {}; return; }
     const next = !captionsOn;
     setCaptionsOn(next);
     try { window.localStorage.setItem('videoCaptionsOn', next ? '1' : '0'); } catch { /* ignore */ }
@@ -362,6 +362,17 @@ export default function PhotoLarge({
       if (!t) { continue; }
       t.mode = next && i === activeCaptionIndex ? 'showing' : 'disabled';
     }
+  };
+
+  const changeCaptionLanguage = (index: number) => {
+    setActiveCaptionIndex(index);
+    const v = videoRef.current;
+    if (!v || !v.textTracks) { return; }
+    try {
+      for (let i = 0; i < v.textTracks.length; i++) {
+        v.textTracks[i].mode = captionsOn && i === index ? 'showing' : 'disabled';
+      }
+    } catch { /* ignore */ }
   };
   useEffect(() => {
     if (!isVideo) { return; }
@@ -989,6 +1000,20 @@ return (
                         className="text-medium translate-y-[0.25px]"
                         hideFocusOutline
                       />
+                    )}
+                    {isVideo && (subtitleTracks?.length ?? 0) > 1 && (
+                      <select
+                        aria-label="Subtitle language"
+                        className="bg-transparent text-medium outline-none border border-transparent hover:border-gray-300 dark:hover:border-gray-700 rounded px-1 py-[1px]"
+                        value={String(activeCaptionIndex)}
+                        onChange={(e) => changeCaptionLanguage(parseInt(e.target.value, 10) || 0)}
+                      >
+                        {(subtitleTracks || []).map((t: any, i: number) => (
+                          <option key={`${t.src}-${i}`} value={String(i)} className="bg-white dark:bg-gray-900">
+                            {(t.label || t.lang || `Track ${i+1}`)}
+                          </option>
+                        ))}
+                      </select>
                     )}
                     {ALLOW_PUBLIC_DOWNLOADS && !isVideo &&
                       <DownloadButton

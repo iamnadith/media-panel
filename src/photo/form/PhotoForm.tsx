@@ -284,8 +284,8 @@ export default function PhotoForm({
   const footerForField = (key: keyof PhotoFormData) => {
     switch (key) {
       case 'url':
-        return photoStorageUrls && photoStorageUrls.length > 1
-          ? <SmallDisclosure label="Optimized file set">
+        return photoStorageUrls
+          ? <SmallDisclosure label="Optimized file set + Preview">
             <div className="space-y-1">
               {photoStorageUrls.map(({ url, size }) => {
                 const { fileName } = getFileNamePartsFromStorageUrl(url);
@@ -303,6 +303,13 @@ export default function PhotoForm({
                   <span className="text-dim">{size}</span>
                 </div>;
               })}
+              {(initialPhotoForm.mediaType === 'video') && (() => {
+                const preview = photoStorageUrls.find(({ url }) => /-preview\.(mp4|webm)$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialPhotoForm as any).previewUrl || (initialPhotoForm as any).url;
+                const poster = photoStorageUrls.find(({ url }) => /-poster\.jpg$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialPhotoForm as any).posterUrl;
+                return <div className="mt-2">
+                  <video src={preview} poster={poster} className="w-full max-w-md rounded" muted loop playsInline controls preload="metadata" />
+                </div>;
+              })()}
             </div>
           </SmallDisclosure>
           : undefined;
