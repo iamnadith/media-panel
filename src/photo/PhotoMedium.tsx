@@ -41,13 +41,17 @@ export default function PhotoMedium({
   const ref = useRef<HTMLAnchorElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isVideoReady, setIsVideoReady] = useState(false);
+  const [shouldShowVideo, setShouldShowVideo] = useState(false);
 
-  useVisibility({ ref, onVisible });
   useVisibility({
-    ref: videoRef,
+    ref,
     onVisible: () => {
-      if (isVideoMedia(photo) && videoRef.current) {
-        videoRef.current.play().catch(() => {});
+      onVisible?.();
+      if (isVideoMedia(photo)) {
+        setShouldShowVideo(true);
+        if (videoRef.current) {
+          videoRef.current.play().catch(() => {});
+        }
       }
     },
     onHidden: () => {
@@ -56,12 +60,19 @@ export default function PhotoMedium({
         videoRef.current.currentTime = 0;
       }
       setIsVideoReady(false);
+      setShouldShowVideo(false);
     },
   });
 
   useEffect(() => {
     setIsVideoReady(false);
   }, [photo.id]);
+
+  useEffect(() => {
+    if (shouldShowVideo && isVideoMedia(photo) && videoRef.current) {
+      videoRef.current.play().catch(() => {});
+    }
+  }, [shouldShowVideo, photo]);
 
   return (
     <LinkWithStatus
@@ -104,27 +115,36 @@ export default function PhotoMedium({
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
             >
-              <video
-                ref={videoRef}
-                className="w-full h-full object-cover"
-                poster={photo.posterUrl ?? photo.url}
-                playsInline
-                muted
-                loop
-                preload="none"
-                src={photo.previewUrl ?? photo.url}
-                onLoadedData={() => {
-                  setIsVideoReady(true);
-                }}
-              />
-              <div
-                className={clsx(
-                  'absolute inset-0 pointer-events-none',
-                  'transition-opacity duration-200',
-                  isVideoReady ? 'opacity-0 group-hover:opacity-20' : 'opacity-100',
-                  'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
-                )}
-              />
+              {shouldShowVideo
+                ? <>
+                  <video
+                    ref={videoRef}
+                    className="w-full h-full object-cover"
+                    poster={photo.posterUrl ?? photo.url}
+                    playsInline
+                    muted
+                    loop
+                    preload="none"
+                    src={photo.previewUrl ?? photo.url}
+                    onLoadedData={() => {
+                      setIsVideoReady(true);
+                    }}
+                  />
+                  <div
+                    className={clsx(
+                      'absolute inset-0 pointer-events-none',
+                      'transition-opacity duration-200',
+                      isVideoReady ? 'opacity-0 group-hover:opacity-20' : 'opacity-100',
+                      'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
+                    )}
+                  />
+                </>
+                : <img
+                    src={photo.posterUrl ?? photo.url}
+                    alt={altTextForPhoto(photo)}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />}
               {/* Removed top-left video label */}
             </div>
             : <ImageMedium
