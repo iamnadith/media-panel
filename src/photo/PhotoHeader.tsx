@@ -95,7 +95,7 @@ export default function PhotoHeader({
       selectedPhoto !== undefined &&
         <PhotoLink
           photo={selectedPhoto}
-          className="uppercase font-bold truncate"
+          className="uppercase font-bold break-all whitespace-normal"
         >
           {titleForPhoto(selectedPhoto, true)}
         </PhotoLink>);
@@ -141,7 +141,7 @@ export default function PhotoHeader({
               ? renderContentA
               // Necessary for title truncation
               : <h1 className={clsx(
-                'w-full truncate',
+                'w-full break-all whitespace-normal',
                 headerType !== 'photo-detail' && 'pr-1 sm:pr-2',
               )}>
                 {renderContentA}

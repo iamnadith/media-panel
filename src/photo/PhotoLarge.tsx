@@ -277,7 +277,7 @@ export default function PhotoLarge({
   const renderPhotoLink =
     <PhotoLink
       photo={photo}
-      className="font-bold uppercase grow"
+      className="font-bold uppercase grow break-all whitespace-normal"
       prefetch={prefetch}
     />;
 
