@@ -186,6 +186,7 @@ export default function PhotoLarge({
   const [captionsOn, setCaptionsOn] = useState(false);
   const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
   const [playbackUrl, setPlaybackUrl] = useState<string | undefined>(undefined);
+  const [subtitleTracks, setSubtitleTracks] = useState<{ src: string, lang: string, label?: string }[] | null>(null);
   const [lastInlineWasPlaying, setLastInlineWasPlaying] = useState(false);
   const [zoomStartTime, setZoomStartTime] = useState<number | undefined>(undefined);
   useEffect(() => {
@@ -237,6 +238,41 @@ export default function PhotoLarge({
       }
     } catch { /* ignore */ }
   }, []);
+
+  // Load subtitles manifest if available
+  useEffect(() => {
+    if (!isVideo) { setSubtitleTracks(null); return; }
+    const makeBase = (u: string) => {
+      try {
+        const url = new URL(u);
+        const last = url.pathname.split('/').pop() || '';
+        const base = last.includes('.') ? last.substring(0, last.lastIndexOf('.')) : last;
+        return url.toString().replace(last, base);
+      } catch {
+        const pathOnly = (u.split('?')[0] || u);
+        const parts = pathOnly.split('/');
+        const file = parts.pop() || '';
+        const base = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+        return [...parts, base].join('/');
+      }
+    };
+    const base = makeBase(photo.url);
+    const manifestUrl = `${base}-subtitles.json`;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(manifestUrl, { cache: 'no-store' });
+        if (!res.ok) { setSubtitleTracks(null); return; }
+        const data = await res.json().catch(() => null);
+        if (!cancelled && data && Array.isArray(data.tracks)) {
+          setSubtitleTracks(data.tracks);
+        }
+      } catch {
+        if (!cancelled) setSubtitleTracks(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [photo.id, isVideo, photo.url]);
   // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
   useEffect(() => {
     if (!isVideo) { setPlaybackUrl(undefined); return; }
@@ -550,11 +586,15 @@ export default function PhotoLarge({
                     return [...parts, baseNoExt].join('/')
                   }
                 })();
-                return (
-                  // Optional sidecar subtitles extracted on sync
-                  <track kind="subtitles" srcLang="en" src={`${base}-subtitles.vtt`} label="Subtitles" {...(captionsOn ? { default: true } : {})} />
-                );
-              })()}
+                const tracks = subtitleTracks && subtitleTracks.length > 0
+                  ? subtitleTracks
+                  : [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
+            return <>
+              {tracks.map((t: any, i: number) => (
+                <track key={`${t.src}-${i}`} kind="subtitles" src={t.src} srcLang={t.lang} label={t.label || t.lang} {...(captionsOn && i === 0 ? { default: true } : {})} />
+              ))}
+            </>;
+          })()}
               Sorry, your browser does not support embedded videos.
             </video>
             : <ImageLarge
@@ -1118,7 +1158,7 @@ function VideoZoomOverlay({
                 return [...parts, baseNoExt].join('/');
               }
             })();
-            return <track kind="subtitles" srcLang="en" src={`${base}-subtitles.vtt`} label="Subtitles" {...(captionsOn ? { default: true } : {})} />;
+            return <track kind="subtitles" src={`${base}-subtitles.vtt`} srcLang="default" label="Subtitles" {...(captionsOn ? { default: true } : {})} />;
           })()}
         </video>
       </div>

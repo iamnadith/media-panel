@@ -94,7 +94,9 @@ import {
   getStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
   getFileNamePartsFromStorageUrl,
+  putFile,
 } from '@/platforms/storage';
+import { storeUploadedSubtitles } from './storage/server';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -1134,6 +1136,46 @@ export const syncPhotosAction = async (photosToSync: {
 
 export const clearCacheAction = async () =>
   runAuthenticatedAdminServerAction(revalidateAllKeysAndPaths);
+
+// Add or replace subtitle sidecars for a photo
+export const addSubtitlesAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const lang = (formData.get('subtitleLang')?.toString() || 'default').trim() || 'default';
+    const files = (formData.getAll('subtitleFiles') as unknown as File[]);
+    if (!photoId || files.length === 0) { return; }
+    const photo = await getPhoto(photoId, true);
+    if (!photo) { return; }
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const payload = await Promise.all(files.map(async f => ({ name: f.name, bytes: await f.arrayBuffer() })));
+    await storeUploadedSubtitles({ fileNameBase, files: payload, lang });
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+export const deleteSubtitleAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const fileName = formData.get('subtitleFileName')?.toString() || '';
+    if (!photoId || !fileName) { return; }
+    const photo = await getPhoto(photoId, true);
+    if (!photo) { return; }
+    // Delete the subtitle file and rebuild manifest
+    await deleteFile(photo.url.replace(/[^/]+$/, fileName)).catch(() => undefined);
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    // Rebuild manifest from remaining files
+    const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const manifest = JSON.stringify({ tracks: remaining
+      .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
+      .map(({ fileName: fn, url }) => {
+        const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+        const lang = match?.[1] || 'default';
+        return { src: url, lang, label: lang.toUpperCase() };
+      }) }, null, 0);
+    await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
 
 export const streamAiImageQueryAction = async (
   imageBase64: string,

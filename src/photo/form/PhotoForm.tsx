@@ -65,6 +65,7 @@ import SmallDisclosure from '@/components/SmallDisclosure';
 import { TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
+import { addSubtitlesAction, deleteSubtitleAction } from '../actions';
 
 const THUMBNAIL_SIZE = 300;
 
@@ -302,6 +303,43 @@ export default function PhotoForm({
                   <span className="text-dim">{size}</span>
                 </div>;
               })}
+            </div>
+          </SmallDisclosure>
+          : undefined;
+      case 'caption':
+        // Add a subtitles management panel when editing
+        return type === 'edit' && photoStorageUrls
+          ? <SmallDisclosure label="Subtitles">
+            <div className="space-y-2">
+              <div className="text-sm text-dim">Existing tracks</div>
+              <div className="space-y-1">
+                {photoStorageUrls
+                  .filter(({ url }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(getFileNamePartsFromStorageUrl(url).fileName))
+                  .map(({ url }) => {
+                    const { fileName } = getFileNamePartsFromStorageUrl(url);
+                    const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+                    const lang = match?.[1] || 'default';
+                    return <div key={url} className="flex items-center gap-2">
+                      <Link href={url} target="_blank" className="underline">
+                        {fileName}
+                      </Link>
+                      <span className="text-dim">{lang.toUpperCase()}</span>
+                      <form action={deleteSubtitleAction} className="inline-flex ml-2">
+                        <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
+                        <input type="hidden" name="subtitleFileName" value={fileName} />
+                        <button type="submit" className="text-error underline decoration-dotted">Delete</button>
+                      </form>
+                    </div>;
+                  })}
+              </div>
+              <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
+              <div className="text-sm text-dim">Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)</div>
+              <form action={addSubtitlesAction} className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
+                <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
+                <input type="file" name="subtitleFiles" multiple accept=".vtt,.srt,.ass,.ssa,.idx,.sub" className="block" required />
+                <input type="text" name="subtitleLang" placeholder="e.g. en, si, ta" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
+                <button type="submit" className="underline decoration-dotted">Upload</button>
+              </form>
             </div>
           </SmallDisclosure>
           : undefined;

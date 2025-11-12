@@ -373,6 +373,67 @@ const generateVideoDerivatives = async ({
   };
 };
 
+// Build and store a JSON manifest of available subtitle sidecars for a given base
+const buildAndStoreSubtitlesManifest = async (fileNameBase: string) => {
+  const existing = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const tracks = existing
+    .filter(({ fileName }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName))
+    .map(({ fileName, url }) => {
+      const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+      const lang = match?.[1] || 'default';
+      return { src: url, lang, label: lang.toUpperCase() };
+    });
+  const manifest = JSON.stringify({ tracks }, null, 0);
+  await withRetry(
+    () => putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`),
+    { label: `store subtitles manifest ${fileNameBase}` },
+  ).catch(() => undefined);
+};
+
+// Convert arbitrary subtitle uploads to WebVTT and store
+export const storeUploadedSubtitles = async ({
+  fileNameBase,
+  files,
+  lang,
+}: {
+  fileNameBase: string
+  files: { name: string, bytes: ArrayBuffer }[]
+  lang: string
+}) => {
+  const videoTooling = await getVideoTooling();
+  if (!videoTooling.ffmpeg) {
+    throw new Error('Video processing unavailable');
+  }
+  await withTempDir(async (tempDir) => {
+    const written: string[] = [];
+    for (const f of files) {
+      const local = path.join(tempDir, f.name);
+      await fs.writeFile(local, Buffer.from(f.bytes));
+      written.push(local);
+    }
+    let primary = written[0];
+    const idx = written.find(p => p.toLowerCase().endsWith('.idx'));
+    if (idx) { primary = idx; }
+    const outVtt = path.join(tempDir, `${fileNameBase}-subtitles.${lang}.vtt`);
+    await new Promise<void>((resolve, reject) => {
+      videoTooling.ffmpeg!(primary)
+        .noVideo()
+        .noAudio()
+        .format('webvtt')
+        .output(outVtt)
+        .on('end', () => resolve())
+        .on('error', reject)
+        .run();
+    });
+    const vttBuffer = await fs.readFile(outVtt);
+    await withRetry(
+      () => putFile(vttBuffer, `${fileNameBase}-subtitles.${lang}.vtt`),
+      { label: `store uploaded subtitles ${fileNameBase} (${lang})` },
+    );
+  });
+  await buildAndStoreSubtitlesManifest(fileNameBase);
+};
+
 const storeOptimizedPhotos = async (
   url: string,
   fileBytes: ArrayBuffer,
@@ -651,23 +712,41 @@ const convertUploadToMediaInternal = async ({
           }
           // Attempt to extract first subtitle track as WebVTT sidecar
           try {
-            const subtitlesPath = path.join(tempDir, `${fileNameBase}-subtitles.vtt`);
+            // Probe for subtitle streams and languages
             await new Promise<void>((resolve, reject) => {
-              videoTooling.ffmpeg!(inputPath)
-                .outputOptions(['-map', '0:s:0'])
-                .noVideo()
-                .noAudio()
-                .format('webvtt')
-                .output(subtitlesPath)
-                .on('end', () => resolve())
-                .on('error', reject)
-                .run();
+              videoTooling.ffmpeg!(inputPath).ffprobe(async (err, data) => {
+                if (err) { reject(err); return; }
+                const subs = (data.streams || [])
+                  .map((s, i) => ({ idx: i, s }))
+                  .filter(({ s }) => (s as any)?.codec_type === 'subtitle');
+                for (const { idx, s } of subs) {
+                  const lang: string = ((s as any)?.tags?.language || `track${idx}`).toString();
+                  const out = path.join(tempDir, `${fileNameBase}-subtitles.${lang}.vtt`);
+                  try {
+                    await new Promise<void>((r, rej) => {
+                      videoTooling.ffmpeg!(inputPath)
+                        .outputOptions(['-map', `0:s:${idx}`])
+                        .noVideo()
+                        .noAudio()
+                        .format('webvtt')
+                        .output(out)
+                        .on('end', () => r())
+                        .on('error', rej)
+                        .run();
+                    });
+                    const buf = await fs.readFile(out);
+                    await withRetry(
+                      () => putFile(buf, `${fileNameBase}-subtitles.${lang}.vtt`),
+                      { label: `store subtitles ${fileNameBase} (${lang})` },
+                    );
+                  } catch {
+                    // ignore individual subtitle extraction failures
+                  }
+                }
+                resolve();
+              });
             });
-            const subsBuffer = await fs.readFile(subtitlesPath);
-            await withRetry(
-              () => putFile(subsBuffer, `${fileNameBase}-subtitles.vtt`),
-              { label: `store subtitles ${fileNameBase}` },
-            );
+            await buildAndStoreSubtitlesManifest(fileNameBase);
           } catch {
             // No subtitles extracted; ignore
           }
