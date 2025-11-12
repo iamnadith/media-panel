@@ -55,6 +55,7 @@ import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
 import { Album } from '@/album';
 import { LuPlay } from 'react-icons/lu';
+import { VideoPlaybackManager } from '@/utility/VideoPlaybackManager';
 
 const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
   mp4: 'video/mp4',
@@ -215,6 +216,18 @@ export default function PhotoLarge({
     : (photo.previewUrl || photo.url);
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
+  useEffect(() => {
+    if (!isVideo) { return; }
+    const v = videoRef.current;
+    if (!v) { return; }
+    const handlePlay = () => {
+      VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
+    };
+    v.addEventListener('play', handlePlay);
+    return () => {
+      v.removeEventListener('play', handlePlay);
+    };
+  }, [isVideo]);
   const selectZoomImageElement = useCallback(
     (container: HTMLElement | null) => Array
       .from(container?.getElementsByTagName('img') ?? [])
@@ -382,9 +395,14 @@ export default function PhotoLarge({
                 'bg-black/0 hover:bg-black/10 focus:bg-black/10 transition-colors',
                 'cursor-pointer'
               )}
-              onClick={() => {
+              onClick={async () => {
                 setIsFullVideoPlaying(true);
-                requestAnimationFrame(() => videoRef.current?.play().catch(() => {}));
+                const v = videoRef.current;
+                if (v) {
+                  await VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
+                } else {
+                  requestAnimationFrame(() => videoRef.current?.play().catch(() => {}));
+                }
               }}
             >
               <span className="inline-flex items-center justify-center rounded-full bg-black/70 text-white w-16 h-16">
@@ -651,32 +669,10 @@ return (
                         tooltip={'Picture in Picture'}
                         icon={<LuPictureInPicture size={15} />}
                         onClick={async () => {
-                          const video = videoRef.current as any;
+                          const video = videoRef.current;
                           if (!video) { return; }
-                          try {
-                            if ((document as any).pictureInPictureElement) {
-                              await (document as any).exitPictureInPicture?.();
-                              return;
-                            }
-                            // Prefer standard API
-                            if ('requestPictureInPicture' in video) {
-                              // Ensure the main video is active for better quality
-                              if (!isFullVideoPlaying) {
-                                setIsFullVideoPlaying(true);
-                                await new Promise(r => setTimeout(r, 0));
-                              }
-                              await video.requestPictureInPicture();
-                              video.play?.().catch(() => {});
-                              return;
-                            }
-                            // Safari fallback
-                            if ('webkitSupportsPresentationMode' in video &&
-                                video.webkitSupportsPresentationMode('picture-in-picture')) {
-                              video.webkitSetPresentationMode('picture-in-picture');
-                            }
-                          } catch {
-                            // no-op
-                          }
+                          if (!isFullVideoPlaying) { setIsFullVideoPlaying(true); }
+                          await VideoPlaybackManager.togglePiP(video);
                         }}
                         styleAs="link"
                         className="text-medium translate-y-[0.25px]"
@@ -734,6 +730,9 @@ return (
         onClose={() => setIsVideoZoomOpen(false)}
         videoUrl={photo.url}
         posterUrl={photo.posterUrl ?? undefined}
+        onPlayManaged={async (videoEl) => {
+          await VideoPlaybackManager.requestPlay(videoEl, { preferPiP: VideoPlaybackManager.isPiPActive() });
+        }}
       />}
   </>
 );
@@ -744,11 +743,13 @@ function VideoZoomOverlay({
   onClose,
   videoUrl,
   posterUrl,
+  onPlayManaged,
 }: {
   open: boolean
   onClose: () => void
   videoUrl: string
   posterUrl?: string
+  onPlayManaged?: (video: HTMLVideoElement) => void
 }) {
   useEffect(() => {
     if (!open) { return; }
@@ -791,6 +792,10 @@ function VideoZoomOverlay({
           controls
           autoPlay
           playsInline
+          onPlay={(e) => {
+            const el = e.currentTarget as HTMLVideoElement;
+            onPlayManaged?.(el);
+          }}
         />
       </div>
     </div>,
