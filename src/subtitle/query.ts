@@ -13,8 +13,8 @@ export const createSubtitleLanguagesTable = () =>
 export const getSubtitleLanguages = () =>
   safelyQuery(async () => {
     await createSubtitleLanguagesTable();
-    const rows = await sql`SELECT code FROM subtitle_languages ORDER BY code ASC`;
-    return rows.map((r: any) => (r.code as string));
+    return sql<{ code: string }>`SELECT code FROM subtitle_languages ORDER BY code ASC`
+      .then(({ rows }) => rows.map(r => r.code));
   }, 'getSubtitleLanguages');
 
 export const addSubtitleLanguage = (code: string, label?: string) =>
@@ -29,4 +29,3 @@ export const deleteSubtitleLanguage = (code: string) =>
     await createSubtitleLanguagesTable();
     await sql`DELETE FROM subtitle_languages WHERE code=${code}`;
   }, 'deleteSubtitleLanguage', { code });
-
