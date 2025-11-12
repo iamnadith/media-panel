@@ -212,13 +212,17 @@ const probeVideo = async (
         return;
       }
       const videoStream = data.streams?.find(stream => stream.codec_type === 'video');
-      const durationSeconds = videoStream?.duration
-        ? parseFloat(videoStream.duration)
-        : data.format?.duration
-          ? typeof data.format.duration === 'string'
-            ? parseFloat(data.format.duration)
-            : data.format.duration
-          : undefined;
+      const parseMaybeNumber = (v: unknown): number | undefined => {
+        if (typeof v === 'number') { return Number.isFinite(v) ? v : undefined; }
+        if (typeof v === 'string') {
+          const n = parseFloat(v);
+          return Number.isFinite(n) ? n : undefined;
+        }
+        return undefined;
+      };
+      const durationSeconds =
+        parseMaybeNumber((videoStream as any)?.duration) ??
+        parseMaybeNumber((data as any)?.format?.duration);
       const frameRateRaw = videoStream?.avg_frame_rate;
       let frameRate: number | undefined;
       if (frameRateRaw && frameRateRaw !== '0/0') {
@@ -254,7 +258,9 @@ const generateVideoDerivatives = async ({
   const posterFilePath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
   // We'll choose preview extension dynamically based on successful codec
   let previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
-  const safeDuration = durationSeconds ?? 0;
+  const safeDuration = (typeof durationSeconds === 'number' && Number.isFinite(durationSeconds) && durationSeconds > 0)
+    ? durationSeconds
+    : 0;
   const desiredStart = 60; // 1 minute
   const desiredEnd = 300; // 5 minutes
   const windowStart = safeDuration >= desiredStart

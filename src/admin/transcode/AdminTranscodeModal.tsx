@@ -43,6 +43,15 @@ export default function AdminTranscodeModal({ open, setOpen }: {
     timerRef.current = window.setTimeout(fn, ms);
   };
 
+  const retryFailed = async () => {
+    setError('');
+    const r = await fetch(`/api/transcode/retry-failed?minutes=0`, { cache: 'no-store' })
+      .then(r => r.json()).catch(() => ({ error: 'Network error' }));
+    if ((r as any)?.error) { setError((r as any).error); }
+    const s = await callRun(0);
+    if (typeof s.remaining === 'number') setRemaining(s.remaining);
+  };
+
   const tick = useCallback(async () => {
     const limit = parseInt(batchSize, 10);
     const resp = await callRun(limit);
@@ -147,6 +156,7 @@ export default function AdminTranscodeModal({ open, setOpen }: {
             const s = await callRun(0);
             if (typeof s.remaining === 'number') setRemaining(s.remaining);
           }}>Retry stale (&gt;15m)</LoaderButton>
+          <LoaderButton onClick={retryFailed}>Retry failed</LoaderButton>
           <LoaderButton onClick={() => setOpen(false)}>Close</LoaderButton>
         </div>
       </Container>
