@@ -24,7 +24,7 @@ import { TRANSCODE_VIDEOS_ON_ADD } from '@/app/config';
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
-const PREVIEW_MAX_WIDTH = 720;
+const PREVIEW_MAX_WIDTH = 480;
 
 type FfmpegModule = typeof import('fluent-ffmpeg');
 
@@ -252,7 +252,8 @@ const generateVideoDerivatives = async ({
   ffmpegInstance: FfmpegModule
 }) => {
   const posterFilePath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
-  const previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
+  const previewFilePathMp4 = path.join(tempDir, `${fileNameBase}-preview.mp4`);
+  const previewFilePathWebm = path.join(tempDir, `${fileNameBase}-preview.webm`);
   const safeDuration = durationSeconds ?? 0;
   const desiredStart = 60; // 1 minute
   const desiredEnd = 300; // 5 minutes
@@ -286,6 +287,7 @@ const generateVideoDerivatives = async ({
     Math.max(midpoint - previewDuration / 2, 0),
     Math.max(safeDuration - previewDuration, 0),
   );
+  // MP4 (H.264) preview
   await new Promise<void>((resolve, reject) => {
     ffmpegInstance(inputPath)
       .seekInput(previewSeek)
@@ -295,17 +297,41 @@ const generateVideoDerivatives = async ({
       .outputOptions([
         '-movflags', 'faststart',
         '-preset', 'veryfast',
+        '-crf', '28',
+        '-maxrate', '1200k',
+        '-bufsize', '2400k',
         `-vf`,
         `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
       ])
-      .output(previewFilePath)
+      .output(previewFilePathMp4)
+      .on('end', () => resolve())
+      .on('error', reject)
+      .run();
+  });
+  // WebM (VP9) preview
+  await new Promise<void>((resolve, reject) => {
+    ffmpegInstance(inputPath)
+      .seekInput(previewSeek)
+      .duration(previewDuration)
+      .videoCodec('libvpx-vp9')
+      .noAudio()
+      .outputOptions([
+        '-b:v', '0',
+        '-crf', '33',
+        '-row-mt', '1',
+        '-speed', '4',
+        `-vf`,
+        `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
+      ])
+      .output(previewFilePathWebm)
       .on('end', () => resolve())
       .on('error', reject)
       .run();
   });
   return {
     posterFilePath,
-    previewFilePath,
+    previewFilePathMp4,
+    previewFilePathWebm,
   };
 };
 
@@ -519,7 +545,7 @@ const convertUploadToMediaInternal = async ({
         await fs.writeFile(inputPath, Buffer.from(fileBytes));
         const probed = await probeVideo(inputPath, videoTooling.ffmpeg!);
         try {
-          const { posterFilePath, previewFilePath } = await generateVideoDerivatives({
+          const { posterFilePath, previewFilePathMp4, previewFilePathWebm } = await generateVideoDerivatives({
             tempDir,
             inputPath,
             fileNameBase,
@@ -527,15 +553,22 @@ const convertUploadToMediaInternal = async ({
             ffmpegInstance: videoTooling.ffmpeg!,
           });
           const posterBuffer = await fs.readFile(posterFilePath);
-          const previewBuffer = await fs.readFile(previewFilePath);
+          const previewBufferMp4 = await fs.readFile(previewFilePathMp4);
+          const previewBufferWebm = await fs.readFile(previewFilePathWebm);
           posterUrl = await withRetry(
             () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
             { label: `store video poster ${fileNameBase}` },
           );
+          // Store MP4 preview (backward-compatible primary previewUrl)
           previewUrl = await withRetry(
-            () => putFile(previewBuffer, `${fileNameBase}-preview.mp4`),
-            { label: `store video preview ${fileNameBase}` },
+            () => putFile(previewBufferMp4, `${fileNameBase}-preview.mp4`),
+            { label: `store video preview mp4 ${fileNameBase}` },
           );
+          // Store WebM (VP9) preview (optional, inferred by client via extension)
+          await withRetry(
+            () => putFile(previewBufferWebm, `${fileNameBase}-preview.webm`),
+            { label: `store video preview webm ${fileNameBase}` },
+          ).catch(() => undefined);
           transcodeStatus = 'ready';
         } catch (error: any) {
           transcodeStatus = 'failed';

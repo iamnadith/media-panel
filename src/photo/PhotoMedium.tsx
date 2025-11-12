@@ -125,11 +125,21 @@ export default function PhotoMedium({
                     muted
                     loop
                     preload="none"
-                    src={photo.previewUrl ?? photo.url}
                     onLoadedData={() => {
                       setIsVideoReady(true);
                     }}
-                  />
+                  >
+                    {(() => {
+                      const preview = photo.previewUrl ?? photo.url;
+                      const webm = preview.endsWith('.mp4')
+                        ? preview.replace(/\.mp4$/, '.webm')
+                        : undefined;
+                      return <>
+                        {webm && <source src={webm} type="video/webm" />}
+                        <source src={preview} type="video/mp4" />
+                      </>;
+                    })()}
+                  </video>
                   <div
                     className={clsx(
                       'absolute inset-0 pointer-events-none',
