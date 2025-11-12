@@ -180,6 +180,8 @@ export default function PhotoLarge({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const [canUsePiP, setCanUsePiP] = useState(false);
+  const [isPiPLocked, setIsPiPLocked] = useState(false);
+  const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
   useEffect(() => {
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
@@ -199,6 +201,43 @@ export default function PhotoLarge({
       setCanUsePiP(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!isVideo) { return; }
+    const v = videoRef.current as any;
+    if (!v) { return; }
+    const handleEnter = () => {
+      setIsPiPLocked(true);
+      try {
+        setPipLockedSrc(v.currentSrc || v.src || currentVideoUrl);
+      } catch {
+        setPipLockedSrc(currentVideoUrl);
+      }
+    };
+    const handleLeave = () => {
+      setIsPiPLocked(false);
+      setPipLockedSrc(undefined);
+    };
+    v.addEventListener('enterpictureinpicture', handleEnter);
+    v.addEventListener('leavepictureinpicture', handleLeave);
+    const handleWebkit = () => {
+      try {
+        const mode = v.webkitPresentationMode;
+        if (mode === 'picture-in-picture') { handleEnter(); }
+        else { handleLeave(); }
+      } catch { /* ignore */ }
+    };
+    if ('webkitpresentationmodechanged' in v) {
+      v.addEventListener('webkitpresentationmodechanged', handleWebkit);
+    }
+    return () => {
+      v.removeEventListener('enterpictureinpicture', handleEnter);
+      v.removeEventListener('leavepictureinpicture', handleLeave);
+      if ('webkitpresentationmodechanged' in v) {
+        v.removeEventListener('webkitpresentationmodechanged', handleWebkit);
+      }
+    };
+  }, [isVideo, currentVideoUrl]);
 
   const {
     areZoomControlsShown,
@@ -221,13 +260,16 @@ export default function PhotoLarge({
     const v = videoRef.current;
     if (!v) { return; }
     const handlePlay = () => {
-      VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
+      // Only manage when full video is playing, not the preview
+      if (isFullVideoPlaying) {
+        VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
+      }
     };
     v.addEventListener('play', handlePlay);
     return () => {
       v.removeEventListener('play', handlePlay);
     };
-  }, [isVideo]);
+  }, [isVideo, isFullVideoPlaying]);
   const selectZoomImageElement = useCallback(
     (container: HTMLElement | null) => Array
       .from(container?.getElementsByTagName('img') ?? [])
@@ -357,20 +399,21 @@ export default function PhotoLarge({
                 arePhotosMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black',
               )}
-              src={currentVideoUrl}
+              src={undefined}
               style={{ aspectRatio: mediaAspectRatio }}
               poster={photo.posterUrl ?? undefined}
               playsInline
-              autoPlay={!isFullVideoPlaying}
+              autoPlay={!isFullVideoPlaying && !isPiPLocked && !VideoPlaybackManager.isPiPActive()}
               muted={!isFullVideoPlaying}
               loop={!isFullVideoPlaying}
               controls={isFullVideoPlaying}
               preload="metadata"
             >
               {(() => {
-                const ext = getExtensionFromUrl(currentVideoUrl) || photo.extension || 'mp4';
+                const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
+                const ext = getExtensionFromUrl(actualUrl) || photo.extension || 'mp4';
                 const type = getVideoMimeType(ext) ?? 'video/mp4';
-                return <source src={currentVideoUrl} type={type} />;
+                return <source src={actualUrl} type={type} />;
               })()}
               Sorry, your browser does not support embedded videos.
             </video>
@@ -386,6 +429,21 @@ export default function PhotoLarge({
               priority={priority}
             />}
           {/* Removed top-left video label */}
+          {isVideo && isPiPLocked && !isFullVideoPlaying && (
+            <video
+              className={clsx(
+                'absolute inset-0 w-full h-full',
+                arePhotosMatted ? 'object-contain' : 'object-cover',
+                'rounded-md bg-black pointer-events-none',
+              )}
+              src={photo.previewUrl || photo.url}
+              playsInline
+              autoPlay
+              muted
+              loop
+              preload="metadata"
+            />
+          )}
           {isVideo && !isFullVideoPlaying && (
             <button
               type="button"
@@ -397,12 +455,17 @@ export default function PhotoLarge({
               )}
               onClick={async () => {
                 setIsFullVideoPlaying(true);
-                const v = videoRef.current;
-                if (v) {
-                  await VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
-                } else {
-                  requestAnimationFrame(() => videoRef.current?.play().catch(() => {}));
-                }
+                requestAnimationFrame(() => {
+                  const v = videoRef.current;
+                  if (!v) { return; }
+                  const onLoaded = async () => {
+                    v.removeEventListener('loadeddata', onLoaded as any);
+                    setIsPiPLocked(false);
+                    await VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
+                  };
+                  v.addEventListener('loadeddata', onLoaded as any, { once: true } as any);
+                  try { v.load?.(); } catch {}
+                });
               }}
             >
               <span className="inline-flex items-center justify-center rounded-full bg-black/70 text-white w-16 h-16">
@@ -671,8 +734,22 @@ return (
                         onClick={async () => {
                           const video = videoRef.current;
                           if (!video) { return; }
-                          if (!isFullVideoPlaying) { setIsFullVideoPlaying(true); }
-                          await VideoPlaybackManager.togglePiP(video);
+                          if (!isFullVideoPlaying) {
+                            setIsFullVideoPlaying(true);
+                            requestAnimationFrame(() => {
+                              const v = videoRef.current;
+                              if (!v) { return; }
+                              const onLoaded = async () => {
+                                v.removeEventListener('loadeddata', onLoaded as any);
+                                setIsPiPLocked(false);
+                                await VideoPlaybackManager.togglePiP(v);
+                              };
+                              v.addEventListener('loadeddata', onLoaded as any, { once: true } as any);
+                              try { v.load?.(); } catch {}
+                            });
+                          } else {
+                            await VideoPlaybackManager.togglePiP(video);
+                          }
                         }}
                         styleAs="link"
                         className="text-medium translate-y-[0.25px]"
