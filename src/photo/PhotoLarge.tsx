@@ -202,6 +202,39 @@ export default function PhotoLarge({
     }
   }, []);
 
+  
+
+  const {
+    areZoomControlsShown,
+    arePhotosMatted,
+    shouldDebugRecipeOverlays,
+    isUserSignedIn,
+  } = useAppState();
+
+  const appText = useAppText();
+
+  const isVideo = isVideoMedia(photo);
+  const mediaAspectRatio = getMediaAspectRatio(photo);
+  const currentVideoUrl = isFullVideoPlaying
+    ? photo.url
+    : (photo.previewUrl || photo.url);
+
+  const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
+  useEffect(() => {
+    if (!isVideo) { return; }
+    const v = videoRef.current;
+    if (!v) { return; }
+    const handlePlay = () => {
+      // Only manage when full video is playing, not the preview
+      if (isFullVideoPlaying) {
+        VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
+      }
+    };
+    v.addEventListener('play', handlePlay);
+    return () => {
+      v.removeEventListener('play', handlePlay);
+    };
+  }, [isVideo, isFullVideoPlaying]);
   useEffect(() => {
     if (!isVideo) { return; }
     const v = videoRef.current as any;
@@ -238,38 +271,6 @@ export default function PhotoLarge({
       }
     };
   }, [isVideo, currentVideoUrl]);
-
-  const {
-    areZoomControlsShown,
-    arePhotosMatted,
-    shouldDebugRecipeOverlays,
-    isUserSignedIn,
-  } = useAppState();
-
-  const appText = useAppText();
-
-  const isVideo = isVideoMedia(photo);
-  const mediaAspectRatio = getMediaAspectRatio(photo);
-  const currentVideoUrl = isFullVideoPlaying
-    ? photo.url
-    : (photo.previewUrl || photo.url);
-
-  const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
-  useEffect(() => {
-    if (!isVideo) { return; }
-    const v = videoRef.current;
-    if (!v) { return; }
-    const handlePlay = () => {
-      // Only manage when full video is playing, not the preview
-      if (isFullVideoPlaying) {
-        VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
-      }
-    };
-    v.addEventListener('play', handlePlay);
-    return () => {
-      v.removeEventListener('play', handlePlay);
-    };
-  }, [isVideo, isFullVideoPlaying]);
   const selectZoomImageElement = useCallback(
     (container: HTMLElement | null) => Array
       .from(container?.getElementsByTagName('img') ?? [])
