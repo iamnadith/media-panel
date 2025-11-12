@@ -181,7 +181,8 @@ export const pathForPhoto = ({
   focal,
   recipe,
 }: PhotoPathParams) => {
-  let prefix = PATH_ROOT;
+  // Default to root (no trailing slash) to avoid generating //{id}
+  let prefix = '';
 
   if (typeof photo !== 'string' && photo.hidden) {
     prefix = pathForTag(TAG_PRIVATE);
