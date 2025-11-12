@@ -115,46 +115,41 @@ export default function PhotoMedium({
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
             >
-              {shouldShowVideo
-                ? <>
-                  <video
-                    ref={videoRef}
-                    className="w-full h-full object-cover"
-                    poster={photo.posterUrl ?? photo.url}
-                    playsInline
-                    muted
-                    loop
-                    preload="none"
-                    onLoadedData={() => {
-                      setIsVideoReady(true);
-                    }}
-                  >
-                    {(() => {
-                      const preview = photo.previewUrl ?? photo.url;
-                      const webm = preview.endsWith('.mp4')
-                        ? preview.replace(/\.mp4$/, '.webm')
-                        : undefined;
-                      return <>
-                        {webm && <source src={webm} type="video/webm" />}
-                        <source src={preview} type="video/mp4" />
-                      </>;
-                    })()}
-                  </video>
-                  <div
-                    className={clsx(
-                      'absolute inset-0 pointer-events-none',
-                      'transition-opacity duration-200',
-                      isVideoReady ? 'opacity-0 group-hover:opacity-20' : 'opacity-100',
-                      'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
-                    )}
-                  />
-                </>
-                : <img
-                    src={photo.posterUrl ?? photo.url}
-                    alt={altTextForPhoto(photo)}
-                    className="w-full h-full object-cover"
-                    loading="lazy"
-                  />}
+              {/* Base poster image to prevent black flash */}
+              <img
+                src={photo.posterUrl ?? photo.url}
+                alt={altTextForPhoto(photo)}
+                className="w-full h-full object-cover"
+                loading="lazy"
+              />
+              {/* Overlay video fades in once ready */}
+              {shouldShowVideo && (
+                <video
+                  ref={videoRef}
+                  className={clsx(
+                    'absolute inset-0 w-full h-full object-cover',
+                    'transition-opacity duration-200',
+                    isVideoReady ? 'opacity-100' : 'opacity-0',
+                  )}
+                  poster={photo.posterUrl ?? photo.url}
+                  playsInline
+                  muted
+                  loop
+                  preload="metadata"
+                  src={photo.previewUrl ?? photo.url}
+                  onLoadedData={() => {
+                    setIsVideoReady(true);
+                  }}
+                />
+              )}
+              <div
+                className={clsx(
+                  'absolute inset-0 pointer-events-none',
+                  'transition-opacity duration-200',
+                  isVideoReady ? 'opacity-0 group-hover:opacity-20' : 'opacity-100',
+                  'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
+                )}
+              />
               {/* Removed top-left video label */}
             </div>
             : <ImageMedium
