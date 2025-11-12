@@ -525,6 +525,16 @@ const convertUploadToMediaInternal = async ({
     );
     let candidateBase = normalizedBase;
     let candidateFileName = `${candidateBase}.${normalizedExtension}`;
+    // Prefer overwriting the exact filename for videos instead of
+    // generating a new random-suffixed duplicate when a file already
+    // exists with the same base. This guarantees a stable name.
+    const allowOverwriteExact = mediaType === 'video';
+    if (allowOverwriteExact && existingNames.has(candidateFileName.toLowerCase())) {
+      return {
+        fileNameBase: candidateBase,
+        fileName: candidateFileName,
+      };
+    }
     let attempt = 0;
     while (
       existingNames.has(candidateFileName.toLowerCase()) &&
