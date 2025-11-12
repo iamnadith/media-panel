@@ -252,7 +252,8 @@ const generateVideoDerivatives = async ({
   ffmpegInstance: FfmpegModule
 }) => {
   const posterFilePath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
-  const previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
+  // We'll choose preview extension dynamically based on successful codec
+  let previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
   const safeDuration = durationSeconds ?? 0;
   const desiredStart = 60; // 1 minute
   const desiredEnd = 300; // 5 minutes
@@ -266,6 +267,7 @@ const generateVideoDerivatives = async ({
     windowStart + (windowEnd - windowStart) / 2,
     0,
   );
+  // Generate poster (JPEG)
   await new Promise<void>((resolve, reject) => {
     ffmpegInstance(inputPath)
       .seekInput(midpoint)
@@ -286,27 +288,82 @@ const generateVideoDerivatives = async ({
     Math.max(midpoint - previewDuration / 2, 0),
     Math.max(safeDuration - previewDuration, 0),
   );
-  // MP4 (H.264) preview
-  await new Promise<void>((resolve, reject) => {
-    ffmpegInstance(inputPath)
-      .seekInput(previewSeek)
-      .duration(previewDuration)
-      .videoCodec('libx264')
-      .noAudio()
-      .outputOptions([
-        '-movflags', 'faststart',
-        '-preset', 'veryfast',
-        `-vf`,
-        `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
-      ])
-      .output(previewFilePath)
-      .on('end', () => resolve())
-      .on('error', reject)
-      .run();
-  });
+  // Try to create a short preview clip with fallbacks
+  const tryPreview = async (): Promise<string | undefined> => {
+    // Attempt MP4 (H.264)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        ffmpegInstance(inputPath)
+          .seekInput(previewSeek)
+          .duration(previewDuration)
+          .videoCodec('libx264')
+          .noAudio()
+          .outputOptions([
+            '-movflags', 'faststart',
+            '-preset', 'veryfast',
+            `-vf`,
+            `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
+          ])
+          .output(previewFilePath)
+          .on('end', () => resolve())
+          .on('error', reject)
+          .run();
+      });
+      return previewFilePath;
+    } catch {}
+
+    // Attempt MP4 (H.265)
+    try {
+      previewFilePath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
+      await new Promise<void>((resolve, reject) => {
+        ffmpegInstance(inputPath)
+          .seekInput(previewSeek)
+          .duration(previewDuration)
+          .videoCodec('libx265')
+          .noAudio()
+          .outputOptions([
+            '-movflags', 'faststart',
+            '-preset', 'veryfast',
+            `-vf`,
+            `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
+          ])
+          .output(previewFilePath)
+          .on('end', () => resolve())
+          .on('error', reject)
+          .run();
+      });
+      return previewFilePath;
+    } catch {}
+
+    // Attempt WebM (VP9)
+    try {
+      previewFilePath = path.join(tempDir, `${fileNameBase}-preview.webm`);
+      await new Promise<void>((resolve, reject) => {
+        ffmpegInstance(inputPath)
+          .seekInput(previewSeek)
+          .duration(previewDuration)
+          .videoCodec('libvpx-vp9')
+          .noAudio()
+          .outputOptions([
+            `-vf`,
+            `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
+            '-deadline', 'realtime',
+          ])
+          .output(previewFilePath)
+          .on('end', () => resolve())
+          .on('error', reject)
+          .run();
+      });
+      return previewFilePath;
+    } catch {}
+
+    return undefined;
+  };
+
+  const preview = await tryPreview().catch(() => undefined);
   return {
     posterFilePath,
-    previewFilePath,
+    previewFilePath: preview,
   };
 };
 
@@ -528,17 +585,21 @@ const convertUploadToMediaInternal = async ({
             ffmpegInstance: videoTooling.ffmpeg!,
           });
           const posterBuffer = await fs.readFile(posterFilePath);
-          const previewBuffer = await fs.readFile(previewFilePath);
           posterUrl = await withRetry(
             () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
             { label: `store video poster ${fileNameBase}` },
           );
-          previewUrl = await withRetry(
-            () => putFile(previewBuffer, `${fileNameBase}-preview.mp4`),
-            { label: `store video preview ${fileNameBase}` },
-          );
+          if (previewFilePath) {
+            const previewBuffer = await fs.readFile(previewFilePath);
+            const ext = path.extname(previewFilePath).replace(/^\./, '') || 'mp4';
+            previewUrl = await withRetry(
+              () => putFile(previewBuffer, `${fileNameBase}-preview.${ext}`),
+              { label: `store video preview ${fileNameBase}` },
+            );
+          }
           transcodeStatus = 'ready';
         } catch (error: any) {
+          // If poster or preview generation fails, mark as failed but try to continue
           transcodeStatus = 'failed';
           transcodeError = error?.message || 'Video derivative generation failed';
         }
