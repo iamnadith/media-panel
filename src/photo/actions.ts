@@ -611,11 +611,18 @@ export const updatePhotoAction = async (formData: FormData) =>
         VIDEO_EXTENSION_SET.has(extensionLower)
         ? 'video'
         : photo.mediaType;
+      // Preserve original filename base during backfill/sync to avoid duplicates
+      const preferredFileNameBaseForBackfill = sanitizeStorageFileNameBase(
+        (originalFileNameFromForm?.replace(/\.[^/.]+$/, '') ||
+          stripUploadPrefix(getFileNamePartsFromStorageUrl(photo.url).fileNameBase) ||
+          ''),
+      );
       const convertedMedia = await convertUploadToMedia({
         uploadUrl: photo.url,
         shouldDeleteOrigin: false,
         mediaType: mediaTypeForBackfill,
         originalFileName: originalFileNameFromForm,
+        preferredFileNameBase: preferredFileNameBaseForBackfill,
       });
       if (convertedMedia?.url) {
         if (convertedMedia.url !== photo.url) {
@@ -1009,6 +1016,13 @@ export const syncPhotoAction = async (
         ) {
           // Anonymize storage url on update if necessary by
           // re-running image upload transfer logic
+          // Preserve original filename base during sync to avoid creating
+          // new suffixed duplicates on each run
+          const preferredFileNameBaseForSync = sanitizeStorageFileNameBase(
+            (originalFileNameFromExif?.replace(/\.[^/.]+$/, '') ||
+              stripUploadPrefix(getFileNamePartsFromStorageUrl(photo.url).fileNameBase) ||
+              ''),
+          );
           convertedMediaResult = await convertUploadToMedia({
             uploadUrl: photo.url,
             fileBytes,
@@ -1016,6 +1030,7 @@ export const syncPhotoAction = async (
             shouldDeleteOrigin: false,
             mediaType: inferredMediaType,
             originalFileName: originalFileNameFromExif,
+            preferredFileNameBase: preferredFileNameBaseForSync,
           });
           if (
             convertedMediaResult?.url &&

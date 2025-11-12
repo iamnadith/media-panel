@@ -476,8 +476,15 @@ const convertUploadToMediaInternal = async ({
     fileName: uploadFileName,
   } = getFileNamePartsFromStorageUrl(uploadUrl);
   const extensionFromUpload = fileExtension?.toLowerCase() ?? '';
+  // If we fall back to the upload file name, strip any leading
+  // "upload-" prefix so we preserve the original filename base.
+  // This prevents generating new suffixed duplicates on sync/backfill.
   const fallbackBaseFromUpload = uploadFileName
-    ? sanitizeStorageFileNameBase(uploadFileName.replace(/\.[^/.]+$/, ''))
+    ? sanitizeStorageFileNameBase(
+      uploadFileName
+        .replace(/\.[^/.]+$/, '')
+        .replace(/^upload[-_\s]+/i, ''),
+    )
     : undefined;
   const providedOriginalFileName = originalFileName?.trim();
   const baseFromOriginal = providedOriginalFileName
