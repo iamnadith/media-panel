@@ -276,7 +276,7 @@ export default function PhotoLarge({
         if (count > 0) {
           for (let i = 0; i < count; i++) {
             const t = tracks[i];
-            if (t) { t.mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden'; }
+            if (t) { t.mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'disabled'; }
           }
         }
       } catch {
@@ -312,7 +312,7 @@ export default function PhotoLarge({
     for (let i = 0; i < count; i++) {
       const t = tracks[i];
       if (!t) { continue; }
-      t.mode = next && i === activeCaptionIndex ? 'showing' : 'hidden';
+      t.mode = next && i === activeCaptionIndex ? 'showing' : 'disabled';
     }
   };
   useEffect(() => {
@@ -516,7 +516,7 @@ export default function PhotoLarge({
                   const tracks = v.textTracks;
                   if (tracks && tracks.length > 0) {
                     for (let i = 0; i < tracks.length; i++) {
-                      tracks[i].mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden';
+                      tracks[i].mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'disabled';
                     }
                   }
                 } catch {}
@@ -1018,9 +1018,9 @@ function VideoZoomOverlay({
         try { v.currentTime = Math.max(0, startTime); } catch {}
       }
       v.play?.().catch(() => {});
-      if (captionsOn && v.textTracks && v.textTracks.length > 0) {
+      if (v.textTracks && v.textTracks.length > 0) {
         for (let i = 0; i < v.textTracks.length; i++) {
-          v.textTracks[i].mode = i === 0 ? 'showing' : 'hidden';
+          v.textTracks[i].mode = captionsOn && i === 0 ? 'showing' : 'disabled';
         }
       }
     };
@@ -1035,6 +1035,18 @@ function VideoZoomOverlay({
       v.removeEventListener('pause', onPause);
     };
   }, [open, startTime, captionsOn]);
+
+  // React to external toggle changes while overlay is open
+  useEffect(() => {
+    if (!open) { return; }
+    const v = videoRef.current;
+    if (!v || !v.textTracks) { return; }
+    try {
+      for (let i = 0; i < v.textTracks.length; i++) {
+        v.textTracks[i].mode = captionsOn && i === 0 ? 'showing' : 'disabled';
+      }
+    } catch { /* ignore */ }
+  }, [open, captionsOn]);
 
   if (!open || typeof document === 'undefined') {
     return null;
@@ -1078,9 +1090,9 @@ function VideoZoomOverlay({
             if (typeof startTime === 'number' && Number.isFinite(startTime)) {
               try { v.currentTime = Math.max(0, startTime); } catch {}
             }
-            if (captionsOn && v.textTracks && v.textTracks.length > 0) {
+            if (v.textTracks && v.textTracks.length > 0) {
               for (let i = 0; i < v.textTracks.length; i++) {
-                v.textTracks[i].mode = i === 0 ? 'showing' : 'hidden';
+                v.textTracks[i].mode = captionsOn && i === 0 ? 'showing' : 'disabled';
               }
             }
           }}
