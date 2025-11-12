@@ -96,6 +96,7 @@ import {
   getFileNamePartsFromStorageUrl,
   putFile,
 } from '@/platforms/storage';
+import { copyFile } from '@/platforms/storage';
 import { storeUploadedSubtitles } from './storage/server';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
@@ -1193,6 +1194,47 @@ export const deleteSubtitleAction = async (formData: FormData) =>
     const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
     await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
     // Rebuild manifest from remaining files
+    const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const manifest = JSON.stringify({ tracks: remaining
+      .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
+      .map(({ fileName: fn, url }) => {
+        const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+        const lang = match?.[1] || 'default';
+        return { src: url, lang, label: lang.toUpperCase() };
+      }) }, null, 0);
+    await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+// Rename a subtitle sidecar by changing its language code
+export const renameSubtitleAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const fileName = formData.get('subtitleFileName')?.toString() || '';
+    const newLangRaw = formData.get('subtitleNewLang')?.toString() || '';
+    if (!photoId || !fileName || !newLangRaw) { return; }
+    const newLang = newLangRaw.trim();
+    // Allow alphanumerics, dash and underscore
+    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(newLang)) { return; }
+    const photo = await getPhoto(photoId, true);
+    if (!photo) { return; }
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const newFileName = `${fileNameBase}-subtitles.${newLang}.vtt`;
+    if (fileName === newFileName) { return; }
+
+    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
+    await Promise.all(targets.map(async ({ url }) => {
+      try {
+        const copied = await copyFile(url, newFileName);
+        if (copied) { await deleteFile(url).catch(() => undefined); }
+      } catch {
+        // best-effort per storage
+      }
+    }));
+
+    // Rebuild manifest
     const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const manifest = JSON.stringify({ tracks: remaining
       .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))

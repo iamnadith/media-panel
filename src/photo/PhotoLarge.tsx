@@ -41,7 +41,7 @@ import { createPortal } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import PhotoDate from './PhotoDate';
 import { useAppState } from '@/app/AppState';
-import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff } from 'react-icons/lu';
+import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
 import ZoomControls, { ZoomControlsRef } from '@/components/image/ZoomControls';
@@ -187,6 +187,7 @@ export default function PhotoLarge({
   const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
   const [playbackUrl, setPlaybackUrl] = useState<string | undefined>(undefined);
   const [subtitleTracks, setSubtitleTracks] = useState<{ src: string, lang: string, label?: string }[] | null>(null);
+  const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const [lastInlineWasPlaying, setLastInlineWasPlaying] = useState(false);
   const [zoomStartTime, setZoomStartTime] = useState<number | undefined>(undefined);
   useEffect(() => {
@@ -239,8 +240,7 @@ export default function PhotoLarge({
     } catch { /* ignore */ }
   }, []);
 
-  // Load subtitles manifest if available
-  useEffect(() => {
+  const fetchSubtitleManifest = async (signal?: AbortSignal) => {
     if (!isVideo) { setSubtitleTracks(null); return; }
     const makeBase = (u: string) => {
       try {
@@ -257,22 +257,44 @@ export default function PhotoLarge({
       }
     };
     const base = makeBase(photo.url);
-    const manifestUrl = `${base}-subtitles.json`;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(manifestUrl, { cache: 'no-store' });
-        if (!res.ok) { setSubtitleTracks(null); return; }
-        const data = await res.json().catch(() => null);
-        if (!cancelled && data && Array.isArray(data.tracks)) {
-          setSubtitleTracks(data.tracks);
-        }
-      } catch {
-        if (!cancelled) setSubtitleTracks(null);
-      }
-    })();
-    return () => { cancelled = true; };
+    // Add a cache-busting param to avoid stale JSON from proxies
+    const manifestUrl = `${base}-subtitles.json?t=${Date.now()}`;
+    try {
+      const res = await fetch(manifestUrl, { cache: 'no-store', signal });
+      if (!res.ok) { setSubtitleTracks(null); return; }
+      const data = await res.json().catch(() => null);
+      if (!data || !Array.isArray(data.tracks)) { setSubtitleTracks(null); return; }
+      // Verify each track exists to avoid stale items after deletes
+      const verified: { src: string, lang: string, label?: string }[] = [];
+      await Promise.all(data.tracks.map(async (t: any) => {
+        try {
+          const r = await fetch(t.src, { method: 'HEAD', cache: 'no-store', signal });
+          if (r.ok) { verified.push({ src: t.src, lang: t.lang, label: t.label }); }
+        } catch { /* ignore */ }
+      }));
+      setSubtitleTracks(verified.length > 0 ? verified : null);
+      // Adjust active index if needed
+      setActiveCaptionIndex((idx) => {
+        const max = (verified.length || 1) - 1;
+        return Math.min(idx, Math.max(0, max));
+      });
+    } catch {
+      setSubtitleTracks(null);
+    }
+  };
+
+  // Load subtitles manifest on mount/navigate
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchSubtitleManifest(controller.signal);
+    return () => controller.abort();
   }, [photo.id, isVideo, photo.url]);
+
+  // Refresh manifest each time the language menu opens
+  useEffect(() => {
+    if (isLangMenuOpen) { fetchSubtitleManifest(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLangMenuOpen]);
   // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
   useEffect(() => {
     if (!isVideo) { setPlaybackUrl(undefined); return; }
@@ -567,6 +589,8 @@ export default function PhotoLarge({
               muted={!isFullVideoPlaying}
               loop={!isFullVideoPlaying}
               controls={isFullVideoPlaying}
+              controlsList="nodownload noplaybackrate"
+              onContextMenu={(e) => e.preventDefault()}
               preload="metadata"
               onLoadedMetadata={(e) => {
                 const v = e.currentTarget as HTMLVideoElement;
@@ -632,6 +656,8 @@ export default function PhotoLarge({
               autoPlay
               muted
               loop
+              controlsList="nodownload noplaybackrate"
+              onContextMenu={(e) => e.preventDefault()}
               preload="metadata"
             />
           )}
@@ -1002,18 +1028,37 @@ return (
                       />
                     )}
                     {isVideo && (subtitleTracks?.length ?? 0) >= 1 && (
-                      <select
-                        aria-label="Subtitle language"
-                        className="bg-transparent text-medium outline-none border border-transparent hover:border-gray-300 dark:hover:border-gray-700 rounded px-1 py-[1px]"
-                        value={String(activeCaptionIndex)}
-                        onChange={(e) => changeCaptionLanguage(parseInt(e.target.value, 10) || 0)}
-                      >
-                        {(subtitleTracks || []).map((t: any, i: number) => (
-                          <option key={`${t.src}-${i}`} value={String(i)} className="bg-white dark:bg-gray-900">
-                            {(t.label || t.lang || `Track ${i+1}`)}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          aria-label="Subtitle language"
+                          className="flex items-center gap-1 px-2 py-0.5 text-sm border border-transparent hover:border-gray-300 dark:hover:border-gray-700 rounded"
+                          onClick={() => setIsLangMenuOpen(v => !v)}
+                        >
+                          {(() => {
+                            const t = (subtitleTracks || [])[activeCaptionIndex];
+                            return (t?.label || t?.lang || `Track ${activeCaptionIndex + 1}`);
+                          })()}
+                          {isLangMenuOpen ? <LuChevronUp size={14} /> : <LuChevronDown size={14} />}
+                        </button>
+                        {isLangMenuOpen && (
+                          <div className="absolute right-0 mt-1 z-20 rounded border border-gray-200 dark:border-gray-700 bg-main shadow-md p-1 text-sm min-w-[120px]">
+                            {(subtitleTracks || []).map((t: any, i: number) => (
+                              <button
+                                key={`${t.src}-${i}`}
+                                type="button"
+                                className={clsx(
+                                  'block w-full text-left px-2 py-1 rounded',
+                                  i === activeCaptionIndex ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800',
+                                )}
+                                onClick={() => { changeCaptionLanguage(i); setIsLangMenuOpen(false); }}
+                              >
+                                {t.label || t.lang || `Track ${i + 1}`}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
                     {ALLOW_PUBLIC_DOWNLOADS && !isVideo &&
                       <DownloadButton
@@ -1149,8 +1194,10 @@ function VideoZoomOverlay({
           src={videoUrl}
           poster={posterUrl}
           controls
+          controlsList="nodownload noplaybackrate"
           autoPlay
           playsInline
+          onContextMenu={(e) => e.preventDefault()}
           crossOrigin="anonymous"
           onLoadedMetadata={(e) => {
             const v = e.currentTarget as HTMLVideoElement;

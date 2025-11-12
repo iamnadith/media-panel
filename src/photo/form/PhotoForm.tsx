@@ -66,7 +66,7 @@ import SmallDisclosure from '@/components/SmallDisclosure';
 import { TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
-import { addSubtitlesAction, deleteSubtitleAction, deleteStorageAssetAction } from '../actions';
+import { addSubtitlesAction, deleteSubtitleAction, deleteStorageAssetAction, renameSubtitleAction } from '../actions';
 
 const THUMBNAIL_SIZE = 300;
 
@@ -287,7 +287,7 @@ export default function PhotoForm({
     switch (key) {
       case 'url':
         return photoStorageUrls
-          ? <SmallDisclosure label="Optimized file set + Preview">
+          ? <SmallDisclosure label="Optimized file set">
             <div className="space-y-1">
               {photoStorageUrls
                 // Hide internal manifest JSON from the list
@@ -328,13 +328,6 @@ export default function PhotoForm({
                   })()}
                 </div>;
               })}
-              {(initialPhotoForm.mediaType === 'video') && (() => {
-                const preview = photoStorageUrls.find(({ url }) => /-preview\.(mp4|webm)$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialPhotoForm as any).previewUrl || (initialPhotoForm as any).url;
-                const poster = photoStorageUrls.find(({ url }) => /-poster\.jpg$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialPhotoForm as any).posterUrl;
-                return <div className="mt-2">
-                  <video src={preview} poster={poster} className="w-full max-w-md rounded" muted loop playsInline controls preload="metadata" />
-                </div>;
-              })()}
             </div>
           </SmallDisclosure>
           : undefined;
@@ -356,6 +349,36 @@ export default function PhotoForm({
                         {fileName}
                       </Link>
                       <span className="text-dim">{lang.toUpperCase()}</span>
+                      <input
+                        type="text"
+                        list="subtitle-lang-options"
+                        className="px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-700 bg-transparent text-sm"
+                        value={subtitleRenameValues[fileName] ?? lang}
+                        onChange={(e) => setSubtitleRenameValues(v => ({ ...v, [fileName]: e.target.value }))}
+                        placeholder="lang"
+                        style={{ width: 90 }}
+                      />
+                      <button
+                        type="button"
+                        className="underline decoration-dotted text-sm"
+                        onClick={() => {
+                          const next = (subtitleRenameValues[fileName] ?? lang).trim();
+                          if (!next || next === lang) { return; }
+                          if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
+                          if (!confirm(`Change language to '${next}'?`)) { return; }
+                          const fd = new FormData();
+                          fd.set('photoId', String((initialPhotoForm as any).id));
+                          fd.set('subtitleFileName', fileName);
+                          fd.set('subtitleNewLang', next);
+                          renameSubtitleAction(fd).then(() => {
+                            if (!subtitleLangOptions.includes(next)) {
+                              setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
+                            }
+                            setSubtitleRenameValues(v => ({ ...v, [fileName]: next }));
+                            router.refresh();
+                          });
+                        }}
+                      >Save</button>
                       <button
                         type="button"
                         className="text-error underline decoration-dotted inline-flex ml-2"
@@ -375,9 +398,32 @@ export default function PhotoForm({
               <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
                 <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
                 <input type="file" name="subtitleFiles" multiple accept=".vtt,.srt,.ass,.ssa,.idx,.sub" className="block" required />
-                <input type="text" name="subtitleLang" placeholder="e.g. en, si, ta" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
+                <input type="text" name="subtitleLang" list="subtitle-lang-options" placeholder="language (e.g., en)" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
                 <button type="submit" className="underline decoration-dotted" formAction={addSubtitlesAction} formEncType="multipart/form-data">Upload</button>
               </div>
+              <div className="flex items-end gap-2 mt-2">
+                <input
+                  type="text"
+                  value={subtitleNewLangInput}
+                  onChange={(e) => setSubtitleNewLangInput(e.target.value)}
+                  placeholder="Add language to list (e.g., en)"
+                  className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent"
+                />
+                <button
+                  type="button"
+                  className="underline decoration-dotted"
+                  onClick={() => {
+                    const next = subtitleNewLangInput.trim();
+                    if (!next) { return; }
+                    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
+                    setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
+                    setSubtitleNewLangInput('');
+                  }}
+                >Add language</button>
+              </div>
+              <datalist id="subtitle-lang-options">
+                {subtitleLangOptions.map(opt => <option key={opt} value={opt} />)}
+              </datalist>
             </div>
           </SmallDisclosure>
           : undefined;
@@ -434,22 +480,52 @@ export default function PhotoForm({
   const isThumbnailVisible = useIsVisible({ ref, initiallyVisible: true });
   const thumbnailDimensions =
     getDimensionsFromSize(THUMBNAIL_SIZE, formData.aspectRatio);
-  const thumbnail = (includeRef?: boolean, className?: string) =>
-    <ImageWithFallback
-      ref={includeRef ? ref : undefined}
-      alt="Upload"
-      src={url}
-      className={clsx(
-        'border rounded-md overflow-hidden',
-        'border-gray-200 dark:border-gray-700',
-        className,
-      )}
-      blurDataURL={formData.blurData}
-      blurCompatibilityLevel="none"
-      width={thumbnailDimensions.width}
-      height={thumbnailDimensions.height}
-      priority
-    />;
+  const thumbnail = (includeRef?: boolean, className?: string) => {
+    const isVideo = (formData.mediaType || (initialPhotoForm as any).mediaType) === 'video';
+    if (isVideo) {
+      const preview = (photoStorageUrls || []).find(({ url }) => /-preview\.(mp4|webm)$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialPhotoForm as any).previewUrl || url;
+      const poster = (photoStorageUrls || []).find(({ url }) => /-poster\.jpg$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialPhotoForm as any).posterUrl;
+      return (
+        // eslint-disable-next-line jsx-a11y/media-has-caption
+        <video
+          ref={includeRef ? (ref as any) : undefined}
+          src={preview}
+          poster={poster}
+          className={clsx(
+            'border rounded-md overflow-hidden',
+            'border-gray-200 dark:border-gray-700',
+            'bg-black object-contain',
+            className,
+          )}
+          style={{ width: thumbnailDimensions.width, height: thumbnailDimensions.height }}
+          muted
+          loop
+          playsInline
+          controls
+          controlsList="nodownload noplaybackrate"
+          onContextMenu={(e) => e.preventDefault()}
+          preload="metadata"
+        />
+      );
+    }
+    return (
+      <ImageWithFallback
+        ref={includeRef ? ref : undefined}
+        alt="Upload"
+        src={url}
+        className={clsx(
+          'border rounded-md overflow-hidden',
+          'border-gray-200 dark:border-gray-700',
+          className,
+        )}
+        blurDataURL={formData.blurData}
+        blurCompatibilityLevel="none"
+        width={thumbnailDimensions.width}
+        height={thumbnailDimensions.height}
+        priority
+      />
+    );
+  };
 
   return (
     <div className="space-y-4 max-w-[38rem] relative">
@@ -748,3 +824,17 @@ export default function PhotoForm({
     </div>
   );
 };
+  // Subtitle language options management
+  const defaultSubtitleLangs = useMemo(() => ['en','si','ta','es','fr','de','it','ja','ko','zh','ru','ar','hi'], []);
+  const existingSubtitleLangs = useMemo(() => {
+    const langs = new Set<string>();
+    (photoStorageUrls || []).forEach(({ url }) => {
+      const { fileName } = getFileNamePartsFromStorageUrl(url);
+      const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+      if (match?.[1]) { langs.add(match[1]); }
+    });
+    return Array.from(langs.values());
+  }, [photoStorageUrls]);
+  const [subtitleLangOptions, setSubtitleLangOptions] = useState<string[]>(Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs])));
+  const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
+  const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
