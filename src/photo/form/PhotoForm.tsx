@@ -65,7 +65,7 @@ import SmallDisclosure from '@/components/SmallDisclosure';
 import { TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
-import { addSubtitlesAction, deleteSubtitleAction } from '../actions';
+import { addSubtitlesAction, deleteSubtitleAction, deleteStorageAssetAction } from '../actions';
 
 const THUMBNAIL_SIZE = 300;
 
@@ -304,6 +304,26 @@ export default function PhotoForm({
                     {fileName}
                   </Link>
                   <span className="text-dim">{size}</span>
+                  {/* Allow deleting any non-primary asset */}
+                  {(() => {
+                    const mainFileName = getFileNamePartsFromStorageUrl(String((initialPhotoForm as any).url || '')).fileName;
+                    if (!mainFileName || mainFileName === fileName) { return null; }
+                    return (
+                      <>
+                        <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
+                        <button
+                          type="submit"
+                          className="text-error underline decoration-dotted ml-1"
+                          formAction={deleteStorageAssetAction}
+                          name="assetFileName"
+                          value={fileName}
+                          // ensure multipart not required for this action
+                        >
+                          Delete
+                        </button>
+                      </>
+                    );
+                  })()}
                 </div>;
               })}
               {(initialPhotoForm.mediaType === 'video') && (() => {
@@ -334,22 +354,19 @@ export default function PhotoForm({
                         {fileName}
                       </Link>
                       <span className="text-dim">{lang.toUpperCase()}</span>
-                      <form action={deleteSubtitleAction} className="inline-flex ml-2">
-                        <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
-                        <input type="hidden" name="subtitleFileName" value={fileName} />
-                        <button type="submit" className="text-error underline decoration-dotted">Delete</button>
-                      </form>
+                      <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
+                      <button type="submit" className="text-error underline decoration-dotted inline-flex ml-2" name="subtitleFileName" value={fileName} formAction={deleteSubtitleAction}>Delete</button>
                     </div>;
                   })}
               </div>
               <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
               <div className="text-sm text-dim">Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)</div>
-              <form action={addSubtitlesAction} encType="multipart/form-data" className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
+              <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
                 <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
                 <input type="file" name="subtitleFiles" multiple accept=".vtt,.srt,.ass,.ssa,.idx,.sub" className="block" required />
                 <input type="text" name="subtitleLang" placeholder="e.g. en, si, ta" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
-                <button type="submit" className="underline decoration-dotted">Upload</button>
-              </form>
+                <button type="submit" className="underline decoration-dotted" formAction={addSubtitlesAction} formEncType="multipart/form-data">Upload</button>
+              </div>
             </div>
           </SmallDisclosure>
           : undefined;

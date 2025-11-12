@@ -622,6 +622,12 @@ export const updatePhotoAction = async (formData: FormData) =>
         shouldDeleteOrigin: false,
         mediaType: mediaTypeForBackfill,
         originalFileName: originalFileNameFromForm,
+        // Overwrite the current file instead of generating a new suffixed one
+        overwriteTarget: {
+          url: photo.url,
+          posterUrl: photo.posterUrl,
+          previewUrl: photo.previewUrl,
+        },
         preferredFileNameBase: preferredFileNameBaseForBackfill,
       });
       if (convertedMedia?.url) {
@@ -1030,6 +1036,12 @@ export const syncPhotoAction = async (
             shouldDeleteOrigin: false,
             mediaType: inferredMediaType,
             originalFileName: originalFileNameFromExif,
+            // Overwrite the current file instead of generating a new suffixed one
+            overwriteTarget: {
+              url: photo.url,
+              posterUrl: photo.posterUrl,
+              previewUrl: photo.previewUrl,
+            },
             preferredFileNameBase: preferredFileNameBaseForSync,
           });
           if (
@@ -1188,6 +1200,35 @@ export const deleteSubtitleAction = async (formData: FormData) =>
         return { src: url, lang, label: lang.toUpperCase() };
       }) }, null, 0);
     await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+// Delete any single storage asset under the photo's base (safety: not the main file)
+export const deleteStorageAssetAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const assetFileName = formData.get('assetFileName')?.toString() || '';
+    if (!photoId || !assetFileName) { return; }
+    const photo = await getPhoto(photoId, true);
+    if (!photo) { return; }
+    const { fileName: mainFileName, fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    if (assetFileName === mainFileName) {
+      throw new Error('Refusing to delete primary media file.');
+    }
+    await deleteFile(photo.url.replace(/[^/]+$/, assetFileName)).catch(() => undefined);
+    // If deleting a subtitle, rebuild manifest
+    if (/-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(assetFileName)) {
+      const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+      const manifest = JSON.stringify({ tracks: remaining
+        .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
+        .map(({ fileName: fn, url }) => {
+          const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+          const lang = match?.[1] || 'default';
+          return { src: url, lang, label: lang.toUpperCase() };
+        }) }, null, 0);
+      await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    }
     after(revalidateAllKeysAndPaths);
     return;
   });

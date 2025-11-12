@@ -724,16 +724,19 @@ const convertUploadToMediaInternal = async ({
             await new Promise<void>((resolve, reject) => {
               videoTooling.ffmpeg!(inputPath).ffprobe(async (err, data) => {
                 if (err) { reject(err); return; }
-                const subs = (data.streams || [])
-                  .map((s, i) => ({ idx: i, s }))
-                  .filter(({ s }) => (s as any)?.codec_type === 'subtitle');
-                for (const { idx, s } of subs) {
-                  const lang: string = ((s as any)?.tags?.language || `track${idx}`).toString();
+                const all = (data.streams || []);
+                // Collect only subtitle streams and assign a 0..n-1 subtitle index
+                const subs = all
+                  .map((s: any, i: number) => ({ s, overallIdx: i }))
+                  .filter(({ s }) => s?.codec_type === 'subtitle')
+                  .map(({ s }, subIdx) => ({ s, subIdx }));
+                for (const { subIdx, s } of subs) {
+                  const lang: string = ((s as any)?.tags?.language || `track${subIdx}`).toString();
                   const out = path.join(tempDir, `${fileNameBase}-subtitles.${lang}.vtt`);
                   try {
                     await new Promise<void>((r, rej) => {
                       videoTooling.ffmpeg!(inputPath)
-                        .outputOptions(['-map', `0:s:${idx}`])
+                        .outputOptions(['-map', `0:s:${subIdx}`, '-c:s', 'webvtt'])
                         .noVideo()
                         .noAudio()
                         .format('webvtt')
@@ -747,7 +750,7 @@ const convertUploadToMediaInternal = async ({
                       () => putFile(buf, `${fileNameBase}-subtitles.${lang}.vtt`),
                       { label: `store subtitles ${fileNameBase} (${lang})` },
                     );
-                  } catch {
+                  } catch (e) {
                     // ignore individual subtitle extraction failures
                   }
                 }
