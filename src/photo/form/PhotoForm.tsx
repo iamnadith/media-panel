@@ -519,7 +519,6 @@ export default function PhotoForm({
           )}
           style={{ width: thumbnailDimensions.width, height: thumbnailDimensions.height }}
           muted
-          defaultMuted
           loop
           playsInline
           autoPlay
