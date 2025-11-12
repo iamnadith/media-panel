@@ -185,6 +185,7 @@ export default function PhotoLarge({
   const [hasTextTracks, setHasTextTracks] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
+  const [playbackUrl, setPlaybackUrl] = useState<string | undefined>(undefined);
   useEffect(() => {
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
@@ -219,10 +220,47 @@ export default function PhotoLarge({
   const isVideo = isVideoMedia(photo);
   const mediaAspectRatio = getMediaAspectRatio(photo);
   const currentVideoUrl = isFullVideoPlaying
-    ? photo.url
+    ? (playbackUrl || photo.url)
     : (photo.previewUrl || photo.url);
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
+  // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
+  useEffect(() => {
+    if (!isVideo) { setPlaybackUrl(undefined); return; }
+    let cancelled = false;
+    const resolve = async () => {
+      try {
+        const makeCandidate = (ext: string) => {
+          try {
+            const u = new URL(photo.url);
+            const last = u.pathname.split('/').pop() || '';
+            const base = last.includes('.') ? last.substring(0, last.lastIndexOf('.')) : last;
+            u.pathname = u.pathname.replace(last, `${base}-stream.${ext}`);
+            return u.toString();
+          } catch {
+            const pathOnly = (photo.url.split('?')[0] || photo.url);
+            const parts = pathOnly.split('/');
+            const file = parts.pop() || '';
+            const base = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+            return [...parts, `${base}-stream.${ext}`].join('/');
+          }
+        };
+        const check = async (url: string) => {
+          try {
+            const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+            return res.ok;
+          } catch { return false; }
+        };
+        const mp4 = makeCandidate('mp4');
+        if (await check(mp4)) { if (!cancelled) setPlaybackUrl(mp4); return; }
+        const webm = makeCandidate('webm');
+        if (await check(webm)) { if (!cancelled) setPlaybackUrl(webm); return; }
+        if (!cancelled) setPlaybackUrl(undefined);
+      } catch { if (!cancelled) setPlaybackUrl(undefined); }
+    };
+    resolve();
+    return () => { cancelled = true; };
+  }, [photo.id, isVideo, photo.url]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
     if (!isVideo) { setHasTextTracks(false); return; }

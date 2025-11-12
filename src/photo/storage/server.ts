@@ -608,6 +608,47 @@ const convertUploadToMediaInternal = async ({
               transcodeError = (err as any)?.message || transcodeError;
             }
           }
+          // Generate a browser-playable full stream alongside the original, without replacing it
+          try {
+            const streamMp4Path = path.join(tempDir, `${fileNameBase}-stream.mp4`);
+            await new Promise<void>((resolve, reject) => {
+              videoTooling.ffmpeg!(inputPath)
+                .outputOptions(['-movflags', 'faststart'])
+                .videoCodec('libx264')
+                .audioCodec('aac')
+                .outputOptions(['-preset', 'veryfast', '-crf', '23'])
+                .output(streamMp4Path)
+                .on('end', () => resolve())
+                .on('error', reject)
+                .run();
+            });
+            const streamMp4Buffer = await fs.readFile(streamMp4Path);
+            await withRetry(
+              () => putFile(streamMp4Buffer, `${fileNameBase}-stream.mp4`),
+              { label: `store stream mp4 ${fileNameBase}` },
+            );
+          } catch {
+            try {
+              const streamWebmPath = path.join(tempDir, `${fileNameBase}-stream.webm`);
+              await new Promise<void>((resolve, reject) => {
+                videoTooling.ffmpeg!(inputPath)
+                  .videoCodec('libvpx-vp9')
+                  .audioCodec('libopus')
+                  .outputOptions(['-deadline', 'realtime', '-crf', '35'])
+                  .output(streamWebmPath)
+                  .on('end', () => resolve())
+                  .on('error', reject)
+                  .run();
+              });
+              const streamWebmBuffer = await fs.readFile(streamWebmPath);
+              await withRetry(
+                () => putFile(streamWebmBuffer, `${fileNameBase}-stream.webm`),
+                { label: `store stream webm ${fileNameBase}` },
+              );
+            } catch {
+              // ignore
+            }
+          }
           // Attempt to extract first subtitle track as WebVTT sidecar
           try {
             const subtitlesPath = path.join(tempDir, `${fileNameBase}-subtitles.vtt`);
