@@ -191,18 +191,15 @@ export const getPhotosNearIdCached = (
   getPhotosNearId,
   [KEY_PHOTOS, ...getPhotosCacheKeys(args[1])],
 )(...args).then(({ photos, indexNumber }) => {
-  const [photoId, { limit }] = args;
+  const [photoId] = args;
   const photo = photos.find(({ id }) => id === photoId);
-  const isPhotoFirst = photos.findIndex(p => p.id === photoId) === 0;
+  const currentIndex = photos.findIndex(p => p.id === photoId);
+  const nextStart = currentIndex >= 0 ? currentIndex + 1 : 1;
+  const nextEnd = nextStart + RELATED_GRID_PHOTOS_TO_SHOW;
   return {
     photo: photo ? parseCachedPhotoDates(photo) : undefined,
     photos: parseCachedPhotosDates(photos),
-    ...limit && {
-      photosGrid: photos.slice(
-        isPhotoFirst ? 1 : 2,
-        isPhotoFirst ? limit - 1 : limit,
-      ),
-    },
+    photosGrid: photos.slice(nextStart, nextEnd),
     indexNumber,
   };
 });

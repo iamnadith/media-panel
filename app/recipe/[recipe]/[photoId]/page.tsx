@@ -20,7 +20,7 @@ const getPhotosNearIdCachedCached = cache((
 ) =>
   getPhotosNearIdCached(
     photoId,
-    { recipe, limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { recipe, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoRecipeProps {

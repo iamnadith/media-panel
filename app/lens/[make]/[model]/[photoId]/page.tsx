@@ -31,7 +31,7 @@ const getPhotosNearIdCachedCached = cache((
   getPhotosNearIdCached(
     photoId, {
       lens: formatLensParams({ make, model }),
-      limit: RELATED_GRID_PHOTOS_TO_SHOW + 2,
+      limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1,
     },
   ));
 

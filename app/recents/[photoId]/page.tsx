@@ -21,7 +21,7 @@ import RecentsHeader from '@/recents/RecentsHeader';
 const getPhotosNearIdCachedCached = cache((photoId: string) =>
   getPhotosNearIdCached(
     photoId,
-    { recent: true, limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { recent: true, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoRecentsProps {

@@ -29,7 +29,8 @@ const getPhotosNearIdCachedCached = cache(async (photoId: string) => {
     }
     :getPhotosNearIdCached(
       photoId, {
-        limit: RELATED_GRID_PHOTOS_TO_SHOW + 2,
+        // Fetch enough items to have at least RELATED_GRID_PHOTOS_TO_SHOW after current
+        limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1,
         excludeFromFeeds: true,
       },
     );

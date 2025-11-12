@@ -18,7 +18,7 @@ import { getFocalLengthFromString } from '@/focal';
 const getPhotosNearIdCachedCached = cache((photoId: string, focal: number) =>
   getPhotosNearIdCached(
     photoId,
-    { focal, limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { focal, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoFocalLengthProps {

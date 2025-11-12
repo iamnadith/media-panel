@@ -20,7 +20,7 @@ import { cache } from 'react';
 const getPhotosNearIdCachedCached = cache((photoId: string, year: string) =>
   getPhotosNearIdCached(
     photoId,
-    { year, limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { year, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoYearProps {

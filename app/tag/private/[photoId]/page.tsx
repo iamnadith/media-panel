@@ -17,7 +17,7 @@ import { cache } from 'react';
 const getPhotosNearIdCachedCached = cache((photoId: string) =>
   getPhotosNearIdCached(
     photoId,
-    { hidden: 'only' , limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { hidden: 'only' , limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoTagProps {

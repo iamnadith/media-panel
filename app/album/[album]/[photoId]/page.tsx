@@ -19,7 +19,7 @@ import { Album } from '@/album';
 const getPhotosNearIdCachedCached = cache((photoId: string, album: Album) =>
   getPhotosNearIdCached(
     photoId,
-    { album, limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { album, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoTagProps {

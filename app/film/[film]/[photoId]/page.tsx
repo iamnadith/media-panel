@@ -23,7 +23,7 @@ const getPhotosNearIdCachedCached = cache((
 ) =>
   getPhotosNearIdCached(
     photoId,
-    { film, limit: RELATED_GRID_PHOTOS_TO_SHOW + 2 },
+    { film, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
   ));
 
 interface PhotoFilmProps {

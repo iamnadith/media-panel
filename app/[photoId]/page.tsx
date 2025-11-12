@@ -29,7 +29,7 @@ const getPhotosNearIdCachedCached = cache(async (photoId: string) => {
     }
     :getPhotosNearIdCached(
       photoId, {
-        limit: RELATED_GRID_PHOTOS_TO_SHOW + 2,
+        limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1,
         excludeFromFeeds: true,
       },
     );
@@ -88,4 +88,3 @@ export default async function PhotoPage({
     <PhotoDetailPage {...{ photo, photos, photosGrid }} />
   );
 }
-
