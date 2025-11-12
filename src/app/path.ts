@@ -54,6 +54,7 @@ export const PREFIX_RECENTS             = '/recents';
 
 // Dynamic paths
 const PATH_PHOTO_DYNAMIC                = `${PREFIX_PHOTO}/[photoId]`;
+const PATH_PHOTO_ROOT_DYNAMIC           = `/[photoId]`;
 const PATH_CAMERA_DYNAMIC               = `${PREFIX_CAMERA}/[make]/[model]`;
 const PATH_LENS_DYNAMIC                 = `${PREFIX_LENS}/[make]/[model]`;
 const PATH_ALBUM_DYNAMIC                = `${PREFIX_ALBUM}/[album]`;
@@ -115,6 +116,7 @@ export const PATHS_TO_CACHE = [
   PATH_FULL,
   PATH_OG,
   PATH_PHOTO_DYNAMIC,
+  PATH_PHOTO_ROOT_DYNAMIC,
   PATH_CAMERA_DYNAMIC,
   PATH_LENS_DYNAMIC,
   PATH_ALBUM_DYNAMIC,
@@ -179,7 +181,7 @@ export const pathForPhoto = ({
   focal,
   recipe,
 }: PhotoPathParams) => {
-  let prefix = PREFIX_PHOTO;
+  let prefix = PATH_ROOT;
 
   if (typeof photo !== 'string' && photo.hidden) {
     prefix = pathForTag(TAG_PRIVATE);
@@ -349,8 +351,20 @@ export const absolutePathForRecentsImage = () =>
   `${absolutePathForRecents()}/${IMAGE}`;
 
 // p/[photoId]
-export const isPathPhoto = (pathname = '') =>
-  new RegExp(`^${PREFIX_PHOTO}/[^/]+/?$`).test(pathname);
+export const isPathPhoto = (pathname = '') => {
+  // Old style: /p/[photoId]
+  if (new RegExp(`^${PREFIX_PHOTO}/[^/]+/?$`).test(pathname)) { return true; }
+  // New style: /[photoId] (single segment at root that is not a reserved prefix)
+  const seg = pathname.split('/').filter(Boolean);
+  if (seg.length !== 1) { return false; }
+  const first = seg[0];
+  const reserved = new Set([
+    '', 'grid', 'full', 'admin', 'api', 'sign-in', 'og', 'home-image',
+    'shot-on', 'lens', 'album', 'tag', 'recipe', 'film', 'focal', 'year', 'recents',
+    'sitemap.xml', 'rss.xml', 'feed.json',
+  ]);
+  return !reserved.has(first);
+};
 
 // recents
 export const isPathRecents = (pathname = '') =>
@@ -476,6 +490,14 @@ export const getPathComponents = (
 }) => {
   const photoIdFromPhoto = pathname.match(
     new RegExp(`^${PREFIX_PHOTO}/([^/]+)`))?.[1];
+  // New root-based photo path: /[photoId]
+  const maybeRootId = pathname.match(new RegExp(`^/([^/]+)`))?.[1];
+  const reserved = new Set([
+    'grid', 'full', 'admin', 'api', 'sign-in', 'og', 'home-image',
+    'shot-on', 'lens', 'album', 'tag', 'recipe', 'film', 'focal', 'year', 'recents',
+    'sitemap.xml', 'rss.xml', 'feed.json',
+  ]);
+  const photoIdFromRoot = (maybeRootId && !reserved.has(maybeRootId)) ? maybeRootId : undefined;
   const photoIdFromCamera = pathname.match(
     new RegExp(`^${PREFIX_CAMERA}/[^/]+/[^/]+/([^/]+)`))?.[1];
   const cameraMake = pathname.match(
@@ -513,6 +535,7 @@ export const getPathComponents = (
   return {
     photoId: (
       photoIdFromPhoto ||
+      photoIdFromRoot ||
       photoIdFromTag ||
       photoIdFromCamera ||
       photoIdFromFilm ||

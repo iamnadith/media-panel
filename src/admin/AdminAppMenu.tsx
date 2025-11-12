@@ -118,11 +118,6 @@ export default function AdminAppMenu({
     if (photosCountTotal) {
       items.push({
         label: appText.admin.managePhotos,
-        ...photosCountTotal && {
-          annotation: mediaCounts
-            ? `${mediaCounts.total} total · ${mediaCounts.photos} photos · ${mediaCounts.videos} videos`
-            : `${photosCountTotal}`,
-        },
         icon: <IconPhoto
           size={15}
           className="translate-x-[-0.5px] translate-y-[0.5px]"

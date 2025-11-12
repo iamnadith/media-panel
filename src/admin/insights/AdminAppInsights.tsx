@@ -1,5 +1,6 @@
 import {
   getPhotosMeta,
+  getMediaTypeCounts,
   getUniqueCameras,
   getUniqueFilms,
   getUniqueFocalLengths,
@@ -26,6 +27,8 @@ export default async function AdminAppInsights() {
     recipes,
     films,
     focalLengths,
+    mediaCountsTotal,
+    mediaCountsHidden,
   ] = await Promise.all([
     getPhotosMeta({ hidden: 'include' }),
     getPhotosMeta({ hidden: 'only' }),
@@ -38,6 +41,8 @@ export default async function AdminAppInsights() {
     getUniqueRecipes(),
     getUniqueFilms(),
     getUniqueFocalLengths(),
+    getMediaTypeCounts({ hidden: 'include' }),
+    getMediaTypeCounts({ hidden: 'only' }),
   ]);
 
   return (
@@ -62,6 +67,8 @@ export default async function AdminAppInsights() {
         filmsCount: films.length,
         focalLengthsCount: focalLengths.length,
         dateRange,
+        mediaCounts: mediaCountsTotal,
+        mediaCountsHidden,
       }}
     />
   );

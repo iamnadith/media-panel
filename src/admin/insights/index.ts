@@ -66,6 +66,8 @@ export interface PhotoStats {
   filmsCount: number
   focalLengthsCount: number
   dateRange?: PhotoDateRangePostgres
+  mediaCounts?: { photos: number, videos: number, total: number }
+  mediaCountsHidden?: { photos: number, videos: number, total: number }
 }
 
 export const getGitHubMetaForCurrentApp = () =>

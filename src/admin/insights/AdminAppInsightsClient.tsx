@@ -45,6 +45,7 @@ import IconFilm from '@/components/icons/IconFilm';
 import IconFocalLength from '@/components/icons/IconFocalLength';
 import IconTag from '@/components/icons/IconTag';
 import IconPhoto from '@/components/icons/IconPhoto';
+import { LuPlay } from 'react-icons/lu';
 import { HiOutlineDocumentText } from 'react-icons/hi';
 import { ReactNode } from 'react';
 import MaskedScroll from '@/components/MaskedScroll';
@@ -129,6 +130,8 @@ export default function AdminAppInsightsClient({
     filmsCount,
     focalLengthsCount,
     dateRange,
+    mediaCounts,
+    mediaCountsHidden,
   },
 }: {
   codeMeta?: Awaited<ReturnType<typeof getGitHubMetaForCurrentApp>>
@@ -514,10 +517,26 @@ export default function AdminAppInsightsClient({
             className="translate-y-[0.5px]"
           />}
           content={<>
-            {pluralize(photosCount, 'photo')}
-            {photosCountHidden > 0 && ` (${photosCountHidden} hidden)`}
+            {mediaCounts
+              ? `${mediaCounts.total} media`
+              : pluralize(photosCount, 'photo')}
+            {mediaCountsHidden && mediaCountsHidden.total > 0
+              ? ` (${mediaCountsHidden.total} hidden)`
+              : (!mediaCounts && photosCountHidden > 0
+                ? ` (${photosCountHidden} hidden)`
+                : '')}
           </>}
         />
+        {mediaCounts && <>
+          <ScoreCardRow
+            icon={<IconPhoto size={15} className="translate-y-[0.5px]" />}
+            content={`${mediaCounts.photos} photos`}
+          />
+          <ScoreCardRow
+            icon={<LuPlay size={14} className="translate-y-[1px]" />}
+            content={`${mediaCounts.videos} videos`}
+          />
+        </>}
         {CATEGORY_VISIBILITY.map(category => {
           switch (category) {
             case 'cameras':
