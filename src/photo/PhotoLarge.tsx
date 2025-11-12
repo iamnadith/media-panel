@@ -226,6 +226,17 @@ export default function PhotoLarge({
     : (photo.previewUrl || photo.url);
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
+  // Load persisted captions preference on mount
+  useEffect(() => {
+    try {
+      const saved = typeof window !== 'undefined'
+        ? window.localStorage.getItem('videoCaptionsOn')
+        : null;
+      if (saved !== null) {
+        setCaptionsOn(saved === '1');
+      }
+    } catch { /* ignore */ }
+  }, []);
   // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
   useEffect(() => {
     if (!isVideo) { setPlaybackUrl(undefined); return; }
@@ -309,6 +320,7 @@ export default function PhotoLarge({
     if (count <= 0) { return; }
     const next = !captionsOn;
     setCaptionsOn(next);
+    try { window.localStorage.setItem('videoCaptionsOn', next ? '1' : '0'); } catch { /* ignore */ }
     for (let i = 0; i < count; i++) {
       const t = tracks[i];
       if (!t) { continue; }
@@ -938,10 +950,10 @@ return (
                         hideFocusOutline
                       />
                     )}
-                    {ALLOW_PUBLIC_DOWNLOADS && 
-                      <DownloadButton 
+                    {ALLOW_PUBLIC_DOWNLOADS && !isVideo &&
+                      <DownloadButton
                         className="translate-y-[0.5px] md:translate-y-0"
-                        photo={photo} 
+                        photo={photo}
                       />}
                   </div>
                 </div>
@@ -1065,17 +1077,7 @@ function VideoZoomOverlay({
         className="relative w-full max-w-5xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <button
-          type="button"
-          className="absolute top-3 right-3 rounded-full bg-black/70 text-white px-3 py-1 text-sm"
-          onClick={() => {
-            const v = videoRef.current;
-            onCloseWithState?.({ currentTime: v?.currentTime || 0, wasPlaying });
-            onClose();
-          }}
-        >
-          Close
-        </button>
+        {/* Close via backdrop click or Escape key; remove visible label */}
         <video
           ref={videoRef}
           className="w-full h-full max-h-[80vh] object-contain rounded-md bg-black"
