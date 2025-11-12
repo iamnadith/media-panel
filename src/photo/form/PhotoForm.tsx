@@ -125,9 +125,8 @@ export default function PhotoForm({
   const appText = useAppText();
 
   // Subtitle language options management (must be inside component)
-  const defaultSubtitleLangs = useMemo(() => [
-    'en','si','ta','es','fr','de','it','ja','ko','zh','ru','ar','hi'
-  ], []);
+  // No pre-assigned languages; user can add their own
+  const defaultSubtitleLangs = useMemo(() => [], []);
   const existingSubtitleLangs = useMemo(() => {
     const langs = new Set<string>();
     (photoStorageUrls || []).forEach(({ url }) => {
@@ -313,40 +312,40 @@ export default function PhotoForm({
                 .filter(({ url }) => !getFileNamePartsFromStorageUrl(url).fileName.endsWith('-subtitles.json'))
                 .map(({ url, size }) => {
                   const { fileName } = getFileNamePartsFromStorageUrl(url);
-                  return <div
-                    key={url}
-                    className="flex items-center gap-2"
-                  >
-                  <TbPhoto className="translate-y-[1px] text-medium" />
-                  <Link
-                    href={url}
-                    target="_blank"
-                  >
-                    {fileName}
-                  </Link>
-                  <span className="text-dim">{size}</span>
-                  {/* Allow deleting any non-primary asset */}
-                  {(() => {
-                    const mainFileName = getFileNamePartsFromStorageUrl(String((initialPhotoForm as any).url || '')).fileName;
-                    if (!mainFileName || mainFileName === fileName) { return null; }
-                    return (
-                      <button
-                        type="button"
-                        className="text-error underline decoration-dotted ml-1"
-                        onClick={() => {
-                          if (!confirm('Delete this file from storage?')) { return; }
-                          const fd = new FormData();
-                          fd.set('photoId', String((initialPhotoForm as any).id));
-                          fd.set('assetFileName', fileName);
-                          deleteStorageAssetAction(fd).then(() => router.refresh());
-                        }}
-                      >
-                        Delete
-                      </button>
-                    );
-                  })()}
-                </div>;
-              })}
+                  const mainFileName = getFileNamePartsFromStorageUrl(String((initialPhotoForm as any).url || '')).fileName;
+                  const canDelete = Boolean(mainFileName && mainFileName !== fileName);
+                  return (
+                    <div
+                      key={url}
+                      className="flex items-center w-full justify-between gap-3 py-1"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <TbPhoto className="text-medium shrink-0" />
+                        <Link href={url} target="_blank" className="truncate hover:underline min-w-0 flex-1">
+                          {fileName}
+                        </Link>
+                        <span className="text-dim shrink-0">{size}</span>
+                      </div>
+                      {canDelete && (
+                        <div className="shrink-0">
+                          <button
+                            type="button"
+                            className="text-error underline decoration-dotted"
+                            onClick={() => {
+                              if (!confirm('Delete this file from storage?')) { return; }
+                              const fd = new FormData();
+                              fd.set('photoId', String((initialPhotoForm as any).id));
+                              fd.set('assetFileName', fileName);
+                              deleteStorageAssetAction(fd).then(() => router.refresh());
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </SmallDisclosure>
           : undefined;
@@ -363,53 +362,55 @@ export default function PhotoForm({
                     const { fileName } = getFileNamePartsFromStorageUrl(url);
                     const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
                     const lang = match?.[1] || 'default';
-                    return <div key={url} className="flex items-center gap-2">
-                      <Link href={url} target="_blank" className="underline">
-                        {fileName}
-                      </Link>
-                      <span className="text-dim">{lang.toUpperCase()}</span>
-                      <input
-                        type="text"
-                        list="subtitle-lang-options"
-                        className="px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-700 bg-transparent text-sm"
-                        value={subtitleRenameValues[fileName] ?? lang}
-                        onChange={(e) => setSubtitleRenameValues(v => ({ ...v, [fileName]: e.target.value }))}
-                        placeholder="lang"
-                        style={{ width: 90 }}
-                      />
-                      <button
-                        type="button"
-                        className="underline decoration-dotted text-sm"
-                        onClick={() => {
-                          const next = (subtitleRenameValues[fileName] ?? lang).trim();
-                          if (!next || next === lang) { return; }
-                          if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
-                          if (!confirm(`Change language to '${next}'?`)) { return; }
-                          const fd = new FormData();
-                          fd.set('photoId', String((initialPhotoForm as any).id));
-                          fd.set('subtitleFileName', fileName);
-                          fd.set('subtitleNewLang', next);
-                          renameSubtitleAction(fd).then(() => {
-                            if (!subtitleLangOptions.includes(next)) {
-                              setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
-                            }
-                            setSubtitleRenameValues(v => ({ ...v, [fileName]: next }));
-                            router.refresh();
-                          });
-                        }}
-                      >Save</button>
-                      <button
-                        type="button"
-                        className="text-error underline decoration-dotted inline-flex ml-2"
-                        onClick={() => {
-                          if (!confirm('Delete this subtitle from storage?')) { return; }
-                          const fd = new FormData();
-                          fd.set('photoId', String((initialPhotoForm as any).id));
-                          fd.set('subtitleFileName', fileName);
-                          deleteSubtitleAction(fd).then(() => router.refresh());
-                        }}
-                      >Delete</button>
-                    </div>;
+                    return (
+                      <div key={url} className="flex items-center w-full justify-between gap-3 py-1">
+                        <Link href={url} target="_blank" className="underline truncate min-w-0 flex-1">
+                          {fileName}
+                        </Link>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <input
+                            type="text"
+                            list="subtitle-lang-options"
+                            className="px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-700 bg-transparent text-sm w-[100px]"
+                            value={subtitleRenameValues[fileName] ?? lang}
+                            onChange={(e) => setSubtitleRenameValues(v => ({ ...v, [fileName]: e.target.value }))}
+                            placeholder="lang"
+                          />
+                          <button
+                            type="button"
+                            className="underline decoration-dotted text-sm"
+                            onClick={() => {
+                              const next = (subtitleRenameValues[fileName] ?? lang).trim();
+                              if (!next || next === lang) { return; }
+                              if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
+                              if (!confirm(`Change language to '${next}'?`)) { return; }
+                              const fd = new FormData();
+                              fd.set('photoId', String((initialPhotoForm as any).id));
+                              fd.set('subtitleFileName', fileName);
+                              fd.set('subtitleNewLang', next);
+                              renameSubtitleAction(fd).then(() => {
+                                if (!subtitleLangOptions.includes(next)) {
+                                  setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
+                                }
+                                setSubtitleRenameValues(v => ({ ...v, [fileName]: next }));
+                                router.refresh();
+                              });
+                            }}
+                          >Save</button>
+                          <button
+                            type="button"
+                            className="text-error underline decoration-dotted"
+                            onClick={() => {
+                              if (!confirm('Delete this subtitle from storage?')) { return; }
+                              const fd = new FormData();
+                              fd.set('photoId', String((initialPhotoForm as any).id));
+                              fd.set('subtitleFileName', fileName);
+                              deleteSubtitleAction(fd).then(() => router.refresh());
+                            }}
+                          >Delete</button>
+                        </div>
+                      </div>
+                    );
                   })}
               </div>
               <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
@@ -518,12 +519,13 @@ export default function PhotoForm({
           )}
           style={{ width: thumbnailDimensions.width, height: thumbnailDimensions.height }}
           muted
+          defaultMuted
           loop
           playsInline
-          controls
+          autoPlay
           controlsList="nodownload noplaybackrate"
           onContextMenu={(e) => e.preventDefault()}
-          preload="metadata"
+          preload="auto"
         />
       );
     }

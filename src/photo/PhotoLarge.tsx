@@ -391,6 +391,11 @@ export default function PhotoLarge({
     const v = videoRef.current;
     if (!v || !v.textTracks) { return; }
     try {
+      // Selecting a language implies captions on
+      if (!captionsOn) {
+        setCaptionsOn(true);
+        try { window.localStorage.setItem('videoCaptionsOn', '1'); } catch {}
+      }
       for (let i = 0; i < v.textTracks.length; i++) {
         v.textTracks[i].mode = captionsOn && i === index ? 'showing' : 'disabled';
       }
@@ -1017,7 +1022,7 @@ return (
                           : undefined}
                         prefetch={prefetchRelatedLinks}
                       />}
-                    {isVideo && hasTextTracks && (
+                    {isVideo && (subtitleTracks?.length ?? 0) > 0 && (
                       <LoaderButton
                         tooltip={captionsOn ? 'Hide Subtitles' : 'Show Subtitles'}
                         icon={captionsOn ? <LuCaptionsOff size={15} /> : <LuCaptions size={15} />}
@@ -1028,11 +1033,11 @@ return (
                       />
                     )}
                     {isVideo && (subtitleTracks?.length ?? 0) >= 1 && (
-                      <div className="relative">
+                      <div className="relative overflow-visible">
                         <button
                           type="button"
                           aria-label="Subtitle language"
-                          className="flex items-center gap-1 px-2 py-0.5 text-sm border border-transparent hover:border-gray-300 dark:hover:border-gray-700 rounded"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[0.25px] hover:underline"
                           onClick={() => setIsLangMenuOpen(v => !v)}
                         >
                           {(() => {
@@ -1042,7 +1047,7 @@ return (
                           {isLangMenuOpen ? <LuChevronUp size={14} /> : <LuChevronDown size={14} />}
                         </button>
                         {isLangMenuOpen && (
-                          <div className="absolute right-0 mt-1 z-20 rounded border border-gray-200 dark:border-gray-700 bg-main shadow-md p-1 text-sm min-w-[120px]">
+                          <div className="absolute right-0 mt-1 z-[100] rounded bg-main shadow-md p-1 text-sm min-w-[140px] max-h-60 overflow-auto border border-gray-200/0 dark:border-gray-700/0">
                             {(subtitleTracks || []).map((t: any, i: number) => (
                               <button
                                 key={`${t.src}-${i}`}
