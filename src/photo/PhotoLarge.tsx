@@ -493,7 +493,11 @@ export default function PhotoLarge({
                 arePhotosMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black',
               )}
-              src={undefined}
+              key={`video-${photo.id}-${isFullVideoPlaying ? 'full' : 'preview'}`}
+              src={(() => {
+                const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
+                return actualUrl;
+              })()}
               style={{ aspectRatio: mediaAspectRatio }}
               poster={photo.posterUrl ?? undefined}
               playsInline
@@ -505,8 +509,6 @@ export default function PhotoLarge({
             >
               {(() => {
                 const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
-                const ext = getExtensionFromUrl(actualUrl) || photo.extension || 'mp4';
-                const type = getVideoMimeType(ext) ?? 'video/mp4';
                 const base = (() => {
                   try {
                     const { pathname } = new URL(actualUrl);
@@ -521,7 +523,6 @@ export default function PhotoLarge({
                   }
                 })();
                 return <>
-                  <source src={actualUrl} type={type} />
                   {/* Optional sidecar subtitles extracted on sync */}
                   <track kind="subtitles" src={`${base}-subtitles.vtt`} label="Subtitles" />
                 </>;
