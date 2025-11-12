@@ -83,7 +83,7 @@ export default function AdminPhotosTable({
                   href={pathForPhoto({ photo })}
                   prefetch={false}
                 >
-                  {titleForPhoto(photo, false)}
+                  {titleForPhoto(photo, false)?.toLocaleUpperCase()}
                 </Link>
                 {debugColorData && photo.colorData &&
                   <div>

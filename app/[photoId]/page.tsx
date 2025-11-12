@@ -51,7 +51,7 @@ export async function generateMetadata({
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
+  const title = titleForPhoto(photo)?.toLocaleUpperCase();
   const description = descriptionForPhoto(photo);
   const descriptionHtml = descriptionForPhoto(photo, true);
   const images = absolutePathForPhotoImage(photo);

@@ -66,7 +66,8 @@ const PATH_YEAR_DYNAMIC                 = `${PREFIX_YEAR}/[year]`;
 const PATH_RECENTS_DYNAMIC              = `${PREFIX_RECENTS}/[photoId]`;
 
 // Admin paths
-export const PATH_ADMIN_PHOTOS          = `${PATH_ADMIN}/photos`;
+// Renamed route: use /admin/media instead of /admin/photos
+export const PATH_ADMIN_PHOTOS          = `${PATH_ADMIN}/media`;
 export const PATH_ADMIN_PHOTOS_UPDATES  = `${PATH_ADMIN_PHOTOS}/updates`;
 export const PATH_ADMIN_UPLOADS         = `${PATH_ADMIN}/uploads`;
 export const PATH_ADMIN_ALBUMS          = `${PATH_ADMIN}/albums`;

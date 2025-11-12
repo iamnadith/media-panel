@@ -188,6 +188,34 @@ export default function PhotoLarge({
   const [playbackUrl, setPlaybackUrl] = useState<string | undefined>(undefined);
   const [subtitleTracks, setSubtitleTracks] = useState<{ src: string, lang: string, label?: string }[] | null>(null);
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
+  const langBtnRef = useRef<HTMLButtonElement>(null);
+  const [langMenuRect, setLangMenuRect] = useState<{ top: number, left: number, width: number } | null>(null);
+  const updateLangMenuRect = () => {
+    try {
+      const r = langBtnRef.current?.getBoundingClientRect();
+      if (r) { setLangMenuRect({ top: r.bottom + 4, left: r.right, width: r.width }); }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!isLangMenuOpen) { return; }
+    updateLangMenuRect();
+    const onAny = () => updateLangMenuRect();
+    const onClickOutside = (e: MouseEvent) => {
+      const btn = langBtnRef.current;
+      if (btn && !btn.contains(e.target as Node)) {
+        setIsLangMenuOpen(false);
+      }
+    };
+    window.addEventListener('scroll', onAny, true);
+    window.addEventListener('resize', onAny);
+    window.addEventListener('mousedown', onClickOutside);
+    return () => {
+      window.removeEventListener('scroll', onAny, true);
+      window.removeEventListener('resize', onAny);
+      window.removeEventListener('mousedown', onClickOutside);
+    };
+  }, [isLangMenuOpen]);
   const [lastInlineWasPlaying, setLastInlineWasPlaying] = useState(false);
   const [zoomStartTime, setZoomStartTime] = useState<number | undefined>(undefined);
   useEffect(() => {
@@ -1037,8 +1065,15 @@ return (
                         <button
                           type="button"
                           aria-label="Subtitle language"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[0.25px] hover:underline"
-                          onClick={() => setIsLangMenuOpen(v => !v)}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[0.5px] hover:underline border border-transparent focus:outline-none"
+                          ref={langBtnRef}
+                          onClick={() => {
+                            setIsLangMenuOpen(v => !v);
+                            try {
+                              const r = langBtnRef.current?.getBoundingClientRect();
+                              if (r) { setLangMenuRect({ top: r.bottom + 4, left: r.right, width: r.width }); }
+                            } catch {}
+                          }}
                         >
                           {(() => {
                             const t = (subtitleTracks || [])[activeCaptionIndex];
@@ -1046,8 +1081,11 @@ return (
                           })()}
                           {isLangMenuOpen ? <LuChevronUp size={14} /> : <LuChevronDown size={14} />}
                         </button>
-                        {isLangMenuOpen && (
-                          <div className="absolute right-0 mt-1 z-[100] rounded bg-main shadow-md p-1 text-sm min-w-[140px] max-h-60 overflow-auto border border-gray-200/0 dark:border-gray-700/0">
+                        {isLangMenuOpen && langMenuRect && typeof document !== 'undefined' && createPortal(
+                          <div
+                            className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-60 overflow-auto border border-gray-200/0 dark:border-gray-700/0"
+                            style={{ position: 'fixed', top: langMenuRect.top, left: Math.max(8, langMenuRect.left - 160) }}
+                          >
                             {(subtitleTracks || []).map((t: any, i: number) => (
                               <button
                                 key={`${t.src}-${i}`}
@@ -1061,7 +1099,8 @@ return (
                                 {t.label || t.lang || `Track ${i + 1}`}
                               </button>
                             ))}
-                          </div>
+                          </div>,
+                          document.body,
                         )}
                       </div>
                     )}

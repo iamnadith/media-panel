@@ -66,7 +66,7 @@ import SmallDisclosure from '@/components/SmallDisclosure';
 import { TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
-import { addSubtitlesAction, deleteSubtitleAction, deleteStorageAssetAction, renameSubtitleAction } from '../actions';
+import { addSubtitlesAction, deleteSubtitleAction, deleteStorageAssetAction, renameSubtitleAction, getSubtitleLanguagesAction, addSubtitleLanguageAction, deleteSubtitleLanguageAction } from '../actions';
 
 const THUMBNAIL_SIZE = 300;
 
@@ -141,6 +141,17 @@ export default function PhotoForm({
   );
   const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
   const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
+  // Load saved languages from DB and merge
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await getSubtitleLanguagesAction();
+        if (Array.isArray(saved)) {
+          setSubtitleLangOptions(opts => Array.from(new Set([...(opts || []), ...saved])));
+        }
+      } catch {}
+    })();
+  }, []);
 
   const changedFormKeys = useMemo(() =>
     getChangedFormFields(initialPhotoForm, formData),
@@ -315,19 +326,20 @@ export default function PhotoForm({
                   const mainFileName = getFileNamePartsFromStorageUrl(String((initialPhotoForm as any).url || '')).fileName;
                   const canDelete = Boolean(mainFileName && mainFileName !== fileName);
                   return (
-                    <div
-                      key={url}
-                      className="flex items-center w-full justify-between gap-3 py-1"
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div key={url} className="flex items-start w-full gap-3 py-1">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
                         <TbPhoto className="text-medium shrink-0" />
-                        <Link href={url} target="_blank" className="truncate hover:underline min-w-0 flex-1">
+                        <Link
+                          href={url}
+                          target="_blank"
+                          className="hover:underline break-all whitespace-normal min-w-0 flex-1"
+                        >
                           {fileName}
                         </Link>
-                        <span className="text-dim shrink-0">{size}</span>
                       </div>
+                      <span className="w-16 text-right text-dim shrink-0 self-start">{size}</span>
                       {canDelete && (
-                        <div className="shrink-0">
+                        <div className="shrink-0 self-start">
                           <button
                             type="button"
                             className="text-error underline decoration-dotted"
@@ -363,8 +375,8 @@ export default function PhotoForm({
                     const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
                     const lang = match?.[1] || 'default';
                     return (
-                      <div key={url} className="flex items-center w-full justify-between gap-3 py-1">
-                        <Link href={url} target="_blank" className="underline truncate min-w-0 flex-1">
+                      <div key={url} className="flex items-start w-full justify-between gap-3 py-1">
+                        <Link href={url} target="_blank" className="underline break-all whitespace-normal min-w-0 flex-1">
                           {fileName}
                         </Link>
                         <div className="flex items-center gap-2 shrink-0">
@@ -436,11 +448,33 @@ export default function PhotoForm({
                     const next = subtitleNewLangInput.trim();
                     if (!next) { return; }
                     if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
-                    setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
+                    addSubtitleLanguageAction(next).then(() => {
+                      setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
+                    });
                     setSubtitleNewLangInput('');
                   }}
                 >Add language</button>
               </div>
+              {subtitleLangOptions.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-sm">
+                  <span className="text-dim mr-1">Saved languages:</span>
+                  {subtitleLangOptions.map(code => (
+                    <span key={code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gray-300 dark:border-gray-700">
+                      {code}
+                      <button
+                        type="button"
+                        className="text-error underline decoration-dotted"
+                        onClick={() => {
+                          if (!confirm(`Remove '${code}' from list?`)) { return; }
+                          deleteSubtitleLanguageAction(code).then(() => {
+                            setSubtitleLangOptions(opts => opts.filter(v => v !== code));
+                          });
+                        }}
+                      >Remove</button>
+                    </span>
+                  ))}
+                </div>
+              )}
               <datalist id="subtitle-lang-options">
                 {subtitleLangOptions.map(opt => <option key={opt} value={opt} />)}
               </datalist>

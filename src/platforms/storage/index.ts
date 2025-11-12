@@ -90,7 +90,8 @@ export const sanitizeStorageFileNameBase = (base?: string, fallback?: string) =>
   if (!base) { return fallback ?? 'media'; }
   const normalized = base
     .normalize('NFKD')
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    // Allow '@' to preserve handles like `@nadithpro`
+    .replace(/[^a-zA-Z0-9._@-]+/g, '-')
     .replace(/-{2,}/g, '-')
     .replace(/_+/g, '_')
     .replace(/^-+|[-.]+$/g, '')

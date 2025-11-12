@@ -96,6 +96,7 @@ import {
   getFileNamePartsFromStorageUrl,
   putFile,
 } from '@/platforms/storage';
+import { addSubtitleLanguage, deleteSubtitleLanguage, getSubtitleLanguages } from '@/subtitle/query';
 import { copyFile } from '@/platforms/storage';
 import { storeUploadedSubtitles } from './storage/server';
 
@@ -1246,6 +1247,26 @@ export const renameSubtitleAction = async (formData: FormData) =>
     await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
     after(revalidateAllKeysAndPaths);
     return;
+  });
+
+// Subtitle language list: fetch, add, delete
+export const getSubtitleLanguagesAction = async () =>
+  runAuthenticatedAdminServerAction(async () => getSubtitleLanguages());
+
+export const addSubtitleLanguageAction = async (code: string, label?: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const normalized = (code || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(normalized)) { return; }
+    await addSubtitleLanguage(normalized, label);
+    return true;
+  });
+
+export const deleteSubtitleLanguageAction = async (code: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const normalized = (code || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(normalized)) { return; }
+    await deleteSubtitleLanguage(normalized);
+    return true;
   });
 
 // Delete any single storage asset under the photo's base (safety: not the main file)
