@@ -287,12 +287,15 @@ export default function PhotoForm({
         return photoStorageUrls
           ? <SmallDisclosure label="Optimized file set + Preview">
             <div className="space-y-1">
-              {photoStorageUrls.map(({ url, size }) => {
-                const { fileName } = getFileNamePartsFromStorageUrl(url);
-                return <div
-                  key={url}
-                  className="flex items-center gap-2"
-                >
+              {photoStorageUrls
+                // Hide internal manifest JSON from the list
+                .filter(({ url }) => !getFileNamePartsFromStorageUrl(url).fileName.endsWith('-subtitles.json'))
+                .map(({ url, size }) => {
+                  const { fileName } = getFileNamePartsFromStorageUrl(url);
+                  return <div
+                    key={url}
+                    className="flex items-center gap-2"
+                  >
                   <TbPhoto className="translate-y-[1px] text-medium" />
                   <Link
                     href={url}
@@ -341,7 +344,7 @@ export default function PhotoForm({
               </div>
               <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
               <div className="text-sm text-dim">Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)</div>
-              <form action={addSubtitlesAction} className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
+              <form action={addSubtitlesAction} encType="multipart/form-data" className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
                 <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
                 <input type="file" name="subtitleFiles" multiple accept=".vtt,.srt,.ass,.ssa,.idx,.sub" className="block" required />
                 <input type="text" name="subtitleLang" placeholder="e.g. en, si, ta" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />

@@ -1001,7 +1001,7 @@ return (
                         hideFocusOutline
                       />
                     )}
-                    {isVideo && (subtitleTracks?.length ?? 0) > 1 && (
+                    {isVideo && (subtitleTracks?.length ?? 0) >= 1 && (
                       <select
                         aria-label="Subtitle language"
                         className="bg-transparent text-medium outline-none border border-transparent hover:border-gray-300 dark:hover:border-gray-700 rounded px-1 py-[1px]"
