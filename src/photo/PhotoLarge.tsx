@@ -186,6 +186,8 @@ export default function PhotoLarge({
   const [captionsOn, setCaptionsOn] = useState(false);
   const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
   const [playbackUrl, setPlaybackUrl] = useState<string | undefined>(undefined);
+  const [lastInlineWasPlaying, setLastInlineWasPlaying] = useState(false);
+  const [zoomStartTime, setZoomStartTime] = useState<number | undefined>(undefined);
   useEffect(() => {
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
@@ -834,7 +836,18 @@ return (
                         <LoaderButton
                           tooltip={appText.tooltip.zoom}
                           icon={<LuExpand size={15} />}
-                          onClick={() => setIsVideoZoomOpen(true)}
+                          onClick={() => {
+                            const v = videoRef.current;
+                            if (v) {
+                              setZoomStartTime(v.currentTime || 0);
+                              setLastInlineWasPlaying(!v.paused && !v.ended);
+                              try { v.pause(); } catch {}
+                            } else {
+                              setZoomStartTime(undefined);
+                              setLastInlineWasPlaying(false);
+                            }
+                            setIsVideoZoomOpen(true);
+                          }}
                           styleAs="link"
                           className="text-medium translate-y-[0.25px]"
                           hideFocusOutline
@@ -932,6 +945,16 @@ return (
         onPlayManaged={async (videoEl) => {
           await VideoPlaybackManager.requestPlay(videoEl, { preferPiP: VideoPlaybackManager.isPiPActive() });
         }}
+        startTime={zoomStartTime}
+        captionsOn={captionsOn}
+        onCloseWithState={(state) => {
+          const v = videoRef.current;
+          if (!v) { return; }
+          try { v.currentTime = state.currentTime || 0; } catch {}
+          if (lastInlineWasPlaying) {
+            v.play?.().catch(() => {});
+          }
+        }}
       />}
   </>
 );
@@ -943,13 +966,21 @@ function VideoZoomOverlay({
   videoUrl,
   posterUrl,
   onPlayManaged,
+  startTime,
+  captionsOn,
+  onCloseWithState,
 }: {
   open: boolean
   onClose: () => void
   videoUrl: string
   posterUrl?: string
   onPlayManaged?: (video: HTMLVideoElement) => void
+  startTime?: number
+  captionsOn?: boolean
+  onCloseWithState?: (state: { currentTime: number, wasPlaying: boolean }) => void
 }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [wasPlaying, setWasPlaying] = useState(true);
   useEffect(() => {
     if (!open) { return; }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -964,6 +995,33 @@ function VideoZoomOverlay({
     };
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (!open) { return; }
+    const v = videoRef.current;
+    if (!v) { return; }
+    const onLoaded = () => {
+      if (typeof startTime === 'number' && Number.isFinite(startTime)) {
+        try { v.currentTime = Math.max(0, startTime); } catch {}
+      }
+      v.play?.().catch(() => {});
+      if (captionsOn && v.textTracks && v.textTracks.length > 0) {
+        for (let i = 0; i < v.textTracks.length; i++) {
+          v.textTracks[i].mode = i === 0 ? 'showing' : 'hidden';
+        }
+      }
+    };
+    v.addEventListener('loadedmetadata', onLoaded);
+    const onPlay = () => setWasPlaying(true);
+    const onPause = () => setWasPlaying(false);
+    v.addEventListener('play', onPlay);
+    v.addEventListener('pause', onPause);
+    return () => {
+      v.removeEventListener('loadedmetadata', onLoaded);
+      v.removeEventListener('play', onPlay);
+      v.removeEventListener('pause', onPause);
+    };
+  }, [open, startTime, captionsOn]);
+
   if (!open || typeof document === 'undefined') {
     return null;
   }
@@ -971,7 +1029,11 @@ function VideoZoomOverlay({
   return createPortal(
     <div
       className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-      onClick={onClose}
+      onClick={() => {
+        const v = videoRef.current;
+        onCloseWithState?.({ currentTime: v?.currentTime || 0, wasPlaying });
+        onClose();
+      }}
     >
       <div
         className="relative w-full max-w-5xl"
@@ -980,22 +1042,56 @@ function VideoZoomOverlay({
         <button
           type="button"
           className="absolute top-3 right-3 rounded-full bg-black/70 text-white px-3 py-1 text-sm"
-          onClick={onClose}
+          onClick={() => {
+            const v = videoRef.current;
+            onCloseWithState?.({ currentTime: v?.currentTime || 0, wasPlaying });
+            onClose();
+          }}
         >
           Close
         </button>
         <video
+          ref={videoRef}
           className="w-full h-full max-h-[80vh] object-contain rounded-md bg-black"
           src={videoUrl}
           poster={posterUrl}
           controls
           autoPlay
           playsInline
+          onLoadedMetadata={(e) => {
+            const v = e.currentTarget as HTMLVideoElement;
+            if (typeof startTime === 'number' && Number.isFinite(startTime)) {
+              try { v.currentTime = Math.max(0, startTime); } catch {}
+            }
+            if (captionsOn && v.textTracks && v.textTracks.length > 0) {
+              for (let i = 0; i < v.textTracks.length; i++) {
+                v.textTracks[i].mode = i === 0 ? 'showing' : 'hidden';
+              }
+            }
+          }}
           onPlay={(e) => {
             const el = e.currentTarget as HTMLVideoElement;
             onPlayManaged?.(el);
           }}
-        />
+        >
+          {(() => {
+            const actualUrl = videoUrl;
+            const base = (() => {
+              try {
+                const { pathname } = new URL(actualUrl);
+                const last = pathname.split('/').pop() || '';
+                return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
+              } catch {
+                const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
+                const parts = pathOnly.split('/');
+                const file = parts.pop() || '';
+                const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+                return [...parts, baseNoExt].join('/');
+              }
+            })();
+            return <track kind="subtitles" src={`${base}-subtitles.vtt`} label="Subtitles" />;
+          })()}
+        </video>
       </div>
     </div>,
     document.body,
