@@ -124,6 +124,25 @@ export default function PhotoForm({
 
   const appText = useAppText();
 
+  // Subtitle language options management (must be inside component)
+  const defaultSubtitleLangs = useMemo(() => [
+    'en','si','ta','es','fr','de','it','ja','ko','zh','ru','ar','hi'
+  ], []);
+  const existingSubtitleLangs = useMemo(() => {
+    const langs = new Set<string>();
+    (photoStorageUrls || []).forEach(({ url }) => {
+      const { fileName } = getFileNamePartsFromStorageUrl(url);
+      const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+      if (match?.[1]) { langs.add(match[1]); }
+    });
+    return Array.from(langs.values());
+  }, [photoStorageUrls]);
+  const [subtitleLangOptions, setSubtitleLangOptions] = useState<string[]>(
+    Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs]))
+  );
+  const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
+  const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
+
   const changedFormKeys = useMemo(() =>
     getChangedFormFields(initialPhotoForm, formData),
   [initialPhotoForm, formData]);
@@ -824,17 +843,3 @@ export default function PhotoForm({
     </div>
   );
 };
-  // Subtitle language options management
-  const defaultSubtitleLangs = useMemo(() => ['en','si','ta','es','fr','de','it','ja','ko','zh','ru','ar','hi'], []);
-  const existingSubtitleLangs = useMemo(() => {
-    const langs = new Set<string>();
-    (photoStorageUrls || []).forEach(({ url }) => {
-      const { fileName } = getFileNamePartsFromStorageUrl(url);
-      const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
-      if (match?.[1]) { langs.add(match[1]); }
-    });
-    return Array.from(langs.values());
-  }, [photoStorageUrls]);
-  const [subtitleLangOptions, setSubtitleLangOptions] = useState<string[]>(Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs])));
-  const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
-  const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
