@@ -25,6 +25,7 @@ import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { createPhotoAction, updatePhotoAction } from '../actions';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { clsx } from 'clsx/lite';
 import { PATH_ADMIN_PHOTOS, PATH_ADMIN_UPLOADS } from '@/app/path';
 import { toastSuccess, toastWarning } from '@/toast';
@@ -102,6 +103,7 @@ export default function PhotoForm({
   onFormDataChange?: (formData: Partial<PhotoFormData>) => void,
   onFormStatusChange?: (pending: boolean) => void
 }) {
+  const router = useRouter();
   const [formData, setFormData] =
     useState<Partial<PhotoFormData>>(initialPhotoForm);
   const [formErrors, setFormErrors] =
@@ -309,19 +311,19 @@ export default function PhotoForm({
                     const mainFileName = getFileNamePartsFromStorageUrl(String((initialPhotoForm as any).url || '')).fileName;
                     if (!mainFileName || mainFileName === fileName) { return null; }
                     return (
-                      <>
-                        <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
-                        <button
-                          type="submit"
-                          className="text-error underline decoration-dotted ml-1"
-                          formAction={deleteStorageAssetAction}
-                          name="assetFileName"
-                          value={fileName}
-                          // ensure multipart not required for this action
-                        >
-                          Delete
-                        </button>
-                      </>
+                      <button
+                        type="button"
+                        className="text-error underline decoration-dotted ml-1"
+                        onClick={() => {
+                          if (!confirm('Delete this file from storage?')) { return; }
+                          const fd = new FormData();
+                          fd.set('photoId', String((initialPhotoForm as any).id));
+                          fd.set('assetFileName', fileName);
+                          deleteStorageAssetAction(fd).then(() => router.refresh());
+                        }}
+                      >
+                        Delete
+                      </button>
                     );
                   })()}
                 </div>;
@@ -354,8 +356,17 @@ export default function PhotoForm({
                         {fileName}
                       </Link>
                       <span className="text-dim">{lang.toUpperCase()}</span>
-                      <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
-                      <button type="submit" className="text-error underline decoration-dotted inline-flex ml-2" name="subtitleFileName" value={fileName} formAction={deleteSubtitleAction}>Delete</button>
+                      <button
+                        type="button"
+                        className="text-error underline decoration-dotted inline-flex ml-2"
+                        onClick={() => {
+                          if (!confirm('Delete this subtitle from storage?')) { return; }
+                          const fd = new FormData();
+                          fd.set('photoId', String((initialPhotoForm as any).id));
+                          fd.set('subtitleFileName', fileName);
+                          deleteSubtitleAction(fd).then(() => router.refresh());
+                        }}
+                      >Delete</button>
                     </div>;
                   })}
               </div>

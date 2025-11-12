@@ -1187,9 +1187,11 @@ export const deleteSubtitleAction = async (formData: FormData) =>
     if (!photoId || !fileName) { return; }
     const photo = await getPhoto(photoId, true);
     if (!photo) { return; }
-    // Delete the subtitle file and rebuild manifest
-    await deleteFile(photo.url.replace(/[^/]+$/, fileName)).catch(() => undefined);
+    // Delete the subtitle file across all storages and rebuild manifest
     const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
+    await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
     // Rebuild manifest from remaining files
     const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const manifest = JSON.stringify({ tracks: remaining
@@ -1216,7 +1218,10 @@ export const deleteStorageAssetAction = async (formData: FormData) =>
     if (assetFileName === mainFileName) {
       throw new Error('Refusing to delete primary media file.');
     }
-    await deleteFile(photo.url.replace(/[^/]+$/, assetFileName)).catch(() => undefined);
+    // Delete this asset across all configured storages
+    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const targets = all.filter(({ fileName }) => fileName.toLowerCase() === assetFileName.toLowerCase());
+    await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
     // If deleting a subtitle, rebuild manifest
     if (/-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(assetFileName)) {
       const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
