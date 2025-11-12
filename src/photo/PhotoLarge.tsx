@@ -404,7 +404,7 @@ export default function PhotoLarge({
               style={{ aspectRatio: mediaAspectRatio }}
               poster={photo.posterUrl ?? undefined}
               playsInline
-              autoPlay={!isFullVideoPlaying && !isPiPLocked && !VideoPlaybackManager.isPiPActive()}
+              autoPlay={!isFullVideoPlaying}
               muted={!isFullVideoPlaying}
               loop={!isFullVideoPlaying}
               controls={isFullVideoPlaying}
