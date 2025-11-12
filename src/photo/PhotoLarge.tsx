@@ -503,14 +503,28 @@ export default function PhotoLarge({
               style={{ aspectRatio: mediaAspectRatio }}
               poster={photo.posterUrl ?? undefined}
               playsInline
+              crossOrigin="anonymous"
               autoPlay={!isFullVideoPlaying}
               muted={!isFullVideoPlaying}
               loop={!isFullVideoPlaying}
               controls={isFullVideoPlaying}
               preload="metadata"
+              onLoadedMetadata={(e) => {
+                const v = e.currentTarget as HTMLVideoElement;
+                // Apply caption mode when tracks are present
+                try {
+                  const tracks = v.textTracks;
+                  if (tracks && tracks.length > 0) {
+                    for (let i = 0; i < tracks.length; i++) {
+                      tracks[i].mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden';
+                    }
+                  }
+                } catch {}
+              }}
             >
               {(() => {
-                const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
+                // Always derive subtitle sidecar from the original media URL
+                const actualUrl = photo.url;
                 const base = (() => {
                   try {
                     const { pathname } = new URL(actualUrl);
@@ -524,10 +538,10 @@ export default function PhotoLarge({
                     return [...parts, baseNoExt].join('/')
                   }
                 })();
-                return <>
-                  {/* Optional sidecar subtitles extracted on sync */}
-                  <track kind="subtitles" src={`${base}-subtitles.vtt`} label="Subtitles" />
-                </>;
+                return (
+                  // Optional sidecar subtitles extracted on sync
+                  <track kind="subtitles" srcLang="en" src={`${base}-subtitles.vtt`} label="Subtitles" {...(captionsOn ? { default: true } : {})} />
+                );
               })()}
               Sorry, your browser does not support embedded videos.
             </video>
@@ -1058,6 +1072,7 @@ function VideoZoomOverlay({
           controls
           autoPlay
           playsInline
+          crossOrigin="anonymous"
           onLoadedMetadata={(e) => {
             const v = e.currentTarget as HTMLVideoElement;
             if (typeof startTime === 'number' && Number.isFinite(startTime)) {
@@ -1089,7 +1104,7 @@ function VideoZoomOverlay({
                 return [...parts, baseNoExt].join('/');
               }
             })();
-            return <track kind="subtitles" src={`${base}-subtitles.vtt`} label="Subtitles" />;
+            return <track kind="subtitles" srcLang="en" src={`${base}-subtitles.vtt`} label="Subtitles" {...(captionsOn ? { default: true } : {})} />;
           })()}
         </video>
       </div>
