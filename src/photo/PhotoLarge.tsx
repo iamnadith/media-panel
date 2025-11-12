@@ -187,14 +187,11 @@ export default function PhotoLarge({
   useEffect(() => {
     try {
       const enabled = typeof document !== 'undefined' &&
-        // @ts-expect-error: pictureInPictureEnabled may not exist in some TS DOM versions
-        !!document.pictureInPictureEnabled;
+        !!(document as any).pictureInPictureEnabled;
       const hasMethod = typeof HTMLVideoElement !== 'undefined' &&
         (
-          // @ts-expect-error: requestPictureInPicture may not exist in some TS DOM versions
-          'requestPictureInPicture' in HTMLVideoElement.prototype ||
-          // @ts-expect-error: webkitSupportsPresentationMode is Safari-specific
-          'webkitSupportsPresentationMode' in HTMLVideoElement.prototype
+          'requestPictureInPicture' in (HTMLVideoElement.prototype as any) ||
+          'webkitSupportsPresentationMode' in (HTMLVideoElement.prototype as any)
         );
       setCanUsePiP(Boolean(enabled) || Boolean(hasMethod));
     } catch {
@@ -657,10 +654,8 @@ return (
                           const video = videoRef.current as any;
                           if (!video) { return; }
                           try {
-                            // @ts-expect-error: pictureInPictureElement may not exist in TS DOM versions
-                            if (document.pictureInPictureElement) {
-                              // @ts-expect-error: exitPictureInPicture may not exist in TS DOM versions
-                              await document.exitPictureInPicture?.();
+                            if ((document as any).pictureInPictureElement) {
+                              await (document as any).exitPictureInPicture?.();
                               return;
                             }
                             // Prefer standard API
