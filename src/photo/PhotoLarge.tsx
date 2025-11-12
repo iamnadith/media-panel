@@ -41,7 +41,7 @@ import { createPortal } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import PhotoDate from './PhotoDate';
 import { useAppState } from '@/app/AppState';
-import { LuExpand } from 'react-icons/lu';
+import { LuExpand, LuPictureInPicture } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
 import ZoomControls, { ZoomControlsRef } from '@/components/image/ZoomControls';
@@ -178,10 +178,29 @@ export default function PhotoLarge({
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
+  const [canUsePiP, setCanUsePiP] = useState(false);
   useEffect(() => {
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
   }, [photo.id]);
+
+  useEffect(() => {
+    try {
+      const enabled = typeof document !== 'undefined' &&
+        // @ts-expect-error: pictureInPictureEnabled may not exist in some TS DOM versions
+        !!document.pictureInPictureEnabled;
+      const hasMethod = typeof HTMLVideoElement !== 'undefined' &&
+        (
+          // @ts-expect-error: requestPictureInPicture may not exist in some TS DOM versions
+          'requestPictureInPicture' in HTMLVideoElement.prototype ||
+          // @ts-expect-error: webkitSupportsPresentationMode is Safari-specific
+          'webkitSupportsPresentationMode' in HTMLVideoElement.prototype
+        );
+      setCanUsePiP(Boolean(enabled) || Boolean(hasMethod));
+    } catch {
+      setCanUsePiP(false);
+    }
+  }, []);
 
   const {
     areZoomControlsShown,
@@ -630,6 +649,45 @@ return (
                           className="text-medium translate-y-[0.25px]"
                           hideFocusOutline
                         />}
+                    {isVideo && canUsePiP && (
+                      <LoaderButton
+                        tooltip={'Picture in Picture'}
+                        icon={<LuPictureInPicture size={15} />}
+                        onClick={async () => {
+                          const video = videoRef.current as any;
+                          if (!video) { return; }
+                          try {
+                            // @ts-expect-error: pictureInPictureElement may not exist in TS DOM versions
+                            if (document.pictureInPictureElement) {
+                              // @ts-expect-error: exitPictureInPicture may not exist in TS DOM versions
+                              await document.exitPictureInPicture?.();
+                              return;
+                            }
+                            // Prefer standard API
+                            if ('requestPictureInPicture' in video) {
+                              // Ensure the main video is active for better quality
+                              if (!isFullVideoPlaying) {
+                                setIsFullVideoPlaying(true);
+                                await new Promise(r => setTimeout(r, 0));
+                              }
+                              await video.requestPictureInPicture();
+                              video.play?.().catch(() => {});
+                              return;
+                            }
+                            // Safari fallback
+                            if ('webkitSupportsPresentationMode' in video &&
+                                video.webkitSupportsPresentationMode('picture-in-picture')) {
+                              video.webkitSetPresentationMode('picture-in-picture');
+                            }
+                          } catch {
+                            // no-op
+                          }
+                        }}
+                        styleAs="link"
+                        className="text-medium translate-y-[0.25px]"
+                        hideFocusOutline
+                      />
+                    )}
                     {shouldShare &&
                       <ShareButton
                         tooltip={appText.tooltip.sharePhoto}
