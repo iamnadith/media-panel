@@ -432,13 +432,14 @@ export default function PhotoLarge({
     const count = tracks?.length ?? 0;
     if (count <= 0) { setCaptionsOn(!captionsOn); try { window.localStorage.setItem('videoCaptionsOn', !captionsOn ? '1' : '0'); } catch {}; return; }
     const next = !captionsOn;
-    setCaptionsOn(next);
-    try { window.localStorage.setItem('videoCaptionsOn', next ? '1' : '0'); } catch { /* ignore */ }
+    // Apply immediately to the video element then mirror UI state
     for (let i = 0; i < count; i++) {
       const t = tracks[i];
       if (!t) { continue; }
       t.mode = next && i === activeCaptionIndex ? 'showing' : 'disabled';
     }
+    setCaptionsOn(next);
+    try { window.localStorage.setItem('videoCaptionsOn', next ? '1' : '0'); } catch { /* ignore */ }
   };
 
   const changeCaptionLanguage = (index: number) => {
@@ -447,16 +448,40 @@ export default function PhotoLarge({
     if (!v || !v.textTracks) { return; }
     try {
       // Selecting a language implies captions on immediately
-      const shouldShow = true;
+      for (let i = 0; i < v.textTracks.length; i++) {
+        v.textTracks[i].mode = (i === index) ? 'showing' : 'disabled';
+      }
       if (!captionsOn) {
         setCaptionsOn(true);
         try { window.localStorage.setItem('videoCaptionsOn', '1'); } catch {}
       }
-      for (let i = 0; i < v.textTracks.length; i++) {
-        v.textTracks[i].mode = (shouldShow && i === index) ? 'showing' : 'disabled';
-      }
     } catch { /* ignore */ }
   };
+
+  // Keep UI in sync if the user changes captions via native controls
+  useEffect(() => {
+    if (!isVideo) { return; }
+    const v = videoRef.current;
+    if (!v || !v.textTracks) { return; }
+    const tracks: any = v.textTracks as any;
+    const syncFromTracks = () => {
+      try {
+        const count = tracks?.length ?? 0;
+        let showing = -1;
+        for (let i = 0; i < count; i++) {
+          if (tracks[i] && tracks[i].mode === 'showing') { showing = i; break; }
+        }
+        setCaptionsOn(showing >= 0);
+        if (showing >= 0) { setActiveCaptionIndex(showing); }
+      } catch { /* ignore */ }
+    };
+    try { tracks.addEventListener('change', syncFromTracks); } catch {}
+    const poll = window.setInterval(syncFromTracks, 500);
+    return () => {
+      try { tracks.removeEventListener('change', syncFromTracks); } catch {}
+      window.clearInterval(poll);
+    };
+  }, [isVideo]);
   useEffect(() => {
     if (!isVideo) { return; }
     const v = videoRef.current;
@@ -1093,7 +1118,7 @@ return (
                         <button
                           type="button"
                           aria-label="Subtitle language"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-0.5px] hover:underline border border-transparent focus:outline-none"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-1.25px] hover:underline border border-transparent focus:outline-none"
                           ref={langBtnRef}
                           onClick={() => {
                             setIsLangMenuOpen(v => !v);
