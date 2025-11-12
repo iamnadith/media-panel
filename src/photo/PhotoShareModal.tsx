@@ -5,12 +5,15 @@ import { PhotoSetCategory } from '../category';
 import ShareModal from '@/share/ShareModal';
 import ImageWithFallback from '@/components/image/ImageWithFallback';
 import { clsx } from 'clsx/lite';
+import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 
 export default function PhotoShareModal(
   props: { photo: Photo } & PhotoSetCategory,
 ) {
   const { photo } = props;
-  const titleUpper = titleForPhoto(photo)?.toLocaleUpperCase();
+  const derivedFileName = getFileNamePartsFromStorageUrl(photo.url).fileName;
+  const titleRaw = titleForPhoto(photo) || derivedFileName;
+  const titleUpper = titleRaw?.toLocaleUpperCase();
   const previewUrl = photo.previewUrl || undefined;
   const posterUrl = photo.posterUrl || undefined;
   return (

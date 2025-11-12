@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   FIELDS_WITH_JSON,
   FORM_METADATA_ENTRIES_BY_SECTION,
@@ -141,6 +142,10 @@ export default function PhotoForm({
   );
   const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
   const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
+  const subtitleLangInputRef = useRef<HTMLInputElement>(null);
+  const [isSavedLangMenuOpen, setIsSavedLangMenuOpen] = useState(false);
+  const savedLangBtnRef = useRef<HTMLButtonElement>(null);
+  const [savedLangMenuRect, setSavedLangMenuRect] = useState<{ top: number, left: number } | null>(null);
   // Load saved languages from DB and merge
   useEffect(() => {
     (async () => {
@@ -427,54 +432,84 @@ export default function PhotoForm({
               </div>
               <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
               <div className="text-sm text-dim">Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)</div>
-              <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-end">
+              <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-end relative">
                 <input type="hidden" name="photoId" value={String((initialPhotoForm as any).id)} />
                 <input type="file" name="subtitleFiles" multiple accept=".vtt,.srt,.ass,.ssa,.idx,.sub" className="block" required />
-                <input type="text" name="subtitleLang" list="subtitle-lang-options" placeholder="language (e.g., en)" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
-                <button type="submit" className="underline decoration-dotted" formAction={addSubtitlesAction} formEncType="multipart/form-data">Upload</button>
-              </div>
-              <div className="flex items-end gap-2 mt-2">
-                <input
-                  type="text"
-                  value={subtitleNewLangInput}
-                  onChange={(e) => setSubtitleNewLangInput(e.target.value)}
-                  placeholder="Add language to list (e.g., en)"
-                  className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent"
-                />
+                <input ref={subtitleLangInputRef} type="text" name="subtitleLang" list="subtitle-lang-options" placeholder="language (e.g., en)" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
                 <button
                   type="button"
+                  ref={savedLangBtnRef}
                   className="underline decoration-dotted"
                   onClick={() => {
-                    const next = subtitleNewLangInput.trim();
-                    if (!next) { return; }
-                    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
-                    addSubtitleLanguageAction(next).then(() => {
-                      setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
-                    });
-                    setSubtitleNewLangInput('');
+                    setIsSavedLangMenuOpen(v => !v);
+                    try {
+                      const r = savedLangBtnRef.current?.getBoundingClientRect();
+                      if (r) { setSavedLangMenuRect({ top: r.bottom + 4, left: r.left }); }
+                    } catch {}
                   }}
-                >Add language</button>
-              </div>
-              {subtitleLangOptions.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2 mt-2 text-sm">
-                  <span className="text-dim mr-1">Saved languages:</span>
-                  {subtitleLangOptions.map(code => (
-                    <span key={code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gray-300 dark:border-gray-700">
-                      {code}
+                >Saved</button>
+                <button type="submit" className="underline decoration-dotted" formAction={addSubtitlesAction} formEncType="multipart/form-data">Upload</button>
+                {isSavedLangMenuOpen && savedLangMenuRect && typeof document !== 'undefined' && createPortal(
+                  <div
+                    className="z-[2000] rounded bg-main shadow-md p-2 text-sm w-[220px] max-h-72 overflow-auto border border-gray-200/0 dark:border-gray-700/0"
+                    style={{ position: 'fixed', top: savedLangMenuRect.top, left: savedLangMenuRect.left }}
+                  >
+                    {/* Add new language inline */}
+                    <div className="flex items-end gap-2 pb-2 mb-2 border-b border-gray-200 dark:border-gray-700">
+                      <input
+                        type="text"
+                        value={subtitleNewLangInput}
+                        onChange={(e) => setSubtitleNewLangInput(e.target.value)}
+                        placeholder="add (e.g., en)"
+                        className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent flex-1"
+                      />
                       <button
                         type="button"
-                        className="text-error underline decoration-dotted"
+                        className="underline decoration-dotted"
                         onClick={() => {
-                          if (!confirm(`Remove '${code}' from list?`)) { return; }
-                          deleteSubtitleLanguageAction(code).then(() => {
-                            setSubtitleLangOptions(opts => opts.filter(v => v !== code));
+                          const next = subtitleNewLangInput.trim();
+                          if (!next) { return; }
+                          if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
+                          addSubtitleLanguageAction(next).then(() => {
+                            setSubtitleLangOptions(opts => Array.from(new Set([...(opts || []), next])));
+                            if (subtitleLangInputRef.current) { subtitleLangInputRef.current.value = next; }
+                            setSubtitleNewLangInput('');
+                            setIsSavedLangMenuOpen(false);
                           });
                         }}
-                      >Remove</button>
-                    </span>
-                  ))}
-                </div>
-              )}
+                      >Add</button>
+                    </div>
+                    {/* Saved list with pick/remove */}
+                    {subtitleLangOptions.length === 0 &&
+                      <div className="px-1.5 py-1 text-dim">No saved languages</div>}
+                    {subtitleLangOptions.map(code => (
+                      <div key={code} className="flex items-center justify-between gap-2 px-1.5 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
+                        <button
+                          type="button"
+                          className="text-left grow"
+                          onClick={() => {
+                            if (subtitleLangInputRef.current) {
+                              subtitleLangInputRef.current.value = code;
+                            }
+                            setIsSavedLangMenuOpen(false);
+                          }}
+                        >{code}</button>
+                        <button
+                          type="button"
+                          className="text-error underline decoration-dotted"
+                          onClick={() => {
+                            if (!confirm(`Remove '${code}' from list?`)) { return; }
+                            deleteSubtitleLanguageAction(code).then(() => {
+                              setSubtitleLangOptions(opts => opts.filter(v => v !== code));
+                            });
+                          }}
+                        >Remove</button>
+                      </div>
+                    ))}
+                  </div>,
+                  document.body,
+                )}
+              </div>
               <datalist id="subtitle-lang-options">
                 {subtitleLangOptions.map(opt => <option key={opt} value={opt} />)}
               </datalist>

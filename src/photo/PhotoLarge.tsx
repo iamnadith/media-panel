@@ -398,6 +398,33 @@ export default function PhotoLarge({
     };
   }, [isVideo, captionsOn, activeCaptionIndex, currentVideoUrl, subtitleTracks]);
 
+  // Sync UI state if user changes captions via native player controls
+  useEffect(() => {
+    if (!isVideo) { return; }
+    const v = videoRef.current;
+    if (!v) { return; }
+    const tracks: any = v.textTracks as any;
+    const handler = () => {
+      try {
+        const count = tracks?.length ?? 0;
+        let showing = -1;
+        for (let i = 0; i < count; i++) {
+          if (tracks[i] && tracks[i].mode === 'showing') { showing = i; break; }
+        }
+        setCaptionsOn(showing >= 0);
+        if (showing >= 0) { setActiveCaptionIndex(showing); }
+        try { window.localStorage.setItem('videoCaptionsOn', showing >= 0 ? '1' : '0'); } catch {}
+      } catch { /* ignore */ }
+    };
+    try { tracks?.addEventListener?.('change', handler); } catch {}
+    const poll = window.setInterval(handler, 1000);
+    handler();
+    return () => {
+      try { tracks?.removeEventListener?.('change', handler); } catch {}
+      window.clearInterval(poll);
+    };
+  }, [isVideo]);
+
   const toggleCaptions = () => {
     const v = videoRef.current;
     if (!v) { return; }
@@ -419,13 +446,14 @@ export default function PhotoLarge({
     const v = videoRef.current;
     if (!v || !v.textTracks) { return; }
     try {
-      // Selecting a language implies captions on
+      // Selecting a language implies captions on immediately
+      const shouldShow = true;
       if (!captionsOn) {
         setCaptionsOn(true);
         try { window.localStorage.setItem('videoCaptionsOn', '1'); } catch {}
       }
       for (let i = 0; i < v.textTracks.length; i++) {
-        v.textTracks[i].mode = captionsOn && i === index ? 'showing' : 'disabled';
+        v.textTracks[i].mode = (shouldShow && i === index) ? 'showing' : 'disabled';
       }
     } catch { /* ignore */ }
   };
@@ -1065,7 +1093,7 @@ return (
                         <button
                           type="button"
                           aria-label="Subtitle language"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[0.5px] hover:underline border border-transparent focus:outline-none"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-0.5px] hover:underline border border-transparent focus:outline-none"
                           ref={langBtnRef}
                           onClick={() => {
                             setIsLangMenuOpen(v => !v);
@@ -1083,7 +1111,7 @@ return (
                         </button>
                         {isLangMenuOpen && langMenuRect && typeof document !== 'undefined' && createPortal(
                           <div
-                            className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-60 overflow-auto border border-gray-200/0 dark:border-gray-700/0"
+                            className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-24 overflow-auto overscroll-contain border border-gray-200/0 dark:border-gray-700/0"
                             style={{ position: 'fixed', top: langMenuRect.top, left: Math.max(8, langMenuRect.left - 160) }}
                           >
                             {(subtitleTracks || []).map((t: any, i: number) => (
