@@ -19,7 +19,7 @@ import {
   getUniqueYears,
 } from '@/photo/query';
 import { PhotoQueryOptions } from '@/db';
-import { parseCachedPhotoDates, parseCachedPhotosDates } from '@/photo';
+import { parseCachedPhotoDates, parseCachedPhotosDates, RELATED_GRID_PHOTOS_TO_SHOW } from '@/photo';
 import { createCameraKey } from '@/camera';
 import {
   PATHS_ADMIN,
