@@ -543,7 +543,7 @@ export const countPendingVideoTranscodes = async () =>
       FROM photos
       WHERE media_type='video'
         AND (
-          poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status IN ('pending','processing')
+          transcode_status IS NULL OR transcode_status IN ('pending','processing')
         )
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countPendingVideoTranscodes');
@@ -555,7 +555,7 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
         SELECT id
         FROM photos
         WHERE media_type='video'
-          AND (poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status IN ('pending'))
+          AND (transcode_status IS NULL OR transcode_status = 'pending')
         ORDER BY created_at DESC
         LIMIT $1
       )
