@@ -609,6 +609,25 @@ export const getPhotosMeta = (options: PhotoQueryOptions = {}) =>
       }));
   }, 'getPhotosMeta');
 
+export const getMediaTypeCounts = (options: PhotoQueryOptions = {}) =>
+  safelyQuery(async () => {
+    let baseSql = `SELECT 
+      COUNT(*) FILTER (WHERE p.media_type='photo')::int AS photos,
+      COUNT(*) FILTER (WHERE p.media_type='video')::int AS videos,
+      COUNT(*)::int AS total
+    FROM photos p`;
+    const joins = getJoinsFromOptions(options);
+    if (joins) { baseSql += ` ${joins}`; }
+    const { wheres, wheresValues } = getWheresFromOptions(options);
+    if (wheres) { baseSql += ` ${wheres}`; }
+    return query(baseSql, wheresValues)
+      .then(({ rows }) => ({
+        photos: rows[0] ? parseInt(rows[0].photos, 10) : 0,
+        videos: rows[0] ? parseInt(rows[0].videos, 10) : 0,
+        total: rows[0] ? parseInt(rows[0].total, 10) : 0,
+      }));
+  }, 'getMediaTypeCounts');
+
 export const getPublicPhotoIds = async ({ limit }: { limit?: number }) =>
   safelyQuery(() => (limit
     ? sql`SELECT id FROM photos WHERE hidden IS NOT TRUE LIMIT ${limit}`

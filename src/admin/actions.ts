@@ -10,6 +10,7 @@ import { APP_CONFIGURATION } from '@/app/config';
 import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
 import {
   getPhotosMeta,
+  getMediaTypeCounts,
   getUniqueTags,
   getUniqueRecipes,
   getPhotosInNeedOfUpdateCount,
@@ -33,6 +34,7 @@ export const getAdminDataAction = async () =>
       albumsCount,
       tagsCount,
       recipesCount,
+      mediaTypeCounts,
     ] = await Promise.all([
       getPhotosMeta()
         .then(({ count }) => count)
@@ -57,6 +59,8 @@ export const getAdminDataAction = async () =>
       getUniqueRecipes()
         .then(recipes => recipes.length)
         .catch(() => 0),
+      getMediaTypeCounts({ hidden: 'include' })
+        .catch(() => ({ photos: 0, videos: 0, total: 0 })),
     ]);
 
     const insightsIndicatorStatus = indicatorStatusForSignificantInsights({
@@ -76,6 +80,11 @@ export const getAdminDataAction = async () =>
       photosCountHidden,
       photosCountNeedSync,
       photosCountTotal,
+      mediaCounts: {
+        photos: mediaTypeCounts.photos,
+        videos: mediaTypeCounts.videos,
+        total: mediaTypeCounts.total,
+      },
       uploadsCount,
       albumsCount,
       tagsCount,

@@ -17,6 +17,7 @@ import { Recipes } from '@/recipe';
 import { Films } from '@/film';
 import { StorageListResponse } from '@/platforms/storage';
 import { Albums } from '@/album';
+import { useAppText } from '@/i18n/state/client';
 
 export default function PhotoEditPageClient({
   photo,
@@ -42,6 +43,7 @@ export default function PhotoEditPageClient({
   blurData: string
 }) {
   const photoForm = convertPhotoToFormData(photo);
+  const appText = useAppText();
 
   const {
     pending,
@@ -62,7 +64,7 @@ export default function PhotoEditPageClient({
   return (
     <AdminChildPage
       backPath={PATH_ADMIN_PHOTOS}
-      backLabel="Photos"
+      backLabel={appText.photo.photoPlural}
       breadcrumb={pending && updatedTitle
         ? updatedTitle
         : photo.title || photo.id}

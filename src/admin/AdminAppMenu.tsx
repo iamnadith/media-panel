@@ -47,6 +47,7 @@ export default function AdminAppMenu({
   const {
     photosCountTotal = 0,
     photosCountNeedSync = 0,
+    mediaCounts,
     uploadsCount = 0,
     albumsCount = 0,
     tagsCount = 0,
@@ -118,7 +119,9 @@ export default function AdminAppMenu({
       items.push({
         label: appText.admin.managePhotos,
         ...photosCountTotal && {
-          annotation: `${photosCountTotal}`,
+          annotation: mediaCounts
+            ? `${mediaCounts.total} total · ${mediaCounts.photos} photos · ${mediaCounts.videos} videos`
+            : `${photosCountTotal}`,
         },
         icon: <IconPhoto
           size={15}

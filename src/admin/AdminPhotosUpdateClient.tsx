@@ -17,6 +17,7 @@ import {
   isPhotoOnlyMissingColorData,
 } from '@/photo/update';
 import IconBroom from '@/components/icons/IconBroom';
+import { useAppText } from '@/i18n/state/client';
 
 const SYNC_BATCH_SIZE_MAX = 3;
 
@@ -42,6 +43,7 @@ export default function AdminPhotosUpdateClient({
   const arePhotoIdsSyncing = photoIdsSyncing.length > 0;
 
   const router = useRouter();
+  const appText = useAppText();
 
   useEffect(() => {
     if (photos.length === 0 && !error && !errorRef.current) {
@@ -51,7 +53,7 @@ export default function AdminPhotosUpdateClient({
 
   return (
     <AdminChildPage
-      backLabel="Photos"
+      backLabel={appText.photo.photoPlural}
       backPath={PATH_ADMIN_PHOTOS}
       breadcrumb={<ResponsiveText shortText="Updates">
         Updates ({updateCount})
@@ -62,14 +64,14 @@ export default function AdminPhotosUpdateClient({
         hideText="never"
         progress={progress}
         tooltip={updateCount === 1
-          ? 'Update 1 photo'
-          : `Update all ${updateCount} photos`}
+          ? `Update 1 ${appText.photo.photo.toLowerCase()}`
+          : `Update all ${updateCount} ${appText.photo.photoPlural.toLowerCase()}`}
         onClick={async () => {
           if (window.confirm([
             'Are you sure you want to sync',
             updateCount === 1
-              ? '1 photo?'
-              : `all ${updateCount} photos?`,
+              ? `1 ${appText.photo.photo.toLowerCase()}?`
+              : `all ${updateCount} ${appText.photo.photoPlural.toLowerCase()}?`,
             'Browser must remain open while syncing.',
             'This action cannot be undone.',
           ].join(' '))) {
