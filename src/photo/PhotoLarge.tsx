@@ -41,7 +41,7 @@ import { createPortal } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import PhotoDate from './PhotoDate';
 import { useAppState } from '@/app/AppState';
-import { LuExpand, LuPictureInPicture } from 'react-icons/lu';
+import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
 import ZoomControls, { ZoomControlsRef } from '@/components/image/ZoomControls';
@@ -182,6 +182,9 @@ export default function PhotoLarge({
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
+  const [hasTextTracks, setHasTextTracks] = useState(false);
+  const [captionsOn, setCaptionsOn] = useState(false);
+  const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
   useEffect(() => {
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
@@ -220,6 +223,58 @@ export default function PhotoLarge({
     : (photo.previewUrl || photo.url);
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
+  // Detect in-band text tracks and keep them hidden by default
+  useEffect(() => {
+    if (!isVideo) { setHasTextTracks(false); return; }
+    const v = videoRef.current;
+    if (!v) { return; }
+    const refresh = () => {
+      try {
+        const tracks: TextTrackList = v.textTracks as any;
+        const count = tracks?.length ?? 0;
+        setHasTextTracks(count > 0);
+        if (count > 0) {
+          for (let i = 0; i < count; i++) {
+            const t = tracks[i];
+            if (t) { t.mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden'; }
+          }
+        }
+      } catch {
+        setHasTextTracks(false);
+      }
+    };
+    const onLoaded = () => refresh();
+    v.addEventListener('loadedmetadata', onLoaded);
+    // Some browsers fire addtrack when parsing in-band tracks
+    try {
+      (v.textTracks as any)?.addEventListener?.('addtrack', refresh);
+      (v.textTracks as any)?.addEventListener?.('removetrack', refresh);
+    } catch {}
+    // Initial attempt
+    refresh();
+    return () => {
+      v.removeEventListener('loadedmetadata', onLoaded);
+      try {
+        (v.textTracks as any)?.removeEventListener?.('addtrack', refresh);
+        (v.textTracks as any)?.removeEventListener?.('removetrack', refresh);
+      } catch {}
+    };
+  }, [isVideo, captionsOn, activeCaptionIndex, currentVideoUrl]);
+
+  const toggleCaptions = () => {
+    const v = videoRef.current;
+    if (!v) { return; }
+    const tracks: any = v.textTracks as any;
+    const count = tracks?.length ?? 0;
+    if (count <= 0) { return; }
+    const next = !captionsOn;
+    setCaptionsOn(next);
+    for (let i = 0; i < count; i++) {
+      const t = tracks[i];
+      if (!t) { continue; }
+      t.mode = next && i === activeCaptionIndex ? 'showing' : 'hidden';
+    }
+  };
   useEffect(() => {
     if (!isVideo) { return; }
     const v = videoRef.current;
@@ -790,6 +845,16 @@ return (
                           : undefined}
                         prefetch={prefetchRelatedLinks}
                       />}
+                    {isVideo && hasTextTracks && (
+                      <LoaderButton
+                        tooltip={captionsOn ? 'Hide Subtitles' : 'Show Subtitles'}
+                        icon={captionsOn ? <LuCaptionsOff size={15} /> : <LuCaptions size={15} />}
+                        onClick={toggleCaptions}
+                        styleAs="link"
+                        className="text-medium translate-y-[0.25px]"
+                        hideFocusOutline
+                      />
+                    )}
                     {ALLOW_PUBLIC_DOWNLOADS && 
                       <DownloadButton 
                         className="translate-y-[0.5px] md:translate-y-0"
