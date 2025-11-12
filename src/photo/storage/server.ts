@@ -551,7 +551,7 @@ const convertUploadToMediaInternal = async ({
     };
     }
 
-  const url = await withRetry(
+  let url = await withRetry(
     () => (shouldDeleteOrigin
       ? moveFile(uploadUrl, fileName)
       : copyFile(uploadUrl, fileName)),
@@ -565,7 +565,7 @@ const convertUploadToMediaInternal = async ({
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
   let transcodeStatus: ConvertUploadToMediaResult['transcodeStatus'] =
-    shouldTranscodeNow ? 'processing' : 'pending';
+    shouldTranscodeNow ? 'processing' : (canProcessVideo ? 'pending' : 'failed');
   let transcodeError: string | undefined =
     shouldTranscodeNow ? undefined : (canProcessVideo ? 'Transcoding deferred' : 'Video processing unavailable');
   let metadata: VideoMetadata = {};
@@ -590,12 +590,39 @@ const convertUploadToMediaInternal = async ({
             { label: `store video poster ${fileNameBase}` },
           );
           if (previewFilePath) {
-            const previewBuffer = await fs.readFile(previewFilePath);
-            const ext = path.extname(previewFilePath).replace(/^\./, '') || 'mp4';
-            previewUrl = await withRetry(
-              () => putFile(previewBuffer, `${fileNameBase}-preview.${ext}`),
-              { label: `store video preview ${fileNameBase}` },
+            try {
+              const previewBuffer = await fs.readFile(previewFilePath);
+              const ext = path.extname(previewFilePath).replace(/^\./, '') || 'mp4';
+              previewUrl = await withRetry(
+                () => putFile(previewBuffer, `${fileNameBase}-preview.${ext}`),
+                { label: `store video preview ${fileNameBase}` },
+              );
+            } catch (err) {
+              // Keep going if preview fails; poster is sufficient
+              transcodeError = (err as any)?.message || transcodeError;
+            }
+          }
+          // Attempt to extract first subtitle track as WebVTT sidecar
+          try {
+            const subtitlesPath = path.join(tempDir, `${fileNameBase}-subtitles.vtt`);
+            await new Promise<void>((resolve, reject) => {
+              videoTooling.ffmpeg!(inputPath)
+                .outputOptions(['-map', '0:s:0'])
+                .noVideo()
+                .noAudio()
+                .format('webvtt')
+                .output(subtitlesPath)
+                .on('end', () => resolve())
+                .on('error', reject)
+                .run();
+            });
+            const subsBuffer = await fs.readFile(subtitlesPath);
+            await withRetry(
+              () => putFile(subsBuffer, `${fileNameBase}-subtitles.vtt`),
+              { label: `store subtitles ${fileNameBase}` },
             );
+          } catch {
+            // No subtitles extracted; ignore
           }
           transcodeStatus = 'ready';
         } catch (error: any) {

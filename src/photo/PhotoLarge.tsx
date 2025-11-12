@@ -469,7 +469,24 @@ export default function PhotoLarge({
                 const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
                 const ext = getExtensionFromUrl(actualUrl) || photo.extension || 'mp4';
                 const type = getVideoMimeType(ext) ?? 'video/mp4';
-                return <source src={actualUrl} type={type} />;
+                const base = (() => {
+                  try {
+                    const { pathname } = new URL(actualUrl);
+                    const last = pathname.split('/').pop() || '';
+                    return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
+                  } catch {
+                    const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
+                    const parts = pathOnly.split('/');
+                    const file = parts.pop() || '';
+                    const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+                    return [...parts, baseNoExt].join('/')
+                  }
+                })();
+                return <>
+                  <source src={actualUrl} type={type} />
+                  {/* Optional sidecar subtitles extracted on sync */}
+                  <track kind="subtitles" src={`${base}-subtitles.vtt`} label="Subtitles" />
+                </>;
               })()}
               Sorry, your browser does not support embedded videos.
             </video>
