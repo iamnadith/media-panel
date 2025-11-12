@@ -60,7 +60,7 @@ export const INFINITE_SCROLL_GRID_MULTIPLE =
   process.env.NODE_ENV === 'development' ? 12 : 24;
 
 // Thumbnails below large photos on pages like /p/[photoId]
-export const RELATED_GRID_PHOTOS_TO_SHOW = 10;
+export const RELATED_GRID_PHOTOS_TO_SHOW = 12;
 
 export const DEFAULT_ASPECT_RATIO = 1.5;
 
