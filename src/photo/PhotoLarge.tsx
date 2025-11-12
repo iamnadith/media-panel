@@ -356,11 +356,7 @@ export default function PhotoLarge({
               blurCompatibilityMode={doesPhotoNeedBlurCompatibility(photo)}
               priority={priority}
             />}
-          {isVideo &&
-            <div className="absolute top-4 left-4 flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/60 text-white text-sm font-semibold backdrop-blur-sm">
-              <LuPlay size={16} />
-              <span>Video</span>
-            </div>}
+          {/* Removed top-left video label */}
           {isVideo && !isFullVideoPlaying && (
             <button
               type="button"

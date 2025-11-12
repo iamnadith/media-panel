@@ -125,16 +125,7 @@ export default function PhotoMedium({
                   'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
                 )}
               />
-              <div className={clsx(
-                'absolute top-2 left-2',
-                'flex items-center gap-1',
-                'px-2 py-1 rounded-full',
-                'bg-black/60 text-white text-xs font-medium',
-                'backdrop-blur-sm',
-              )}>
-                <LuPlay size={12} className="translate-y-[0.5px]" />
-                <span>Video</span>
-              </div>
+              {/* Removed top-left video label */}
             </div>
             : <ImageMedium
               src={photo.url}
