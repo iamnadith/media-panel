@@ -668,7 +668,7 @@ export default function PhotoLarge({
                 arePhotosMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black',
               )}
-              key={`video-${photo.id}-${isFullVideoPlaying ? 'full' : 'preview'}-${captionsOn ? 'cc-on' : 'cc-off'}-${activeCaptionIndex}`}
+              key={`video-${photo.id}-${isFullVideoPlaying ? 'full' : 'preview'}`}
               src={(() => {
                 const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
                 return actualUrl;
@@ -1306,7 +1306,6 @@ function VideoZoomOverlay({
       >
         {/* Close via backdrop click or Escape key; remove visible label */}
         <video
-          key={`zoom-${String(open)}-${captionsOn ? 'cc-on' : 'cc-off'}-${activeCaptionIndex ?? 0}`}
           ref={videoRef}
           className="w-full h-full max-h-[80vh] object-contain rounded-md bg-black"
           src={videoUrl}
