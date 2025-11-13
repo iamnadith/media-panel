@@ -1114,7 +1114,7 @@ return (
                         <button
                           type="button"
                           aria-label="Subtitle language"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-2px] hover:underline border border-transparent focus:outline-none"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-3px] translate-x-[-4px] hover:underline border border-transparent focus:outline-none"
                           ref={langBtnRef}
                           onClick={() => {
                             setIsLangMenuOpen(v => !v);
