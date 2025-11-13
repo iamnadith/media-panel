@@ -297,14 +297,16 @@ export default function PhotoLarge({
       if (!res.ok) { setSubtitleTracks(null); return; }
       const data = await res.json().catch(() => null);
       if (!data || !Array.isArray(data.tracks)) { setSubtitleTracks(null); return; }
-      // Verify each track exists to avoid stale items after deletes
-      const verified: { src: string, lang: string, label?: string }[] = [];
-      await Promise.all(data.tracks.map(async (t: any) => {
+      // Verify each track exists, but preserve original manifest order
+      const tracks: any[] = data.tracks;
+      const ordered: ({ src: string, lang: string, label?: string } | null)[] = new Array(tracks.length).fill(null);
+      await Promise.all(tracks.map(async (t: any, i: number) => {
         try {
           const r = await fetch(t.src, { method: 'HEAD', cache: 'no-store', signal });
-          if (r.ok) { verified.push({ src: t.src, lang: t.lang, label: t.label }); }
+          if (r.ok) { ordered[i] = { src: t.src, lang: t.lang, label: t.label }; }
         } catch { /* ignore */ }
       }));
+      const verified = ordered.filter(Boolean) as { src: string, lang: string, label?: string }[];
       setSubtitleTracks(verified.length > 0 ? verified : null);
       // Adjust active index if needed
       setActiveCaptionIndex((idx) => {
@@ -553,10 +555,22 @@ export default function PhotoLarge({
       } catch {
         setPipLockedSrc(currentVideoUrl);
       }
+      // Hide inline captions while in PiP to avoid duplicate rendering
+      try {
+        const tracks: any = v.textTracks as any;
+        const count = tracks?.length ?? 0;
+        isProgrammaticCaptionChange.current = true;
+        for (let i = 0; i < count; i++) { tracks[i].mode = 'hidden'; }
+        setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+      } catch { /* ignore */ }
     };
     const handleLeave = () => {
       setIsPiPLocked(false);
       setPipLockedSrc(undefined);
+      // Restore caption state after leaving PiP
+      try {
+        applyCaptionState(captionsOn, activeCaptionIndex);
+      } catch { /* ignore */ }
     };
     v.addEventListener('enterpictureinpicture', handleEnter);
     v.addEventListener('leavepictureinpicture', handleLeave);
@@ -730,14 +744,16 @@ export default function PhotoLarge({
                   const tracks = v.textTracks;
                   if (tracks && tracks.length > 0) {
                     for (let i = 0; i < tracks.length; i++) {
-                      tracks[i].mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden';
+                      // While preview is playing, keep all tracks disabled
+                      if (!isFullVideoPlaying) { (tracks[i] as any).mode = 'disabled'; continue; }
+                      (tracks[i] as any).mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden';
                     }
                   }
                 } catch {}
               }}
             >
-              {(() => {
-                // Always derive subtitle sidecar from the original media URL
+              {isFullVideoPlaying && (() => {
+                // Only attach tracks for full video, never for preview
                 const actualUrl = photo.url;
                 const base = (() => {
                   try {
@@ -755,19 +771,19 @@ export default function PhotoLarge({
                 const tracks = subtitleTracks && subtitleTracks.length > 0
                   ? subtitleTracks
                   : [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
-            return <>
-              {tracks.map((t: any, i: number) => (
-                <track
-                  key={`${t.src}-${i}`}
-                  kind="subtitles"
-                  src={t.src}
-                  srcLang={t.lang}
-                  label={t.label || t.lang}
-                  {...(captionsOn && i === activeCaptionIndex ? { default: true } : {})}
-                />
-              ))}
-            </>;
-          })()}
+                return <>
+                  {tracks.map((t: any, i: number) => (
+                    <track
+                      key={`${t.src}-${i}`}
+                      kind="subtitles"
+                      src={t.src}
+                      srcLang={t.lang}
+                      label={t.label || t.lang}
+                      {...(captionsOn && i === activeCaptionIndex ? { default: true } : {})}
+                    />
+                  ))}
+                </>;
+              })()}
               Sorry, your browser does not support embedded videos.
             </video>
             : <ImageLarge
