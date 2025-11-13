@@ -555,22 +555,13 @@ export default function PhotoLarge({
       } catch {
         setPipLockedSrc(currentVideoUrl);
       }
-      // Hide inline captions while in PiP to avoid duplicate rendering
-      try {
-        const tracks: any = v.textTracks as any;
-        const count = tracks?.length ?? 0;
-        isProgrammaticCaptionChange.current = true;
-        for (let i = 0; i < count; i++) { tracks[i].mode = 'hidden'; }
-        setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
-      } catch { /* ignore */ }
+      // Keep captions state as-is so Chrome PiP can render them
+      // (PiP shares the same TextTrack state as the inline element)
     };
     const handleLeave = () => {
       setIsPiPLocked(false);
       setPipLockedSrc(undefined);
-      // Restore caption state after leaving PiP
-      try {
-        applyCaptionState(captionsOn, activeCaptionIndex);
-      } catch { /* ignore */ }
+      // No special handling needed; state was unchanged during PiP
     };
     v.addEventListener('enterpictureinpicture', handleEnter);
     v.addEventListener('leavepictureinpicture', handleLeave);
