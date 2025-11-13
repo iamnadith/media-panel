@@ -708,7 +708,14 @@ export default function PhotoLarge({
                   : [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
             return <>
               {tracks.map((t: any, i: number) => (
-                <track key={`${t.src}-${i}`} kind="subtitles" src={t.src} srcLang={t.lang} label={t.label || t.lang} {...(captionsOn && i === 0 ? { default: true } : {})} />
+                <track
+                  key={`${t.src}-${i}`}
+                  kind="subtitles"
+                  src={t.src}
+                  srcLang={t.lang}
+                  label={t.label || t.lang}
+                  {...(captionsOn && i === activeCaptionIndex ? { default: true } : {})}
+                />
               ))}
             </>;
           })()}
@@ -1176,6 +1183,8 @@ return (
         }}
         startTime={zoomStartTime}
         captionsOn={captionsOn}
+        subtitleTracks={subtitleTracks ?? undefined}
+        activeCaptionIndex={activeCaptionIndex}
         onCloseWithState={(state) => {
           const v = videoRef.current;
           if (!v) { return; }
@@ -1197,6 +1206,8 @@ function VideoZoomOverlay({
   onPlayManaged,
   startTime,
   captionsOn,
+  subtitleTracks,
+  activeCaptionIndex,
   onCloseWithState,
 }: {
   open: boolean
@@ -1206,6 +1217,8 @@ function VideoZoomOverlay({
   onPlayManaged?: (video: HTMLVideoElement) => void
   startTime?: number
   captionsOn?: boolean
+  subtitleTracks?: { src: string, lang: string, label?: string }[]
+  activeCaptionIndex?: number
   onCloseWithState?: (state: { currentTime: number, wasPlaying: boolean }) => void
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1235,7 +1248,7 @@ function VideoZoomOverlay({
       v.play?.().catch(() => {});
       if (v.textTracks && v.textTracks.length > 0) {
         for (let i = 0; i < v.textTracks.length; i++) {
-          v.textTracks[i].mode = captionsOn && i === 0 ? 'showing' : 'disabled';
+          v.textTracks[i].mode = captionsOn && i === (activeCaptionIndex ?? 0) ? 'showing' : 'disabled';
         }
       }
     };
@@ -1258,7 +1271,7 @@ function VideoZoomOverlay({
     if (!v || !v.textTracks) { return; }
     try {
       for (let i = 0; i < v.textTracks.length; i++) {
-        v.textTracks[i].mode = captionsOn && i === 0 ? 'showing' : 'disabled';
+        v.textTracks[i].mode = captionsOn && i === (activeCaptionIndex ?? 0) ? 'showing' : 'disabled';
       }
     } catch { /* ignore */ }
   }, [open, captionsOn]);
@@ -1299,7 +1312,7 @@ function VideoZoomOverlay({
             }
             if (v.textTracks && v.textTracks.length > 0) {
               for (let i = 0; i < v.textTracks.length; i++) {
-                v.textTracks[i].mode = captionsOn && i === 0 ? 'showing' : 'disabled';
+                v.textTracks[i].mode = captionsOn && i === (activeCaptionIndex ?? 0) ? 'showing' : 'disabled';
               }
             }
           }}
@@ -1309,21 +1322,37 @@ function VideoZoomOverlay({
           }}
         >
           {(() => {
-            const actualUrl = videoUrl;
-            const base = (() => {
-              try {
-                const { pathname } = new URL(actualUrl);
-                const last = pathname.split('/').pop() || '';
-                return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
-              } catch {
-                const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
-                const parts = pathOnly.split('/');
-                const file = parts.pop() || '';
-                const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
-                return [...parts, baseNoExt].join('/');
-              }
-            })();
-            return <track kind="subtitles" src={`${base}-subtitles.vtt`} srcLang="default" label="Subtitles" {...(captionsOn ? { default: true } : {})} />;
+            const tracks = (subtitleTracks && subtitleTracks.length > 0)
+              ? subtitleTracks
+              : (() => {
+                  const actualUrl = videoUrl;
+                  const base = (() => {
+                    try {
+                      const { pathname } = new URL(actualUrl);
+                      const last = pathname.split('/').pop() || '';
+                      return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
+                    } catch {
+                      const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
+                      const parts = pathOnly.split('/');
+                      const file = parts.pop() || '';
+                      const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+                      return [...parts, baseNoExt].join('/');
+                    }
+                  })();
+                  return [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
+                })();
+            return <>
+              {tracks.map((t: any, i: number) => (
+                <track
+                  key={`${t.src}-${i}`}
+                  kind="subtitles"
+                  src={t.src}
+                  srcLang={t.lang}
+                  label={t.label || t.lang}
+                  {...(captionsOn && i === (activeCaptionIndex ?? 0) ? { default: true } : {})}
+                />
+              ))}
+            </>;
           })()}
         </video>
       </div>
