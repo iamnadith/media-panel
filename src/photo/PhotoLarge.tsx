@@ -406,8 +406,10 @@ export default function PhotoLarge({
     if (!v) { return; }
     const tracks: any = v.textTracks as any;
     const handler = () => {
+      if (isProgrammaticCaptionChange.current) { return; }
       try {
         const count = tracks?.length ?? 0;
+        if (count === 0) { return; }
         let showing = -1;
         for (let i = 0; i < count; i++) {
           if (tracks[i] && tracks[i].mode === 'showing') { showing = i; break; }
@@ -418,11 +420,8 @@ export default function PhotoLarge({
       } catch { /* ignore */ }
     };
     try { tracks?.addEventListener?.('change', handler); } catch {}
-    const poll = window.setInterval(handler, 1000);
-    handler();
     return () => {
       try { tracks?.removeEventListener?.('change', handler); } catch {}
-      window.clearInterval(poll);
     };
   }, [isVideo]);
 
@@ -473,6 +472,7 @@ export default function PhotoLarge({
       if (isProgrammaticCaptionChange.current) { return; }
       try {
         const count = tracks?.length ?? 0;
+        if (count === 0) { return; }
         let showing = -1;
         for (let i = 0; i < count; i++) {
           if (tracks[i] && tracks[i].mode === 'showing') { showing = i; break; }
@@ -482,10 +482,8 @@ export default function PhotoLarge({
       } catch { /* ignore */ }
     };
     try { tracks.addEventListener('change', syncFromTracks); } catch {}
-    const poll = window.setInterval(syncFromTracks, 400);
     return () => {
       try { tracks.removeEventListener('change', syncFromTracks); } catch {}
-      window.clearInterval(poll);
     };
   }, [isVideo]);
   useEffect(() => {
