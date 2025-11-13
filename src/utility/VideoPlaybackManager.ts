@@ -117,6 +117,9 @@ class VideoPlaybackManagerImpl {
             if (captionsOn && i === activeIndex) { el.setAttribute('default', ''); }
             else { el.removeAttribute('default'); }
           }
+          // Remember selection for overlay + future sync
+          this.pipSelectedTrackIndex = captionsOn ? activeIndex : -1;
+          this.pipCaptionsOn = captionsOn;
         } catch { /* ignore */ }
         try { await pipVid.play(); } catch {}
 
@@ -144,9 +147,6 @@ class VideoPlaybackManagerImpl {
           container.appendChild(overlay);
           doc.body.appendChild(container);
           this.pipCaptionsOverlay = overlay;
-          // Remember selection for sync
-          this.pipSelectedTrackIndex = captionsOn ? activeIndex : -1;
-          this.pipCaptionsOn = captionsOn;
           const updateOverlay = () => {
             try {
               const tracks: any = (pipVid as any).textTracks as any;
