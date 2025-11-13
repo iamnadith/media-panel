@@ -555,13 +555,29 @@ export default function PhotoLarge({
       } catch {
         setPipLockedSrc(currentVideoUrl);
       }
-      // Keep captions state as-is so Chrome PiP can render them
-      // (PiP shares the same TextTrack state as the inline element)
+      // Ensure selected track is default + showing for PiP rendering in Chrome
+      try {
+        const tracks: any = v.textTracks as any;
+        const count = tracks?.length ?? 0;
+        isProgrammaticCaptionChange.current = true;
+        for (let i = 0; i < count; i++) {
+          const t = tracks[i];
+          if (!t) { continue; }
+          t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
+        }
+        const trackEls = v.querySelectorAll('track');
+        for (let i = 0; i < trackEls.length; i++) {
+          const el = trackEls[i] as HTMLTrackElement;
+          if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
+          else { el.removeAttribute('default'); }
+        }
+        setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+      } catch { /* ignore */ }
     };
     const handleLeave = () => {
       setIsPiPLocked(false);
       setPipLockedSrc(undefined);
-      // No special handling needed; state was unchanged during PiP
+      // Keep current captions state when leaving PiP
     };
     v.addEventListener('enterpictureinpicture', handleEnter);
     v.addEventListener('leavepictureinpicture', handleLeave);
@@ -766,7 +782,7 @@ export default function PhotoLarge({
                   {tracks.map((t: any, i: number) => (
                     <track
                       key={`${t.src}-${i}`}
-                      kind="subtitles"
+                      kind="captions"
                       src={t.src}
                       srcLang={t.lang}
                       label={t.label || t.lang}
@@ -1411,7 +1427,7 @@ function VideoZoomOverlay({
               {tracks.map((t: any, i: number) => (
                 <track
                   key={`${t.src}-${i}`}
-                  kind="subtitles"
+                  kind="captions"
                   src={t.src}
                   srcLang={t.lang}
                   label={t.label || t.lang}
