@@ -443,6 +443,16 @@ export default function PhotoLarge({
       if (!t) { continue; }
       t.mode = (show && i === boundedIndex) ? 'showing' : 'disabled';
     }
+    try {
+      // Also update <track> default attribute for better browser behavior
+      const trackEls = (v.querySelectorAll('track') || []) as any;
+      for (let i = 0; i < (trackEls.length || 0); i++) {
+        const el = trackEls[i] as HTMLTrackElement;
+        if (!el) { continue; }
+        if (show && i === boundedIndex) { el.setAttribute('default', ''); }
+        else { el.removeAttribute('default'); }
+      }
+    } catch { /* ignore */ }
     setCaptionsOn(show);
     setActiveCaptionIndex(boundedIndex);
     try { window.localStorage.setItem('videoCaptionsOn', show ? '1' : '0'); } catch {}
@@ -658,7 +668,7 @@ export default function PhotoLarge({
                 arePhotosMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black',
               )}
-              key={`video-${photo.id}-${isFullVideoPlaying ? 'full' : 'preview'}`}
+              key={`video-${photo.id}-${isFullVideoPlaying ? 'full' : 'preview'}-${captionsOn ? 'cc-on' : 'cc-off'}-${activeCaptionIndex}`}
               src={(() => {
                 const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
                 return actualUrl;
@@ -1014,6 +1024,7 @@ return (
                   <div className={clsx(
                     'flex gap-1 translate-y-[0.5px]',
                     'translate-x-[-2.5px]',
+                    'relative z-10'
                   )}>
                     {showZoomControls ?
                       <LoaderButton
@@ -1295,6 +1306,7 @@ function VideoZoomOverlay({
       >
         {/* Close via backdrop click or Escape key; remove visible label */}
         <video
+          key={`zoom-${String(open)}-${captionsOn ? 'cc-on' : 'cc-off'}-${activeCaptionIndex ?? 0}`}
           ref={videoRef}
           className="w-full h-full max-h-[80vh] object-contain rounded-md bg-black"
           src={videoUrl}
