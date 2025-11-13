@@ -476,6 +476,8 @@ export default function PhotoLarge({
       }
     } catch { /* ignore */ }
     setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+    // Also sync PiP document window tracks if used
+    try { VideoPlaybackManager.syncTextTracksFrom(v, show, boundedIndex); } catch {}
   };
 
   const toggleCaptions = () => applyCaptionState(!captionsOn, activeCaptionIndex);
