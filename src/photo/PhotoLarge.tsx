@@ -190,10 +190,11 @@ export default function PhotoLarge({
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const langBtnRef = useRef<HTMLButtonElement>(null);
   const [langMenuRect, setLangMenuRect] = useState<{ top: number, left: number, width: number } | null>(null);
+  const isProgrammaticCaptionChange = useRef(false);
   const updateLangMenuRect = () => {
     try {
       const r = langBtnRef.current?.getBoundingClientRect();
-      if (r) { setLangMenuRect({ top: r.bottom + 4, left: r.right, width: r.width }); }
+      if (r) { setLangMenuRect({ top: r.bottom - 2, left: r.right, width: r.width }); }
     } catch {}
   };
 
@@ -425,38 +426,32 @@ export default function PhotoLarge({
     };
   }, [isVideo]);
 
-  const toggleCaptions = () => {
+  const applyCaptionState = (show: boolean, index: number) => {
     const v = videoRef.current;
-    if (!v) { return; }
-    const tracks: any = v.textTracks as any;
+    const tracks: any = v?.textTracks as any;
     const count = tracks?.length ?? 0;
-    if (count <= 0) { setCaptionsOn(!captionsOn); try { window.localStorage.setItem('videoCaptionsOn', !captionsOn ? '1' : '0'); } catch {}; return; }
-    const next = !captionsOn;
-    // Apply immediately to the video element then mirror UI state
+    const boundedIndex = Math.max(0, index);
+    if (!v || count === 0) {
+      setCaptionsOn(show);
+      setActiveCaptionIndex(boundedIndex);
+      try { window.localStorage.setItem('videoCaptionsOn', show ? '1' : '0'); } catch {}
+      return;
+    }
+    isProgrammaticCaptionChange.current = true;
     for (let i = 0; i < count; i++) {
       const t = tracks[i];
       if (!t) { continue; }
-      t.mode = next && i === activeCaptionIndex ? 'showing' : 'disabled';
+      t.mode = (show && i === boundedIndex) ? 'showing' : 'disabled';
     }
-    setCaptionsOn(next);
-    try { window.localStorage.setItem('videoCaptionsOn', next ? '1' : '0'); } catch { /* ignore */ }
+    setCaptionsOn(show);
+    setActiveCaptionIndex(boundedIndex);
+    try { window.localStorage.setItem('videoCaptionsOn', show ? '1' : '0'); } catch {}
+    setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
   };
 
-  const changeCaptionLanguage = (index: number) => {
-    setActiveCaptionIndex(index);
-    const v = videoRef.current;
-    if (!v || !v.textTracks) { return; }
-    try {
-      // Selecting a language implies captions on immediately
-      for (let i = 0; i < v.textTracks.length; i++) {
-        v.textTracks[i].mode = (i === index) ? 'showing' : 'disabled';
-      }
-      if (!captionsOn) {
-        setCaptionsOn(true);
-        try { window.localStorage.setItem('videoCaptionsOn', '1'); } catch {}
-      }
-    } catch { /* ignore */ }
-  };
+  const toggleCaptions = () => applyCaptionState(!captionsOn, activeCaptionIndex);
+
+  const changeCaptionLanguage = (index: number) => applyCaptionState(true, index);
 
   // Keep UI in sync if the user changes captions via native controls
   useEffect(() => {
@@ -465,6 +460,7 @@ export default function PhotoLarge({
     if (!v || !v.textTracks) { return; }
     const tracks: any = v.textTracks as any;
     const syncFromTracks = () => {
+      if (isProgrammaticCaptionChange.current) { return; }
       try {
         const count = tracks?.length ?? 0;
         let showing = -1;
@@ -476,7 +472,7 @@ export default function PhotoLarge({
       } catch { /* ignore */ }
     };
     try { tracks.addEventListener('change', syncFromTracks); } catch {}
-    const poll = window.setInterval(syncFromTracks, 500);
+    const poll = window.setInterval(syncFromTracks, 400);
     return () => {
       try { tracks.removeEventListener('change', syncFromTracks); } catch {}
       window.clearInterval(poll);
@@ -1118,13 +1114,13 @@ return (
                         <button
                           type="button"
                           aria-label="Subtitle language"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-1.25px] hover:underline border border-transparent focus:outline-none"
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-2px] hover:underline border border-transparent focus:outline-none"
                           ref={langBtnRef}
                           onClick={() => {
                             setIsLangMenuOpen(v => !v);
                             try {
                               const r = langBtnRef.current?.getBoundingClientRect();
-                              if (r) { setLangMenuRect({ top: r.bottom + 4, left: r.right, width: r.width }); }
+                              if (r) { setLangMenuRect({ top: r.bottom - 2, left: r.right, width: r.width }); }
                             } catch {}
                           }}
                         >

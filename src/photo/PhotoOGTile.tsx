@@ -20,10 +20,13 @@ export default function PhotoOGTile({
 } & PhotoSetCategory & OGTilePropsCore) {
   return (
     <OGTile {...{
-      title: titleForPhoto(photo),
+      title: (titleForPhoto(photo) || '').toLocaleUpperCase(),
       description: descriptionForPhoto(photo),
       path: pathForPhoto({ photo, ...categories }),
       pathImage: pathForPhotoImage(photo),
+      ...(photo.mediaType === 'video' && (photo.previewUrl || photo.posterUrl)
+        ? { videoSrc: photo.previewUrl || photo.url, poster: photo.posterUrl }
+        : {}),
       riseOnHover,
       retryTime,
       onVisible,

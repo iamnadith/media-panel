@@ -5,6 +5,7 @@ import { clsx } from 'clsx/lite';
 import Link from 'next/link';
 import useVisibility from '@/utility/useVisibility';
 import OGLoaderImage from './OGLoaderImage';
+import { IMAGE_OG_DIMENSION } from '@/image-response';
 
 export type OGTilePropsCore = Omit<
   ComponentProps<typeof OGTile>,
@@ -17,12 +18,16 @@ export default function OGTile({
   description,
   riseOnHover,
   onVisible,
+  videoSrc,
+  poster,
   ...props
 }: {
   description: string
   pathImage: string
   riseOnHover?: boolean
   onVisible?: () => void
+  videoSrc?: string
+  poster?: string
 } & ComponentProps<typeof OGLoaderImage>) {
   const ref = useRef<HTMLAnchorElement>(null);
 
@@ -39,7 +44,27 @@ export default function OGTile({
         riseOnHover && 'hover:-translate-y-1.5 transition-transform',
       )}
     >
-      <OGLoaderImage {...{ ...props, path: pathImage }} />
+      {videoSrc
+        ? (
+          <div
+            className={clsx('relative w-full overflow-hidden bg-black')}
+            style={{ aspectRatio: IMAGE_OG_DIMENSION.aspectRatio }}
+          >
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <video
+              src={videoSrc}
+              poster={poster}
+              className="absolute inset-0 w-full h-full object-cover"
+              muted
+              autoPlay
+              loop
+              playsInline
+              controlsList="nodownload noplaybackrate"
+              onContextMenu={(e) => e.preventDefault()}
+            />
+          </div>
+        )
+        : <OGLoaderImage {...{ ...props, path: pathImage }} />}
       <div className={clsx(
         'h-full flex flex-col gap-0.5 p-3',
         'font-sans leading-tight',
