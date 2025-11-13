@@ -190,6 +190,9 @@ export default function PhotoLarge({
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const langBtnRef = useRef<HTMLButtonElement>(null);
   const [langMenuRect, setLangMenuRect] = useState<{ top: number, left: number, width: number } | null>(null);
+  const [langMenuIgnoreUntil, setLangMenuIgnoreUntil] = useState(0);
+  const storageLangIndexKey = useMemo(() => `videoCaptionIndex:${photo.id}`,[photo.id]);
+  const storageLangSrcKey = useMemo(() => `videoCaptionSrc:${photo.id}`,[photo.id]);
   const isProgrammaticCaptionChange = useRef(false);
   const updateLangMenuRect = () => {
     try {
@@ -204,9 +207,10 @@ export default function PhotoLarge({
     const onAny = () => updateLangMenuRect();
     const onClickOutside = (e: MouseEvent) => {
       const btn = langBtnRef.current;
-      if (btn && !btn.contains(e.target as Node)) {
-        setIsLangMenuOpen(false);
-      }
+      const target = e.target as HTMLElement | null;
+      const isInsideMenu = !!target?.closest?.('[data-subtitle-lang-menu]');
+      if (btn && (btn.contains(target as Node) || isInsideMenu)) { return; }
+      setIsLangMenuOpen(false);
     };
     window.addEventListener('scroll', onAny, true);
     window.addEventListener('resize', onAny);
@@ -434,6 +438,13 @@ export default function PhotoLarge({
       setCaptionsOn(show);
       setActiveCaptionIndex(boundedIndex);
       try { window.localStorage.setItem('videoCaptionsOn', show ? '1' : '0'); } catch {}
+      try {
+        if (show) {
+          window.localStorage.setItem(storageLangIndexKey, String(boundedIndex));
+          const src = (subtitleTracks || [])[boundedIndex]?.src;
+          if (src) { window.localStorage.setItem(storageLangSrcKey, src); }
+        }
+      } catch { /* ignore */ }
       return;
     }
     isProgrammaticCaptionChange.current = true;
@@ -455,6 +466,13 @@ export default function PhotoLarge({
     setCaptionsOn(show);
     setActiveCaptionIndex(boundedIndex);
     try { window.localStorage.setItem('videoCaptionsOn', show ? '1' : '0'); } catch {}
+    try {
+      if (show) {
+        window.localStorage.setItem(storageLangIndexKey, String(boundedIndex));
+        const src = (subtitleTracks || [])[boundedIndex]?.src;
+        if (src) { window.localStorage.setItem(storageLangSrcKey, src); }
+      }
+    } catch { /* ignore */ }
     setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
   };
 
@@ -486,6 +504,29 @@ export default function PhotoLarge({
       try { tracks.removeEventListener('change', syncFromTracks); } catch {}
     };
   }, [isVideo]);
+
+  // Restore last selected language for this video when tracks are available
+  useEffect(() => {
+    if ((subtitleTracks?.length ?? 0) === 0) { return; }
+    try {
+      const savedSrc = window.localStorage.getItem(storageLangSrcKey);
+      let idx = -1;
+      if (savedSrc) {
+        idx = (subtitleTracks || []).findIndex(t => t?.src === savedSrc);
+      }
+      if (idx < 0) {
+        const savedIdxRaw = window.localStorage.getItem(storageLangIndexKey);
+        const len = subtitleTracks?.length ?? 0;
+        const parsed = savedIdxRaw !== null ? Number(savedIdxRaw) : NaN;
+        if (!Number.isNaN(parsed)) { idx = Math.min(Math.max(0, parsed), Math.max(0, len - 1)); }
+      }
+      if (idx >= 0 && idx !== activeCaptionIndex) {
+        // Do not force captions on; keep current on/off state
+        applyCaptionState(captionsOn, idx);
+      }
+    } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo.id, subtitleTracks]);
   useEffect(() => {
     if (!isVideo) { return; }
     const v = videoRef.current;
@@ -1133,7 +1174,11 @@ return (
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-3px] translate-x-[-4px] hover:underline border border-transparent focus:outline-none"
                           ref={langBtnRef}
                           onClick={() => {
-                            setIsLangMenuOpen(v => !v);
+                            setIsLangMenuOpen(v => {
+                              const next = !v;
+                              if (next) { setLangMenuIgnoreUntil(Date.now() + 250); }
+                              return next;
+                            });
                             try {
                               const r = langBtnRef.current?.getBoundingClientRect();
                               if (r) { setLangMenuRect({ top: r.bottom - 2, left: r.right, width: r.width }); }
@@ -1149,6 +1194,7 @@ return (
                         {isLangMenuOpen && langMenuRect && typeof document !== 'undefined' && createPortal(
                           <div
                             className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-24 overflow-auto overscroll-contain border border-gray-200/0 dark:border-gray-700/0"
+                            data-subtitle-lang-menu
                             style={{ position: 'fixed', top: langMenuRect.top, left: Math.max(8, langMenuRect.left - 160) }}
                           >
                             {(subtitleTracks || []).map((t: any, i: number) => (
@@ -1159,7 +1205,11 @@ return (
                                   'block w-full text-left px-2 py-1 rounded',
                                   i === activeCaptionIndex ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800',
                                 )}
-                                onClick={() => { changeCaptionLanguage(i); setIsLangMenuOpen(false); }}
+                                onClick={() => {
+                                  if (Date.now() < langMenuIgnoreUntil) { return; }
+                                  changeCaptionLanguage(i);
+                                  setIsLangMenuOpen(false);
+                                }}
                               >
                                 {t.label || t.lang || `Track ${i + 1}`}
                               </button>
