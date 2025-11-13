@@ -10,6 +10,9 @@ class VideoPlaybackManagerImpl {
   private pipWindow: Window | null = null;
   private pipVideo: HTMLVideoElement | null = null;
   private wasPlayingBeforePiP = false;
+  private pipCaptionsOverlay: HTMLDivElement | null = null;
+  private pipSelectedTrackIndex: number = -1;
+  private pipCaptionsOn: boolean = false;
 
   isPiPEnabled(): boolean {
     try {
@@ -117,9 +120,56 @@ class VideoPlaybackManagerImpl {
         } catch { /* ignore */ }
         try { await pipVid.play(); } catch {}
 
+        // Simple captions overlay that mirrors activeCue in the PiP window
+        try {
+          const overlay = doc.createElement('div');
+          overlay.style.position = 'absolute';
+          overlay.style.left = '0';
+          overlay.style.right = '0';
+          overlay.style.bottom = '6%';
+          overlay.style.padding = '4px 10px';
+          overlay.style.textAlign = 'center';
+          overlay.style.color = 'white';
+          overlay.style.fontSize = '16px';
+          overlay.style.lineHeight = '1.35';
+          overlay.style.textShadow = '0 0 3px rgba(0,0,0,0.8), 0 0 6px rgba(0,0,0,0.6)';
+          overlay.style.pointerEvents = 'none';
+          overlay.style.fontFamily = 'system-ui, sans-serif';
+          overlay.style.whiteSpace = 'pre-wrap';
+          const container = doc.createElement('div');
+          container.style.position = 'relative';
+          container.style.width = '100%';
+          container.style.height = '100%';
+          container.appendChild(pipVid);
+          container.appendChild(overlay);
+          doc.body.appendChild(container);
+          this.pipCaptionsOverlay = overlay;
+          // Remember selection for sync
+          this.pipSelectedTrackIndex = captionsOn ? activeIndex : -1;
+          this.pipCaptionsOn = captionsOn;
+          const updateOverlay = () => {
+            try {
+              const tracks: any = (pipVid as any).textTracks as any;
+              const idx = this.pipSelectedTrackIndex;
+              if (!this.pipCaptionsOn || idx < 0 || !tracks || !tracks[idx]) { overlay.textContent = ''; return; }
+              const active = tracks[idx].activeCues;
+              if (!active || active.length === 0) { overlay.textContent = ''; return; }
+              const text = Array.from(active as any).map((c: any) => c.text).join('\n');
+              overlay.textContent = text || '';
+            } catch { overlay.textContent = ''; }
+          };
+          const pvTracks: any = (pipVid as any).textTracks as any;
+          const pvCount = pvTracks?.length ?? 0;
+          for (let i = 0; i < pvCount; i++) {
+            try { pvTracks[i].addEventListener('cuechange', updateOverlay); } catch {}
+          }
+          const poll = pipWin.setInterval(updateOverlay, 250);
+          pipWin.addEventListener('unload', () => { try { pipWin.clearInterval(poll); } catch {} }, { once: true });
+          updateOverlay();
+        } catch { /* ignore */ }
+
         // Keep reference for later sync
         this.pipVideo = pipVid as any;
-        doc.body.appendChild(pipVid);
 
         // When the PiP window closes, restore playback/time and unmute original
         pipWin.addEventListener('unload', () => {
@@ -133,6 +183,9 @@ class VideoPlaybackManagerImpl {
           } catch {}
           this.pipWindow = null;
           this.pipVideo = null;
+          this.pipCaptionsOverlay = null;
+          this.pipSelectedTrackIndex = -1;
+          this.pipCaptionsOn = false;
         }, { once: true });
         return;
       }
@@ -211,6 +264,16 @@ class VideoPlaybackManagerImpl {
         if (captionsOn && i === activeIndex) { el.setAttribute('default', ''); }
         else { el.removeAttribute('default'); }
       }
+      // Keep overlay state and force a refresh
+      this.pipSelectedTrackIndex = captionsOn ? Math.max(0, activeIndex) : -1;
+      this.pipCaptionsOn = captionsOn;
+      try {
+        const list: any = pv.textTracks as any;
+        if (list && this.pipSelectedTrackIndex >= 0 && list[this.pipSelectedTrackIndex]) {
+          const evt = new Event('cuechange');
+          list[this.pipSelectedTrackIndex].dispatchEvent?.(evt);
+        }
+      } catch { /* ignore */ }
     } catch { /* ignore */ }
   }
 }
