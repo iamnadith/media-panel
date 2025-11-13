@@ -1132,12 +1132,48 @@ return (
                               const onLoaded = async () => {
                                 v.removeEventListener('loadeddata', onLoaded as any);
                                 setIsPiPLocked(false);
+                                try {
+                                  // Ensure selected track is active before PiP opens
+                                  const tracks: any = v.textTracks as any;
+                                  const count = tracks?.length ?? 0;
+                                  isProgrammaticCaptionChange.current = true;
+                                  for (let i = 0; i < count; i++) {
+                                    const t = tracks[i];
+                                    if (!t) { continue; }
+                                    t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
+                                  }
+                                  const trackEls = v.querySelectorAll('track');
+                                  for (let i = 0; i < trackEls.length; i++) {
+                                    const el = trackEls[i] as HTMLTrackElement;
+                                    if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
+                                    else { el.removeAttribute('default'); }
+                                  }
+                                  setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+                                } catch { /* ignore */ }
                                 await VideoPlaybackManager.togglePiP(v);
                               };
                               v.addEventListener('loadeddata', onLoaded as any, { once: true } as any);
                               try { v.load?.(); } catch {}
                             });
                           } else {
+                            try {
+                              // Ensure track states are correct before PiP opens
+                              const tracks: any = video.textTracks as any;
+                              const count = tracks?.length ?? 0;
+                              isProgrammaticCaptionChange.current = true;
+                              for (let i = 0; i < count; i++) {
+                                const t = tracks[i];
+                                if (!t) { continue; }
+                                t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
+                              }
+                              const trackEls = video.querySelectorAll('track');
+                              for (let i = 0; i < trackEls.length; i++) {
+                                const el = trackEls[i] as HTMLTrackElement;
+                                if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
+                                else { el.removeAttribute('default'); }
+                              }
+                              setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+                            } catch { /* ignore */ }
                             await VideoPlaybackManager.togglePiP(video);
                           }
                         }}
