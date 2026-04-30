@@ -1,20 +1,20 @@
 import AnimateItems from '@/components/AnimateItems';
 import Note from '@/components/Note';
 import AppGrid from '@/components/AppGrid';
-import PhotoGrid from '@/photo/PhotoGrid';
-import { getPhotosMetaCached, getPhotosNoStore } from '@/photo/cache';
+import MediaGrid from '@/media/MediaGrid';
+import { getMediaMetaCached, getMediaNoStore } from '@/media/cache';
 import { absolutePathForTag } from '@/app/path';
-import { TAG_PRIVATE, descriptionForTaggedPhotos, titleForTag } from '@/tag';
+import { TAG_PRIVATE, descriptionForTaggedMedia, titleForTag } from '@/tag';
 import PrivateHeader from '@/tag/PrivateHeader';
 import { Metadata } from 'next';
 import { cache } from 'react';
 import { getAppText } from '@/i18n/state/server';
 
-const getPhotosHiddenMetaCached = cache(() =>
-  getPhotosMetaCached({ hidden: 'only' }));
+const getMediaHiddenMetaCached = cache(() =>
+  getMediaMetaCached({ hidden: 'only' }));
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { count, dateRange } = await getPhotosHiddenMetaCached();
+  const { count, dateRange } = await getMediaHiddenMetaCached();
 
   if (count === 0) { return {}; }
 
@@ -22,7 +22,7 @@ export async function generateMetadata(): Promise<Metadata> {
   
   const title = titleForTag(TAG_PRIVATE, undefined, appText, count);
 
-  const description = descriptionForTaggedPhotos(
+  const description = descriptionForTaggedMedia(
     undefined,
     appText,
     undefined,
@@ -51,8 +51,8 @@ export default async function PrivateTagPage() {
     photos,
     { count, dateRange },
   ] = await Promise.all([
-    getPhotosNoStore({ hidden: 'only' }),
-    getPhotosHiddenMetaCached(),
+    getMediaNoStore({ hidden: 'only' }),
+    getMediaHiddenMetaCached(),
   ]);
 
   return (
@@ -70,7 +70,7 @@ export default async function PrivateTagPage() {
           <Note animate>
             Visible only to admins (uploads only secure via obscurity)
           </Note>
-          <PhotoGrid {...{ photos }} />
+          <MediaGrid {...{ photos }} />
         </div>
       </div>}
     />

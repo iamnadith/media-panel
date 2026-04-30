@@ -1,6 +1,6 @@
 import AdminRecipeTable from '@/admin/AdminRecipeTable';
 import AppGrid from '@/components/AppGrid';
-import { getUniqueRecipes } from '@/photo/query';
+import { getUniqueRecipes } from '@/media/query';
 
 export default async function AdminRecipesPage() {
   const recipes = await getUniqueRecipes().catch(() => []);

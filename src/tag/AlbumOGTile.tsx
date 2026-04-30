@@ -1,10 +1,10 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import { pathForAlbum, pathForAlbumImage } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
 import { useAppText } from '@/i18n/state/client';
-import { Album, descriptionForAlbumPhotos, titleForAlbum } from '@/album';
+import { Album, descriptionForAlbumMedia, titleForAlbum } from '@/album';
 
 export default function AlbumOGTile({
   album,
@@ -14,16 +14,16 @@ export default function AlbumOGTile({
   ...props
 }: {
   album: Album
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
     <OGTile {...{
       ...props,
       title: titleForAlbum(album, photos, appText, count),
-      description: descriptionForAlbumPhotos(
+      description: descriptionForAlbumMedia(
         photos,
         appText,
         true,

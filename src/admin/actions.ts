@@ -9,12 +9,12 @@ import { testGooglePlacesConnection } from '@/platforms/google-places';
 import { APP_CONFIGURATION } from '@/app/config';
 import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
 import {
-  getPhotosMeta,
+  getMediaMeta,
   getMediaTypeCounts,
   getUniqueTags,
   getUniqueRecipes,
-  getPhotosInNeedOfUpdateCount,
-} from '@/photo/query';
+  getMediaInNeedOfUpdateCount,
+} from '@/media/query';
 import {
   getGitHubMetaForCurrentApp,
   indicatorStatusForSignificantInsights,
@@ -36,13 +36,13 @@ export const getAdminDataAction = async () =>
       recipesCount,
       mediaTypeCounts,
     ] = await Promise.all([
-      getPhotosMeta()
+      getMediaMeta()
         .then(({ count }) => count)
         .catch(() => 0),
-      getPhotosMeta({ hidden: 'only' })
+      getMediaMeta({ hidden: 'only' })
         .then(({ count }) => count)
         .catch(() => 0),
-      getPhotosInNeedOfUpdateCount(),
+      getMediaInNeedOfUpdateCount(),
       getGitHubMetaForCurrentApp(),
       getStorageUploadUrlsNoStore()
         .then(urls => urls.length)

@@ -1,12 +1,12 @@
-import { getPhotosCached } from '@/photo/cache';
+import { getMediaCached } from '@/media/cache';
 import {
   IMAGE_OG_DIMENSION_SMALL,
-  MAX_PHOTOS_TO_SHOW_PER_CATEGORY,
+  MAX_MEDIA_TO_SHOW_PER_CATEGORY,
 } from '@/image-response';
 import { getIBMPlexMono } from '@/app/font';
 import { ImageResponse } from 'next/og';
 import { getImageResponseCacheControlHeaders } from '@/image-response/cache';
-import { getUniqueLenses } from '@/photo/query';
+import { getUniqueLenses } from '@/media/query';
 import {
   getLensFromParams,
   LensProps,
@@ -33,8 +33,8 @@ export async function GET(
     { fontFamily, fonts },
     headers,
   ] = await Promise.all([
-    getPhotosCached({
-      limit: MAX_PHOTOS_TO_SHOW_PER_CATEGORY,
+    getMediaCached({
+      limit: MAX_MEDIA_TO_SHOW_PER_CATEGORY,
       lens: lens,
     }),
     getIBMPlexMono(),

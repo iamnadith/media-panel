@@ -5,7 +5,7 @@ import { clsx } from 'clsx/lite';
 import {
   FUJIFILM_SIMULATION_FORM_INPUT_OPTIONS,
 } from '@/platforms/fujifilm/simulation';
-import PhotoFilm from '@/film/PhotoFilm';
+import MediaFilm from '@/film/MediaFilm';
 import { useEffect, useState } from 'react';
 
 export default function FilmPage() {
@@ -27,7 +27,7 @@ export default function FilmPage() {
           <div className="dark:text-gray-500/50 uppercase">
             Film Simulation:
           </div>
-          <PhotoFilm
+          <MediaFilm
             film={FUJIFILM_SIMULATION_FORM_INPUT_OPTIONS[index].value}
             type="icon-first"
           />

@@ -3,8 +3,8 @@
 import LoaderButton from '@/components/primitives/LoaderButton';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import Tooltip from '@/components/Tooltip';
-import { getExifDataAction } from '@/photo/actions';
-import { PhotoFormData } from '@/photo/form';
+import { getExifDataAction } from '@/media/actions';
+import { MediaFormData } from '@/media/form';
 import { clsx } from 'clsx/lite';
 import { ComponentProps, useState } from 'react';
 import { LuDatabaseBackup } from 'react-icons/lu';
@@ -14,7 +14,7 @@ export default function ExifCaptureButton({
   onSync,
 }: {
   photoUrl: string
-  onSync?: (data: Partial<PhotoFormData>) => void
+  onSync?: (data: Partial<MediaFormData>) => void
 } & ComponentProps<typeof SubmitButtonWithStatus>) {
   const [isLoading, setIsLoading] = useState(false);
 

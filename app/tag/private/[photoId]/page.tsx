@@ -1,42 +1,42 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
+import MediaDetailPage from '@/media/MediaDetailPage';
 import {
-  getPhotosMetaCached,
-  getPhotosNearIdCached,
-} from '@/photo/cache';
-import { PATH_ROOT, absolutePathForPhoto } from '@/app/path';
+  getMediaMetaCached,
+  getMediaNearIdCached,
+} from '@/media/cache';
+import { PATH_ROOT, absolutePathForMedia } from '@/app/path';
 import { TAG_PRIVATE } from '@/tag';
 import { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 
-const getPhotosNearIdCachedCached = cache((photoId: string) =>
-  getPhotosNearIdCached(
+const getMediaNearIdCachedCached = cache((photoId: string) =>
+  getMediaNearIdCached(
     photoId,
-    { hidden: 'only' , limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { hidden: 'only' , limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoTagProps {
+interface MediaTagProps {
   params: Promise<{ photoId: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoTagProps): Promise<Metadata> {
+}: MediaTagProps): Promise<Metadata> {
   const { photoId } = await params;
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId);
+  const { photo } = await getMediaNearIdCachedCached(photoId);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const url = absolutePathForPhoto({ photo, tag: TAG_PRIVATE });
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const url = absolutePathForMedia({ photo, tag: TAG_PRIVATE });
 
   return {
     title,
@@ -54,20 +54,20 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoTagPrivatePage({
+export default async function MediaTagPrivatePage({
   params,
-}: PhotoTagProps) {
+}: MediaTagProps) {
   const { photoId } = await params;
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId);
+    await getMediaNearIdCachedCached(photoId);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ hidden: 'only' });
+  const { count, dateRange } = await getMediaMetaCached({ hidden: 'only' });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

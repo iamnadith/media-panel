@@ -1,7 +1,7 @@
-import { getStoragePhotoUrlsNoStore } from '@/platforms/storage/cache';
-import { getPhotos, getPhotosInNeedOfUpdateCount } from '@/photo/query';
-import { getPhotosMetaCached } from '@/photo/cache';
-import AdminPhotosClient from '@/admin/AdminPhotosClient';
+import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
+import { getMedia, getMediaInNeedOfUpdateCount } from '@/media/query';
+import { getMediaMetaCached, getUniqueTagsCached } from '@/media/cache';
+import AdminMediaClient from '@/admin/AdminMediaClient';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { TIMEZONE_COOKIE_NAME } from '@/utility/timezone';
@@ -9,13 +9,12 @@ import {
   AI_CONTENT_GENERATION_ENABLED,
   PRESERVE_ORIGINAL_UPLOADS,
 } from '@/app/config';
+import { getAlbumsWithMeta } from '@/album/query';
 
 export const maxDuration = 60;
 
-const DEBUG_PHOTO_BLOBS = false;
-
-const INFINITE_SCROLL_INITIAL_ADMIN_PHOTOS = 25;
-const INFINITE_SCROLL_MULTIPLE_ADMIN_PHOTOS = 50;
+const INFINITE_SCROLL_INITIAL_ADMIN_MEDIA = 25;
+const INFINITE_SCROLL_MULTIPLE_ADMIN_MEDIA = 50;
 
 export default async function AdminMediaPage() {
   const timezone = (await cookies()).get(TIMEZONE_COOKIE_NAME)?.value;
@@ -24,25 +23,30 @@ export default async function AdminMediaPage() {
     photos,
     photosCount,
     photosCountNeedsSync,
-    blobPhotoUrls,
+    pendingUploadUrls,
+    uniqueAlbums,
+    uniqueTags,
   ] = await Promise.all([
-    getPhotos({
+    getMedia({
       hidden: 'include',
       sortBy: 'createdAt',
-      limit: INFINITE_SCROLL_INITIAL_ADMIN_PHOTOS,
+      limit: INFINITE_SCROLL_INITIAL_ADMIN_MEDIA,
     }).catch(() => []),
-    getPhotosMetaCached({ hidden: 'include'})
+    getMediaMetaCached({ hidden: 'include'})
       .then(({ count }) => count)
       .catch(() => 0),
-    getPhotosInNeedOfUpdateCount()
+    getMediaInNeedOfUpdateCount()
       .catch(() => 0),
-    DEBUG_PHOTO_BLOBS
-      ? getStoragePhotoUrlsNoStore()
-      : [],
+    getStorageUploadUrlsNoStore()
+      .catch(() => []),
+    getAlbumsWithMeta()
+      .catch(() => []),
+    getUniqueTagsCached()
+      .catch(() => []),
   ]);
 
   return (
-    <AdminPhotosClient {...{
+    <AdminMediaClient {...{
       photos,
       photosCount,
       photosCountNeedsSync,
@@ -53,9 +57,11 @@ export default async function AdminMediaPage() {
         // Update upload count in admin nav
         revalidatePath('/admin', 'layout');
       },
-      blobPhotoUrls,
-      infiniteScrollInitial: INFINITE_SCROLL_INITIAL_ADMIN_PHOTOS,
-      infiniteScrollMultiple: INFINITE_SCROLL_MULTIPLE_ADMIN_PHOTOS,
+      pendingUploadUrls,
+      uniqueAlbums,
+      uniqueTags,
+      infiniteScrollInitial: INFINITE_SCROLL_INITIAL_ADMIN_MEDIA,
+      infiniteScrollMultiple: INFINITE_SCROLL_MULTIPLE_ADMIN_MEDIA,
       timezone,
     }} />
   );

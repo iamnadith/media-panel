@@ -1,6 +1,6 @@
 'use client';
 
-import PhotoShareModal from '@/photo/PhotoShareModal';
+import MediaShareModal from '@/media/MediaShareModal';
 import TagShareModal from '@/tag/TagShareModal';
 import CameraShareModal from '@/camera/CameraShareModal';
 import FilmShareModal from '@/film/FilmShareModal';
@@ -32,7 +32,7 @@ export default function ShareModals() {
   } = shareModalProps;
 
   if (photo) {
-    return <PhotoShareModal {...{
+    return <MediaShareModal {...{
       photo,
       recent,
       year,

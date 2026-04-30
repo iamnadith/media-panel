@@ -1,6 +1,6 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres, descriptionForPhotoSet } from '@/photo';
+import { Media, MediaDateRangePostgres, descriptionForMediaSet } from '@/media';
 import { pathForYear, pathForYearImage } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
 import { useAppText } from '@/i18n/state/client';
@@ -13,16 +13,16 @@ export default function YearOGTile({
   ...props
 }: {
   year: string
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
     <OGTile {...{
       ...props,
       title: appText.category.yearTitle(year),
-      description: descriptionForPhotoSet(
+      description: descriptionForMediaSet(
         photos,
         appText,
         undefined,

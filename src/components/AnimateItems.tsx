@@ -47,16 +47,16 @@ function AnimateItems({
 }: Props) {
   const {
     hasLoadedWithAnimations,
-    nextPhotoAnimation,
-    getNextPhotoAnimationId,
-    clearNextPhotoAnimation,
+    nextMediaAnimation,
+    getNextMediaAnimationId,
+    clearNextMediaAnimation,
   } = useAppState();
 
-  const nextPhotoAnimationId = useRef<string>(undefined);
+  const nextMediaAnimationId = useRef<string>(undefined);
 
   const prefersReducedMotion = usePrefersReducedMotion();
   
-  const nextPhotoAnimationInitial = useRef(nextPhotoAnimation);
+  const nextMediaAnimationInitial = useRef(nextMediaAnimation);
 
   const shouldAnimate = type !== 'none' &&
     !prefersReducedMotion &&
@@ -65,11 +65,11 @@ function AnimateItems({
     !(staggerOnFirstLoadOnly && hasLoadedWithAnimations);
 
   const typeResolved = animateFromAppState
-    ? (nextPhotoAnimationInitial.current?.type ?? type)
+    ? (nextMediaAnimationInitial.current?.type ?? type)
     : type;
 
   const durationResolved = animateFromAppState
-    ? (nextPhotoAnimationInitial.current?.duration ?? duration)
+    ? (nextMediaAnimationInitial.current?.duration ?? duration)
     : duration;
 
   const hidden: Variant =
@@ -107,11 +107,11 @@ function AnimateItems({
           },
         } : undefined}
       onAnimationStart={() => {
-        nextPhotoAnimationId.current = getNextPhotoAnimationId?.();
+        nextMediaAnimationId.current = getNextMediaAnimationId?.();
       }}
       onAnimationComplete={() => {
         if (animateFromAppState) {
-          clearNextPhotoAnimation?.(nextPhotoAnimationId.current);
+          clearNextMediaAnimation?.(nextMediaAnimationId.current);
         }
         onAnimationComplete?.();
       }}

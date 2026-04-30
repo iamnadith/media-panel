@@ -1,14 +1,14 @@
 import AdminChildPage from '@/components/AdminChildPage';
 import { redirect } from 'next/navigation';
-import { getPhotosCached, getPhotosMetaCached } from '@/photo/cache';
+import { getMediaCached, getMediaMetaCached } from '@/media/cache';
 import { PATH_ADMIN, PATH_ADMIN_RECIPES, pathForRecipe } from '@/app/path';
-import PhotoLightbox from '@/photo/PhotoLightbox';
+import MediaLightbox from '@/media/MediaLightbox';
 import AdminRecipeBadge from '@/admin/AdminRecipeBadge';
 import AdminRecipeForm from '@/admin/AdminRecipeForm';
-import { getRecipePropsFromPhotos } from '@/recipe';
+import { getRecipePropsFromMedia } from '@/recipe';
 import AdminShowRecipeButton from '@/admin/AdminShowRecipeButton';
 
-const MAX_PHOTO_TO_SHOW = 6;
+const MAX_MEDIA_TO_SHOW = 6;
 
 interface Props {
   params: Promise<{ recipe: string }>
@@ -25,11 +25,11 @@ export default async function RecipePageEdit({
     { count },
     photos,
   ] = await Promise.all([
-    getPhotosMetaCached({ recipe }),
-    getPhotosCached({ recipe, limit: MAX_PHOTO_TO_SHOW }),
+    getMediaMetaCached({ recipe }),
+    getMediaCached({ recipe, limit: MAX_MEDIA_TO_SHOW }),
   ]);
 
-  const { data, film } = getRecipePropsFromPhotos(photos) ?? {};
+  const { data, film } = getRecipePropsFromMedia(photos) ?? {};
 
   if (count === 0) { redirect(PATH_ADMIN); }
 
@@ -47,9 +47,9 @@ export default async function RecipePageEdit({
       }
     >
       <AdminRecipeForm {...{ recipe }}>
-        <PhotoLightbox
+        <MediaLightbox
           {...{ count, photos, recipe }}
-          maxPhotosToShow={MAX_PHOTO_TO_SHOW}
+          maxMediaToShow={MAX_MEDIA_TO_SHOW}
           moreLink={pathForRecipe(recipe)}
         />
       </AdminRecipeForm>

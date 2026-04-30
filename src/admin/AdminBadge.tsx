@@ -1,4 +1,4 @@
-import { photoLabelForCount } from '@/photo';
+import { photoLabelForCount } from '@/media';
 import { clsx } from 'clsx/lite';
 import Badge from '@/components/Badge';
 import { getAppText } from '@/i18n/state/server';

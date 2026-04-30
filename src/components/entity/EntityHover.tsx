@@ -1,10 +1,10 @@
 import { ComponentProps, ReactNode, useMemo } from 'react';
 import SharedHover from '../shared-hover/SharedHover';
-import { Photo, photoQuantityText } from '@/photo';
+import { Media, photoQuantityText } from '@/media';
 import { useSharedHoverState } from '../shared-hover/state';
 import useSWR from 'swr';
 import { getDimensionsFromSize } from '@/utility/size';
-import PhotoMedium from '@/photo/PhotoMedium';
+import MediaMedium from '@/media/MediaMedium';
 import Spinner from '../Spinner';
 import clsx from 'clsx/lite';
 import { useAppText } from '@/i18n/state/client';
@@ -15,14 +15,14 @@ const { width, height } = getDimensionsFromSize(300, 16 / 9);
 export default function EntityHover({
   hoverKey,
   header,
-  getPhotos,
+  getMedia,
   photosCount,
   children,
   color,
 }: {
   hoverKey: string
   header: ReactNode
-  getPhotos: () => Promise<Photo[]>
+  getMedia: () => Promise<Media[]>
   photosCount: number
   color?: ComponentProps<typeof SharedHover>['color']
   children: ReactNode
@@ -38,7 +38,7 @@ export default function EntityHover({
     isLoading,
   } = useSWR(
     isHovering ? `${SWR_KEYS.SHARED_HOVER}-${hoverKey}` : null,
-    getPhotos, {
+    getMedia, {
       revalidateIfStale: false,
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
@@ -70,11 +70,11 @@ export default function EntityHover({
 
   const content = useMemo(() =>
     <div className="relative w-full h-full">
-      {/* Photo grid */}
+      {/* Media grid */}
       <div className={clsx('absolute inset-0 grid', gridClass)}>
         {Array.from({ length: photosToShow }).map((_, index) =>
           photos?.[index] &&
-            <PhotoMedium
+            <MediaMedium
               key={photos[index].id}
               photo={photos[index]}
               className={clsx(hasSplitLayout && index === 0 && 'row-span-2')}

@@ -1,6 +1,6 @@
-import { Photo } from '@/photo';
+import { Media } from '@/media';
 import ImageCaption from '../image-response/components/ImageCaption';
-import ImagePhotoGrid from '../image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '../image-response/components/ImageMediaGrid';
 import ImageContainer from '../image-response/components/ImageContainer';
 import { NextImageSize } from '@/platforms/next-image';
 import IconRecents from '@/components/icons/IconRecents';
@@ -13,14 +13,14 @@ export default function RecentsImageResponse({
   fontFamily,
 }: {
   title: string
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
 }) {
   return (
     <ImageContainer solidBackground={photos.length === 0}>
-      <ImagePhotoGrid
+      <ImageMediaGrid
         {...{
           photos,
           width,

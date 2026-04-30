@@ -1,8 +1,8 @@
 import { NAV_TITLE } from '@/app/config';
-import { Photo } from '../photo';
+import { Media } from '../media';
 import ImageCaption from '@/image-response/components/ImageCaption';
 import ImageContainer from '@/image-response/components/ImageContainer';
-import ImagePhotoGrid from '@/image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '@/image-response/components/ImageMediaGrid';
 import { NextImageSize } from '@/platforms/next-image';
 
 export default function HomeImageResponse({
@@ -11,14 +11,14 @@ export default function HomeImageResponse({
   height,
   fontFamily,
 }: {
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
 }) {
   return (
     <ImageContainer>
-      <ImagePhotoGrid
+      <ImageMediaGrid
         {...{
           photos,
           width,

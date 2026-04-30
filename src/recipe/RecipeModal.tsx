@@ -2,7 +2,7 @@
 
 import Modal from '@/components/Modal';
 import { useAppState } from '@/app/AppState';
-import PhotoRecipeOverlay from './PhotoRecipeOverlay';
+import MediaRecipeOverlay from './MediaRecipeOverlay';
 
 export default function ShareModals() {
   const {
@@ -15,10 +15,10 @@ export default function ShareModals() {
       onClose={() => setRecipeModalProps?.(undefined)}
       container={false}
     >
-      <PhotoRecipeOverlay {...{
+      <MediaRecipeOverlay {...{
         ...recipeModalProps,
         onClose: () => setRecipeModalProps?.(undefined),
-        isOnPhoto: false,
+        isOnMedia: false,
       }}/>
     </Modal>;
   }

@@ -1,7 +1,7 @@
 'use server';
 
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
-import { getUniqueTags } from '@/photo/query';
+import { getUniqueTags } from '@/media/query';
 
 export const getUniqueTagsAction = async () =>
   runAuthenticatedAdminServerAction(async () => {

@@ -1,20 +1,20 @@
-import { Photo } from '@/photo';
-import { PhotoSetAttributes, PhotoSetCategory } from '@/category';
+import { Media } from '@/media';
+import { MediaSetAttributes, MediaSetCategory } from '@/category';
 import {
   absolutePathForCameraImage,
   absolutePathForFilmImage,
   absolutePathForFocalLengthImage,
   absolutePathForLensImage,
-  absolutePathForPhotoImage,
+  absolutePathForMediaImage,
   absolutePathForRecipeImage,
   absolutePathForTagImage,
   absolutePathForYearImage,
 } from '@/app/path';
 
-export type ShareModalProps = Omit<PhotoSetAttributes, 'photos'> & {
-  photo?: Photo
-  photos?: Photo[]
-} & PhotoSetCategory;
+export type ShareModalProps = Omit<MediaSetAttributes, 'photos'> & {
+  photo?: Media
+  photos?: Media[]
+} & MediaSetCategory;
 
 export const getSharePathFromShareModalProps = ({
   photo,
@@ -27,7 +27,7 @@ export const getSharePathFromShareModalProps = ({
   year,
 }: ShareModalProps) => {
   if (photo) {
-    return absolutePathForPhotoImage(photo);
+    return absolutePathForMediaImage(photo);
   } else if (camera) {
     return absolutePathForCameraImage(camera);
   } else if (lens) {

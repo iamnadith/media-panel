@@ -4,8 +4,8 @@ import {
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_PHOTOS,
-  PATH_ADMIN_PHOTOS_UPDATES,
+  PATH_ADMIN_MEDIA,
+  PATH_ADMIN_MEDIA_UPDATES,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -17,11 +17,11 @@ import AdminAppInfoIcon from './AdminAppInfoIcon';
 import { signOutAction } from '@/auth/actions';
 import { ComponentProps, useMemo, useState } from 'react';
 import useIsKeyBeingPressed from '@/utility/useIsKeyBeingPressed';
-import IconPhoto from '@/components/icons/IconPhoto';
+import IconMedia from '@/components/icons/IconMedia';
+import IconFolder from '@/components/icons/IconFolder';
 import IconUpload from '@/components/icons/IconUpload';
 import IconRecipe from '@/components/icons/IconRecipe';
 import IconTag from '@/components/icons/IconTag';
-import IconFolder from '@/components/icons/IconFolder';
 import IconSignOut from '@/components/icons/IconSignOut';
 import { IoMdCheckboxOutline } from 'react-icons/io';
 import IconBroom from '@/components/icons/IconBroom';
@@ -32,7 +32,7 @@ import { useAppText } from '@/i18n/state/client';
 import SwitcherItemMenu from '@/components/switcher/SwitcherItemMenu';
 import { MoreMenuSection } from '@/components/more/MoreMenu';
 import { FiXSquare } from 'react-icons/fi';
-import { useSelectPhotosState } from './select/SelectPhotosState';
+import { useSelectMediaState } from './select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
 import AdminTranscodeModal from './transcode/AdminTranscodeModal';
 
@@ -59,10 +59,10 @@ export default function AdminAppMenu({
   } = useAppState();
 
   const {
-    isSelectingPhotos,
-    startSelectingPhotos,
-    stopSelectingPhotos,
-  } = useSelectPhotosState();
+    isSelectingMedia,
+    startSelectingMedia,
+    stopSelectingMedia,
+  } = useSelectMediaState();
 
   const appText = useAppText();
 
@@ -71,7 +71,7 @@ export default function AdminAppMenu({
   const showAppInsightsLink = photosCountTotal > 0 && !isAltPressed;
 
   const sectionUpload: MoreMenuSection = useMemo(() => ({ items: [{
-    label: appText.admin.uploadPhotos,
+    label: appText.admin.uploadMedia,
     icon: <IconUpload
       size={15}
       className="translate-x-[0.5px] translate-y-[0.5px]"
@@ -112,19 +112,19 @@ export default function AdminAppMenu({
           size={18}
           className="translate-y-[-0.5px]"
         />,
-        href: PATH_ADMIN_PHOTOS_UPDATES,
+        href: PATH_ADMIN_MEDIA_UPDATES,
       });
     }
     if (photosCountTotal) {
       items.push({
-        label: appText.admin.managePhotos,
-        icon: <IconPhoto
+        label: appText.admin.manageMedia,
+        icon: <IconMedia
           size={15}
           className="translate-x-[-0.5px] translate-y-[0.5px]"
         />,
-        href: PATH_ADMIN_PHOTOS,
+        href: PATH_ADMIN_MEDIA,
       });
-      // Insert Background Preview Generation entry after Manage Photos
+      // Insert Background Preview Generation entry after Manage Media
       items.push({
         label: 'Generate previews',
         icon: <IconBroom size={18} className="translate-y-[-0.5px]" />,
@@ -166,10 +166,10 @@ export default function AdminAppMenu({
     }
     if (photosCountTotal) {
       items.push({
-        label: isSelectingPhotos
-          ? appText.admin.selectPhotosExit
-          : appText.admin.selectPhotos,
-        icon: isSelectingPhotos
+        label: isSelectingMedia
+          ? appText.admin.selectMediaExit
+          : appText.admin.selectMedia,
+        icon: isSelectingMedia
           ? <FiXSquare
             size={15}
             className="translate-x-[-0.75px] translate-y-[0.5px]"
@@ -178,9 +178,9 @@ export default function AdminAppMenu({
             size={16}
             className="translate-x-[-0.5px] translate-y-[0.5px]"
           />,
-        action: isSelectingPhotos
-          ? stopSelectingPhotos
-          : startSelectingPhotos,
+        action: isSelectingMedia
+          ? stopSelectingMedia
+          : startSelectingMedia,
       });
     }
     items.push({
@@ -199,12 +199,14 @@ export default function AdminAppMenu({
     return { items };
   }, [
     appText,
-    isSelectingPhotos,
-    startSelectingPhotos,
-    stopSelectingPhotos,
+    isSelectingMedia,
+    startSelectingMedia,
+    stopSelectingMedia,
     photosCountNeedSync,
     photosCountTotal,
     recipesCount,
+    setIsOpen,
+    setIsTranscodeOpen,
     showAppInsightsLink,
     albumsCount,
     tagsCount,

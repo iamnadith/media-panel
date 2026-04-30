@@ -8,7 +8,7 @@ import {
   absolutePathForFilm,
   absolutePathForFocalLength,
   absolutePathForLens,
-  absolutePathForPhoto,
+  absolutePathForMedia,
   absolutePathForRecents,
   absolutePathForRecipe,
   absolutePathForTag,
@@ -16,7 +16,7 @@ import {
 } from '@/app/path';
 import { isTagFavs } from '@/tag';
 import { BASE_URL, GRID_HOMEPAGE_ENABLED } from '@/app/config';
-import { getPhotoIdsAndUpdatedAt } from '@/photo/query';
+import { getMediaIdsAndUpdatedAt } from '@/media/query';
 
 // Cache for 24 hours
 export const revalidate = 86_400;
@@ -25,7 +25,7 @@ const PRIORITY_HOME             = 1;
 const PRIORITY_HOME_VIEW        = 0.9;
 const PRIORITY_CATEGORY_SPECIAL = 0.8;
 const PRIORITY_CATEGORY         = 0.7;
-const PRIORITY_PHOTO            = 0.5;
+const PRIORITY_MEDIA            = 0.5;
  
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const [
@@ -53,7 +53,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       films: [],
       focalLengths: [],
     })),
-    getPhotoIdsAndUpdatedAt().catch(() => []),
+    getMediaIdsAndUpdatedAt().catch(() => []),
   ]);
 
   const lastModifiedSite = [
@@ -140,10 +140,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: PRIORITY_CATEGORY,
       lastModified,
     })),
-    // Photos
+    // Media
     ...photos.map(({ id, updatedAt }) => ({
-      url: absolutePathForPhoto({ photo: id }),
-      priority: PRIORITY_PHOTO,
+      url: absolutePathForMedia({ photo: id }),
+      priority: PRIORITY_MEDIA,
       lastModified: updatedAt,
     })),
   ];

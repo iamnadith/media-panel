@@ -1,0 +1,1390 @@
+'use server';
+
+import {
+  insertMedia,
+  deleteMedia,
+  deleteMediaTagGlobally,
+  updateMedia,
+  renameMediaTagGlobally,
+  getMedia,
+  addTagsToMedia,
+  getUniqueTags,
+  deleteMediaRecipeGlobally,
+  renameMediaRecipeGlobally,
+  getMediaNeedingRecipeTitleCount,
+  updateColorDataForMedia,
+  getColorDataForMedia,
+  getMediaByStorageUrl,
+  getMediaByFileNameBase,
+} from '@/media/query';
+import { MediaQueryOptions, areOptionsSensitive } from '@/db';
+import {
+  FIELDS_TO_NOT_OVERWRITE_WITH_NULL_DATA_ON_SYNC,
+  MediaFormData,
+  convertMediaToFormData,
+} from './form';
+import { redirect } from 'next/navigation';
+import {
+  getMediaCached,
+  revalidateAdminPaths,
+  revalidateAllKeysAndPaths,
+  revalidateMedia,
+  revalidateMediaKey,
+  revalidateRecipesKey,
+  revalidateTagsKey,
+} from '@/media/cache';
+import {
+  PATH_ADMIN_MEDIA,
+  PATH_ADMIN_RECIPES,
+  PATH_ADMIN_TAGS,
+  PATH_ROOT,
+  pathForMedia,
+  pathForTag,
+} from '@/app/path';
+import {
+  blurImageFromUrl,
+  convertFormDataToMediaDbInsertAndLookupRecipeTitle,
+  deleteMediaAndFiles,
+  extractImageDataFromBlobPath,
+  propagateRecipeTitleIfNecessary,
+} from './server';
+import { TAG_FAVS, Tags, isMediaFav, isTagFavs, isTagPrivate } from '@/tag';
+import {
+  convertMediaToMediaDbInsert,
+  MediaType,
+  Media,
+  MediaDbInsert,
+  normalizeTitle,
+} from '.';
+import { runAuthenticatedAdminServerAction } from '@/auth/server';
+import { AiImageQuery, getAiImageQuery, getAiTextFieldsToGenerate } from './ai';
+import { streamOpenAiImageQuery } from '@/platforms/openai';
+import {
+  AI_TEXT_AUTO_GENERATED_FIELDS,
+  AI_CONTENT_GENERATION_ENABLED,
+  BLUR_ENABLED,
+  TRANSCODE_VIDEOS_ON_ADD,
+  UNIQUE_MEDIA_NAMES,
+} from '@/app/config';
+import { generateAiImageQueries } from './ai/server';
+import { createStreamableValue } from '@ai-sdk/rsc';
+import {
+  convertUploadToMedia,
+  type ConvertUploadToMediaResult,
+} from './storage/server';
+import { UrlAddStatus } from '@/admin/AdminUploadsClient';
+import { convertStringToArray } from '@/utility/string';
+import { generateMediaNanoid } from '@/utility/nanoid';
+import { after } from 'next/server';
+import {
+  getColorFieldsForImageUrl,
+  getColorFieldsForMediaDbInsert,
+} from '@/media/color/server';
+import { shouldBackfillMediaStorage } from './update/server';
+import { getAlbumTitlesFromFormData } from '@/album/form';
+import {
+  addAlbumTitlesToMedia,
+  createAlbumsAndGetIds,
+  upgradeTagToAlbum,
+} from '@/album/server';
+import { addMediaAlbumIds, getAlbumTitlesForMedia } from '@/album/query';
+import {
+  copyFile,
+  deleteFile,
+  getStorageUrlsForPrefix,
+  sanitizeStorageFileNameBase,
+  getFileNamePartsFromStorageUrl,
+  putFile,
+} from '@/platforms/storage';
+import {
+  addSubtitleLanguage,
+  deleteSubtitleLanguage,
+  getSubtitleLanguages,
+} from '@/subtitle/query';
+import { storeUploadedSubtitles } from './storage/server';
+
+const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
+const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
+
+const generateUniqueMediaId = async () => {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    const id = generateMediaNanoid();
+    if (!await getMedia(id, true)) { return id; }
+  }
+  throw new Error('Unable to generate a unique media id.');
+};
+
+const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
+  fileName
+    ?.replace(/\.[^/.]+$/, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const applyConvertedMediaToMedia = (
+  photo: MediaDbInsert,
+  converted: ConvertUploadToMediaResult,
+) => {
+  photo.url = converted.url;
+  photo.mediaType = converted.mediaType;
+  photo.posterUrl = converted.posterUrl;
+  photo.previewUrl = converted.previewUrl;
+  photo.durationSeconds = converted.durationSeconds;
+  photo.frameRate = converted.frameRate;
+  photo.mediaWidth = converted.mediaWidth;
+  photo.mediaHeight = converted.mediaHeight;
+  photo.transcodeStatus = converted.transcodeStatus;
+  photo.transcodeError = converted.transcodeError;
+  if (converted.mediaType === 'photo') {
+    photo.transcodeStatus = undefined;
+    photo.transcodeError = undefined;
+    photo.posterUrl = undefined;
+    photo.previewUrl = undefined;
+    photo.durationSeconds = undefined;
+    photo.frameRate = undefined;
+    photo.mediaWidth = undefined;
+    photo.mediaHeight = undefined;
+  }
+  if (
+    converted.mediaType === 'video' &&
+    converted.mediaWidth &&
+    converted.mediaHeight
+  ) {
+    photo.aspectRatio = converted.mediaWidth / converted.mediaHeight;
+    photo.blurData = undefined;
+  }
+};
+
+// Private actions
+
+export const createMediaAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const shouldStripGpsData = formData.get('shouldStripGpsData') === 'true';
+    const originalFileNameFromForm =
+      UNIQUE_MEDIA_NAMES
+        ? undefined
+        : formData.get('uploadOriginalFileName')?.toString();
+    const originalTitleFromFileName =
+      deriveTitleFromOriginalFileName(originalFileNameFromForm);
+
+    const photo =
+      await convertFormDataToMediaDbInsertAndLookupRecipeTitle(formData);
+    if (!formData.get('id')) {
+      photo.id = await generateUniqueMediaId();
+    }
+
+    if (!photo.title && originalTitleFromFileName) {
+      photo.title = originalTitleFromFileName;
+    }
+    const normalizedTitle = normalizeTitle(photo.title);
+    photo.title = normalizedTitle ?? photo.title ?? undefined;
+
+    const albumTitles = getAlbumTitlesFromFormData(formData);
+
+    const extensionLower = photo.extension?.toLowerCase();
+    const mediaTypeForUpload = extensionLower &&
+      VIDEO_EXTENSION_SET.has(extensionLower)
+      ? 'video'
+      : photo.mediaType;
+    const convertedMedia = await convertUploadToMedia({
+      uploadUrl: photo.url,
+      shouldStripGpsData,
+      originalFileName: originalFileNameFromForm,
+      mediaType: mediaTypeForUpload,
+      preferredFileNameBase: UNIQUE_MEDIA_NAMES ? photo.id : undefined,
+    });
+    
+    if (convertedMedia?.url) {
+      applyConvertedMediaToMedia(photo, convertedMedia);
+      await insertMedia(photo);
+      await addAlbumTitlesToMedia(albumTitles, photo.id, false);
+      await propagateRecipeTitleIfNecessary(formData, photo);
+      revalidateAllKeysAndPaths();
+      redirect(PATH_ADMIN_MEDIA);
+    }
+  });
+
+export const checkUploadConflictAction = async ({
+  originalFileName,
+  mediaType,
+  extension,
+}: {
+  originalFileName?: string
+  mediaType?: MediaType
+  extension?: string
+}) =>
+  runAuthenticatedAdminServerAction(async () => {
+    if (UNIQUE_MEDIA_NAMES) {
+      return {
+        exists: false,
+      };
+    }
+    if (!originalFileName) {
+      return {
+        exists: false,
+      };
+    }
+
+    const baseFromOriginal = sanitizeStorageFileNameBase(
+      originalFileName.replace(/\.[^/.]+$/, ''),
+    );
+    if (!baseFromOriginal) {
+      return {
+        exists: false,
+      };
+    }
+
+    const extensionLower = (
+      extension ||
+      originalFileName.split('.').pop() ||
+      (mediaType === 'video' ? 'mp4' : 'jpg')
+    ).toLowerCase();
+    const candidateFileName = `${baseFromOriginal}.${extensionLower}`;
+
+    const finalUrls =
+      await getStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
+
+    const findExistingMatch = async () => {
+      const exactMatch = finalUrls.find(item =>
+        item.fileName.toLowerCase() === candidateFileName,
+      );
+      if (exactMatch) { return exactMatch; }
+
+      for (const item of finalUrls) {
+        const photos = await getMediaByStorageUrl(item.url);
+        if (photos.length > 0) {
+          return item;
+        }
+      }
+      return undefined;
+    };
+
+    const existingItem = await findExistingMatch();
+
+    let existingMediaId: string | undefined;
+    let existingPosterUrl: string | undefined;
+    let existingPreviewUrl: string | undefined;
+    let existingUrl: string | undefined;
+    if (existingItem?.url) {
+      const existingMediaMatches = await getMediaByStorageUrl(existingItem.url);
+      if (existingMediaMatches.length > 0) {
+        const [existingMedia] = existingMediaMatches;
+        existingMediaId = existingMedia.id;
+        existingPosterUrl = existingMedia.posterUrl;
+        existingPreviewUrl = existingMedia.previewUrl;
+        existingUrl = existingMedia.url;
+      } else {
+        existingUrl = existingItem.url;
+      }
+    }
+
+    if (!existingMediaId) {
+      const photoByBase = await getMediaByFileNameBase(baseFromOriginal);
+      if (photoByBase) {
+        existingMediaId = photoByBase.id;
+        existingPosterUrl = photoByBase.posterUrl;
+        existingPreviewUrl = photoByBase.previewUrl;
+        existingUrl = photoByBase.url;
+      }
+    }
+
+    const exists = Boolean(existingItem) || Boolean(existingMediaId);
+
+    return {
+      exists,
+      existingUrl,
+      existingFileName: existingItem?.fileName,
+      existingMediaId,
+      existingPosterUrl,
+      existingPreviewUrl,
+    };
+  });
+
+const addUpload = async ({
+  url,
+  title: _title,
+  originalFileName,
+  albumIds = [],
+  tags: _tags,
+  favorite,
+  hidden,
+  excludeFromFeeds,
+  takenAtLocal,
+  takenAtNaiveLocal,
+  uniqueTags: _uniqueTags,
+  preferredFileNameBase,
+  overwriteMediaId,
+  overwriteTargetUrls,
+  onStreamUpdate,
+  onFinish,
+  shouldRevalidateAllKeysAndPaths,
+}: {
+  url: string
+  title?: string
+  originalFileName?: string
+  albumIds?: string[]
+  tags?: string
+  favorite?: string
+  hidden?: string
+  excludeFromFeeds?: string
+  takenAtLocal: string
+  takenAtNaiveLocal: string
+  uniqueTags?: Tags
+  preferredFileNameBase?: string
+  overwriteMediaId?: string
+  overwriteTargetUrls?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
+  onStreamUpdate?: (
+    statusMessage: string,
+    status?: UrlAddStatus['status'],
+  ) => void
+  onFinish?: (url: string) => void
+  shouldRevalidateAllKeysAndPaths?: boolean
+}) => {
+  const {
+    formDataFromExif,
+    imageResizedBase64,
+    shouldStripGpsData,
+    fileBytes,
+  } = await extractImageDataFromBlobPath(url, {
+    includeInitialMediaFields: true,
+    generateBlurData: BLUR_ENABLED,
+    generateResizedImage: AI_CONTENT_GENERATION_ENABLED,
+  });
+
+  if (formDataFromExif) {
+    const extensionLower = formDataFromExif.extension?.toLowerCase();
+    const isVideoUpload = extensionLower
+      ? VIDEO_EXTENSION_SET.has(extensionLower)
+      : false;
+    const resolvedOriginalFileName = UNIQUE_MEDIA_NAMES
+      ? undefined
+      : originalFileName
+        ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
+          ? formDataFromExif.uploadOriginalFileName
+          : undefined);
+    const derivedBaseFromOriginal = resolvedOriginalFileName
+      ? sanitizeStorageFileNameBase(
+        resolvedOriginalFileName.replace(/\.[^/.]+$/, ''),
+      )
+      : undefined;
+    const overwriteExistingMedia =
+      (overwriteMediaId
+        ? await getMedia(overwriteMediaId, true)
+        : undefined) ??
+      (derivedBaseFromOriginal
+        ? await getMediaByFileNameBase(derivedBaseFromOriginal)
+        : undefined);
+    const overwriteTargetFromArgs =
+      overwriteTargetUrls?.url
+        ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
+        : undefined;
+    const preferredFileNameBase = UNIQUE_MEDIA_NAMES
+      ? undefined
+      : overwriteExistingMedia
+        ? (derivedBaseFromOriginal ??
+          getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileNameBase)
+        : derivedBaseFromOriginal ?? overwriteTargetFromArgs?.fileNameBase;
+    const originalTitleFromFileName =
+      deriveTitleFromOriginalFileName(resolvedOriginalFileName);
+
+    const title = _title || formDataFromExif.title;
+    const caption = formDataFromExif.caption;
+    const tags = _tags || formDataFromExif.tags;
+
+    const uniqueTags = _uniqueTags || await getUniqueTags();
+    const mediaId = overwriteExistingMedia?.id ?? await generateUniqueMediaId();
+
+    let aiTitle: string | undefined;
+    let aiCaption: string | undefined;
+    let aiTags: string | undefined;
+    let semantic: string | undefined;
+
+    if (AI_CONTENT_GENERATION_ENABLED && !isVideoUpload) {
+      onStreamUpdate?.('Generating AI text');
+      const aiGenerated = await generateAiImageQueries({
+        imageBase64: imageResizedBase64,
+        textFieldsToGenerate: getAiTextFieldsToGenerate(
+          AI_TEXT_AUTO_GENERATED_FIELDS,
+          Boolean(title),
+          Boolean(caption),
+          Boolean(tags),
+        ),
+        existingTitle: title,
+        uniqueTags,
+      });
+      aiTitle = aiGenerated.title;
+      aiCaption = aiGenerated.caption;
+      aiTags = aiGenerated.tags;
+      semantic = aiGenerated.semantic;
+    }
+
+    const form: Partial<MediaFormData> = {
+      ...formDataFromExif,
+      id: mediaId,
+      mediaType: isVideoUpload ? 'video' : 'photo',
+      title: title || aiTitle || originalTitleFromFileName,
+      caption: caption || aiCaption,
+      tags: tags || aiTags,
+      excludeFromFeeds,
+      hidden,
+      favorite,
+      semanticDescription: semantic,
+      takenAt: formDataFromExif.takenAt || takenAtLocal,
+      takenAtNaive: formDataFromExif.takenAtNaive || takenAtNaiveLocal,
+    };
+    const normalizedFormTitle = normalizeTitle(form.title);
+    form.title = normalizedFormTitle ?? form.title;
+
+    onStreamUpdate?.('Transferring to photo storage');
+    const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
+      ? mediaId
+      : (overwriteExistingMedia || overwriteTargetUrls)
+        ? (preferredFileNameBase ?? derivedBaseFromOriginal ?? overwriteTargetFromArgs?.fileNameBase)
+        : undefined;
+
+    const convertedMedia = await convertUploadToMedia({
+      uploadUrl: url,
+      fileBytes,
+      shouldStripGpsData,
+      shouldDeleteOrigin: true,
+      originalFileName: resolvedOriginalFileName,
+      mediaType: isVideoUpload ? 'video' : 'photo',
+      // Defer transcode during Add when configured
+      deferTranscode: isVideoUpload ? !TRANSCODE_VIDEOS_ON_ADD : false,
+      overwriteTarget: overwriteExistingMedia
+        ? {
+          url: overwriteExistingMedia.url,
+          posterUrl: overwriteExistingMedia.posterUrl,
+          previewUrl: overwriteExistingMedia.previewUrl,
+        }
+        : overwriteTargetUrls,
+      preferredFileNameBase: conversionPreferredFileNameBase,
+    });
+    if (convertedMedia?.url) {
+      const matchingMediaMap = new Map<string, Media>();
+      if (overwriteExistingMedia) {
+        matchingMediaMap.set(overwriteExistingMedia.id, overwriteExistingMedia);
+      }
+      const photosByUrl = await getMediaByStorageUrl(convertedMedia.url);
+      photosByUrl.forEach(photo => {
+        matchingMediaMap.set(photo.id, photo);
+      });
+      const [existingMedia, ...duplicateMedia] =
+        Array.from(matchingMediaMap.values());
+      const isUpdatingExisting = Boolean(existingMedia);
+      const subheadFinal = isUpdatingExisting
+        ? 'Updating existing media'
+        : 'Adding to database';
+      onStreamUpdate?.(subheadFinal);
+      const photo =
+        await convertFormDataToMediaDbInsertAndLookupRecipeTitle(form);
+      applyConvertedMediaToMedia(photo, convertedMedia);
+      if (existingMedia) {
+        photo.id = existingMedia.id;
+        photo.priorityOrder = photo.priorityOrder ?? existingMedia.priorityOrder ?? undefined;
+        if (!photo.tags && existingMedia.tags?.length) {
+          photo.tags = existingMedia.tags;
+        }
+        await updateMedia(photo);
+      } else {
+        await insertMedia(photo);
+      }
+      if (duplicateMedia.length > 0) {
+        await Promise.all(
+          duplicateMedia.map(({ id }) => deleteMedia(id)),
+        );
+      }
+      if (albumIds.length > 0) {
+        await addMediaAlbumIds([photo.id], albumIds);
+      }
+      if (shouldRevalidateAllKeysAndPaths) {
+        after(revalidateAllKeysAndPaths);
+      }
+      onFinish?.(url);
+      // Re-submit with updated url
+      onStreamUpdate?.(subheadFinal, 'added');
+    }
+  }
+};
+
+export const addUploadAction = async (args: Parameters<typeof addUpload>[0]) =>
+  runAuthenticatedAdminServerAction(() => addUpload(args));
+
+export const addUploadsAction = async ({
+  uploadUrls,
+  uploadTitles,
+  uploadOriginalFileNames,
+  shouldRevalidateAllKeysAndPaths = true,
+  albumTitles,
+  tags,
+  favorite,
+  hidden,
+  excludeFromFeeds,
+  takenAtLocal,
+  takenAtNaiveLocal,
+  uploadOverwriteMediaIds,
+  uploadOverwriteTargetUrls,
+  uploadPreferredFileNameBases,
+}: Omit<
+  Parameters<typeof addUpload>[0],
+  'url' | 'onStreamUpdate' | 'onFinish' | 'albumIds' | 'originalFileName'
+> & {
+  uploadUrls: string[]
+  uploadTitles: string[]
+  uploadOriginalFileNames?: (string | undefined)[]
+  shouldRevalidateAllKeysAndPaths?: boolean
+  albumTitles?: string[]
+  uploadOverwriteMediaIds?: (string | undefined)[]
+  uploadOverwriteTargetUrls?: ({
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  } | undefined)[]
+  uploadPreferredFileNameBases?: (string | undefined)[]
+}) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const PROGRESS_TASK_COUNT = AI_CONTENT_GENERATION_ENABLED ? 5 : 4;
+
+    const addedUploadUrls: string[] = [];
+    let currentUploadUrl = '';
+    let progress = 0;
+
+    const stream = createStreamableValue<Omit<UrlAddStatus, 'fileName'>>();
+
+    const streamUpdate = (
+      statusMessage: string,
+      status: UrlAddStatus['status'] = 'adding',
+    ) =>
+      stream.update({
+        url: currentUploadUrl,
+        status,
+        statusMessage,
+        progress: ++progress / PROGRESS_TASK_COUNT,
+      });
+
+    const uniqueTags = await getUniqueTags();
+
+    const albumIds = albumTitles
+      ? await createAlbumsAndGetIds(albumTitles)
+      : [];
+
+    (async () => {
+      try {
+        for (const [index, url] of uploadUrls.entries()) {
+          currentUploadUrl = url;
+          progress = 0;
+          const title = uploadTitles[index];
+          const originalFileName = uploadOriginalFileNames?.[index];
+          const overwriteMediaId = uploadOverwriteMediaIds?.[index];
+          const overwriteTargetUrls = uploadOverwriteTargetUrls?.[index];
+          const preferredFileNameBase = uploadPreferredFileNameBases?.[index];
+          streamUpdate('Parsing EXIF data');
+
+          await addUpload({
+            url,
+            title,
+            originalFileName,
+            albumIds,
+            tags,
+            favorite,
+            hidden,
+            excludeFromFeeds,
+            takenAtLocal,
+            takenAtNaiveLocal,
+            uniqueTags,
+            preferredFileNameBase,
+            overwriteMediaId,
+            overwriteTargetUrls,
+            onStreamUpdate: streamUpdate,
+            onFinish: () => {
+              addedUploadUrls.push(url);
+            },
+          });
+        };
+      } catch (error: any) {
+        // eslint-disable-next-line max-len
+        stream.error(`${error.message} (${addedUploadUrls.length} of ${uploadUrls.length} photos successfully added)`);
+      }
+      stream.done();
+    })();
+
+    if (shouldRevalidateAllKeysAndPaths) {
+      after(revalidateAllKeysAndPaths);
+    }
+
+    return stream.value;
+  });
+
+export const updateMediaAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const originalFileNameFromForm =
+      UNIQUE_MEDIA_NAMES
+        ? undefined
+        : formData.get('uploadOriginalFileName')?.toString();
+    const photo =
+      await convertFormDataToMediaDbInsertAndLookupRecipeTitle(formData);
+
+    const normalizedUpdatedTitle = normalizeTitle(photo.title);
+    photo.title = normalizedUpdatedTitle ?? photo.title ?? undefined;
+
+    const albumTitles = getAlbumTitlesFromFormData(formData);
+    await addAlbumTitlesToMedia(albumTitles, photo.id);
+   
+    let urlToDelete: string | undefined;
+    if (await shouldBackfillMediaStorage(photo)) {
+      const extensionLower = photo.extension?.toLowerCase();
+      const mediaTypeForBackfill = extensionLower &&
+        VIDEO_EXTENSION_SET.has(extensionLower)
+        ? 'video'
+        : photo.mediaType;
+      // Preserve original filename base during backfill/sync to avoid duplicates
+      const preferredFileNameBaseForBackfill = UNIQUE_MEDIA_NAMES
+        ? undefined
+        : sanitizeStorageFileNameBase(
+          (originalFileNameFromForm?.replace(/\.[^/.]+$/, '') ||
+            getFileNamePartsFromStorageUrl(photo.url).fileNameBase ||
+            ''),
+        );
+      const convertedMedia = await convertUploadToMedia({
+        uploadUrl: photo.url,
+        shouldDeleteOrigin: false,
+        mediaType: mediaTypeForBackfill,
+        originalFileName: originalFileNameFromForm,
+        // Overwrite the current file instead of generating a new suffixed one
+        overwriteTarget: {
+          url: photo.url,
+          posterUrl: photo.posterUrl,
+          previewUrl: photo.previewUrl,
+        },
+        preferredFileNameBase: preferredFileNameBaseForBackfill,
+      });
+      if (convertedMedia?.url) {
+        if (convertedMedia.url !== photo.url) {
+          urlToDelete = photo.url;
+        }
+        applyConvertedMediaToMedia(photo, convertedMedia);
+      }
+    }
+
+    await updateMedia(photo)
+      .then(async () => {
+        if (urlToDelete) {
+          await deleteFile(urlToDelete);
+        }
+        await propagateRecipeTitleIfNecessary(formData, photo);
+      });
+
+    revalidateAllKeysAndPaths();
+
+    redirect(PATH_ADMIN_MEDIA);
+  });
+
+export const updateMediaQuickMetaAction = async ({
+  photoId,
+  title,
+  tags,
+  albumTitles,
+}: {
+  photoId: string
+  title?: string
+  tags?: string
+  albumTitles?: string
+}) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getMedia(photoId, true);
+    if (!photo) {
+      return {
+        success: false,
+        error: 'Media not found',
+      } as const;
+    }
+
+    photo.title = normalizeTitle(photo.title) ?? photo.title ?? undefined;
+
+    const trimmedTitle = title?.trim() ?? '';
+    const normalizedInputTitle =
+      title !== undefined
+        ? normalizeTitle(trimmedTitle) ?? ''
+        : undefined;
+    const existingTitleForComparison = photo.title?.trim() ?? '';
+    const hasTitleChange =
+      title !== undefined &&
+      existingTitleForComparison !== (normalizedInputTitle ?? existingTitleForComparison);
+    if (hasTitleChange) {
+      photo.title = normalizedInputTitle && normalizedInputTitle.length > 0
+        ? normalizedInputTitle
+        : undefined;
+    }
+
+    let hasTagsChange = false;
+    if (tags !== undefined) {
+      const parsedTags = convertStringToArray(tags) ?? [];
+      const normalizedTags = Array.from(
+        new Set(parsedTags.map(tag => tag.trim()).filter(Boolean)),
+      );
+      const reservedTags = photo.tags.filter(tag =>
+        isTagFavs(tag) || isTagPrivate(tag),
+      );
+      const mergedTags = [
+        ...reservedTags,
+        ...normalizedTags.filter(tag => !reservedTags.includes(tag)),
+      ];
+      const existingTags = photo.tags ?? [];
+      hasTagsChange = existingTags.length !== mergedTags.length ||
+        existingTags.some((tag, index) => tag !== mergedTags[index]);
+      if (hasTagsChange) {
+        photo.tags = mergedTags;
+      }
+    }
+
+    let hasAlbumsChange = false;
+    let dedupedAlbumTitles: string[] = [];
+    if (albumTitles !== undefined) {
+      const rawAlbumTitles = convertStringToArray(albumTitles, false) ?? [];
+      const seen = new Set<string>();
+      const normalize = (value: string) => value.trim().toLocaleLowerCase();
+      dedupedAlbumTitles = rawAlbumTitles.reduce<string[]>((acc, title) => {
+        const trimmedTitle = title.trim();
+        if (!trimmedTitle) { return acc; }
+        const normalized = normalize(trimmedTitle);
+        if (seen.has(normalized)) { return acc; }
+        seen.add(normalized);
+        acc.push(trimmedTitle);
+        return acc;
+      }, []);
+      const existingAlbumTitles = await getAlbumTitlesForMedia(photoId);
+      const existingNormalized = new Set(
+        existingAlbumTitles.map(value => normalize(value)),
+      );
+      hasAlbumsChange =
+        existingNormalized.size !== seen.size ||
+        Array.from(existingNormalized).some(value => !seen.has(value));
+      if (hasAlbumsChange) {
+        await addAlbumTitlesToMedia(dedupedAlbumTitles, photoId);
+      }
+    }
+
+    if (!hasTitleChange && !hasTagsChange && !hasAlbumsChange) {
+      return {
+        success: true,
+        updated: false,
+      } as const;
+    }
+
+    if (hasTitleChange || hasTagsChange) {
+      await updateMedia(convertMediaToMediaDbInsert(photo));
+    }
+    revalidateMedia(photoId);
+
+    return {
+      success: true,
+      updated: true,
+    } as const;
+  });
+
+export const tagMultipleMediaAction = async (
+  tags: string,
+  photoIds: string[],
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    await addTagsToMedia(
+      convertStringToArray(tags, false) ?? [],
+      photoIds,
+    );
+    revalidateAllKeysAndPaths();
+  });
+
+export const toggleFavoriteMediaAction = async (
+  photoId: string,
+  shouldRedirect?: boolean,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getMedia(photoId);
+    if (photo) {
+      const { tags } = photo;
+      photo.tags = isMediaFav(photo)
+        ? tags.filter(tag => !isTagFavs(tag))
+        : [...tags, TAG_FAVS];
+      await updateMedia(convertMediaToMediaDbInsert(photo));
+      revalidateAllKeysAndPaths();
+      if (shouldRedirect) {
+        redirect(pathForMedia({ photo: photoId }));
+      }
+    }
+  });
+
+export const togglePrivateMediaAction = async (
+  photoId: string,
+  redirectPath?: string,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getMedia(photoId, true);
+    if (photo) {
+      photo.hidden = !photo.hidden;
+      await updateMedia(convertMediaToMediaDbInsert(photo));
+      revalidateAllKeysAndPaths();
+    }
+    if (redirectPath) { redirect(redirectPath); }
+  });
+
+export const deleteMediaItemsAction = async (photoIds: string[]) =>
+  runAuthenticatedAdminServerAction(async () => {
+    for (const photoId of photoIds) {
+      const photo = await getMedia(photoId, true);
+      if (photo) {
+        await deleteMediaAndFiles(photoId, photo.url);
+      }
+    }
+    revalidateAllKeysAndPaths();
+  });
+
+export const deleteMediaAction = async (
+  photoId: string,
+  photoUrl: string,
+  shouldRedirect?: boolean,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    await deleteMediaAndFiles(photoId, photoUrl);
+    revalidateAllKeysAndPaths();
+    if (shouldRedirect) {
+      redirect(PATH_ROOT);
+    }
+  });
+
+export const deleteMediaTagGloballyFormAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const tag = formData.get('tag') as string;
+    await deleteMediaTagGlobally(tag);
+    revalidateMediaKey();
+    revalidateAdminPaths();
+  });
+
+export const deleteMediaTagGloballyAction = async (
+  tag: string,
+  currentPath?: string,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    await deleteMediaTagGlobally(tag);
+    revalidateAllKeysAndPaths();
+    if (currentPath === pathForTag(tag)) {
+      redirect(PATH_ROOT);
+    }
+  });
+
+export const renameMediaTagGloballyAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const tag = formData.get('tag') as string;
+    const updatedTag = formData.get('updatedTag') as string;
+
+    if (tag && updatedTag && tag !== updatedTag) {
+      await renameMediaTagGlobally(tag, updatedTag);
+      revalidateMediaKey();
+      revalidateTagsKey();
+      redirect(PATH_ADMIN_TAGS);
+    }
+  });
+
+export const upgradeTagToAlbumAction = async (tag: string) =>
+  runAuthenticatedAdminServerAction(async () =>
+    upgradeTagToAlbum(tag).then(revalidateAllKeysAndPaths),
+  );
+
+export const getMediaNeedingRecipeTitleCountAction = async (
+  recipeData: string,
+  film: string,
+  photoIdToExclude?: string,
+) =>
+  runAuthenticatedAdminServerAction(async () =>
+    await getMediaNeedingRecipeTitleCount(
+      recipeData,
+      film,
+      photoIdToExclude,
+    ),
+  );
+
+export const storeColorDataForMediaAction = async (photoId: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getMedia(photoId, true);
+    if (photo) {
+      const colorFields = await getColorFieldsForImageUrl(
+        photo.url,
+        photo.colorData,
+      );
+      if (colorFields) {
+        await updateMedia(convertMediaToMediaDbInsert({
+          ...photo,
+          ...colorFields,
+        }));
+      }
+      revalidateMedia(photo.id);
+    }
+  });
+
+export const recalculateColorDataForAllMediaAction = async () =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photos = await getColorDataForMedia();
+    for (const { id, url, colorData: _colorData } of photos) {
+      const colorFields = await getColorFieldsForMediaDbInsert(url, _colorData);
+      if (colorFields && colorFields.colorSort) {
+        await updateColorDataForMedia(
+          id,
+          colorFields.colorData,
+          colorFields.colorSort,
+        );
+      }
+    }
+  });
+
+export const deleteMediaRecipeGloballyAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const recipe = formData.get('recipe') as string;
+
+    await deleteMediaRecipeGlobally(recipe);
+
+    revalidateMediaKey();
+    revalidateAdminPaths();
+  });
+
+export const renameMediaRecipeGloballyAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const recipe = formData.get('recipe') as string;
+    const updatedRecipe = formData.get('updatedRecipe') as string;
+
+    if (recipe && updatedRecipe && recipe !== updatedRecipe) {
+      await renameMediaRecipeGlobally(recipe, updatedRecipe);
+      revalidateMediaKey();
+      revalidateRecipesKey();
+      redirect(PATH_ADMIN_RECIPES);
+    }
+  });
+
+export const deleteUploadsAction = async (urls: string[]) =>
+  runAuthenticatedAdminServerAction(async () => {
+    await Promise.all(urls.map(url => deleteFile(url)));
+    if (urls.length > 1) {
+      // Only refresh state when deleting multiple uploads
+      revalidateAdminPaths();
+    }
+  });
+
+// Accessed from admin photo edit page
+// will not update blur data
+export const getExifDataAction = async (
+  url: string,
+): Promise<Partial<MediaFormData>> =>
+  runAuthenticatedAdminServerAction(async () => {
+    const { formDataFromExif } = await extractImageDataFromBlobPath(url);
+    if (formDataFromExif) {
+      return formDataFromExif;
+    } else {
+      return {};
+    }
+  });
+
+// Accessed from admin photo table, will:
+// - update EXIF data
+// - anonymize storage url if necessary
+// - strip GPS data if necessary
+// - update blur data (or destroy if blur is disabled)
+// - generate AI text data, if enabled, and auto-generated fields are empty
+export const syncMediaAction = async (
+  photoId: string, {
+    isBatch,
+    updateMode,
+  }: {
+    isBatch?: boolean,
+    updateMode?: boolean,
+  } = {},
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getMedia(photoId ?? '', true);
+
+    if (photo) {
+      const {
+        formDataFromExif,
+        imageResizedBase64,
+        shouldStripGpsData,
+        fileBytes,
+      } = await extractImageDataFromBlobPath(photo.url, {
+        includeInitialMediaFields: false,
+        generateBlurData: BLUR_ENABLED,
+        generateResizedImage: AI_CONTENT_GENERATION_ENABLED,
+        // If in update mode, only update color fields if necessary
+        updateColorFields: !(
+          updateMode &&
+          photo.colorData !== undefined &&
+          photo.colorSort !== undefined
+        ),
+      });
+
+      const uniqueTags = await getUniqueTags();
+
+      let urlToDelete: string | undefined;
+      let convertedMediaResult: ConvertUploadToMediaResult | undefined;
+      if (formDataFromExif) {
+        const extensionLowerFromExif = formDataFromExif.extension?.toLowerCase();
+        const extensionLower = extensionLowerFromExif ||
+          photo.extension?.toLowerCase();
+        const isVideoByExtension = extensionLower
+          ? VIDEO_EXTENSION_SET.has(extensionLower)
+          : false;
+        if (isVideoByExtension) {
+          formDataFromExif.mediaType = 'video';
+        }
+        const inferredMediaType =
+          photo.mediaType === 'video' || isVideoByExtension
+            ? 'video'
+            : photo.mediaType;
+        const originalFileNameFromExif = UNIQUE_MEDIA_NAMES
+          ? undefined
+          : typeof formDataFromExif.uploadOriginalFileName === 'string'
+            ? formDataFromExif.uploadOriginalFileName
+            : undefined;
+        const derivedTitleFromOriginalFileName =
+          deriveTitleFromOriginalFileName(originalFileNameFromExif);
+        const shouldForceVideoRefresh = inferredMediaType === 'video';
+
+        if (
+          shouldForceVideoRefresh ||
+          await shouldBackfillMediaStorage(photo) ||
+          shouldStripGpsData
+        ) {
+          // Anonymize storage url on update if necessary by
+          // re-running image upload transfer logic
+          // Preserve original filename base during sync to avoid creating
+          // new suffixed duplicates on each run
+          const preferredFileNameBaseForSync = UNIQUE_MEDIA_NAMES
+            ? undefined
+            : sanitizeStorageFileNameBase(
+              (originalFileNameFromExif?.replace(/\.[^/.]+$/, '') ||
+                getFileNamePartsFromStorageUrl(photo.url).fileNameBase ||
+                ''),
+            );
+          convertedMediaResult = await convertUploadToMedia({
+            uploadUrl: photo.url,
+            fileBytes,
+            shouldStripGpsData,
+            shouldDeleteOrigin: false,
+            mediaType: inferredMediaType,
+            originalFileName: originalFileNameFromExif,
+            // Overwrite the current file instead of generating a new suffixed one
+            overwriteTarget: {
+              url: photo.url,
+              posterUrl: photo.posterUrl,
+              previewUrl: photo.previewUrl,
+            },
+            preferredFileNameBase: preferredFileNameBaseForSync,
+          });
+          if (
+            convertedMediaResult?.url &&
+            convertedMediaResult.url !== photo.url
+          ) {
+            urlToDelete = photo.url;
+          }
+        }
+
+        const {
+          title: atTitle,
+          caption: aiCaption,
+          tags: aiTags,
+          semantic: aiSemanticDescription,
+        } = await generateAiImageQueries({
+          imageBase64: imageResizedBase64,
+          textFieldsToGenerate: photo.updateStatus?.isMissingAiTextFields ?? [],
+          isBatch,
+          uniqueTags,
+        });
+
+        const formDataFromMedia = convertMediaToFormData(photo);
+
+        // Don't overwrite manually configured meta with null data
+        FIELDS_TO_NOT_OVERWRITE_WITH_NULL_DATA_ON_SYNC.forEach(field => {
+          if (!formDataFromExif[field] && formDataFromMedia[field]) {
+            delete formDataFromExif[field];
+          }
+        });
+
+        const existingTitleFromMedia =
+          formDataFromMedia.title?.trim() ?? '';
+        const existingTitleFromExif =
+          formDataFromExif.title?.trim() ?? '';
+        const derivedTitleNormalized =
+          derivedTitleFromOriginalFileName?.toLowerCase();
+        const existingTitleNormalized =
+          existingTitleFromMedia.toLowerCase();
+        const shouldSeedTitleFromOriginal =
+          Boolean(derivedTitleFromOriginalFileName) &&
+          existingTitleFromMedia.length === 0 &&
+          existingTitleFromExif.length === 0;
+        const shouldRefreshVideoTitle =
+          inferredMediaType === 'video' &&
+          Boolean(derivedTitleFromOriginalFileName) &&
+          (
+            existingTitleFromMedia.length === 0 ||
+            (derivedTitleNormalized &&
+              existingTitleNormalized === derivedTitleNormalized)
+          );
+
+        const mergedFormData: Partial<MediaFormData> = {
+          ...formDataFromMedia,
+          ...formDataFromExif,
+          ...!BLUR_ENABLED && { blurData: undefined },
+        };
+
+        if (
+          (shouldRefreshVideoTitle || shouldSeedTitleFromOriginal) &&
+          derivedTitleFromOriginalFileName
+        ) {
+          mergedFormData.title = derivedTitleFromOriginalFileName;
+        } else if (!photo.title && !mergedFormData.title && atTitle) {
+          mergedFormData.title = atTitle;
+        }
+
+        if (mergedFormData.title) {
+          const normalizedMergedTitle = normalizeTitle(mergedFormData.title);
+          mergedFormData.title = normalizedMergedTitle ?? mergedFormData.title;
+        }
+
+        if (!photo.caption && !mergedFormData.caption && aiCaption) {
+          mergedFormData.caption = aiCaption;
+        }
+
+        if (photo.tags.length === 0 && !mergedFormData.tags && aiTags) {
+          mergedFormData.tags = aiTags;
+        }
+
+        if (
+          !photo.semanticDescription &&
+          !mergedFormData.semanticDescription &&
+          aiSemanticDescription
+        ) {
+          mergedFormData.semanticDescription = aiSemanticDescription;
+        }
+
+        const photoFormDbInsert =
+          await convertFormDataToMediaDbInsertAndLookupRecipeTitle(
+            mergedFormData,
+          );
+        if (convertedMediaResult) {
+          applyConvertedMediaToMedia(photoFormDbInsert, convertedMediaResult);
+        }
+
+        await updateMedia(photoFormDbInsert)
+          .then(async () => {
+            if (urlToDelete) { await deleteFile(urlToDelete); }
+          });
+
+        revalidateAllKeysAndPaths();
+      }
+    }
+  });
+
+export const syncMediaItemsAction = async (photosToSync: {
+  photoId: string,
+  onlySyncColorData?: boolean,
+}[]) =>
+  runAuthenticatedAdminServerAction(async () => {
+    for (const { photoId, onlySyncColorData } of photosToSync) {
+      await (onlySyncColorData
+        ? storeColorDataForMediaAction(photoId)
+        : syncMediaAction(photoId, { isBatch: true }));
+    }
+    revalidateAllKeysAndPaths();
+  });
+
+export const clearCacheAction = async () =>
+  runAuthenticatedAdminServerAction(revalidateAllKeysAndPaths);
+
+// Add or replace subtitle sidecars for a photo
+export const addSubtitlesAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const lang = (formData.get('subtitleLang')?.toString() || 'default').trim() || 'default';
+    const files = (formData.getAll('subtitleFiles') as unknown as File[]);
+    if (!photoId || files.length === 0) { return; }
+    const photo = await getMedia(photoId, true);
+    if (!photo) { return; }
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const payload = await Promise.all(files.map(async f => ({ name: f.name, bytes: await f.arrayBuffer() })));
+    await storeUploadedSubtitles({ fileNameBase, files: payload, lang });
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+export const deleteSubtitleAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const fileName = formData.get('subtitleFileName')?.toString() || '';
+    if (!photoId || !fileName) { return; }
+    const photo = await getMedia(photoId, true);
+    if (!photo) { return; }
+    // Delete the subtitle file across all storages and rebuild manifest
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
+    await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
+    // Rebuild manifest from remaining files
+    const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const manifest = JSON.stringify({ tracks: remaining
+      .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
+      .map(({ fileName: fn, url }) => {
+        const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+        const lang = match?.[1] || 'default';
+        return { src: url, lang, label: lang.toUpperCase() };
+      }) }, null, 0);
+    await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+// Rename a subtitle sidecar by changing its language code
+export const renameSubtitleAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const fileName = formData.get('subtitleFileName')?.toString() || '';
+    const newLangRaw = formData.get('subtitleNewLang')?.toString() || '';
+    if (!photoId || !fileName || !newLangRaw) { return; }
+    const newLang = newLangRaw.trim();
+    // Allow alphanumerics, dash and underscore
+    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(newLang)) { return; }
+    const photo = await getMedia(photoId, true);
+    if (!photo) { return; }
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const newFileName = `${fileNameBase}-subtitles.${newLang}.vtt`;
+    if (fileName === newFileName) { return; }
+
+    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
+    await Promise.all(targets.map(async ({ url }) => {
+      try {
+        const copied = await copyFile(url, newFileName);
+        if (copied) { await deleteFile(url).catch(() => undefined); }
+      } catch {
+        // best-effort per storage
+      }
+    }));
+
+    // Rebuild manifest
+    const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const manifest = JSON.stringify({ tracks: remaining
+      .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
+      .map(({ fileName: fn, url }) => {
+        const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+        const lang = match?.[1] || 'default';
+        return { src: url, lang, label: lang.toUpperCase() };
+      }) }, null, 0);
+    await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+// Subtitle language list: fetch, add, delete
+export const getSubtitleLanguagesAction = async () =>
+  runAuthenticatedAdminServerAction(async () => getSubtitleLanguages());
+
+export const addSubtitleLanguageAction = async (code: string, label?: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const normalized = (code || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(normalized)) { return; }
+    await addSubtitleLanguage(normalized, label);
+    return true;
+  });
+
+export const deleteSubtitleLanguageAction = async (code: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const normalized = (code || '').trim();
+    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(normalized)) { return; }
+    await deleteSubtitleLanguage(normalized);
+    return true;
+  });
+
+// Delete any single storage asset under the photo's base (safety: not the main file)
+export const deleteStorageAssetAction = async (formData: FormData) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photoId = formData.get('photoId')?.toString() || '';
+    const assetFileName = formData.get('assetFileName')?.toString() || '';
+    if (!photoId || !assetFileName) { return; }
+    const photo = await getMedia(photoId, true);
+    if (!photo) { return; }
+    const { fileName: mainFileName, fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    if (assetFileName === mainFileName) {
+      throw new Error('Refusing to delete primary media file.');
+    }
+    // Delete this asset across all configured storages
+    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const targets = all.filter(({ fileName }) => fileName.toLowerCase() === assetFileName.toLowerCase());
+    await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
+    // If deleting a subtitle, rebuild manifest
+    if (/-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(assetFileName)) {
+      const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+      const manifest = JSON.stringify({ tracks: remaining
+        .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
+        .map(({ fileName: fn, url }) => {
+          const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+          const lang = match?.[1] || 'default';
+          return { src: url, lang, label: lang.toUpperCase() };
+        }) }, null, 0);
+      await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    }
+    after(revalidateAllKeysAndPaths);
+    return;
+  });
+
+export const streamAiImageQueryAction = async (
+  imageBase64: string,
+  query: AiImageQuery,
+  existingTitle?: string,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const existingTags = await getUniqueTags();
+    return streamOpenAiImageQuery(
+      imageBase64,
+      getAiImageQuery(query, existingTitle, existingTags),
+    );
+  });
+
+export const getImageBlurAction = async (url: string) =>
+  runAuthenticatedAdminServerAction(() => blurImageFromUrl(url));
+
+// Public/Private actions
+
+export const getMediaAction = async (
+  options: MediaQueryOptions,
+  warmOnly?: boolean,
+) => {
+  if (warmOnly) {
+    return [];
+  } else {
+    return areOptionsSensitive(options)
+      ? runAuthenticatedAdminServerAction(() => getMedia(options))
+      : getMedia(options);
+  }
+};
+
+export const getMediaCachedAction = async (
+  options: MediaQueryOptions,
+  warmOnly?: boolean,
+) => {
+  if (warmOnly) {
+    return [];
+  } else {
+    return areOptionsSensitive(options)
+      ? runAuthenticatedAdminServerAction(() => getMediaCached(options))
+      : getMediaCached(options);
+  }
+};
+
+// Public actions
+
+export const searchMediaAction = async (query: string) =>
+  getMedia({ query, limit: 10 })
+    .catch(e => {
+      console.error('Could not query photos', e);
+      return [] as Media[];
+    });
+
+

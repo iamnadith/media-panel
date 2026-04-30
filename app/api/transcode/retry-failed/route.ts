@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
 import { query } from '@/platforms/postgres';
-import { countPendingVideoTranscodes } from '@/photo/query';
+import { countPendingVideoTranscodes } from '@/media/query';
 
 export const runtime = 'nodejs';
 
@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
       ? `AND updated_at < (now() - ('${minutes}' || ' minutes')::interval)`
       : '';
     const { rowCount } = await query(
-      `UPDATE photos SET transcode_status='pending', updated_at=now()
+      `UPDATE media SET transcode_status='pending', updated_at=now()
        WHERE media_type='video' AND transcode_status='failed' ${condition}`,
     );
     const remaining = await countPendingVideoTranscodes();

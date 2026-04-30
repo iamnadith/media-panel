@@ -1,5 +1,5 @@
 import FormWithConfirm from '@/components/FormWithConfirm';
-import { deletePhotoTagGloballyFormAction } from '@/photo/actions';
+import { deleteMediaTagGloballyFormAction } from '@/media/actions';
 import AdminTable from '@/admin/AdminTable';
 import { Fragment } from 'react';
 import DeleteFormButton from '@/admin/DeleteFormButton';
@@ -30,7 +30,7 @@ export default async function AdminTagsTable({
           )}>
             <EditButton path={pathForAdminTagEdit(tag)} />
             <FormWithConfirm
-              action={deletePhotoTagGloballyFormAction}
+              action={deleteMediaTagGloballyFormAction}
               confirmText={deleteTagConfirmationText(tag, count, appText)}
             >
               <input type="hidden" name="tag" value={tag} />

@@ -1,7 +1,7 @@
-import { photoLabelForCount } from '@/photo';
+import { photoLabelForCount } from '@/media';
 import { clsx } from 'clsx/lite';
 import Badge from '@/components/Badge';
-import PhotoRecipe from '@/recipe/PhotoRecipe';
+import MediaRecipe from '@/recipe/MediaRecipe';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function AdminRecipeBadge({
@@ -19,7 +19,7 @@ export default async function AdminRecipeBadge({
     <div className={clsx(
       'inline-flex items-center gap-2',
     )}>
-      <PhotoRecipe {...{ recipe }} hoverType="image" />
+      <MediaRecipe {...{ recipe }} hoverType="image" />
       <div className="text-dim uppercase">
         <span>{count}</span>
         <span className="hidden xs:inline-block">

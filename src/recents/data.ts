@@ -1,14 +1,14 @@
 import {
-  getPhotosCached,
-  getPhotosMetaCached,
-} from '@/photo/cache';
+  getMediaCached,
+  getMediaMetaCached,
+} from '@/media/cache';
 
-export const getPhotosRecentsDataCached = ({
+export const getMediaRecentsDataCached = ({
   limit,
 }: {
   limit?: number,
 }) =>
   Promise.all([
-    getPhotosCached({ recent: true, limit }),
-    getPhotosMetaCached({ recent: true }),
+    getMediaCached({ recent: true, limit }),
+    getMediaMetaCached({ recent: true }),
   ]);

@@ -5,12 +5,14 @@ import { UrlAddStatus } from './AdminUploadsClient';
 import AdminUploadsTableRow from './AdminUploadsTableRow';
 
 export default function AdminUploadsTable({
+  hideManualActions,
   isAdding,
   urlAddStatuses,
   setUrlAddStatuses,
   isDeleting,
   setIsDeleting,
 }: {
+  hideManualActions?: boolean
   isAdding?: boolean
   urlAddStatuses: UrlAddStatus[]
   setUrlAddStatuses?: Dispatch<SetStateAction<UrlAddStatus[]>>
@@ -30,6 +32,7 @@ export default function AdminUploadsTable({
             isAdding,
             isDeleting,
             isComplete,
+            hideManualActions,
             setIsDeleting,
             setUrlAddStatuses,
           }}

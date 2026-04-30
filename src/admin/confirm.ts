@@ -1,7 +1,7 @@
-import { Photo } from '@/photo';
+import { Media } from '@/media';
 
-export const syncPhotoConfirmText = (
-  photo: Photo,
+export const syncMediaConfirmText = (
+  photo: Media,
   hasAiTextGeneration: boolean,
   onlySyncColorData?: boolean,
 ) => {

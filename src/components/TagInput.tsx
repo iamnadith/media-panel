@@ -1,4 +1,4 @@
-import { AnnotatedTag } from '@/photo/form';
+import { AnnotatedTag } from '@/media/form';
 import { convertStringToArray, parameterize } from '@/utility/string';
 import { clsx } from 'clsx/lite';
 import {

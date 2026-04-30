@@ -1,25 +1,25 @@
-import { generateOgImageMetaForPhotos } from '@/photo';
-import PhotosEmptyState from '@/photo/PhotosEmptyState';
+import { generateOgImageMetaForMedia } from '@/media';
+import MediaEmptyState from '@/media/MediaEmptyState';
 import { Metadata } from 'next/types';
-import { getPhotos } from '@/photo/query';
+import { getMedia } from '@/media/query';
 import { cache } from 'react';
-import PhotoGridPage from '@/photo/PhotoGridPage';
+import MediaGridPage from '@/media/MediaGridPage';
 import { getDataForCategoriesCached } from '@/category/cache';
-import { getPhotosMetaCached } from '@/photo/cache';
+import { getMediaMetaCached } from '@/media/cache';
 import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { FEED_META_QUERY_OPTIONS, getFeedQueryOptions } from '@/feed';
 
-export const dynamic = 'force-static';
+export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const getPhotosCached = cache(() => getPhotos(getFeedQueryOptions({
+const getMediaCached = cache(() => getMedia(getFeedQueryOptions({
   isGrid: true,
 })));
 
 export async function generateMetadata(): Promise<Metadata> {
-  const photos = await getPhotosCached()
+  const photos = await getMediaCached()
     .catch(() => []);
-  return generateOgImageMetaForPhotos(photos);
+  return generateOgImageMetaForMedia(photos);
 }
 
 export default async function GridPage() {
@@ -29,12 +29,12 @@ export default async function GridPage() {
     photosCountWithExcludes,
     categories,
   ] = await Promise.all([
-    getPhotosCached()
+    getMediaCached()
       .catch(() => []),
-    getPhotosMetaCached(FEED_META_QUERY_OPTIONS)
+    getMediaMetaCached(FEED_META_QUERY_OPTIONS)
       .then(({ count }) => count)
       .catch(() => 0),
-    getPhotosMetaCached()
+    getMediaMetaCached()
       .then(({ count }) => count)
       .catch(() => 0),
     getDataForCategoriesCached(),
@@ -42,7 +42,7 @@ export default async function GridPage() {
 
   return (
     photos.length > 0
-      ? <PhotoGridPage
+      ? <MediaGridPage
         {...{
           photos,
           photosCount,
@@ -51,6 +51,6 @@ export default async function GridPage() {
           ...categories,
         }}
       />
-      : <PhotosEmptyState />
+      : <MediaEmptyState />
   );
 }

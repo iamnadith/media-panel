@@ -4,7 +4,7 @@ import { InputHTMLAttributes, useRef, RefObject, ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import Spinner from './Spinner';
 import { clsx } from 'clsx/lite';
-import { FieldSetType, AnnotatedTag } from '@/photo/form';
+import { FieldSetType, AnnotatedTag } from '@/media/form';
 import TagInput from './TagInput';
 import { parameterize } from '@/utility/string';
 import Checkbox from './Checkbox';

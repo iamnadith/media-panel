@@ -1,7 +1,7 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import { Camera, createCameraKey } from '.';
 import CameraHeader from './CameraHeader';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import MediaGridContainer from '@/media/MediaGridContainer';
 
 export default function CameraOverview({
   camera,
@@ -11,13 +11,13 @@ export default function CameraOverview({
   animateOnFirstLoadOnly,
 }: {
   camera: Camera,
-  photos: Photo[],
+  photos: Media[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `camera-${createCameraKey(camera)}`,
       photos,
       count,

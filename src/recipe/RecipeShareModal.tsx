@@ -1,10 +1,10 @@
 import { absolutePathForRecipe } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import {
   formatRecipe,
   shareTextForRecipe,
-  getRecipePropsFromPhotos,
+  getRecipePropsFromMedia,
   generateRecipeText,
 } from '.';
 import RecipeOGTile from './RecipeOGTile';
@@ -17,9 +17,9 @@ export default function RecipeShareModal({
   dateRange,
 }: {
   recipe: string
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   // Omit title from RecipeProps
-  const { data, film } = getRecipePropsFromPhotos(photos) ?? {};
+  const { data, film } = getRecipePropsFromMedia(photos) ?? {};
   const recipeText = data && film
     ? generateRecipeText({ data, film })
     : undefined;

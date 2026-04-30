@@ -9,9 +9,9 @@ import Spinner from '../Spinner';
 import ResponsiveText from '../primitives/ResponsiveText';
 import { SHOW_CATEGORY_IMAGE_HOVERS } from '@/app/config';
 import EntityHover from './EntityHover';
-import { getPhotosCachedAction } from '@/photo/actions';
-import { PhotoQueryOptions } from '@/db';
-import { MAX_PHOTOS_TO_SHOW_PER_CATEGORY } from '@/image-response';
+import { getMediaCachedAction } from '@/media/actions';
+import { MediaQueryOptions } from '@/db';
+import { MAX_MEDIA_TO_SHOW_PER_CATEGORY } from '@/image-response';
 
 export interface EntityLinkExternalProps {
   ref?: RefObject<HTMLSpanElement | null>
@@ -26,7 +26,7 @@ export interface EntityLinkExternalProps {
   truncate?: boolean
   hoverCount?: number
   hoverType?: 'auto' | 'text' | 'image' | 'none'
-  hoverQueryOptions?: PhotoQueryOptions
+  hoverQueryOptions?: MediaQueryOptions
 }
 
 export default function EntityLink({
@@ -196,10 +196,10 @@ export default function EntityLink({
           hoverKey={path}
           header={renderLink(true)}
           photosCount={hoverCount}
-          getPhotos={() =>
-            getPhotosCachedAction({
+          getMedia={() =>
+            getMediaCachedAction({
               ...hoverQueryOptions,
-              limit: MAX_PHOTOS_TO_SHOW_PER_CATEGORY,
+              limit: MAX_MEDIA_TO_SHOW_PER_CATEGORY,
             })}
           color={contrast === 'frosted' ? 'frosted' : undefined}
         >

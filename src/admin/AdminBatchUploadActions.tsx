@@ -3,8 +3,8 @@
 import ErrorNote from '@/components/ErrorNote';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import Container from '@/components/Container';
-import { addUploadsAction } from '@/photo/actions';
-import { PATH_ADMIN_PHOTOS } from '@/app/path';
+import { addUploadsAction } from '@/media/actions';
+import { PATH_ADMIN_MEDIA } from '@/app/path';
 import { Tags } from '@/tag';
 import {
   generateLocalNaivePostgresString,
@@ -21,10 +21,10 @@ import FieldsetTag from '../tag/FieldsetTag';
 import DeleteUploadButton from './DeleteUploadButton';
 import { useAppState } from '@/app/AppState';
 import { pluralize } from '@/utility/string';
-import FieldsetFavs from '@/photo/form/FieldsetFavs';
+import FieldsetFavs from '@/media/form/FieldsetFavs';
 import IconAddUpload from '@/components/icons/IconAddUpload';
-import { PhotoFormData } from '@/photo/form';
-import FieldsetVisibility from '@/photo/visibility/FieldsetVisibility';
+import { MediaFormData } from '@/media/form';
+import FieldsetVisibility from '@/media/visibility/FieldsetVisibility';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
 
@@ -60,7 +60,7 @@ export default function AdminBatchUploadActions({
 
   const [showBulkSettings, setShowBulkSettings] = useState(false);
   const [tagErrorMessage, setTagErrorMessage] = useState('');
-  const [formData, setFormData] = useState<Partial<PhotoFormData>>({});
+  const [formData, setFormData] = useState<Partial<MediaFormData>>({});
   const [albumTitles, setAlbumTitles] = useState<string>();
 
   const [buttonText, setButtonText] = useState('Add All Uploads');
@@ -84,7 +84,7 @@ export default function AdminBatchUploadActions({
         uploadUrls: urls,
         uploadTitles: titles,
         uploadOriginalFileNames: originals,
-        uploadOverwritePhotoIds: urls.map(url => metadataByUrl[url]?.overwritePhotoId),
+        uploadOverwriteMediaIds: urls.map(url => metadataByUrl[url]?.overwriteMediaId),
         uploadOverwriteTargetUrls: urls.map(url => metadataByUrl[url]?.overwriteTargetUrls),
         uploadPreferredFileNameBases: urls.map(url => metadataByUrl[url]?.preferredFileNameBase),
         ...showBulkSettings && {
@@ -252,7 +252,7 @@ export default function AdminBatchUploadActions({
                     }
                     await onBatchActionComplete?.();
                     await sleep(1000).then(() =>
-                      router.push(PATH_ADMIN_PHOTOS));
+                      router.push(PATH_ADMIN_MEDIA));
                   } catch (e: any) {
                     setAddingProgress(undefined);
                     setIsAdding(false);
@@ -272,13 +272,13 @@ export default function AdminBatchUploadActions({
                 if (!didFail) {
                   updateAdminData?.({ uploadsCount: 0 });
                   await onBatchActionComplete?.();
-                  router.push(PATH_ADMIN_PHOTOS);
+                  router.push(PATH_ADMIN_MEDIA);
                 } else {
                   setIsDeleting(false);
                 }
               }}
               className="w-full flex justify-center"
-              shouldRedirectToAdminPhotos
+              shouldRedirectToAdminMedia
               hideText="never"
               disabled={isAdding}
             >

@@ -1,12 +1,12 @@
 import { parameterize } from '@/utility/string';
-import { PhotoSetCategory } from '@/category';
+import { MediaSetCategory } from '@/category';
 import { Camera } from '@/camera';
 import { Lens } from '@/lens';
-import { APP_DEFAULT_SORT_BY, SortBy } from '@/photo/sort';
+import { APP_DEFAULT_SORT_BY, SortBy } from '@/media/sort';
 import { Album } from '@/album';
 
 export const GENERATE_STATIC_PARAMS_LIMIT = 1000;
-export const PHOTO_DEFAULT_LIMIT = 100;
+export const MEDIA_DEFAULT_LIMIT = 100;
 
 // These must mirror utility/string.ts parameterization
 const CHARACTERS_TO_REMOVE = [',', '/'];
@@ -21,7 +21,7 @@ const parameterizeForDb = (field: string) =>
     '[${CHARACTERS_TO_REPLACE.join('')}]', '-', 'g'
   )`;
 
-export type PhotoQueryOptions = {
+export type MediaQueryOptions = {
   sortBy?: SortBy
   sortWithPriority?: boolean
   limit?: number
@@ -33,22 +33,22 @@ export type PhotoQueryOptions = {
   updatedBefore?: Date
   excludeFromFeeds?: boolean
   hidden?: 'exclude' | 'include' | 'only'
-} & Omit<PhotoSetCategory, 'camera' | 'lens' | 'album'> & {
+} & Omit<MediaSetCategory, 'camera' | 'lens' | 'album'> & {
   camera?: Partial<Camera>
   lens?: Partial<Lens>
   album?: Album
 };
 
-export const areOptionsSensitive = (options: PhotoQueryOptions) =>
+export const areOptionsSensitive = (options: MediaQueryOptions) =>
   options.hidden === 'include' || options.hidden === 'only';
 
-export const getJoinsFromOptions = (options: PhotoQueryOptions) =>
+export const getJoinsFromOptions = (options: MediaQueryOptions) =>
   options.album
-    ? 'JOIN album_photo ap ON ap.photo_id = p.id'
+    ? 'JOIN album_media ap ON ap.media_id = p.id'
     : undefined;
 
 export const getWheresFromOptions = (
-  options: PhotoQueryOptions,
+  options: MediaQueryOptions,
   initialValuesIndex = 1,
 ) => {
   const {
@@ -110,10 +110,10 @@ export const getWheresFromOptions = (
   if (recent) {
     // Newest upload must be within past 2 weeks
     // eslint-disable-next-line max-len
-    wheres.push('(SELECT MAX(created_at) FROM photos) >= (now() - INTERVAL \'14 days\')');
+    wheres.push('(SELECT MAX(created_at) FROM media) >= (now() - INTERVAL \'14 days\')');
     // Selects must be within 1 week of newest upload
     // eslint-disable-next-line max-len
-    wheres.push('created_at >= (SELECT MAX(created_at) - INTERVAL \'7 days\' FROM photos)');
+    wheres.push('created_at >= (SELECT MAX(created_at) - INTERVAL \'7 days\' FROM media)');
   }
   if (year) {
     wheres.push(`EXTRACT(YEAR FROM taken_at) = $${valuesIndex++}`);
@@ -167,7 +167,7 @@ export const getWheresFromOptions = (
   };
 };
 
-export const getOrderByFromOptions = (options: PhotoQueryOptions) => {
+export const getOrderByFromOptions = (options: MediaQueryOptions) => {
   const {
     sortBy = APP_DEFAULT_SORT_BY,
     sortWithPriority,
@@ -203,11 +203,11 @@ export const getOrderByFromOptions = (options: PhotoQueryOptions) => {
 };
 
 export const getLimitAndOffsetFromOptions = (
-  options: PhotoQueryOptions,
+  options: MediaQueryOptions,
   initialValuesIndex = 1,
 ) => {
   const {
-    limit = PHOTO_DEFAULT_LIMIT,
+    limit = MEDIA_DEFAULT_LIMIT,
     offset = 0,
   } = options;
 

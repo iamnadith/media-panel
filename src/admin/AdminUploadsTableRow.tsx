@@ -26,6 +26,7 @@ export default function AdminUploadsTableRow({
   isAdding,
   isDeleting,
   isComplete,
+  hideManualActions,
   setIsDeleting,
   setUrlAddStatuses,
 }: UrlAddStatus & {
@@ -34,6 +35,7 @@ export default function AdminUploadsTableRow({
   isAdding?: boolean
   isDeleting?: boolean
   isComplete?: boolean
+  hideManualActions?: boolean
   setIsDeleting?: Dispatch<SetStateAction<boolean>>
   setUrlAddStatuses?: Dispatch<SetStateAction<UrlAddStatus[]>>
 }) {
@@ -49,9 +51,7 @@ export default function AdminUploadsTableRow({
     fileName,
   } = getFileNamePartsFromStorageUrl(url);
 
-  const derivedOriginalFileName = fileName
-    ? fileName.replace(new RegExp(`^${'upload'}-+`, 'i'), '')
-    : undefined;
+  const derivedOriginalFileName = fileName || undefined;
 
   const extension = fileExtension?.toUpperCase();
 
@@ -67,7 +67,9 @@ export default function AdminUploadsTableRow({
     }
   }, [status]);
 
-  const isRowLoading = isAdding || isDeleting || isComplete || Boolean(status);
+  const isError = status === 'error';
+  const isRowLoading =
+    isAdding || isDeleting || isComplete || (Boolean(status) && !isError);
 
   const updateStatus = (updatedStatus: Partial<UrlAddStatus>) => {
     setUrlAddStatuses?.(statuses => statuses.map(status => status.url === url
@@ -138,7 +140,7 @@ export default function AdminUploadsTableRow({
               hideLabel
             />
             <div className="flex items-center gap-2">
-              {isAdding || isComplete
+              {isAdding || isComplete || hideManualActions
                 ? <>
                   {status === 'added'
                     ? <FaRegCircleCheck size={18} />
@@ -153,7 +155,7 @@ export default function AdminUploadsTableRow({
                     url={url}
                     title={draftTitle}
                     originalFileName={derivedOriginalFileName}
-                    overwritePhotoId={uploadMetadata?.overwritePhotoId}
+                    overwriteMediaId={uploadMetadata?.overwriteMediaId}
                     overwriteTargetUrls={uploadMetadata?.overwriteTargetUrls}
                     preferredFileNameBase={uploadMetadata?.preferredFileNameBase}
                     onAddStart={() => updateStatus({
@@ -170,7 +172,7 @@ export default function AdminUploadsTableRow({
                         });
                       }
                     }}
-                    shouldRedirectToAdminPhotos={shouldRedirectAfterAction}
+                    shouldRedirectToAdminMedia={shouldRedirectAfterAction}
                     disabled={isRowLoading}
                     tooltipSide="bottom"
                   />
@@ -187,7 +189,7 @@ export default function AdminUploadsTableRow({
                   />
                   <DeleteUploadButton
                     urls={[url]}
-                    shouldRedirectToAdminPhotos={shouldRedirectAfterAction}
+                    shouldRedirectToAdminMedia={shouldRedirectAfterAction}
                     onDeleteStart={() => setIsDeleting?.(true)}
                     onDelete={() => {
                       setIsDeleting?.(false);
@@ -210,6 +212,8 @@ export default function AdminUploadsTableRow({
                 : status === 'adding'
                   ? statusMessage ?? 'Adding ...'
                   : 'Waiting'
+              : hideManualActions
+                ? statusMessage ?? 'Detected'
               : <>
                 {uploadedAt
                   ? <ResponsiveDate

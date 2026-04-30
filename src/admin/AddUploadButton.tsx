@@ -1,10 +1,10 @@
 import LoaderButton from '@/components/primitives/LoaderButton';
-import { addUploadAction } from '@/photo/actions';
+import { addUploadAction } from '@/media/actions';
 import {
   generateLocalNaivePostgresString,
   generateLocalPostgresString,
 } from '@/utility/date';
-import { PATH_ADMIN_PHOTOS } from '@/app/path';
+import { PATH_ADMIN_MEDIA } from '@/app/path';
 import { useRouter } from 'next/navigation';
 import { ComponentProps, useState } from 'react';
 import IconAddUpload from '@/components/icons/IconAddUpload';
@@ -13,18 +13,18 @@ export default function AddUploadButton({
   url,
   title,
   originalFileName,
-  overwritePhotoId,
+  overwriteMediaId,
   overwriteTargetUrls,
   preferredFileNameBase,
   onAddStart,
   onAddFinish,
-  shouldRedirectToAdminPhotos,
+  shouldRedirectToAdminMedia,
   ...props
 }: {
   url: string
   title?: string
   originalFileName?: string
-  overwritePhotoId?: string
+  overwriteMediaId?: string
   overwriteTargetUrls?: {
     url: string
     posterUrl?: string
@@ -33,7 +33,7 @@ export default function AddUploadButton({
   preferredFileNameBase?: string
   onAddStart?: () => void
   onAddFinish?: (success: boolean) => void
-  shouldRedirectToAdminPhotos: boolean
+  shouldRedirectToAdminMedia: boolean
 } & ComponentProps<typeof LoaderButton>) {
   const router = useRouter();
 
@@ -50,15 +50,15 @@ export default function AddUploadButton({
           url,
           title,
           originalFileName,
-          overwritePhotoId,
+          overwriteMediaId,
           overwriteTargetUrls,
           preferredFileNameBase,
           takenAtLocal: generateLocalPostgresString(),
           takenAtNaiveLocal: generateLocalNaivePostgresString(),
         })
           .then(() => {
-            if (shouldRedirectToAdminPhotos) {
-              router.push(PATH_ADMIN_PHOTOS);
+            if (shouldRedirectToAdminMedia) {
+              router.push(PATH_ADMIN_MEDIA);
             } else {
               onAddFinish?.(true);
               setIsAddingLocal(false);

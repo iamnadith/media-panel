@@ -1,13 +1,13 @@
 import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
-import { PhotoQueryOptions } from '@/db';
+import { MediaQueryOptions } from '@/db';
 import {
   INFINITE_SCROLL_FULL_INITIAL,
   INFINITE_SCROLL_GRID_INITIAL,
-} from '../photo';
-import { SortBy } from '../photo/sort';
-import { FEED_PHOTO_REQUEST_LIMIT } from './programmatic';
+} from '../media';
+import { SortBy } from '../media/sort';
+import { FEED_MEDIA_REQUEST_LIMIT } from './programmatic';
 
-const FEED_BASE_QUERY_OPTIONS: PhotoQueryOptions = {
+const FEED_BASE_QUERY_OPTIONS: MediaQueryOptions = {
   excludeFromFeeds: true,
 };
 
@@ -21,7 +21,7 @@ export const getFeedQueryOptions = ({
   isGrid: boolean,
   sortBy?: SortBy,
   sortWithPriority?: boolean,
-}): PhotoQueryOptions => ({
+}): MediaQueryOptions => ({
   ...FEED_BASE_QUERY_OPTIONS,
   sortBy,
   sortWithPriority,
@@ -30,21 +30,21 @@ export const getFeedQueryOptions = ({
     : INFINITE_SCROLL_FULL_INITIAL,
 });
 
-export const FEED_META_QUERY_OPTIONS: PhotoQueryOptions = {
+export const FEED_META_QUERY_OPTIONS: MediaQueryOptions = {
   ...FEED_BASE_QUERY_OPTIONS,
 };
 
 // APP OG IMAGE QUERY OPTIONS
 
-export const APP_OG_IMAGE_QUERY_OPTIONS: PhotoQueryOptions = {
+export const APP_OG_IMAGE_QUERY_OPTIONS: MediaQueryOptions = {
   ...FEED_BASE_QUERY_OPTIONS,
   ...USER_DEFAULT_SORT_OPTIONS,
 };
 
 // PROGRAMMATIC FEED QUERY OPTIONS
 
-export const PROGRAMMATIC_QUERY_OPTIONS: PhotoQueryOptions = {
+export const PROGRAMMATIC_QUERY_OPTIONS: MediaQueryOptions = {
   ...FEED_BASE_QUERY_OPTIONS,
   sortBy: 'createdAt',
-  limit: FEED_PHOTO_REQUEST_LIMIT,
+  limit: FEED_MEDIA_REQUEST_LIMIT,
 };

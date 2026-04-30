@@ -1,9 +1,9 @@
 import {
-  Photo,
-  PhotoDateRangePostgres,
-  descriptionForPhotoSet,
+  Media,
+  MediaDateRangePostgres,
+  descriptionForMediaSet,
   photoQuantityText,
-} from '@/photo';
+} from '@/media';
 import {
   absolutePathForFocalLength,
   absolutePathForFocalLengthImage,
@@ -25,7 +25,7 @@ export const formatFocalLength = (focal = 0) =>
 
 export const titleForFocalLength = (
   focal: number,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
@@ -39,14 +39,14 @@ export const shareTextFocalLength = (
 ) =>
   appText.category.focalLengthShare(formatFocalLength(focal));
 
-export const descriptionForFocalLengthPhotos = (
-  photos: Photo[],
+export const descriptionForFocalLengthMedia = (
+  photos: Media[],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
     undefined,
@@ -57,14 +57,14 @@ export const descriptionForFocalLengthPhotos = (
 
 export const generateMetaForFocalLength = (
   focal: number,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForFocalLength(focal),
   title: titleForFocalLength(focal, photos, appText, explicitCount),
-  description: descriptionForFocalLengthPhotos(
+  description: descriptionForFocalLengthMedia(
     photos,
     appText,
     true,

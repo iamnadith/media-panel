@@ -1,5 +1,5 @@
 import { getTopNonFavTags, tagsHaveFavs } from '@/tag';
-import { PhotoSetCategories } from '@/category';
+import { MediaSetCategories } from '@/category';
 import {
   SHOW_ALBUMS,
   SHOW_CAMERAS,
@@ -23,7 +23,7 @@ export const getTopEntities = ({
   focalLengths,
   cameras,
   lenses,
-}: PhotoSetCategories) => ({
+}: MediaSetCategories) => ({
   hasFavs: tagsHaveFavs(tags),
   hasRecents: SHOW_RECENTS && recents.length > 0,
   albums: SHOW_ALBUMS ? albums.slice(0, MAX_ALBUM_TAG_COUNT) : [],
@@ -35,7 +35,7 @@ export const getTopEntities = ({
   lens: SHOW_LENSES ? lenses[0]?.lens : undefined,
 });
 
-export const hasEnoughTopEntities = (categories: PhotoSetCategories) => {
+export const hasEnoughTopEntities = (categories: MediaSetCategories) => {
   const entityCount = Object.values(getTopEntities(categories))
     .reduce<number>((acc, entity) => {
       if (Array.isArray(entity)) {

@@ -1,0 +1,171 @@
+'use client';
+
+import {
+  Media,
+  altTextForMedia,
+  doesMediaNeedBlurCompatibility,
+  getMediaAspectRatio,
+  isVideoMedia,
+} from '.';
+import { MediaSetCategory } from '../category';
+import ImageMedium from '@/components/image/ImageMedium';
+import { clsx } from 'clsx/lite';
+import { pathForMedia } from '@/app/path';
+import { SHOULD_PREFETCH_ALL_LINKS } from '@/app/config';
+import { useRef } from 'react';
+import useVisibility from '@/utility/useVisibility';
+import LinkWithStatus from '@/components/LinkWithStatus';
+import Spinner from '@/components/Spinner';
+import MediaColors from './color/MediaColors';
+import { useEffect, useState } from 'react';
+import { LuPlay } from 'react-icons/lu';
+
+export default function MediaMedium({
+  photo,
+  selected,
+  priority,
+  prefetch = SHOULD_PREFETCH_ALL_LINKS,
+  className,
+  onVisible,
+  debugColor,
+  ...categories
+}: {
+  photo: Media
+  selected?: boolean
+  priority?: boolean
+  prefetch?: boolean
+  className?: string
+  onVisible?: () => void
+  debugColor?: boolean
+} & MediaSetCategory) {
+  const ref = useRef<HTMLAnchorElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
+  const [shouldShowVideo, setShouldShowVideo] = useState(false);
+  const isVideoReady = videoReadyMediaId === photo.id;
+
+  useVisibility({
+    ref,
+    onVisible: () => {
+      onVisible?.();
+      if (isVideoMedia(photo)) {
+        setShouldShowVideo(true);
+        if (videoRef.current) {
+          videoRef.current.play().catch(() => {});
+        }
+      }
+    },
+    onHidden: () => {
+      if (videoRef.current) {
+        videoRef.current.pause();
+        videoRef.current.currentTime = 0;
+      }
+      setVideoReadyMediaId(undefined);
+      setShouldShowVideo(false);
+    },
+  });
+
+  useEffect(() => {
+    if (shouldShowVideo && isVideoMedia(photo) && videoRef.current) {
+      videoRef.current.play().catch(() => {});
+    }
+  }, [shouldShowVideo, photo]);
+
+  return (
+    <LinkWithStatus
+      ref={ref}
+      href={pathForMedia({ photo, ...categories })}
+      className={clsx(
+        'group',
+        'active:brightness-75',
+        selected && 'brightness-50',
+        className,
+      )}
+      prefetch={prefetch}
+    >
+      {({ isLoading }) =>
+        <div className="w-full h-full">
+          {isLoading &&
+            <div className={clsx(
+              'absolute inset-0 flex items-center justify-center',
+              'text-white bg-black/25 backdrop-blur-xs',
+              'animate-fade-in',
+              'z-10',
+            )}>
+              <Spinner size={20} color="text" />
+            </div>}
+          {debugColor && photo.colorData &&
+            <div className={clsx(
+              'absolute inset-2 z-10',
+              'opacity-0 group-hover:opacity-100 transition-opacity',
+            )}>
+              <MediaColors
+                className="justify-end"
+                colorData={photo.colorData}
+              />
+            </div>}
+          {isVideoMedia(photo)
+            ? <div
+              className={clsx(
+                'relative w-full h-full overflow-hidden',
+                'bg-black',
+              )}
+              style={{ aspectRatio: getMediaAspectRatio(photo) }}
+            >
+              {photo.posterUrl
+                ? <img
+                  src={photo.posterUrl}
+                  alt={altTextForMedia(photo)}
+                  className="w-full h-full object-cover"
+                  loading="lazy"
+                />
+                : <div className="absolute inset-0 bg-black" />}
+              {/* Overlay video fades in once ready */}
+              {(shouldShowVideo || !photo.posterUrl) && (
+                <video
+                  ref={videoRef}
+                  className={clsx(
+                    'absolute inset-0 w-full h-full object-cover',
+                    'transition-opacity duration-200',
+                    isVideoReady || !photo.posterUrl
+                      ? 'opacity-100'
+                      : 'opacity-0',
+                  )}
+                  poster={photo.posterUrl}
+                  playsInline
+                  muted
+                  loop
+                  autoPlay={shouldShowVideo || !photo.posterUrl}
+                  preload="metadata"
+                  src={photo.previewUrl ?? photo.url}
+                  onLoadedData={() => {
+                    setVideoReadyMediaId(photo.id);
+                  }}
+                />
+              )}
+              <div
+                className={clsx(
+                  'absolute inset-0 pointer-events-none',
+                  'transition-opacity duration-200',
+                  isVideoReady ? 'opacity-0 group-hover:opacity-20' : 'opacity-100',
+                  'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
+                )}
+              />
+              {/* Removed top-left video label */}
+            </div>
+            : <ImageMedium
+              src={photo.url}
+              aspectRatio={photo.aspectRatio}
+              blurDataURL={photo.blurData}
+              blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
+              className="flex object-cover w-full h-full"
+              classNameImage="object-cover w-full h-full"
+              alt={altTextForMedia(photo)}
+              priority={priority}
+            />}
+        </div>}
+    </LinkWithStatus>
+  );
+};
+
+

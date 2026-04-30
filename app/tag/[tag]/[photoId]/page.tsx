@@ -1,45 +1,45 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
-import { getPhotosMetaCached, getPhotosNearIdCached } from '@/photo/cache';
+import MediaDetailPage from '@/media/MediaDetailPage';
+import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
 import { cache } from 'react';
 
-const getPhotosNearIdCachedCached = cache((photoId: string, tag: string) =>
-  getPhotosNearIdCached(
+const getMediaNearIdCachedCached = cache((photoId: string, tag: string) =>
+  getMediaNearIdCached(
     photoId,
-    { tag, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { tag, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoTagProps {
+interface MediaTagProps {
   params: Promise<{ photoId: string, tag: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoTagProps): Promise<Metadata> {
+}: MediaTagProps): Promise<Metadata> {
   const { photoId, tag: tagFromParams } = await params;
 
   const tag = decodeURIComponent(tagFromParams);
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId, tag);
+  const { photo } = await getMediaNearIdCachedCached(photoId, tag);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo, tag });
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo, tag });
 
   return {
     title,
@@ -59,22 +59,22 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoTagPage({
+export default async function MediaTagPage({
   params,
-}: PhotoTagProps) {
+}: MediaTagProps) {
   const { photoId, tag: tagFromParams } = await params;
 
   const tag = decodeURIComponent(tagFromParams);
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId, tag);
+    await getMediaNearIdCachedCached(photoId, tag);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ tag });
+  const { count, dateRange } = await getMediaMetaCached({ tag });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

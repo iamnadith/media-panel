@@ -8,20 +8,20 @@ import { IoCloseSharp } from 'react-icons/io5';
 import { useEffect, useRef, useState } from 'react';
 import { TAG_FAVS, Tags } from '@/tag';
 import FieldsetTag from '@/tag/FieldsetTag';
-import { tagMultiplePhotosAction } from '@/photo/actions';
+import { tagMultipleMediaAction } from '@/media/actions';
 import { toastSuccess } from '@/toast';
-import DeletePhotosButton from '@/admin/DeletePhotosButton';
-import { photoQuantityText } from '@/photo';
+import DeleteMediaButton from '@/admin/DeleteMediaButtonGroup';
+import { photoQuantityText } from '@/media';
 import { FaArrowDown, FaCheck } from 'react-icons/fa6';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import IconFavs from '@/components/icons/IconFavs';
 import IconTag from '@/components/icons/IconTag';
 import { useAppText } from '@/i18n/state/client';
-import { useSelectPhotosState } from './SelectPhotosState';
+import { useSelectMediaState } from './SelectMediaState';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
 import IconAlbum from '@/components/icons/IconAlbum';
-import { addPhotosToAlbumsAction } from '@/album/actions';
+import { addMediaToAlbumsAction } from '@/album/actions';
 
 export default function AdminBatchEditPanelClient({
   uniqueAlbums,
@@ -33,13 +33,13 @@ export default function AdminBatchEditPanelClient({
   const refNote = useRef<HTMLDivElement>(null);
 
   const {
-    canCurrentPageSelectPhotos,
-    isSelectingPhotos,
-    stopSelectingPhotos,
-    selectedPhotoIds,
+    canCurrentPageSelectMedia,
+    isSelectingMedia,
+    stopSelectingMedia,
+    selectedMediaIds,
     isPerformingSelectEdit,
     setIsPerformingSelectEdit,
-  } = useSelectPhotosState();
+  } = useSelectMediaState();
 
   const appText = useAppText();
 
@@ -51,7 +51,7 @@ export default function AdminBatchEditPanelClient({
   const isInTagMode = tags !== undefined;
 
   const photosText = photoQuantityText(
-    selectedPhotoIds?.length ?? 0,
+    selectedMediaIds?.length ?? 0,
     appText,
     false,
     false,
@@ -59,9 +59,9 @@ export default function AdminBatchEditPanelClient({
 
   const isFormDisabled =
     isPerformingSelectEdit ||
-    selectedPhotoIds?.length === 0;
+    selectedMediaIds?.length === 0;
 
-  const renderPhotoCTA = selectedPhotoIds?.length === 0
+  const renderMediaCTA = selectedMediaIds?.length === 0
     ? <>
       <FaArrowDown />
       <ResponsiveText shortText="Select">
@@ -98,23 +98,23 @@ export default function AdminBatchEditPanelClient({
         onClick={() => {
           setIsPerformingSelectEdit?.(true);
           if (isInTagMode) {
-            tagMultiplePhotosAction(
+            tagMultipleMediaAction(
               tags,
-              selectedPhotoIds ?? [],
+              selectedMediaIds ?? [],
             )
               .then(() => {
                 toastSuccess(`${photosText} tagged`);
-                stopSelectingPhotos?.();
+                stopSelectingMedia?.();
               })
               .finally(() => setIsPerformingSelectEdit?.(false));
           } else if (isInAlbumMode) {
-            addPhotosToAlbumsAction(
-              selectedPhotoIds ?? [],
+            addMediaToAlbumsAction(
+              selectedMediaIds ?? [],
               albumTitles.split(','),
             )
               .then(() => {
                 toastSuccess(`${photosText} added`);
-                stopSelectingPhotos?.();
+                stopSelectingMedia?.();
               })
               .finally(() => setIsPerformingSelectEdit?.(false));
           }
@@ -124,7 +124,7 @@ export default function AdminBatchEditPanelClient({
             (!tags || Boolean(tagErrorMessage)) &&
             !albumTitles
           ) ||
-          (selectedPhotoIds?.length ?? 0) === 0 ||
+          (selectedMediaIds?.length ?? 0) === 0 ||
           isPerformingSelectEdit
         }
         primary
@@ -133,11 +133,11 @@ export default function AdminBatchEditPanelClient({
       </LoaderButton>
     </>
     : <>
-      <DeletePhotosButton
-        photoIds={selectedPhotoIds}
+      <DeleteMediaButton
+        photoIds={selectedMediaIds}
         disabled={isFormDisabled}
         onClick={() => setIsPerformingSelectEdit?.(true)}
-        onDelete={stopSelectingPhotos}
+        onDelete={stopSelectingMedia}
         onFinish={() => setIsPerformingSelectEdit?.(false)}
       />
       <LoaderButton
@@ -146,13 +146,13 @@ export default function AdminBatchEditPanelClient({
         confirmText={`Are you sure you want to favorite ${photosText}?`}
         onClick={() => {
           setIsPerformingSelectEdit?.(true);
-          tagMultiplePhotosAction(
+          tagMultipleMediaAction(
             TAG_FAVS,
-            selectedPhotoIds ?? [],
+            selectedMediaIds ?? [],
           )
             .then(() => {
               toastSuccess(`${photosText} favorited`);
-              stopSelectingPhotos?.();
+              stopSelectingMedia?.();
             })
             .finally(() => setIsPerformingSelectEdit?.(false));
         }}
@@ -173,20 +173,20 @@ export default function AdminBatchEditPanelClient({
       </LoaderButton>
       <LoaderButton
         icon={<IoCloseSharp size={19} />}
-        onClick={stopSelectingPhotos}
+        onClick={stopSelectingMedia}
       />
     </>;
 
   const shouldShowPanel =
-    isSelectingPhotos &&
-    canCurrentPageSelectPhotos;
+    isSelectingMedia &&
+    canCurrentPageSelectMedia;
 
   useEffect(() => {
     // Steal focus from Admin Menu to hide tooltip
-    if (isSelectingPhotos) {
+    if (isSelectingMedia) {
       refNote.current?.focus();
     }
-  }, [isSelectingPhotos]);
+  }, [isSelectingMedia]);
 
   return shouldShowPanel
     ? <AppGrid
@@ -231,7 +231,7 @@ export default function AdminBatchEditPanelClient({
                 hideLabel
               />
               : <div className="text-base flex gap-2 items-center">
-                {renderPhotoCTA}
+                {renderMediaCTA}
               </div>}
         </Note>
         {tagErrorMessage &&

@@ -20,10 +20,10 @@ export type AppStateContextType = {
   // CORE
   hasLoadedWithAnimations?: boolean
   invalidateSwr?: (key?: SWRKey, revalidate?: boolean) => void
-  nextPhotoAnimation?: AnimationConfig
-  setNextPhotoAnimation?: (animationConfig?: AnimationConfig) => void
-  getNextPhotoAnimationId?: () => string
-  clearNextPhotoAnimation?: (id?: string) => void
+  nextMediaAnimation?: AnimationConfig
+  setNextMediaAnimation?: (animationConfig?: AnimationConfig) => void
+  getNextMediaAnimationId?: () => string
+  clearNextMediaAnimation?: (id?: string) => void
   shouldRespondToKeyboardCommands?: boolean
   setShouldRespondToKeyboardCommands?: Dispatch<SetStateAction<boolean>>
   categoriesWithCounts?: Awaited<ReturnType<
@@ -67,8 +67,8 @@ export type AppStateContextType = {
   setIsGridHighDensity?: Dispatch<SetStateAction<boolean>>
   areZoomControlsShown?: boolean
   setAreZoomControlsShown?: Dispatch<SetStateAction<boolean>>
-  arePhotosMatted?: boolean
-  setArePhotosMatted?: Dispatch<SetStateAction<boolean>>
+  areMediaMatted?: boolean
+  setAreMediaMatted?: Dispatch<SetStateAction<boolean>>
   shouldDebugImageFallbacks?: boolean
   setShouldDebugImageFallbacks?: Dispatch<SetStateAction<boolean>>
   shouldShowBaselineGrid?: boolean

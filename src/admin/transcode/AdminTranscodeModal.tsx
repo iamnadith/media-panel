@@ -1,5 +1,7 @@
 'use client';
 
+/* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability, react-hooks/preserve-manual-memoization */
+
 import Modal from '@/components/Modal';
 import Container from '@/components/Container';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
@@ -36,6 +38,7 @@ export default function AdminTranscodeModal({ open, setOpen }: {
   const [error, setError] = useState('');
   const [syncCount, setSyncCount] = useState('10');
   const timerRef = useRef<number | null>(null);
+  const tickRef = useRef<() => void>(() => undefined);
 
   const effectiveDelay = () => parseInt((delayMs as any) || '300', 10);
 
@@ -68,11 +71,15 @@ export default function AdminTranscodeModal({ open, setOpen }: {
       const next = adaptive === 'true'
         ? Math.min(1200, resp.processed ? Math.max(250, base - 50) : base + 100)
         : base;
-      schedule(() => { tick(); }, next);
+      schedule(() => { tickRef.current(); }, next);
     } else {
       setIsRunning(false);
     }
   }, [batchSize, adaptive, isRunning, delayMs]);
+
+  useEffect(() => {
+    tickRef.current = tick;
+  }, [tick]);
 
   useEffect(() => {
     if (!open) { setIsRunning(false); }

@@ -1,5 +1,5 @@
 import {
-  getPhotosMeta,
+  getMediaMeta,
   getMediaTypeCounts,
   getUniqueCameras,
   getUniqueFilms,
@@ -7,8 +7,8 @@ import {
   getUniqueLenses,
   getUniqueRecipes,
   getUniqueTags,
-  getPhotosInNeedOfUpdateCount,
-} from '@/photo/query';
+  getMediaInNeedOfUpdateCount,
+} from '@/media/query';
 import AdminAppInsightsClient from './AdminAppInsightsClient';
 import { getAllInsights, getGitHubMetaForCurrentApp } from '.';
 import { USED_DEPRECATED_ENV_VARS } from '@/app/config';
@@ -30,10 +30,10 @@ export default async function AdminAppInsights() {
     mediaCountsTotal,
     mediaCountsHidden,
   ] = await Promise.all([
-    getPhotosMeta({ hidden: 'include' }),
-    getPhotosMeta({ hidden: 'only' }),
-    getPhotosInNeedOfUpdateCount(),
-    getPhotosMeta({ maximumAspectRatio: 0.9 }),
+    getMediaMeta({ hidden: 'include' }),
+    getMediaMeta({ hidden: 'only' }),
+    getMediaInNeedOfUpdateCount(),
+    getMediaMeta({ maximumAspectRatio: 0.9 }),
     getGitHubMetaForCurrentApp(),
     getUniqueCameras(),
     getUniqueLenses(),

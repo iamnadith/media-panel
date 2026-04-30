@@ -1,9 +1,9 @@
-import { Photo } from '../photo';
+import { Media } from '../media';
 import ImageCaption from '@/image-response/components/ImageCaption';
-import ImagePhotoGrid from '@/image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '@/image-response/components/ImageMediaGrid';
 import ImageContainer from '@/image-response/components/ImageContainer';
-import PhotoFilmIcon from 
-  '@/film/PhotoFilmIcon';
+import MediaFilmIcon from 
+  '@/film/MediaFilmIcon';
 import { NextImageSize } from '@/platforms/next-image';
 import { labelForFilm } from '@/film';
 
@@ -15,14 +15,14 @@ export default function FilmImageResponse({
   fontFamily,
 }: {
   film: string,
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
 }) {  
   return (
     <ImageContainer solidBackground={photos.length === 0}>
-      <ImagePhotoGrid
+      <ImageMediaGrid
         {...{
           photos,
           width,
@@ -33,7 +33,7 @@ export default function FilmImageResponse({
         width,
         height,
         fontFamily,
-        icon: <PhotoFilmIcon
+        icon: <MediaFilmIcon
           film={film}
           height={height * .081}
           style={{ transform: `translateY(${height * .001}px)`}}

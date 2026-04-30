@@ -1,8 +1,8 @@
-import { getPhotosMetaCached } from '@/photo/cache';
+import { getMediaMetaCached } from '@/media/cache';
 import { Album } from '.';
-import { getPhotos } from '@/photo/query';
+import { getMedia } from '@/media/query';
 
-export const getPhotosAlbumDataCached = ({
+export const getMediaAlbumDataCached = ({
   album,
   limit,
 }: {
@@ -10,7 +10,7 @@ export const getPhotosAlbumDataCached = ({
   limit?: number,
 }) =>
   Promise.all([
-    getPhotos({ album, limit }),
-    getPhotosMetaCached({ album }),
+    getMedia({ album, limit }),
+    getMediaMetaCached({ album }),
   ]);
 

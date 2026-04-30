@@ -1,5 +1,5 @@
-import PhotoTag from '@/tag/PhotoTag';
-import PhotoFavs from '@/tag/PhotoFavs';
+import MediaTag from '@/tag/MediaTag';
+import MediaFavs from '@/tag/MediaFavs';
 import { isTagFavs } from '@/tag';
 import AdminBadge from './AdminBadge';
 
@@ -16,8 +16,8 @@ export default async function AdminTagBadge({
     <AdminBadge
       className={isTagFavs(tag) ? 'translate-y-[-0.5px]' : undefined}
       entity={isTagFavs(tag)
-        ? <PhotoFavs hoverType="image" />
-        : <PhotoTag {...{ tag }} hoverType="image" />}
+        ? <MediaFavs hoverType="image" />
+        : <MediaTag {...{ tag }} hoverType="image" />}
       count={count}
       hideBadge={hideBadge}
     />

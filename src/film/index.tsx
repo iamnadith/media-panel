@@ -1,9 +1,9 @@
 import {
-  Photo,
-  PhotoDateRangePostgres,
-  descriptionForPhotoSet,
+  Media,
+  MediaDateRangePostgres,
+  descriptionForMediaSet,
   photoQuantityText,
-} from '@/photo';
+} from '@/media';
 import {
   absolutePathForFilm,
   absolutePathForFilmImage,
@@ -17,8 +17,8 @@ import {
   formatCount,
   formatCountDescriptive,
 } from '@/utility/string';
-import { AnnotatedTag } from '@/photo/form';
-import PhotoFilmIcon from './PhotoFilmIcon';
+import { AnnotatedTag } from '@/media/form';
+import MediaFilmIcon from './MediaFilmIcon';
 import { AppTextState } from '@/i18n/state';
 import { CategoryQueryMeta } from '@/category';
 
@@ -56,7 +56,7 @@ export const sortFilmsWithCount = (
 
 export const titleForFilm = (
   film: string,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
@@ -70,14 +70,14 @@ export const shareTextForFilm = (
 ) =>
   appText.category.filmShare(labelForFilm(film).large);
 
-export const descriptionForFilmPhotos = (
-  photos: Photo[],
+export const descriptionForFilmMedia = (
+  photos: Media[],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
     undefined,
@@ -88,14 +88,14 @@ export const descriptionForFilmPhotos = (
 
 export const generateMetaForFilm = (
   film: string,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForFilm(film),
   title: titleForFilm(film, photos, appText, explicitCount),
-  description: descriptionForFilmPhotos(
+  description: descriptionForFilmMedia(
     photos,
     appText,
     true,
@@ -105,7 +105,7 @@ export const generateMetaForFilm = (
   images: absolutePathForFilmImage(film),
 });
 
-export const photoHasFilmData = (photo: Photo) =>
+export const photoHasFilmData = (photo: Media) =>
   Boolean(photo.film);
 
 export const convertFilmsForForm = (
@@ -134,7 +134,7 @@ export const convertFilmsForForm = (
     .map(film => ({
       ...film,
       label: labelForFilm(film.value).large,
-      icon: <PhotoFilmIcon film={film.value} />,
+      icon: <MediaFilmIcon film={film.value} />,
     }))
     .sort((a, b) => a.value.localeCompare(b.value));
 };

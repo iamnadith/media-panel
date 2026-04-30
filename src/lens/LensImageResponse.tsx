@@ -1,9 +1,9 @@
-import { Photo } from '../photo';
+import { Media } from '../media';
 import ImageCaption from '@/image-response/components/ImageCaption';
-import ImagePhotoGrid from '@/image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '@/image-response/components/ImageMediaGrid';
 import ImageContainer from '@/image-response/components/ImageContainer';
 import { NextImageSize } from '@/platforms/next-image';
-import { formatLensText, Lens, lensFromPhoto } from '@/lens';
+import { formatLensText, Lens, lensFromMedia } from '@/lens';
 import IconLens from '@/components/icons/IconLens';
 
 export default function LensImageResponse({
@@ -14,15 +14,15 @@ export default function LensImageResponse({
   fontFamily,
 }: {
   lens: Lens
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
 }) {
-  const lens = lensFromPhoto(photos[0], lensProp);
+  const lens = lensFromMedia(photos[0], lensProp);
   return (
     <ImageContainer solidBackground={photos.length === 0}>
-      <ImagePhotoGrid
+      <ImageMediaGrid
         {...{
           photos,
           width,

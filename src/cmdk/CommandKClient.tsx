@@ -16,7 +16,7 @@ import {
   PATH_ADMIN_COMPONENTS,
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_PHOTOS,
+  PATH_ADMIN_MEDIA,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -28,7 +28,7 @@ import {
   pathForFilm,
   pathForFocalLength,
   pathForLens,
-  pathForPhoto,
+  pathForMedia,
   pathForRecipe,
   pathForTag,
   pathForYear,
@@ -43,12 +43,12 @@ import { useTheme } from 'next-themes';
 import { BiDesktop, BiLockAlt, BiMoon, BiSun } from 'react-icons/bi';
 import { IoClose, IoInvertModeSharp } from 'react-icons/io5';
 import { useAppState } from '@/app/AppState';
-import { searchPhotosAction } from '@/photo/actions';
+import { searchMediaAction } from '@/media/actions';
 import { RiToolsFill } from 'react-icons/ri';
 import { signOutAction } from '@/auth/actions';
-import { getKeywordsForPhoto, titleForPhoto } from '@/photo';
-import PhotoDate from '@/photo/PhotoDate';
-import PhotoSmall from '@/photo/PhotoSmall';
+import { getKeywordsForMedia, titleForMedia } from '@/media';
+import MediaDate from '@/media/MediaDate';
+import MediaSmall from '@/media/MediaSmall';
 import {
   addPrivateToTags,
   formatTag,
@@ -62,12 +62,12 @@ import {
   CATEGORY_VISIBILITY,
   COLOR_SORT_ENABLED,
   GRID_HOMEPAGE_ENABLED,
-  HIDE_TAGS_WITH_ONE_PHOTO,
+  HIDE_TAGS_WITH_ONE_MEDIA,
 } from '@/app/config';
 import { DialogDescription, DialogTitle } from '@radix-ui/react-dialog';
 import * as VisuallyHidden from '@radix-ui/react-visually-hidden';
 import InsightsIndicatorDot from '@/admin/insights/InsightsIndicatorDot';
-import { PhotoSetCategories } from '@/category';
+import { MediaSetCategories } from '@/category';
 import { formatCameraText } from '@/camera';
 import { formatFocalLength } from '@/focal';
 import { formatRecipe } from '@/recipe';
@@ -75,7 +75,7 @@ import IconLens from '../components/icons/IconLens';
 import { formatLensText } from '@/lens';
 import IconTag from '../components/icons/IconTag';
 import IconCamera from '../components/icons/IconCamera';
-import IconPhoto from '../components/icons/IconPhoto';
+import IconMedia from '../components/icons/IconMedia';
 import IconRecipe from '../components/icons/IconRecipe';
 import IconFocalLength from '../components/icons/IconFocalLength';
 import IconFilm from '../components/icons/IconFilm';
@@ -92,9 +92,9 @@ import { CgClose, CgFileDocument } from 'react-icons/cg';
 import { FaRegUserCircle } from 'react-icons/fa';
 import { formatDistanceToNow } from 'date-fns';
 import IconCheck from '@/components/icons/IconCheck';
-import { getSortStateFromPath } from '@/photo/sort/path';
+import { getSortStateFromPath } from '@/media/sort/path';
 import IconSort from '@/components/icons/IconSort';
-import { useSelectPhotosState } from '@/admin/select/SelectPhotosState';
+import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
 
 const DIALOG_TITLE = 'Global Command-K Menu';
@@ -150,7 +150,7 @@ export default function CommandKClient({
   footer,
 }: {
   footer?: string
-} & PhotoSetCategories) {
+} & MediaSetCategories) {
   const pathname = usePathname();
 
   const appText = useAppText();
@@ -168,7 +168,7 @@ export default function CommandKClient({
     insightsIndicatorStatus,
     isGridHighDensity,
     areZoomControlsShown,
-    arePhotosMatted,
+    areMediaMatted,
     areAdminDebugToolsEnabled,
     shouldShowBaselineGrid,
     shouldDebugImageFallbacks,
@@ -178,17 +178,17 @@ export default function CommandKClient({
     setShouldShowBaselineGrid,
     setIsGridHighDensity,
     setAreZoomControlsShown,
-    setArePhotosMatted,
+    setAreMediaMatted,
     setShouldDebugImageFallbacks,
     setShouldDebugInsights,
     setShouldDebugRecipeOverlays,
   } = useAppState();
 
   const {
-    isSelectingPhotos,
-    startSelectingPhotos,
-    stopSelectingPhotos,
-  } = useSelectPhotosState();
+    isSelectingMedia,
+    startSelectingMedia,
+    stopSelectingMedia,
+  } = useSelectMediaState();
 
   const {
     doesPathOfferSort,
@@ -284,19 +284,19 @@ export default function CommandKClient({
   useEffect(() => {
     if (queryDebounced.length >= MINIMUM_QUERY_LENGTH && !isPending) {
       setIsLoading(true);
-      searchPhotosAction(queryDebounced)
+      searchMediaAction(queryDebounced)
         .then(photos => {
           if (isOpenRef.current) {
             setQueriedSections(photos.length > 0
               ? [{
-                heading: 'Photos',
-                accessory: <IconPhoto size={14} />,
+                heading: 'Media',
+                accessory: <IconMedia size={14} />,
                 items: photos.map(photo => ({
-                  label: titleForPhoto(photo),
-                  keywords: getKeywordsForPhoto(photo),
-                  annotation: <PhotoDate {...{ photo, timezone: undefined }} />,
-                  accessory: <PhotoSmall photo={photo} />,
-                  path: pathForPhoto({ photo }),
+                  label: titleForMedia(photo),
+                  keywords: getKeywordsForMedia(photo),
+                  annotation: <MediaDate {...{ photo, timezone: undefined }} />,
+                  accessory: <MediaSmall photo={photo} />,
+                  path: pathForMedia({ photo }),
                 })),
               }]
               : []);
@@ -350,7 +350,7 @@ export default function CommandKClient({
     const tagsIncludingPrivate = photosCountHidden > 0
       ? addPrivateToTags(_tags, photosCountHidden)
       : _tags;
-    return HIDE_TAGS_WITH_ONE_PHOTO
+    return HIDE_TAGS_WITH_ONE_MEDIA
       ? limitTagsByCount(tagsIncludingPrivate, 2, queryLive)
       : tagsIncludingPrivate;
   }, [_tags, photosCountHidden, queryLive]);
@@ -518,9 +518,9 @@ export default function CommandKClient({
           areZoomControlsShown,
         ),
         renderToggle(
-          'Photo Matting',
-          setArePhotosMatted,
-          arePhotosMatted,
+          'Media Matting',
+          setAreMediaMatted,
+          areMediaMatted,
         ),
         renderToggle(
           'High Density Grid',
@@ -628,7 +628,7 @@ export default function CommandKClient({
 
   if (isUserSignedIn) {
     adminSection.items.push({
-      label: appText.admin.uploadPhotos,
+      label: appText.admin.uploadMedia,
       annotation: <IconLock narrow />,
       action: startUpload,
     });
@@ -640,9 +640,9 @@ export default function CommandKClient({
       });
     }
     adminSection.items.push({
-      label: `${appText.admin.managePhotos} (${photosCountTotal})`,
+      label: `${appText.admin.manageMedia} (${photosCountTotal})`,
       annotation: <IconLock narrow />,
-      path: PATH_ADMIN_PHOTOS,
+      path: PATH_ADMIN_MEDIA,
     });
     if (tagsCount) {
       adminSection.items.push({
@@ -659,17 +659,17 @@ export default function CommandKClient({
       });
     }
     adminSection.items.push({
-      label: isSelectingPhotos
-        ? appText.admin.selectPhotosExit
-        : appText.admin.selectPhotos,
+      label: isSelectingMedia
+        ? appText.admin.selectMediaExit
+        : appText.admin.selectMedia,
       annotation: <IconLock narrow />,
       // Search by legacy label
       keywords: ['batch', 'edit'],
       action: () => {
-        if (!isSelectingPhotos) {
-          startSelectingPhotos?.();
+        if (!isSelectingMedia) {
+          startSelectingMedia?.();
         } else {
-          stopSelectingPhotos?.();
+          stopSelectingMedia?.();
         }
       },
     }, {

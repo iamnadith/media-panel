@@ -1,4 +1,4 @@
-import { descriptionForPhotoSet, Photo, PhotoDateRangePostgres } from '@/photo';
+import { descriptionForMediaSet, Media, MediaDateRangePostgres } from '@/media';
 import { AppTextState } from '@/i18n/state';
 import {
   absolutePathForRecents,
@@ -6,13 +6,13 @@ import {
 } from '@/app/path';
 
 export const generateMetaForRecents = (
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   count?: number,
-  _dateRange?: PhotoDateRangePostgres,
+  _dateRange?: MediaDateRangePostgres,
 ) => {
   const title = appText.category.recentTitle;
-  const description = descriptionForPhotoSet(
+  const description = descriptionForMediaSet(
     photos,
     appText,
     undefined,

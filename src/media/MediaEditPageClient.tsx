@@ -1,0 +1,105 @@
+'use client';
+
+import AdminChildPage from '@/components/AdminChildPage';
+import { Media } from '.';
+import { PATH_ADMIN_MEDIA } from '@/app/path';
+import {
+  MediaFormData,
+  convertMediaToFormData,
+} from './form';
+import MediaForm from './form/MediaForm';
+import { Tags } from '@/tag';
+import AiButton from './ai/AiButton';
+import useMediaFormParent from './form/useMediaFormParent';
+import ExifCaptureButton from '@/admin/ExifCaptureButton';
+import { useState } from 'react';
+import { Recipes } from '@/recipe';
+import { Films } from '@/film';
+import { StorageListResponse } from '@/platforms/storage';
+import { Albums } from '@/album';
+import { useAppText } from '@/i18n/state/client';
+
+export default function MediaEditPageClient({
+  photo,
+  photoStorageUrls,
+  photoAlbumTitles,
+  albums,
+  uniqueTags,
+  uniqueRecipes,
+  uniqueFilms,
+  hasAiTextGeneration,
+  imageThumbnailBase64,
+  blurData,
+}: {
+  photo: Media
+  photoStorageUrls?: StorageListResponse
+  photoAlbumTitles: string[]
+  albums: Albums
+  uniqueTags: Tags
+  uniqueRecipes: Recipes
+  uniqueFilms: Films
+  hasAiTextGeneration: boolean
+  imageThumbnailBase64: string
+  blurData: string
+}) {
+  const photoForm = convertMediaToFormData(photo);
+  const appText = useAppText();
+
+  const {
+    pending,
+    setIsPending,
+    updatedTitle,
+    setUpdatedTitle,
+    shouldConfirmAiTextGeneration,
+    setShouldConfirmAiTextGeneration,
+    aiContent,
+  } = useMediaFormParent({
+    photoForm,
+    imageThumbnailBase64,
+  });
+
+  const [updatedExifData, setUpdatedExifData] =
+    useState<Partial<MediaFormData>>();
+
+  return (
+    <AdminChildPage
+      backPath={PATH_ADMIN_MEDIA}
+      backLabel={appText.photo.photoPlural}
+      breadcrumb={pending && updatedTitle
+        ? updatedTitle
+        : photo.title || photo.id}
+      breadcrumbEllipsis
+      accessory={
+        <div className="flex gap-2">
+          {hasAiTextGeneration &&
+            <AiButton {...{
+              aiContent,
+              shouldConfirm: shouldConfirmAiTextGeneration,
+              tooltip: 'Generate AI text for all fields',
+            }} />}
+          <ExifCaptureButton
+            photoUrl={photo.url}
+            onSync={setUpdatedExifData}
+          />
+        </div>}
+      isLoading={pending}
+    >
+      <MediaForm
+        type="edit"
+        initialMediaForm={photoForm}
+        photoStorageUrls={photoStorageUrls}
+        updatedExifData={updatedExifData}
+        updatedBlurData={blurData}
+        photoAlbumTitles={photoAlbumTitles}
+        albums={albums}
+        uniqueTags={uniqueTags}
+        uniqueRecipes={uniqueRecipes}
+        uniqueFilms={uniqueFilms}
+        aiContent={hasAiTextGeneration ? aiContent : undefined}
+        onTitleChange={setUpdatedTitle}
+        onFormStatusChange={setIsPending}
+        onFormDataChange={setShouldConfirmAiTextGeneration}
+      />
+    </AdminChildPage>
+  );
+};

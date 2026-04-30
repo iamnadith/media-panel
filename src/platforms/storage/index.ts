@@ -21,7 +21,7 @@ import {
   HAS_CLOUDFLARE_R2_STORAGE,
   HAS_MINIO_STORAGE,
 } from '@/app/config';
-import { generateNanoid } from '@/utility/nanoid';
+import { generateMediaNanoid, generateNanoid } from '@/utility/nanoid';
 import {
   CLOUDFLARE_R2_BASE_URL_PUBLIC,
   cloudflareR2Copy,
@@ -56,6 +56,8 @@ export type StorageType =
   'minio';
 
 export const generateStorageId = () => generateNanoid(16);
+
+export const generateMediaStorageId = () => generateMediaNanoid();
 
 export const generateFileNameWithId = (prefix: string) =>
   `${prefix}-${generateStorageId()}`;
@@ -155,21 +157,28 @@ export const uploadFromClientViaPresignedUrl = async (
   const url = (await presignResponse.text()).trim();
 
   const headers: Record<string, string> = {};
-  if (file instanceof File && file.type) headers['Content-Type'] = file.type;
   if (CURRENT_STORAGE === 'aws-s3') headers['x-amz-acl'] = 'public-read';
 
-  const uploadResponse = await fetch(url, {
-    method: 'PUT',
-    body: file,
-    headers: Object.keys(headers).length ? headers : undefined,
-    mode: 'cors',
-  });
+  let uploadResponse: Response;
+  try {
+    uploadResponse = await fetch(url, {
+      method: 'PUT',
+      body: file,
+      headers: Object.keys(headers).length ? headers : undefined,
+      mode: 'cors',
+    });
+  } catch (error) {
+    throw new Error(
+      'Upload failed before storage returned a response. ' +
+      'Check bucket CORS, network stability, and upload URL expiry.',
+      { cause: error },
+    );
+  }
   if (!uploadResponse.ok) {
     const errorBody = await uploadResponse.text();
     throw new Error(errorBody || 'Upload failed. Check storage credentials or CORS configuration.');
   }
 
-  return `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
   return `${baseUrlForStorage(CURRENT_STORAGE)}/${key}`;
 };
 

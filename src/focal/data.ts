@@ -1,9 +1,9 @@
 import {
-  getPhotosCached,
-  getPhotosMetaCached,
-} from '@/photo/cache';
+  getMediaCached,
+  getMediaMetaCached,
+} from '@/media/cache';
 
-export const getPhotosFocalLengthDataCached = ({
+export const getMediaFocalLengthDataCached = ({
   focal,
   limit,
 }: {
@@ -11,7 +11,7 @@ export const getPhotosFocalLengthDataCached = ({
   limit?: number,
 }) =>
   Promise.all([
-    getPhotosCached({ focal, limit }),
-    getPhotosMetaCached({ focal }),
+    getMediaCached({ focal, limit }),
+    getMediaMetaCached({ focal }),
   ]);
 

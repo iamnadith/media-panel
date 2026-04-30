@@ -1,7 +1,7 @@
 import CameraOGTile from '@/camera/CameraOGTile';
 import FocalLengthOGTile from '@/focal/FocalLengthOGTile';
-import PhotoOGTile from '@/photo/PhotoOGTile';
-import { getPhotosCached } from '@/photo/cache';
+import MediaOGTile from '@/media/MediaOGTile';
+import { getMediaCached } from '@/media/cache';
 import FilmOGTile from '@/film/FilmOGTile';
 import { TAG_FAVS } from '@/tag';
 import TagOGTile from '@/tag/TagOGTile';
@@ -22,26 +22,26 @@ export default async function OGOverviewPage() {
     photosFilm,
     photosFocal,
   ] = await Promise.all([
-    getPhotosCached({ limit: 1 }).then(photos => photos[0])
+    getMediaCached({ limit: 1 }).then(photos => photos[0])
       .catch(() => undefined),
-    getPhotosCached({ limit: 1, camera: cameraIcon }).then(photos => photos[0])
+    getMediaCached({ limit: 1, camera: cameraIcon }).then(photos => photos[0])
       .catch(() => undefined),
-    getPhotosCached({ limit: 1, tag })
+    getMediaCached({ limit: 1, tag })
       .catch(() => []),
-    getPhotosCached({ limit: 1, tag: TAG_FAVS })
+    getMediaCached({ limit: 1, tag: TAG_FAVS })
       .catch(() => []),
-    getPhotosCached({ limit: 1, camera })
+    getMediaCached({ limit: 1, camera })
       .catch(() => []),
-    getPhotosCached({ limit: 1, film })
+    getMediaCached({ limit: 1, film })
       .catch(() => []),
-    getPhotosCached({ limit: 1, focal })
+    getMediaCached({ limit: 1, focal })
       .catch(() => []),
   ]);
 
   return (
     <div className="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-      {photoBasic && <PhotoOGTile photo={photoBasic} />}
-      {photoIcon && <PhotoOGTile photo={photoIcon} />}
+      {photoBasic && <MediaOGTile photo={photoBasic} />}
+      {photoIcon && <MediaOGTile photo={photoIcon} />}
       <TagOGTile tag={tag} photos={photosTag} />
       <TagOGTile tag={TAG_FAVS} photos={photosFavs} />
       <CameraOGTile camera={camera} photos={photosCamera} />

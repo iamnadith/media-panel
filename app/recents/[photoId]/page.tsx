@@ -1,47 +1,47 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
+import MediaDetailPage from '@/media/MediaDetailPage';
 import {
-  getPhotosMetaCached,
-  getPhotosNearIdCached,
-} from '@/photo/cache';
+  getMediaMetaCached,
+  getMediaNearIdCached,
+} from '@/media/cache';
 import { cache } from 'react';
 import RecentsHeader from '@/recents/RecentsHeader';
 
-const getPhotosNearIdCachedCached = cache((photoId: string) =>
-  getPhotosNearIdCached(
+const getMediaNearIdCachedCached = cache((photoId: string) =>
+  getMediaNearIdCached(
     photoId,
-    { recent: true, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { recent: true, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoRecentsProps {
+interface MediaRecentsProps {
   params: Promise<{ photoId: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoRecentsProps): Promise<Metadata> {
+}: MediaRecentsProps): Promise<Metadata> {
   const { photoId } = await params;
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId);
+  const { photo } = await getMediaNearIdCachedCached(photoId);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo)?.toLocaleUpperCase();
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo, recent: true });
+  const title = titleForMedia(photo)?.toLocaleUpperCase();
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo, recent: true });
 
   return {
     title,
@@ -61,20 +61,20 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoRecentsPage({
+export default async function MediaRecentsPage({
   params,
-}: PhotoRecentsProps) {
+}: MediaRecentsProps) {
   const { photoId } = await params;
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId);
+    await getMediaNearIdCachedCached(photoId);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ recent: true });
+  const { count, dateRange } = await getMediaMetaCached({ recent: true });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,
@@ -84,7 +84,7 @@ export default async function PhotoRecentsPage({
       dateRange,
       header: <RecentsHeader
         photos={photos}
-        selectedPhoto={photo}
+        selectedMedia={photo}
         indexNumber={indexNumber}
         count={count}
         dateRange={dateRange}

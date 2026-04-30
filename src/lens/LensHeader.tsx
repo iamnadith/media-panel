@@ -1,40 +1,40 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoHeader from '@/photo/PhotoHeader';
-import { Lens, lensFromPhoto } from '.';
-import PhotoLens from './PhotoLens';
-import { descriptionForLensPhotos } from './meta';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaHeader from '@/media/MediaHeader';
+import { Lens, lensFromMedia } from '.';
+import MediaLens from './MediaLens';
+import { descriptionForLensMedia } from './meta';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function LensHeader({
   lens: lensProp,
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
   lens: Lens
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
-  const lens = lensFromPhoto(photos[0], lensProp);
+  const lens = lensFromMedia(photos[0], lensProp);
   const appText = await getAppText();
 
   return (
-    <PhotoHeader
+    <MediaHeader
       lens={lens}
-      entity={<PhotoLens
+      entity={<MediaLens
         {...{ lens }}
         contrast="high"
         hoverType="none"
         longText
       />}
       entityDescription={
-        descriptionForLensPhotos(
+        descriptionForLensMedia(
           photos,
           appText,
           undefined,
@@ -42,7 +42,7 @@ export default async function LensHeader({
           dateRange,
         )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

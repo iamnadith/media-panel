@@ -1,11 +1,11 @@
-import type { Photo } from '../photo';
+import type { Media } from '../media';
 import ImageCaption from '../image-response/components/ImageCaption';
-import ImagePhotoGrid from '../image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '../image-response/components/ImageMediaGrid';
 import ImageContainer from '../image-response/components/ImageContainer';
 import type { NextImageSize } from '@/platforms/next-image';
 import { formatTag } from '@/tag';
-import { generateRecipeLines, getRecipePropsFromPhotos } from '@/recipe';
-import PhotoFilmIcon from '@/film/PhotoFilmIcon';
+import { generateRecipeLines, getRecipePropsFromMedia } from '@/recipe';
+import MediaFilmIcon from '@/film/MediaFilmIcon';
 import {
   isStringFujifilmSimulationLabel,
 } from '@/platforms/fujifilm/simulation';
@@ -21,13 +21,13 @@ export default function RecipeImageResponse({
   smallText = true,
 }: {
   recipe: string,
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
   smallText?: boolean
 }) {
-  const { data, film } = getRecipePropsFromPhotos(photos) ?? {};
+  const { data, film } = getRecipePropsFromMedia(photos) ?? {};
 
   let recipeLines = data && film
     ? generateRecipeLines({ data, film }, true)
@@ -40,7 +40,7 @@ export default function RecipeImageResponse({
 
   return (
     <ImageContainer solidBackground={photos.length === 0}>
-      <ImagePhotoGrid
+      <ImageMediaGrid
         {...{
           photos,
           width,
@@ -107,7 +107,7 @@ export default function RecipeImageResponse({
                   {text}
                   {isStringFujifilmSimulationLabel(text) && film &&
                     <div tw="flex">
-                      <PhotoFilmIcon
+                      <MediaFilmIcon
                         film={film}
                         height={height * .06}
                         style={{ transform: `translateY(${-height * .001}px)`}}

@@ -1,9 +1,9 @@
 import {
-  Photo,
-  PhotoDateRangePostgres,
-  descriptionForPhotoSet,
+  Media,
+  MediaDateRangePostgres,
+  descriptionForMediaSet,
   photoQuantityText,
-} from '@/photo';
+} from '@/media';
 import {
   absolutePathForTag,
   absolutePathForTagImage,
@@ -40,7 +40,7 @@ export const getValidationMessageForTags = (tags?: string) => {
 
 export const titleForTag = (
   tag: string,
-  photos:Photo[] = [],
+  photos:Media[] = [],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
@@ -97,17 +97,17 @@ export const getTopNonFavTags = (tags: Tags) => tags
   .filter(({ tag }) => tag !== TAG_FAVS)
   .slice(0, 3);
 
-export const descriptionForTaggedPhotos = (
-  photos: Photo[] = [],
+export const descriptionForTaggedMedia = (
+  photos: Media[] = [],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
-    appText.category.taggedPhotos,
+    appText.category.taggedMedia,
     dateBased,
     explicitCount,
     explicitDateRange,
@@ -115,14 +115,14 @@ export const descriptionForTaggedPhotos = (
 
 export const generateMetaForTag = (
   tag: string,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForTag(tag),
   title: titleForTag(tag, photos, appText, explicitCount),
-  description: descriptionForTaggedPhotos(
+  description: descriptionForTaggedMedia(
     photos,
     appText,
     true,
@@ -142,7 +142,7 @@ export const deleteTagConfirmationText = (
 
 export const isTagFavs = (tag: string) => tag.toLocaleLowerCase() === TAG_FAVS;
 
-export const isPhotoFav = ({ tags }: Photo) => tags.some(isTagFavs);
+export const isMediaFav = ({ tags }: Media) => tags.some(isTagFavs);
 
 export const isPathFavs = (pathname?: string) =>
   getPathComponents(pathname).tag === TAG_FAVS;
@@ -177,7 +177,7 @@ export const convertTagsForForm = (
       value: tag,
       annotation: formatCount(count),
       annotationAria:
-        formatCountDescriptive(count, appText.category.taggedPhotos),
+        formatCountDescriptive(count, appText.category.taggedMedia),
     }));
 
 export const limitTagsByCount = (

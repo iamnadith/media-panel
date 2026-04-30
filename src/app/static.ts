@@ -2,13 +2,13 @@ import { CategoryKey } from '../category';
 import {
   CATEGORY_VISIBILITY,
   IS_BUILDING,
-  STATICALLY_OPTIMIZED_PHOTO_CATEGORIES,
-  STATICALLY_OPTIMIZED_PHOTO_CATEGORY_OG_IMAGES,
-  STATICALLY_OPTIMIZED_PHOTO_OG_IMAGES,
-  STATICALLY_OPTIMIZED_PHOTOS,
+  STATICALLY_OPTIMIZED_MEDIA_CATEGORIES,
+  STATICALLY_OPTIMIZED_MEDIA_CATEGORY_OG_IMAGES,
+  STATICALLY_OPTIMIZED_MEDIA_OG_IMAGES,
+  STATICALLY_OPTIMIZED_MEDIA,
 } from '@/app/config';
 import { GENERATE_STATIC_PARAMS_LIMIT } from '@/db';
-import { getPublicPhotoIds } from '@/photo/query';
+import { getPublicMediaIds } from '@/media/query';
 import { depluralize, pluralize } from '@/utility/string';
 
 type StaticOutput = 'page' | 'image';
@@ -20,12 +20,12 @@ const logStaticGenerationDetails = (count: number, content: string) => {
   }
 };
 
-export const staticallyGeneratePhotosIfConfigured = (type: StaticOutput) => (
-  (type === 'page' && STATICALLY_OPTIMIZED_PHOTOS) ||
-  (type === 'image' && STATICALLY_OPTIMIZED_PHOTO_OG_IMAGES)
+export const staticallyGenerateMediaIfConfigured = (type: StaticOutput) => (
+  (type === 'page' && STATICALLY_OPTIMIZED_MEDIA) ||
+  (type === 'image' && STATICALLY_OPTIMIZED_MEDIA_OG_IMAGES)
 )
   ? async () => {
-    const photoIds = await getPublicPhotoIds({
+    const photoIds = await getPublicMediaIds({
       limit: GENERATE_STATIC_PARAMS_LIMIT,
     })
       .catch(e => {
@@ -46,8 +46,8 @@ export const staticallyGenerateCategoryIfConfigured = <T, K>(
   formatData: (data: T[]) => K[],
 ): (() => Promise<K[]>) | undefined =>
   CATEGORY_VISIBILITY.includes(key) && (
-    (type === 'page' && STATICALLY_OPTIMIZED_PHOTO_CATEGORIES) ||
-    (type === 'image' && STATICALLY_OPTIMIZED_PHOTO_CATEGORY_OG_IMAGES)
+    (type === 'page' && STATICALLY_OPTIMIZED_MEDIA_CATEGORIES) ||
+    (type === 'image' && STATICALLY_OPTIMIZED_MEDIA_CATEGORY_OG_IMAGES)
   )
     ? async () => {
       const data = (await getData()

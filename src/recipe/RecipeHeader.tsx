@@ -1,38 +1,38 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoHeader from '@/photo/PhotoHeader';
-import PhotoRecipe from './PhotoRecipe';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaHeader from '@/media/MediaHeader';
+import MediaRecipe from './MediaRecipe';
 import { useAppState } from '@/app/AppState';
-import { descriptionForRecipePhotos, getRecipePropsFromPhotos } from '.';
+import { descriptionForRecipeMedia, getRecipePropsFromMedia } from '.';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
 
 export default function RecipeHeader({
   recipe,
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
   recipe: string
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
   const { recipeModalProps, setRecipeModalProps } = useAppState();
 
   const appText = useAppText();
 
-  const recipeProps = getRecipePropsFromPhotos(photos, selectedPhoto);
+  const recipeProps = getRecipePropsFromMedia(photos, selectedMedia);
 
   return (
-    <PhotoHeader
+    <MediaHeader
       recipe={recipe}
-      entity={<PhotoRecipe
+      entity={<MediaRecipe
         recipe={recipe}
         contrast="high"
         hoverType="none"
@@ -41,7 +41,7 @@ export default function RecipeHeader({
           ? () => setRecipeModalProps?.(recipeProps)
           : undefined}
       />}
-      entityDescription={descriptionForRecipePhotos(
+      entityDescription={descriptionForRecipeMedia(
         photos,
         appText,
         undefined,
@@ -49,7 +49,7 @@ export default function RecipeHeader({
         dateRange,
       )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

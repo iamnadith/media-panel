@@ -1,55 +1,55 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
+import MediaDetailPage from '@/media/MediaDetailPage';
 import {
-  getPhotosMetaCached,
-  getPhotosNearIdCached,
-} from '@/photo/cache';
+  getMediaMetaCached,
+  getMediaNearIdCached,
+} from '@/media/cache';
 import {
-  PhotoCameraProps,
-  cameraFromPhoto,
+  MediaCameraProps,
+  cameraFromMedia,
   formatCameraParams,
 } from '@/camera';
 import { cache } from 'react';
 
-const getPhotosNearIdCachedCached = cache((
+const getMediaNearIdCachedCached = cache((
   photoId: string,
   make: string,
   model: string,
 ) =>
-  getPhotosNearIdCached(
+  getMediaNearIdCached(
     photoId, {
       camera: formatCameraParams({ make, model }),
-      limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1,
+      limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1,
     },
   ));
 
 export async function generateMetadata({
   params,
-}: PhotoCameraProps): Promise<Metadata> {
+}: MediaCameraProps): Promise<Metadata> {
   const { photoId, make, model } = await params;
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId, make, model);
+  const { photo } = await getMediaNearIdCachedCached(photoId, make, model);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({
     photo,
-    camera: cameraFromPhoto(photo, { make, model }),
+    camera: cameraFromMedia(photo, { make, model }),
   });
 
   return {
@@ -70,22 +70,22 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoCameraPage({
+export default async function MediaCameraPage({
   params,
-}: PhotoCameraProps) {
+}: MediaCameraProps) {
   const { photoId, make, model } = await params;
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId, make, model);
+    await getMediaNearIdCachedCached(photoId, make, model);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const camera = cameraFromPhoto(photo, { make, model });
+  const camera = cameraFromMedia(photo, { make, model });
 
-  const { count, dateRange } = await getPhotosMetaCached({ camera });
+  const { count, dateRange } = await getMediaMetaCached({ camera });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

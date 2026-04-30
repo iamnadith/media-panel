@@ -1,10 +1,10 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import { descriptionForFilmPhotos } from '.';
-import PhotoHeader from '@/photo/PhotoHeader';
-import PhotoFilm from '@/film/PhotoFilm';
-import { getRecipePropsFromPhotos } from '@/recipe';
+import { Media, MediaDateRangePostgres } from '@/media';
+import { descriptionForFilmMedia } from '.';
+import MediaHeader from '@/media/MediaHeader';
+import MediaFilm from '@/film/MediaFilm';
+import { getRecipePropsFromMedia } from '@/recipe';
 import { useAppState } from '@/app/AppState';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
@@ -12,32 +12,32 @@ import { useAppText } from '@/i18n/state/client';
 export default function FilmHeader({
   film,
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
   film: string
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
   const { recipeModalProps, setRecipeModalProps } = useAppState();
 
   // Only show recipe button when viewing individual photos
   // that don't have named recipes
-  const recipeProps = selectedPhoto && !selectedPhoto?.recipeTitle
-    ? getRecipePropsFromPhotos(photos, selectedPhoto)
+  const recipeProps = selectedMedia && !selectedMedia?.recipeTitle
+    ? getRecipePropsFromMedia(photos, selectedMedia)
     : undefined;
 
   const appText = useAppText();
 
   return (
-    <PhotoHeader
+    <MediaHeader
       film={film}
-      entity={<PhotoFilm
+      entity={<MediaFilm
         film={film}
         isShowingRecipeOverlay={Boolean(recipeModalProps)}
         toggleRecipeOverlay={recipeProps
@@ -45,7 +45,7 @@ export default function FilmHeader({
           : undefined}
         hoverType="none"
       />}
-      entityDescription={descriptionForFilmPhotos(
+      entityDescription={descriptionForFilmMedia(
         photos,
         appText,
         undefined,
@@ -53,7 +53,7 @@ export default function FilmHeader({
         dateRange,
       )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

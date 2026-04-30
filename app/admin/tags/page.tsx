@@ -1,6 +1,6 @@
 import AdminTagsTable from '@/admin/AdminTagsTable';
 import AppGrid from '@/components/AppGrid';
-import { getUniqueTags } from '@/photo/query';
+import { getUniqueTags } from '@/media/query';
 
 export default async function AdminTagsPage() {
   const tags = await getUniqueTags().catch(() => []);

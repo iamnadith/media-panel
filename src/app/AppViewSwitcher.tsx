@@ -19,12 +19,12 @@ import clsx from 'clsx/lite';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useKeydownHandler from '@/utility/useKeydownHandler';
 import { usePathname } from 'next/navigation';
-import { KEY_COMMANDS } from '@/photo/key-commands';
+import { KEY_COMMANDS } from '@/media/key-commands';
 import { useAppText } from '@/i18n/state/client';
 import IconSort from '@/components/icons/IconSort';
-import { getSortStateFromPath } from '@/photo/sort/path';
+import { getSortStateFromPath } from '@/media/sort/path';
 import { motion } from 'framer-motion';
-import SortMenu from '@/photo/sort/SortMenu';
+import SortMenu from '@/media/sort/SortMenu';
 import { SWR_KEYS } from '@/swr';
 
 export type SwitcherSelection = 'full' | 'grid' | 'admin';
@@ -75,7 +75,7 @@ export default function AppViewSwitcher({
   useEffect(() => {
     if (hasLoadedRef.current) {
       // After initial load, invalidate cache every time sort changes
-      invalidateSwr?.(SWR_KEYS.INFINITE_PHOTO_SCROLL);
+      invalidateSwr?.(SWR_KEYS.INFINITE_MEDIA_SCROLL);
     }
     hasLoadedRef.current = true;
   }, [invalidateSwr, sortBy]);

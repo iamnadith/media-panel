@@ -1,10 +1,10 @@
-import { Photo } from '../photo';
+import { Media } from '../media';
 import ImageCaption from '@/image-response/components/ImageCaption';
-import ImagePhotoGrid from '@/image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '@/image-response/components/ImageMediaGrid';
 import ImageContainer from '@/image-response/components/ImageContainer';
 import {
   Camera,
-  cameraFromPhoto,
+  cameraFromMedia,
   formatCameraText,
 } from '@/camera';
 import { NextImageSize } from '@/platforms/next-image';
@@ -20,15 +20,15 @@ export default function CameraImageResponse({
   fontFamily,
 }: {
   camera: Camera
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
 }) {
-  const camera = cameraFromPhoto(photos[0], cameraProp);
+  const camera = cameraFromMedia(photos[0], cameraProp);
   return (
     <ImageContainer solidBackground={photos.length === 0}>
-      <ImagePhotoGrid
+      <ImageMediaGrid
         {...{
           photos,
           width,

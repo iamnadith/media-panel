@@ -6,7 +6,7 @@ import {
   IS_VERCEL_GIT_PROVIDER_GITHUB,
   IS_DEVELOPMENT,
   APP_CONFIGURATION,
-  MATTE_PHOTOS,
+  MATTE_MEDIA,
   IS_META_DESCRIPTION_CONFIGURED,
   IS_META_TITLE_CONFIGURED,
   HAS_STATIC_OPTIMIZATION,
@@ -14,10 +14,10 @@ import {
   AI_CONTENT_GENERATION_ENABLED,
   HAS_DEPRECATED_ENV_VARS,
 } from '@/app/config';
-import { PhotoDateRangePostgres } from '@/photo';
+import { MediaDateRangePostgres } from '@/media';
 import { getGitHubMeta } from '@/platforms/github';
 
-const BASIC_PHOTO_INSTALLATION_COUNT = 32;
+const BASIC_MEDIA_INSTALLATION_COUNT = 32;
 
 const AdminAppInsightCode = [
   'noFork',
@@ -55,7 +55,7 @@ export type InsightsIndicatorStatus = 'blue' | 'yellow' | undefined;
 export const hasTemplateRecommendations = (insights: AdminAppInsights) =>
   _INSIGHTS_TEMPLATE.some(insight => insights[insight]);
 
-export interface PhotoStats {
+export interface MediaStats {
   photosCount: number
   photosCountHidden: number
   photosCountNeedSync: number
@@ -65,7 +65,7 @@ export interface PhotoStats {
   recipesCount: number
   filmsCount: number
   focalLengthsCount: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
   mediaCounts?: { photos: number, videos: number, total: number }
   mediaCountsHidden?: { photos: number, videos: number, total: number }
 }
@@ -146,9 +146,9 @@ export const getAllInsights = ({
   noAi: !AI_CONTENT_GENERATION_ENABLED,
   noConfiguredMetaTitle: !IS_META_TITLE_CONFIGURED,
   noConfiguredMetaDescription: !IS_META_DESCRIPTION_CONFIGURED,
-  photoMatting: photosCountPortrait > 0 && !MATTE_PHOTOS,
+  photoMatting: photosCountPortrait > 0 && !MATTE_MEDIA,
   gridFirst: (
-    photosCount >= BASIC_PHOTO_INSTALLATION_COUNT &&
+    photosCount >= BASIC_MEDIA_INSTALLATION_COUNT &&
     !GRID_HOMEPAGE_ENABLED
   ),
   noStaticOptimization: !HAS_STATIC_OPTIMIZATION,

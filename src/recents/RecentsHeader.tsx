@@ -1,31 +1,31 @@
 'use client';
 
-import { descriptionForPhotoSet, Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoHeader from '@/photo/PhotoHeader';
+import { descriptionForMediaSet, Media, MediaDateRangePostgres } from '@/media';
+import MediaHeader from '@/media/MediaHeader';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
-import PhotoRecents from './PhotoRecents';
+import MediaRecents from './MediaRecents';
 
 export default function RecentsHeader({
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
   const appText = useAppText();
 
   return (
-    <PhotoHeader
+    <MediaHeader
       recent={true}
-      entity={<PhotoRecents hoverType="none" />}
-      entityDescription={descriptionForPhotoSet(
+      entity={<MediaRecents hoverType="none" />}
+      entityDescription={descriptionForMediaSet(
         photos,
         appText,
         undefined,
@@ -33,7 +33,7 @@ export default function RecentsHeader({
         count,
       )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

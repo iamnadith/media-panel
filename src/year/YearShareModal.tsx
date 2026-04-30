@@ -1,5 +1,5 @@
 import { absolutePathForYear } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import YearOGTile from './YearOGTile';
 import { useAppText } from '@/i18n/state/client';
@@ -11,7 +11,7 @@ export default function YearShareModal({
   dateRange,
 }: {
   year: string
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

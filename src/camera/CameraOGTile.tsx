@@ -1,10 +1,10 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import { pathForCamera, pathForCameraImage } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
 import { Camera } from '.';
-import { descriptionForCameraPhotos, titleForCamera } from './meta';
+import { descriptionForCameraMedia, titleForCamera } from './meta';
 import { useAppText } from '@/i18n/state/client';
 
 export default function CameraOGTile({
@@ -15,9 +15,9 @@ export default function CameraOGTile({
   ...props
 }: {
   camera: Camera
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
@@ -25,7 +25,7 @@ export default function CameraOGTile({
       ...props,
       title: titleForCamera(camera, photos, appText, count),
       description:
-        descriptionForCameraPhotos(
+        descriptionForCameraMedia(
           photos,
           appText,
           true,

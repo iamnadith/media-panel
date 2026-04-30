@@ -1,48 +1,48 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
-import { getPhotosMetaCached, getPhotosNearIdCached } from '@/photo/cache';
+import MediaDetailPage from '@/media/MediaDetailPage';
+import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
 import { cache } from 'react';
 
-const getPhotosNearIdCachedCached = cache((
+const getMediaNearIdCachedCached = cache((
   photoId: string,
   recipe: string,
 ) =>
-  getPhotosNearIdCached(
+  getMediaNearIdCached(
     photoId,
-    { recipe, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { recipe, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoRecipeProps {
+interface MediaRecipeProps {
   params: Promise<{ photoId: string, recipe: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoRecipeProps): Promise<Metadata> {
+}: MediaRecipeProps): Promise<Metadata> {
   const { photoId, recipe: recipeFromParams } = await params;
 
   const recipe = decodeURIComponent(recipeFromParams);
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId, recipe);
+  const { photo } = await getMediaNearIdCachedCached(photoId, recipe);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo, recipe });
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo, recipe });
 
   return {
     title,
@@ -62,22 +62,22 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoRecipePage({
+export default async function MediaRecipePage({
   params,
-}: PhotoRecipeProps) {
+}: MediaRecipeProps) {
   const { photoId, recipe: recipeFromParams } = await params;
 
   const recipe = decodeURIComponent(recipeFromParams);
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId, recipe);
+    await getMediaNearIdCachedCached(photoId, recipe);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ recipe });
+  const { count, dateRange } = await getMediaMetaCached({ recipe });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

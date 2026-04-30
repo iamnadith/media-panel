@@ -1,25 +1,25 @@
 import { redirect } from 'next/navigation';
 import {
-  getPhotoNoStore,
+  getMediaNoStore,
   getUniqueFilmsCached,
   getUniqueRecipesCached,
   getUniqueTagsCached,
-} from '@/photo/cache';
+} from '@/media/cache';
 import { PATH_ADMIN } from '@/app/path';
-import PhotoEditPageClient from '@/photo/PhotoEditPageClient';
+import MediaEditPageClient from '@/media/MediaEditPageClient';
 import {
   AI_CONTENT_GENERATION_ENABLED,
   BLUR_ENABLED,
   IS_PREVIEW,
 } from '@/app/config';
-import { blurImageFromUrl, resizeImageFromUrl } from '@/photo/server';
+import { blurImageFromUrl, resizeImageFromUrl } from '@/media/server';
 import {
-  getOptimizedPhotoUrlForManipulation,
-  getStorageUrlsForPhoto,
-} from '@/photo/storage';
-import { getAlbumsWithMeta, getAlbumTitlesForPhoto } from '@/album/query';
+  getOptimizedMediaUrlForManipulation,
+  getStorageUrlsForMedia,
+} from '@/media/storage';
+import { getAlbumsWithMeta, getAlbumTitlesForMedia } from '@/album/query';
 
-export default async function PhotoEditPage({
+export default async function MediaEditPage({
   params,
 }: {
   params: Promise<{ photoId: string }>
@@ -34,8 +34,8 @@ export default async function PhotoEditPage({
     uniqueRecipes,
     uniqueFilms,
   ] = await Promise.all([
-    getPhotoNoStore(photoId, true),
-    getAlbumTitlesForPhoto(photoId),
+    getMediaNoStore(photoId, true),
+    getAlbumTitlesForMedia(photoId),
     getAlbumsWithMeta(),
     getUniqueTagsCached(),
     getUniqueRecipesCached(),
@@ -44,25 +44,25 @@ export default async function PhotoEditPage({
 
   if (!photo) { redirect(PATH_ADMIN); }
 
-  const photoStorageUrls = await getStorageUrlsForPhoto(photo);
+  const photoStorageUrls = await getStorageUrlsForMedia(photo);
 
   const hasAiTextGeneration = AI_CONTENT_GENERATION_ENABLED;
   
   // Only generate image thumbnails when AI generation is enabled
   const imageThumbnailBase64 = AI_CONTENT_GENERATION_ENABLED
     ? await resizeImageFromUrl(
-      getOptimizedPhotoUrlForManipulation(photo.url, IS_PREVIEW),
+      getOptimizedMediaUrlForManipulation(photo.url, IS_PREVIEW),
     )
     : '';
 
   const blurData = BLUR_ENABLED
     ? await blurImageFromUrl(
-      getOptimizedPhotoUrlForManipulation(photo.url, IS_PREVIEW),
+      getOptimizedMediaUrlForManipulation(photo.url, IS_PREVIEW),
     )
     : '';
 
   return (
-    <PhotoEditPageClient {...{
+    <MediaEditPageClient {...{
       photo,
       photoStorageUrls,
       photoAlbumTitles,

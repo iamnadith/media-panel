@@ -1,4 +1,4 @@
-import { Photo } from '@/photo';
+import { Media } from '@/media';
 import { MakeModelTextLength, parameterize } from '@/utility/string';
 import { formatAppleLensText, isLensApple } from '../platforms/apple';
 import { MISSING_FIELD } from '@/app/path';
@@ -12,14 +12,14 @@ export type Lens = {
   model: string
 };
 
-type LensWithPhotoId = Lens & { photoId: string };
+type LensWithMediaId = Lens & { photoId: string };
 
 export interface LensProps {
   params: Promise<Lens>
 }
 
-export interface LensPhotoProps {
-  params: Promise<LensWithPhotoId>
+export interface LensMediaProps {
+  params: Promise<LensWithMediaId>
 }
 
 export type LensWithMeta = {
@@ -38,9 +38,9 @@ export const getLensFromParams = async (
     : { make, model };
 };
 
-export const getLensPhotoFromParams = async (
-  params: Promise<LensWithPhotoId>,
-): Promise<LensWithPhotoId> => {
+export const getLensMediaFromParams = async (
+  params: Promise<LensWithMediaId>,
+): Promise<LensWithMediaId> => {
   const { make, model, photoId } = await params;
   return make === MISSING_FIELD
     ? { model, photoId }
@@ -79,8 +79,8 @@ export const sortLensesWithCount = (
   return aText.localeCompare(bText);
 };
 
-export const lensFromPhoto = (
-  photo: Photo | undefined,
+export const lensFromMedia = (
+  photo: Media | undefined,
   fallback?: Lens,
 ): Lens =>
   photo?.lensModel

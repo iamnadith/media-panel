@@ -2,11 +2,11 @@ import { absolutePathForAlbum, absolutePathForAlbumImage } from '@/app/path';
 import { CategoryQueryMeta } from '@/category';
 import { AppTextState } from '@/i18n/state';
 import {
-  descriptionForPhotoSet,
-  Photo,
-  PhotoDateRangePostgres,
+  descriptionForMediaSet,
+  Media,
+  MediaDateRangePostgres,
   photoQuantityText,
-} from '@/photo';
+} from '@/media';
 import { Place } from '@/place';
 import camelcaseKeys from 'camelcase-keys';
 
@@ -37,7 +37,7 @@ export const albumHasMeta = (album: Album) =>
 
 export const titleForAlbum = (
   album: Album,
-  photos:Photo[] = [],
+  photos:Media[] = [],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
@@ -53,14 +53,14 @@ export const shareTextForAlbum = (
   album.title,
 ].join(' ');
 
-export const descriptionForAlbumPhotos = (
-  photos: Photo[] = [],
+export const descriptionForAlbumMedia = (
+  photos: Media[] = [],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
     undefined,
@@ -71,14 +71,14 @@ export const descriptionForAlbumPhotos = (
 
 export const generateMetaForAlbum = (
   album: Album,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForAlbum(album),
   title: titleForAlbum(album, photos, appText, explicitCount),
-  description: descriptionForAlbumPhotos(
+  description: descriptionForAlbumMedia(
     photos,
     appText,
     true,

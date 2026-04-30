@@ -1,0 +1,127 @@
+'use client';
+
+import { Media } from '.';
+import { MediaSetCategory } from '../category';
+import MediaMedium from './MediaMedium';
+import { clsx } from 'clsx/lite';
+import AnimateItems from '@/components/AnimateItems';
+import { GRID_ASPECT_RATIO } from '@/app/config';
+import { useAppState } from '@/app/AppState';
+import SelectTileOverlay from '@/components/SelectTileOverlay';
+import { ReactNode } from 'react';
+import { GRID_GAP_CLASSNAME } from '@/components';
+import { useSelectMediaState } from '@/admin/select/SelectMediaState';
+import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
+
+export default function MediaGrid({
+  photos,
+  selectedMedia,
+  prioritizeInitialMedia,
+  className,
+  classNameMedia,
+  animate = true,
+  canStart,
+  animateOnFirstLoadOnly,
+  staggerOnFirstLoadOnly = true,
+  additionalTile,
+  small,
+  selectable = true,
+  onLastMediaVisible,
+  onAnimationComplete,
+  ...categories
+}: {
+  photos: Media[]
+  selectedMedia?: Media
+  prioritizeInitialMedia?: boolean
+  className?: string
+  classNameMedia?: string
+  animate?: boolean
+  canStart?: boolean
+  animateOnFirstLoadOnly?: boolean
+  staggerOnFirstLoadOnly?: boolean
+  additionalTile?: ReactNode
+  small?: boolean
+  selectable?: boolean
+  onLastMediaVisible?: () => void
+  onAnimationComplete?: () => void
+} & MediaSetCategory) {
+  const {
+    isGridHighDensity,
+  } = useAppState();
+
+  const {
+    isSelectingMedia,
+    selectedMediaIds,
+    setSelectedMediaIds,
+  } = useSelectMediaState();
+
+  return (
+    <div
+      {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
+    >
+      <AnimateItems
+        className={clsx(
+          'grid',
+          GRID_GAP_CLASSNAME,
+          small
+            ? 'grid-cols-3 xs:grid-cols-6'
+            : isGridHighDensity
+              ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
+              : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
+          'items-center',
+        )}
+        type={animate === false ? 'none' : undefined}
+        canStart={canStart}
+        duration={0.7}
+        staggerDelay={0.04}
+        distanceOffset={40}
+        animateOnFirstLoadOnly={animateOnFirstLoadOnly}
+        staggerOnFirstLoadOnly={staggerOnFirstLoadOnly}
+        onAnimationComplete={onAnimationComplete}
+        items={photos.map((photo, index) => {
+          const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
+          return <div
+            key={photo.id}
+            className={clsx(
+              'flex relative overflow-hidden',
+              'group',
+            )}
+            style={{
+              ...GRID_ASPECT_RATIO !== 0 && {
+                aspectRatio: GRID_ASPECT_RATIO,
+              },
+            }}
+          >
+            <MediaMedium
+              className={clsx(
+                'flex w-full h-full',
+                // Prevent photo navigation when selecting
+                isSelectingMedia && 'pointer-events-none',
+                classNameMedia,
+              )}
+              {...{
+                photo,
+                ...categories,
+                selected: photo.id === selectedMedia?.id,
+                priority: prioritizeInitialMedia ? index < 6 : undefined,
+                onVisible: index === photos.length - 1
+                  ? onLastMediaVisible
+                  : undefined,
+              }}
+            />
+            {isSelectingMedia &&
+              <SelectTileOverlay
+                isSelected={isSelected}
+                onSelectChange={() => setSelectedMediaIds?.(isSelected
+                  ? (selectedMediaIds ?? []).filter(id => id !== photo.id)
+                  : (selectedMediaIds ?? []).concat(photo.id),
+                )}
+              />}
+          </div>;
+        }).concat(additionalTile ? <>{additionalTile}</> : [])}
+        itemKeys={photos.map(photo => photo.id)
+          .concat(additionalTile ? ['more'] : [])}
+      />
+    </div>
+  );
+};

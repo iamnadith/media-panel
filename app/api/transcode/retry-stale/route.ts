@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
-import { retryStaleProcessing, countPendingVideoTranscodes } from '@/photo/query';
+import { retryStaleProcessing, countPendingVideoTranscodes } from '@/media/query';
 
 export const runtime = 'nodejs';
 

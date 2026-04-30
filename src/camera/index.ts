@@ -1,5 +1,5 @@
 import { CategoryQueryMeta } from '@/category';
-import type { Photo } from '@/photo';
+import type { Media } from '@/media';
 import { isCameraMakeApple } from '@/platforms/apple';
 import { formatSonyModel, isMakeSony } from '@/platforms/sony';
 import { MakeModelTextLength, parameterize } from '@/utility/string';
@@ -15,7 +15,7 @@ export interface CameraProps {
   params: Promise<Camera>
 }
 
-export interface PhotoCameraProps {
+export interface MediaCameraProps {
   params: Promise<Camera & { photoId: string }>
 }
 
@@ -50,8 +50,8 @@ export const sortCamerasWithCount = (
   return aText.localeCompare(bText);
 };
 
-export const cameraFromPhoto = (
-  photo: Photo | undefined,
+export const cameraFromMedia = (
+  photo: Media | undefined,
   fallback?: Camera,
 ): Camera =>
   photo?.make && photo?.model

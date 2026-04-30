@@ -1,5 +1,5 @@
 import { absolutePathForCamera } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import CameraOGTile from './CameraOGTile';
 import { Camera, formatCameraText } from '.';
@@ -13,7 +13,7 @@ export default function CameraShareModal({
   dateRange,
 }: {
   camera: Camera
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

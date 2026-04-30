@@ -1,7 +1,7 @@
-import { Photo } from '../photo';
+import { Media } from '../media';
 import IconFull from '@/components/icons/IconFull';
 import IconGrid from '@/components/icons/IconGrid';
-import ImagePhotoGrid from '../image-response/components/ImagePhotoGrid';
+import ImageMediaGrid from '../image-response/components/ImageMediaGrid';
 import { NextImageSize } from '@/platforms/next-image';
 
 export default function TemplateImageResponse({
@@ -14,7 +14,7 @@ export default function TemplateImageResponse({
   darkMode = true,
   verticalOffset,
 }: {
-  photos: Photo[]
+  photos: Media[]
   width: NextImageSize
   height: number
   fontFamily: string
@@ -88,7 +88,7 @@ export default function TemplateImageResponse({
         display: 'flex',
         ...verticalOffset && { transform: `translateY(${verticalOffset}px)` },
       }}>
-        <ImagePhotoGrid {...{
+        <ImageMediaGrid {...{
           photos,
           widthArbitrary: innerWidth,
           height: includeHeader

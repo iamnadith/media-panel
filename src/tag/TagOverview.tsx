@@ -1,6 +1,6 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import TagHeader from './TagHeader';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import MediaGridContainer from '@/media/MediaGridContainer';
 
 export default function TagOverview({
   tag,
@@ -10,13 +10,13 @@ export default function TagOverview({
   animateOnFirstLoadOnly,
 }: {
   tag: string,
-  photos: Photo[],
+  photos: Media[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `tag-${tag}`,
       photos,
       count,

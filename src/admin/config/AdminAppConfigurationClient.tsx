@@ -23,18 +23,18 @@ import { CATEGORY_KEYS, DEFAULT_CATEGORY_KEYS } from '@/category';
 import {
   AI_AUTO_GENERATED_FIELDS_ALL,
   AI_AUTO_GENERATED_FIELDS_DEFAULT,
-} from '@/photo/ai';
+} from '@/media/ai';
 import clsx from 'clsx/lite';
 import Link from 'next/link';
 import { PATH_FEED_JSON, PATH_RSS_XML } from '@/app/path';
-import { APP_DEFAULT_SORT_BY, DEFAULT_SORT_BY_OPTIONS } from '@/photo/sort';
+import { APP_DEFAULT_SORT_BY, DEFAULT_SORT_BY_OPTIONS } from '@/media/sort';
 import {
   AdminConfigSection,
   ConfigSectionKey,
   getAdminConfigSections,
 } from '.';
-import ColorDot from '@/photo/color/ColorDot';
-import { Oklch } from '@/photo/color/client';
+import ColorDot from '@/media/color/ColorDot';
+import { Oklch } from '@/media/color/client';
 import { getOrderedKeyListStatus } from '@/utility/key';
 import { DEFAULT_SOCIAL_KEYS, SOCIAL_KEYS } from '@/social';
 import MaskedScroll from '@/components/MaskedScroll';
@@ -72,11 +72,12 @@ export default function AdminAppConfigurationClient({
   hasPageAbout,
   // Performance
   isStaticallyOptimized,
-  arePhotosStaticallyOptimized,
-  arePhotoOGImagesStaticallyOptimized,
-  arePhotoCategoriesStaticallyOptimized,
-  arePhotoCategoryOgImagesStaticallyOptimized,
+  areMediaStaticallyOptimized,
+  areMediaOGImagesStaticallyOptimized,
+  areMediaCategoriesStaticallyOptimized,
+  areMediaCategoryOgImagesStaticallyOptimized,
   areOriginalUploadsPreserved,
+  areUniqueMediaNamesEnabled,
   hasImageQuality,
   imageQuality,
   isBlurEnabled,
@@ -93,7 +94,7 @@ export default function AdminAppConfigurationClient({
   showCategoriesOnMobile,
   showCategoryImageHover,
   collapseSidebarCategories,
-  hideTagsWithOnePhoto,
+  hideTagsWithOneMedia,
   // Sort
   hasDefaultSortBy,
   defaultSortBy,
@@ -119,8 +120,8 @@ export default function AdminAppConfigurationClient({
   // Design
   hasDefaultTheme,
   defaultTheme,
-  arePhotosMatted,
-  arePhotoMatteColorsConfigured,
+  areMediaMatted,
+  areMediaMatteColorsConfigured,
   matteColor,
   matteColorDark,
   // Settings
@@ -575,21 +576,21 @@ export default function AdminAppConfigurationClient({
             (i.e., rendering pages and images at build time):
             <div>
               {renderSubStatusWithEnvVar(
-                arePhotosStaticallyOptimized ? 'checked' : 'optional',
-                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTOS',
+                areMediaStaticallyOptimized ? 'checked' : 'optional',
+                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA',
               )}
               {renderSubStatusWithEnvVar(
-                arePhotoOGImagesStaticallyOptimized ? 'checked' : 'optional',
-                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTO_OG_IMAGES',
+                areMediaOGImagesStaticallyOptimized ? 'checked' : 'optional',
+                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_OG_IMAGES',
               )}
               {renderSubStatusWithEnvVar(
-                arePhotoCategoriesStaticallyOptimized ? 'checked' : 'optional',
-                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTO_CATEGORIES',
+                areMediaCategoriesStaticallyOptimized ? 'checked' : 'optional',
+                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_CATEGORIES',
               )}
               {renderSubStatusWithEnvVar(
               // eslint-disable-next-line max-len
-                arePhotoCategoryOgImagesStaticallyOptimized ? 'checked' : 'optional',
-                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTO_CATEGORY_OG_IMAGES',
+                areMediaCategoryOgImagesStaticallyOptimized ? 'checked' : 'optional',
+                'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_CATEGORY_OG_IMAGES',
               )}
             </div>
           </ChecklistRow>
@@ -601,6 +602,17 @@ export default function AdminAppConfigurationClient({
             Set environment variable to {'"1"'} to prevent
             image uploads being compressed before storing:
             {renderEnvVars(['NEXT_PUBLIC_PRESERVE_ORIGINAL_UPLOADS'])}
+          </ChecklistRow>
+          <ChecklistRow
+            title="Unique media filenames"
+            status={areUniqueMediaNamesEnabled}
+            optional
+          >
+            Set environment variable to {'"1"'} to store new uploads and
+            synced media with only a generated 12-digit filename. When
+            disabled, the original filename is kept and suffixed with a
+            generated 12-digit id:
+            {renderEnvVars(['NEXT_PUBLIC_UNIQUE_MEDIA_NAMES'])}
           </ChecklistRow>
           <ChecklistRow
             title={`Image quality: ${imageQuality}`}
@@ -676,12 +688,12 @@ export default function AdminAppConfigurationClient({
           </ChecklistRow>
           <ChecklistRow
             title="Hide tags with only 1 photo"
-            status={hideTagsWithOnePhoto}
+            status={hideTagsWithOneMedia}
             optional
           >
             Set environment variable to {'"1"'} to only show tags
             with 2 or more photos
-            {renderEnvVars(['NEXT_PUBLIC_HIDE_TAGS_WITH_ONE_PHOTO'])}
+            {renderEnvVars(['NEXT_PUBLIC_HIDE_TAGS_WITH_ONE_MEDIA'])}
           </ChecklistRow>
         </>;
       case 'Sorting':
@@ -859,20 +871,20 @@ export default function AdminAppConfigurationClient({
             {renderEnvVars(['NEXT_PUBLIC_DEFAULT_THEME'])}
           </ChecklistRow>
           <ChecklistRow
-            title="Photo matting"
-            status={arePhotosMatted}
+            title="Media matting"
+            status={areMediaMatted}
             optional
           >
             Set environment variable to {'"1"'} to constrain the size
             {' '}
             of each photo, and display a surrounding border:
             <div className="pt-1 flex flex-col gap-1">
-              <EnvVar variable="NEXT_PUBLIC_MATTE_PHOTOS" />
+              <EnvVar variable="NEXT_PUBLIC_MATTE_MEDIA" />
             </div>
           </ChecklistRow>
           <ChecklistRow
             title="Custom photo matting colors"
-            status={arePhotoMatteColorsConfigured}
+            status={areMediaMatteColorsConfigured}
             optional
           >
             Set environment variable hex values (e.g., #cccccc)

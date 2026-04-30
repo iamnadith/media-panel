@@ -1,18 +1,33 @@
 'use client';
 
-import { StorageListItem, StorageListResponse } from '@/platforms/storage';
+import {
+  getFileNamePartsFromStorageUrl,
+  StorageListItem,
+  StorageListResponse,
+} from '@/platforms/storage';
 import AdminBatchUploadActions from './AdminBatchUploadActions';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tags } from '@/tag';
 import AdminUploadsTable from './AdminUploadsTable';
 import { Albums } from '@/album';
+import { addUploadsAction } from '@/media/actions';
+import {
+  generateLocalNaivePostgresString,
+  generateLocalPostgresString,
+} from '@/utility/date';
+import { readStreamableValue } from '@ai-sdk/rsc';
+import sleep from '@/utility/sleep';
+import { useRouter } from 'next/navigation';
+import { useAppState } from '@/app/AppState';
 
 export type UrlAddStatus = StorageListItem & {
-  status?: 'waiting' | 'adding' | 'added'
+  status?: 'waiting' | 'adding' | 'added' | 'error'
   statusMessage?: string
   draftTitle?: string
   progress?: number
 };
+
+const UPLOAD_BATCH_SIZE = 1;
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -23,25 +38,34 @@ const deriveTitleFromFileName = (fileName?: string) =>
       .trim()
     : '';
 
+const getDisplayFileName = (url: string, fileName?: string) =>
+  getFileNamePartsFromStorageUrl(url).fileName || fileName || '';
+
 export default function AdminUploadsClient({
   urls,
   uniqueTags,
   uniqueAlbums,
+  autoAdd = false,
 }: {
   urls: StorageListResponse
   uniqueTags: Tags
   uniqueAlbums: Albums
+  autoAdd?: boolean
 }) {
+  const router = useRouter();
+  const { uploadState, setUploadState } = useAppState();
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
-    draftTitle: deriveTitleFromFileName(item.fileName),
+    fileName: getDisplayFileName(item.url, item.fileName),
+    draftTitle: deriveTitleFromFileName(
+      getDisplayFileName(item.url, item.fileName),
+    ),
   })), [urls]);
 
   const [urlAddStatuses, setUrlAddStatuses] =
     useState<UrlAddStatus[]>(urlsWithDefaults);
 
   useEffect(() => {
-    // Overwrite local state when server state changes
     setUrlAddStatuses(urlsWithDefaults);
   }, [urlsWithDefaults]);
 
@@ -50,29 +74,142 @@ export default function AdminUploadsClient({
   const uploadTitles = useMemo(() => urlAddStatuses
     .map(({ draftTitle }) => draftTitle ?? ''), [urlAddStatuses]);
   const uploadOriginalFileNames = useMemo(() => urlAddStatuses
-    .map(({ fileName }) => fileName
-      ? fileName.replace(new RegExp(`^${'upload'}-+`, 'i'), '')
-      : undefined), [urlAddStatuses]);
+    .map(({ fileName }) => fileName || undefined), [urlAddStatuses]);
 
   const [isAdding, setIsAdding] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const autoAddSignature = useMemo(
+    () => uploadUrls.join('|'),
+    [uploadUrls],
+  );
+  const processedAutoAddSignature = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!autoAdd || isAdding || uploadUrls.length === 0) { return; }
+    if (processedAutoAddSignature.current === autoAddSignature) { return; }
+
+    processedAutoAddSignature.current = autoAddSignature;
+    const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
+    let cancelled = false;
+
+    const runAutoAdd = async () => {
+      setIsAdding(true);
+      setUrlAddStatuses(current => current.map((status, index) => ({
+        ...status,
+        status: index === 0 ? 'adding' : 'waiting',
+        statusMessage: index === 0
+          ? 'Auto importing ...'
+          : 'Waiting to import',
+      })));
+
+      const pendingUrls = uploadUrls.slice();
+      const pendingTitles = uploadTitles.slice();
+      const pendingOriginals = uploadOriginalFileNames.slice();
+      const addedUrls: string[] = [];
+
+      try {
+        while (pendingUrls.length > 0 && !cancelled) {
+          const nextUrls = pendingUrls.splice(0, UPLOAD_BATCH_SIZE);
+          const nextTitles = pendingTitles.splice(0, UPLOAD_BATCH_SIZE);
+          const nextOriginals = pendingOriginals.splice(0, UPLOAD_BATCH_SIZE);
+          const stream = await addUploadsAction({
+            uploadUrls: nextUrls,
+            uploadTitles: nextTitles,
+            uploadOriginalFileNames: nextOriginals,
+            uploadOverwriteMediaIds: nextUrls.map(url =>
+              metadataByUrl[url]?.overwriteMediaId),
+            uploadOverwriteTargetUrls: nextUrls.map(url =>
+              metadataByUrl[url]?.overwriteTargetUrls),
+            uploadPreferredFileNameBases: nextUrls.map(url =>
+              metadataByUrl[url]?.preferredFileNameBase),
+            takenAtLocal: generateLocalPostgresString(),
+            takenAtNaiveLocal: generateLocalNaivePostgresString(),
+            shouldRevalidateAllKeysAndPaths: pendingUrls.length === 0,
+          });
+
+          for await (const data of readStreamableValue(stream)) {
+            if (cancelled) { return; }
+            setUrlAddStatuses(current => current.map(status =>
+              status.url === data?.url
+                ? {
+                  ...status,
+                  status: status.status !== 'added'
+                    ? data.status
+                    : 'added',
+                  statusMessage: data.statusMessage,
+                  progress: data.progress,
+                }
+                : status,
+            ));
+            if (data?.status === 'added') {
+              addedUrls.push(data.url);
+            }
+          }
+
+          await sleep(250);
+        }
+
+        if (cancelled) { return; }
+        setIsAdding(false);
+        if (setUploadState) {
+          const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
+          const remainingMetadata = { ...currentMetadata };
+          for (const url of addedUrls) {
+            delete remainingMetadata[url];
+          }
+          setUploadState({ uploadMetadataByUrl: remainingMetadata });
+        }
+        router.refresh();
+      } catch (error: any) {
+        if (cancelled) { return; }
+        const message = error?.message || 'Auto import failed';
+        setIsAdding(false);
+        setUrlAddStatuses(current => current.map(status =>
+          status.status === 'added'
+            ? status
+            : {
+              ...status,
+              status: 'error',
+              statusMessage: message,
+            },
+        ));
+      }
+    };
+
+    void runAutoAdd();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    autoAdd,
+    autoAddSignature,
+    isAdding,
+    router,
+    setUploadState,
+    uploadOriginalFileNames,
+    uploadState.uploadMetadataByUrl,
+    uploadTitles,
+    uploadUrls,
+  ]);
 
   return (
     <div className="space-y-4">
-      {(urls.length > 1 || isAdding) &&
+      {!autoAdd && (urls.length > 1 || isAdding) &&
       <AdminBatchUploadActions {...{
         uploadUrls,
         uploadTitles,
         uploadOriginalFileNames,
         uniqueAlbums,
         uniqueTags,
-          isAdding,
-          setIsAdding,
-          setUrlAddStatuses,
-          isDeleting,
-          setIsDeleting,
-        }} />}
+        isAdding,
+        setIsAdding,
+        setUrlAddStatuses,
+        isDeleting,
+        setIsDeleting,
+      }} />}
       <AdminUploadsTable {...{
+        hideManualActions: autoAdd,
         isAdding,
         urlAddStatuses,
         setUrlAddStatuses,

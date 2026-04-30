@@ -1,13 +1,13 @@
 'use client';
 
-import PhotoCamera from '@/camera/PhotoCamera';
+import MediaCamera from '@/camera/MediaCamera';
 import Badge from '@/components/Badge';
 import DivDebugBaselineGrid from '@/components/DivDebugBaselineGrid';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import AppGrid from '@/components/AppGrid';
 import EntityLink from '@/components/entity/EntityLink';
 import LabeledIcon from '@/components/primitives/LabeledIcon';
-import PhotoFilmIcon from '@/film/PhotoFilmIcon';
+import MediaFilmIcon from '@/film/MediaFilmIcon';
 import { useAppState } from '@/app/AppState';
 import { clsx } from 'clsx/lite';
 import { useEffect, useState } from 'react';
@@ -129,7 +129,7 @@ export default function ComponentsPage() {
             </div>
             <div>
               <EntityLink
-                icon={<PhotoFilmIcon film="astia" />}
+                icon={<MediaFilmIcon film="astia" />}
                 label="Astia/Soft"
                 type="icon-last"
                 iconWide
@@ -149,7 +149,7 @@ export default function ComponentsPage() {
             </div>
             <div>
               <EntityLink
-                icon={<PhotoFilmIcon film="astia" />}
+                icon={<MediaFilmIcon film="astia" />}
                 label="Astia/Soft"
                 type="icon-last"
                 iconWide
@@ -184,7 +184,7 @@ export default function ComponentsPage() {
             </div>
             <div>
               <EntityLink
-                icon={<PhotoFilmIcon film="astia" />}
+                icon={<MediaFilmIcon film="astia" />}
                 label="Astia/Soft"
                 type="icon-last"
                 iconWide
@@ -241,7 +241,7 @@ export default function ComponentsPage() {
             '*:flex',
           )}>
             {DEBUG_LINES.map((_, i) =>
-              <PhotoCamera
+              <MediaCamera
                 key={i}
                 camera={{ make: 'Canon', model: 'Canon EOS 800D' }}
                 contrast="high"

@@ -1,10 +1,10 @@
 import {
-  Photo,
-  PhotoDateRangePostgres,
-  descriptionForPhotoSet,
+  Media,
+  MediaDateRangePostgres,
+  descriptionForMediaSet,
   photoQuantityText,
-} from '@/photo';
-import { Lens, lensFromPhoto, formatLensText } from '.';
+} from '@/media';
+import { Lens, lensFromMedia, formatLensText } from '.';
 import {
   absolutePathForLens,
   absolutePathForLensImage,
@@ -17,32 +17,32 @@ import { AppTextState } from '@/i18n/state';
 
 export const titleForLens = (
   lens: Lens,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
   `${appText.category.lens}:`,
-  formatLensText(lensFromPhoto(photos[0], lens)),
+  formatLensText(lensFromMedia(photos[0], lens)),
   photoQuantityText(explicitCount ?? photos.length, appText),
 ].join(' ');
 
 export const shareTextForLens = (
   lens: Lens,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
 ) => [
   `${appText.category.lens}:`,
-  formatLensText(lensFromPhoto(photos[0], lens)),
+  formatLensText(lensFromMedia(photos[0], lens)),
 ].join(' ');
 
-export const descriptionForLensPhotos = (
-  photos: Photo[],
+export const descriptionForLensMedia = (
+  photos: Media[],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
     undefined,
@@ -53,15 +53,15 @@ export const descriptionForLensPhotos = (
 
 export const generateMetaForLens = (
   lens: Lens,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForLens(lens),
   title: titleForLens(lens, photos, appText, explicitCount),
   description:
-    descriptionForLensPhotos(
+    descriptionForLensMedia(
       photos,
       appText,
       true,

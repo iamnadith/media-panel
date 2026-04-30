@@ -1,5 +1,5 @@
 export type UploadMetadata = {
-  overwritePhotoId?: string
+  overwriteMediaId?: string
   overwriteTargetUrls?: {
     url: string
     posterUrl?: string

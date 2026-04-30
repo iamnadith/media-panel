@@ -3,7 +3,7 @@
 import { useAppState } from '@/app/AppState';
 import SignInForm from '@/auth/SignInForm';
 import clsx from 'clsx/lite';
-import PhotoUploadWithStatus from '@/photo/PhotoUploadWithStatus';
+import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
 import { useAppText } from '@/i18n/state/client';
 
 export default function SignInOrUploadClient({
@@ -26,7 +26,7 @@ export default function SignInOrUploadClient({
         {isCheckingAuth
           ? appText.utility.loading
           : isUserSignedIn
-            ? appText.onboarding.setupFirstPhoto
+            ? appText.onboarding.setupFirstMedia
             : appText.onboarding.setupSignIn}
       </div>
       {!isCheckingAuth && isUserSignedIn === false &&
@@ -38,7 +38,7 @@ export default function SignInOrUploadClient({
           />
         </div>}
       {isUserSignedIn === true &&
-        <PhotoUploadWithStatus
+        <MediaUploadWithStatus
           inputId="admin-cta"
           shouldResize={shouldResize}
           onLastUpload={onLastUpload}

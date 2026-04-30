@@ -1,14 +1,14 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoHeader from '@/photo/PhotoHeader';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaHeader from '@/media/MediaHeader';
 import {
   AI_CONTENT_GENERATION_ENABLED,
   SHOW_CATEGORY_IMAGE_HOVERS,
 } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
-import { Album, albumHasMeta, descriptionForAlbumPhotos } from '.';
+import { Album, albumHasMeta, descriptionForAlbumMedia } from '.';
 import { safelyParseFormattedHtml } from '@/utility/html';
-import PhotoAlbum from './PhotoAlbum';
-import PhotoTag from '@/tag/PhotoTag';
+import MediaAlbum from './MediaAlbum';
+import MediaTag from '@/tag/MediaTag';
 import IconTag from '@/components/icons/IconTag';
 import MaskedScroll from '@/components/MaskedScroll';
 import PlaceEntity from '@/place/PlaceEntity';
@@ -17,39 +17,39 @@ export default async function AlbumHeader({
   album,
   photos,
   tags = [],
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
   showAlbumMeta,
 }: {
   album: Album
-  photos: Photo[]
+  photos: Media[]
   tags?: string[]
-  selectedPhoto?: Photo
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
   showAlbumMeta?: boolean
 }) {
   const appText = await getAppText();
   return (
-    <PhotoHeader
+    <MediaHeader
       album={album}
-      entity={<PhotoAlbum
+      entity={<MediaAlbum
         album={album}
         contrast="high"
         hoverType="none"
         showAdminMenu
       />}
-      entityDescription={descriptionForAlbumPhotos(
+      entityDescription={descriptionForAlbumMedia(
         photos,
         appText,
         undefined,
         count,
       )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}
@@ -74,7 +74,7 @@ export default async function AlbumHeader({
                   className="inline-block text-dim translate-y-[-0.5px]"
                 />
                 {tags.map(tag => (
-                  <PhotoTag
+                  <MediaTag
                     key={tag}
                     tag={tag}
                     badged

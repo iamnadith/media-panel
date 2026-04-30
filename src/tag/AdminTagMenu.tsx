@@ -2,9 +2,9 @@ import MoreMenu from '@/components/more/MoreMenu';
 import { TbFolderUp } from 'react-icons/tb';
 import { deleteTagConfirmationText, formatTag } from '.';
 import {
-  deletePhotoTagGloballyAction,
+  deleteMediaTagGloballyAction,
   upgradeTagToAlbumAction,
-} from '@/photo/actions';
+} from '@/media/actions';
 import { toastSuccess } from '@/toast';
 import { pathForAdminAlbumEdit, pathForAdminTagEdit } from '@/app/path';
 import { usePathname, useRouter } from 'next/navigation';
@@ -64,7 +64,7 @@ export default function AdminTagMenu({
           color: 'red',
           action: () => {
             if (confirm(deleteTagConfirmationText(tag, count, appText))) {
-              return deletePhotoTagGloballyAction(tag, path);
+              return deleteMediaTagGloballyAction(tag, path);
             }
           },
         }],

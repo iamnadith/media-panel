@@ -7,7 +7,7 @@ import Spinner from '@/components/Spinner';
 import {
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
-  PATH_ADMIN_PHOTOS_UPDATES,
+  PATH_ADMIN_MEDIA_UPDATES,
   checkPathPrefix,
   isPathAdminInfo,
   isPathTopLevelAdmin,
@@ -29,7 +29,7 @@ const areTimesRecent = (dates: Date[]) => dates
 
 export default function AdminNavClient({
   items,
-  mostRecentPhotoUpdateTime,
+  mostRecentMediaUpdateTime,
   includeInsights = true,
 }: {
   items: {
@@ -37,7 +37,7 @@ export default function AdminNavClient({
     href: string,
     count: number,
   }[]
-  mostRecentPhotoUpdateTime?: Date
+  mostRecentMediaUpdateTime?: Date
   includeInsights?: boolean
 }) {
   const pathname = usePathname();
@@ -45,9 +45,9 @@ export default function AdminNavClient({
   const { adminUpdateTimes = [] } = useAppState();
 
   const updateTimes = useMemo(() =>
-    (mostRecentPhotoUpdateTime ? [mostRecentPhotoUpdateTime] : [])
+    (mostRecentMediaUpdateTime ? [mostRecentMediaUpdateTime] : [])
       .concat(adminUpdateTimes)
-  , [mostRecentPhotoUpdateTime, adminUpdateTimes]);
+  , [mostRecentMediaUpdateTime, adminUpdateTimes]);
 
   const [hasRecentUpdates, setHasRecentUpdates] =
     useState(areTimesRecent(updateTimes));
@@ -63,7 +63,7 @@ export default function AdminNavClient({
   const shouldShowBanner =
     hasRecentUpdates &&
     isPathTopLevelAdmin(pathname) &&
-    pathname !== PATH_ADMIN_PHOTOS_UPDATES;
+    pathname !== PATH_ADMIN_MEDIA_UPDATES;
 
   return (
     <AppGrid
@@ -109,7 +109,7 @@ export default function AdminNavClient({
           </div>
           {shouldShowBanner &&
             <Note icon={<FaRegClock className="shrink-0" />}>
-              Photo updates detected—they may take several minutes to show up
+              Media updates detected—they may take several minutes to show up
               for visitors
             </Note>}
           {isPathAdminInfo(pathname) &&

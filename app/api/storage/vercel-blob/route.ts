@@ -1,12 +1,12 @@
 import { auth } from '@/auth/server';
-import { revalidateAdminPaths, revalidatePhotosKey } from '@/photo/cache';
+import { revalidateAdminPaths, revalidateMediaKey } from '@/media/cache';
 import {
-  ACCEPTED_PHOTO_FILE_TYPES,
-  MAX_PHOTO_UPLOAD_SIZE_IN_BYTES,
-} from '@/photo';
+  ACCEPTED_MEDIA_FILE_TYPES,
+  MAX_MEDIA_UPLOAD_SIZE_IN_BYTES,
+} from '@/media';
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextResponse } from 'next/server';
-import { isUploadPathnameValid } from '@/photo/storage';
+import { isUploadPathnameValid } from '@/media/storage';
 
 export async function POST(request: Request): Promise<NextResponse> {
   const body: HandleUploadBody = await request.json();
@@ -20,9 +20,9 @@ export async function POST(request: Request): Promise<NextResponse> {
         if (session?.user) {
           if (isUploadPathnameValid(pathname)) {
             return {
-              maximumSizeInBytes: MAX_PHOTO_UPLOAD_SIZE_IN_BYTES,
-              allowedContentTypes: ACCEPTED_PHOTO_FILE_TYPES,
-              addRandomSuffix: true,
+              maximumSizeInBytes: MAX_MEDIA_UPLOAD_SIZE_IN_BYTES,
+              allowedContentTypes: ACCEPTED_MEDIA_FILE_TYPES,
+              addRandomSuffix: false,
             };
           } else {
             throw new Error('Invalid upload');
@@ -33,11 +33,11 @@ export async function POST(request: Request): Promise<NextResponse> {
       },
       // This argument is required, but doesn't seem to fire
       onUploadCompleted: async () => {
-        revalidatePhotosKey();
+        revalidateMediaKey();
         revalidateAdminPaths();
       },
     });
-    revalidatePhotosKey();
+    revalidateMediaKey();
     revalidateAdminPaths();
     return NextResponse.json(jsonResponse);
   } catch (error) {

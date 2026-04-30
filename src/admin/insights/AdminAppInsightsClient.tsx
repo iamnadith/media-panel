@@ -2,7 +2,7 @@
 
 import ScoreCard from '@/components/ScoreCard';
 import ScoreCardRow from '@/components/ScoreCardRow';
-import { formattedDateRangeForPhotos } from '@/photo';
+import { formattedDateRangeForMedia } from '@/media';
 import { FaArrowRight, FaCircleInfo, FaRegCalendar } from 'react-icons/fa6';
 import { MdAspectRatio } from 'react-icons/md';
 import { PiWarningBold } from 'react-icons/pi';
@@ -23,12 +23,12 @@ import {
   getAllInsights,
   getGitHubMetaForCurrentApp,
   hasTemplateRecommendations,
-  PhotoStats,
+  MediaStats,
 } from '.';
 import EnvVar from '@/components/EnvVar';
 import { IoSyncCircle } from 'react-icons/io5';
 import clsx from 'clsx/lite';
-import { PATH_ADMIN_PHOTOS_UPDATES } from '@/app/path';
+import { PATH_ADMIN_MEDIA_UPDATES } from '@/app/path';
 import { LiaBroomSolid } from 'react-icons/lia';
 import { IoMdGrid } from 'react-icons/io';
 import { RiSpeedMiniLine } from 'react-icons/ri';
@@ -44,7 +44,7 @@ import IconRecipe from '@/components/icons/IconRecipe';
 import IconFilm from '@/components/icons/IconFilm';
 import IconFocalLength from '@/components/icons/IconFocalLength';
 import IconTag from '@/components/icons/IconTag';
-import IconPhoto from '@/components/icons/IconPhoto';
+import IconMedia from '@/components/icons/IconMedia';
 import { LuPlay } from 'react-icons/lu';
 import { HiOutlineDocumentText } from 'react-icons/hi';
 import { ReactNode } from 'react';
@@ -55,7 +55,7 @@ import Link from 'next/link';
 const DEBUG_COMMIT_SHA = '4cd29ed';
 const DEBUG_COMMIT_MESSAGE = 'Long commit message for debugging purposes';
 const DEBUG_BEHIND_BY = 9;
-const DEBUG_PHOTOS_NEED_SYNC_COUNT = 7;
+const DEBUG_MEDIA_NEED_SYNC_COUNT = 7;
 
 const TEXT_COLOR_WARNING  = 'text-amber-600 dark:text-amber-500';
 const TEXT_COLOR_BLUE     = 'text-blue-600 dark:text-blue-500';
@@ -138,7 +138,7 @@ export default function AdminAppInsightsClient({
   nextVersion: string
   insights: ReturnType<typeof getAllInsights>
   usedDeprecatedEnvVars: typeof USED_DEPRECATED_ENV_VARS
-  photoStats: PhotoStats
+  photoStats: MediaStats
 }) {
   const { shouldDebugInsights: debug } = useAppState();
 
@@ -158,7 +158,7 @@ export default function AdminAppInsightsClient({
   } = insights;
 
   const { descriptionWithSpaces } =
-    formattedDateRangeForPhotos(undefined, dateRange);
+    formattedDateRangeForMedia(undefined, dateRange);
 
   const branchLink = <a
     className="truncate"
@@ -407,23 +407,23 @@ export default function AdminAppInsightsClient({
                 Improve load times by enabling static optimization:
                 <div className="flex flex-col gap-y-4 mt-3">
                   {renderLabeledEnvVar(
-                    'Photo pages',
-                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTOS',
+                    'Media pages',
+                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA',
                     '1',
                   )}
                   {renderLabeledEnvVar(
-                    'Photo OG images',
-                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTO_OG_IMAGES',
+                    'Media OG images',
+                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_OG_IMAGES',
                     '1',
                   )}
                   {renderLabeledEnvVar(
                     'Category pages (tags, cameras, etc.)',
-                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTO_CATEGORIES',
+                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_CATEGORIES',
                     '1',
                   )}
                   {renderLabeledEnvVar(
                     'Category OG images',
-                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_PHOTO_CATEGORY_OG_IMAGES',
+                    'NEXT_PUBLIC_STATICALLY_OPTIMIZE_MEDIA_CATEGORY_OG_IMAGES',
                     '1',
                   )}
                   <span>
@@ -460,7 +460,7 @@ export default function AdminAppInsightsClient({
                 portrait and landscape photos appear more consistent
                 {' '}
                 <EnvVar
-                  variable="NEXT_PUBLIC_MATTE_PHOTOS"
+                  variable="NEXT_PUBLIC_MATTE_MEDIA"
                   value="1"
                   trailingContent="."
                 />
@@ -498,7 +498,7 @@ export default function AdminAppInsightsClient({
           content={<>
             {renderHighlightText(
               pluralize(
-                photosCountNeedSync || DEBUG_PHOTOS_NEED_SYNC_COUNT,
+                photosCountNeedSync || DEBUG_MEDIA_NEED_SYNC_COUNT,
                 'photo',
               ),
               'blue',
@@ -509,10 +509,10 @@ export default function AdminAppInsightsClient({
               Missing data or AI&#8209;generated text
             </>)}
           </>}
-          expandPath={PATH_ADMIN_PHOTOS_UPDATES}
+          expandPath={PATH_ADMIN_MEDIA_UPDATES}
         />}
         <ScoreCardRow
-          icon={<IconPhoto
+          icon={<IconMedia
             size={15}
             className="translate-y-[0.5px]"
           />}
@@ -529,7 +529,7 @@ export default function AdminAppInsightsClient({
         />
         {mediaCounts && <>
           <ScoreCardRow
-            icon={<IconPhoto size={15} className="translate-y-[0.5px]" />}
+            icon={<IconMedia size={15} className="translate-y-[0.5px]" />}
             content={`${mediaCounts.photos} photos`}
           />
           <ScoreCardRow

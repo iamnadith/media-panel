@@ -1,4 +1,4 @@
-import { getUniqueTagsCached } from '@/photo/cache';
+import { getUniqueTagsCached } from '@/media/cache';
 import AdminBatchEditPanelClient from './AdminBatchEditPanelClient';
 import { getAlbumsWithMeta } from '@/album/query';
 

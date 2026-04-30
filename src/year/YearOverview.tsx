@@ -1,6 +1,6 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import YearHeader from './YearHeader';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import MediaGridContainer from '@/media/MediaGridContainer';
 
 export default function YearOverview({
   year,
@@ -10,13 +10,13 @@ export default function YearOverview({
   animateOnFirstLoadOnly,
 }: {
   year: string,
-  photos: Photo[],
+  photos: Media[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `year-${year}`, 
       photos,
       count,

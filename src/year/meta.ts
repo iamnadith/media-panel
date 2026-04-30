@@ -1,16 +1,16 @@
-import { descriptionForPhotoSet, Photo, PhotoDateRangePostgres } from '@/photo';
+import { descriptionForMediaSet, Media, MediaDateRangePostgres } from '@/media';
 import { AppTextState } from '@/i18n/state';
 import { absolutePathForYear, absolutePathForYearImage } from '@/app/path';
 
 export const generateMetaForYear = (
   year: string,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   count?: number,
-  _dateRange?: PhotoDateRangePostgres,
+  _dateRange?: MediaDateRangePostgres,
 ) => {
   const title = appText.category.yearTitle(year);
-  const description = descriptionForPhotoSet(
+  const description = descriptionForMediaSet(
     photos,
     appText,
     undefined,

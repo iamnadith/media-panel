@@ -1,16 +1,16 @@
-import { INFINITE_SCROLL_GRID_INITIAL } from '@/photo';
-import { getUniqueRecipes } from '@/photo/query';
+import { INFINITE_SCROLL_GRID_INITIAL } from '@/media';
+import { getUniqueRecipes } from '@/media/query';
 import { PATH_ROOT } from '@/app/path';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { generateMetaForRecipe } from '@/recipe';
 import RecipeOverview from '@/recipe/RecipeOverview';
-import { getPhotosRecipeDataCached } from '@/recipe/data';
+import { getMediaRecipeDataCached } from '@/recipe/data';
 import { staticallyGenerateCategoryIfConfigured } from '@/app/static';
 import { getAppText } from '@/i18n/state/server';
 
-const getPhotosRecipeDataCachedCached = cache(getPhotosRecipeDataCached);
+const getMediaRecipeDataCachedCached = cache(getMediaRecipeDataCached);
 
 export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   'recipes',
@@ -33,7 +33,7 @@ export async function generateMetadata({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosRecipeDataCachedCached({
+  ] = await getMediaRecipeDataCachedCached({
     recipe,
     limit: INFINITE_SCROLL_GRID_INITIAL,
   });
@@ -76,7 +76,7 @@ export default async function RecipePage({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosRecipeDataCachedCached({
+  ] = await getMediaRecipeDataCachedCached({
     recipe,
     limit: INFINITE_SCROLL_GRID_INITIAL,
   });

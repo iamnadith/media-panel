@@ -1,5 +1,5 @@
 import { absolutePathForFocalLength } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import FocalLengthOGTile from './FocalLengthOGTile';
 import { formatFocalLength, shareTextFocalLength } from '.';
@@ -12,7 +12,7 @@ export default function FocalLengthShareModal({
   dateRange,
 }: {
   focal: number
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

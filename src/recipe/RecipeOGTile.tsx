@@ -1,7 +1,7 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import { pathForRecipe, pathForRecipeImage } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
-import { descriptionForRecipePhotos, titleForRecipe } from '.';
+import { descriptionForRecipeMedia, titleForRecipe } from '.';
 import { useAppText } from '@/i18n/state/client';
 
 export default function RecipeOGTile({
@@ -12,16 +12,16 @@ export default function RecipeOGTile({
   ...props
 }: {
   recipe: string
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
     <OGTile {...{
       ...props,
       title: titleForRecipe(recipe, photos, appText, count),
-      description: descriptionForRecipePhotos(
+      description: descriptionForRecipeMedia(
         photos,
         appText,
         true,

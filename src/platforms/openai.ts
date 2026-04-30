@@ -3,7 +3,7 @@ import { createStreamableValue } from '@ai-sdk/rsc';
 import { createOpenAI } from '@ai-sdk/openai';
 import { OPENAI_BASE_URL, OPENAI_SECRET_KEY } from '@/app/config';
 import { removeBase64Prefix } from '@/utility/image';
-import { cleanUpAiTextResponse } from '@/photo/ai';
+import { cleanUpAiTextResponse } from '@/media/ai';
 import {
   checkRateLimitAndThrow as _checkRateLimitAndThrow,
 } from '@/platforms/rate-limit';

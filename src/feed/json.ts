@@ -1,17 +1,17 @@
-import { absolutePathForPhoto } from '@/app/path';
+import { absolutePathForMedia } from '@/app/path';
 import {
-  FEED_PHOTO_WIDTH_LARGE,
-  FEED_PHOTO_WIDTH_MEDIUM,
-  FEED_PHOTO_WIDTH_SMALL,
+  FEED_MEDIA_WIDTH_LARGE,
+  FEED_MEDIA_WIDTH_MEDIUM,
+  FEED_MEDIA_WIDTH_SMALL,
   FeedMedia,
   generateFeedMedia,
   getCoreFeedFields,
 } from './programmatic';
 import { formatDateFromPostgresString } from '@/utility/date';
-import { Photo } from '@/photo';
+import { Media } from '@/media';
 import { BASE_URL, META_DESCRIPTION, META_TITLE } from '@/app/config';
 
-interface FeedPhotoJson {
+interface FeedMediaJson {
   id: string
   title: string
   url: string
@@ -22,25 +22,25 @@ interface FeedPhotoJson {
   src: Record<'small' | 'medium' | 'large', FeedMedia>
 }
 
-const formatPhotoForFeedJson = (photo: Photo): FeedPhotoJson => ({
+const formatMediaForFeedJson = (photo: Media): FeedMediaJson => ({
   ...getCoreFeedFields(photo),
-  url: absolutePathForPhoto({ photo }),
+  url: absolutePathForMedia({ photo }),
   ...photo.make && { make: photo.make },
   ...photo.model && { model: photo.model },
   ...photo.tags.length > 0 && { tags: photo.tags },
   takenAtNaive: formatDateFromPostgresString(photo.takenAtNaive),
   src: {
-    small: generateFeedMedia(photo, FEED_PHOTO_WIDTH_SMALL),
-    medium: generateFeedMedia(photo, FEED_PHOTO_WIDTH_MEDIUM),
-    large: generateFeedMedia(photo, FEED_PHOTO_WIDTH_LARGE),
+    small: generateFeedMedia(photo, FEED_MEDIA_WIDTH_SMALL),
+    medium: generateFeedMedia(photo, FEED_MEDIA_WIDTH_MEDIUM),
+    large: generateFeedMedia(photo, FEED_MEDIA_WIDTH_LARGE),
   },
 });
 
-export const formatFeedJson = (photos: Photo[]) => ({
+export const formatFeedJson = (photos: Media[]) => ({
   meta: {
     title: META_TITLE,
     url: BASE_URL,
     ...META_DESCRIPTION && { description: META_DESCRIPTION },
   },
-  photos: photos.map(formatPhotoForFeedJson),
+  photos: photos.map(formatMediaForFeedJson),
 });

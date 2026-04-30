@@ -15,7 +15,7 @@ import {
   HIGH_DENSITY_GRID,
   IS_DEVELOPMENT,
   IS_PRODUCTION,
-  MATTE_PHOTOS,
+  MATTE_MEDIA,
   SHOW_ZOOM_CONTROLS,
 } from '@/app/config';
 import { ShareModalProps } from '@/share';
@@ -56,25 +56,25 @@ export default function AppStateProvider({
   // CORE
   const [hasLoadedWithAnimations, setHasLoadedWithAnimations] =
     useState(false);
-  const [nextPhotoAnimation, _setNextPhotoAnimation] =
+  const [nextMediaAnimation, _setNextMediaAnimation] =
     useState<AnimationConfig>();
-  const [nextPhotoAnimationId, setNextPhotoAnimationId] =
+  const [nextMediaAnimationId, setNextMediaAnimationId] =
     useState<string>();
-  const setNextPhotoAnimation = useCallback((animation?: AnimationConfig) => {
-    _setNextPhotoAnimation(animation);
-    setNextPhotoAnimationId(undefined);
+  const setNextMediaAnimation = useCallback((animation?: AnimationConfig) => {
+    _setNextMediaAnimation(animation);
+    setNextMediaAnimationId(undefined);
   }, []);
-  const getNextPhotoAnimationId = useCallback(() => {
+  const getNextMediaAnimationId = useCallback(() => {
     const id = nanoid();
-    setNextPhotoAnimationId(id);
+    setNextMediaAnimationId(id);
     return id;
   }, []);
-  const clearNextPhotoAnimation = useCallback((id?: string) => {
-    if (id === nextPhotoAnimationId) {
-      setNextPhotoAnimation(undefined);
-      setNextPhotoAnimationId(undefined);
+  const clearNextMediaAnimation = useCallback((id?: string) => {
+    if (id === nextMediaAnimationId) {
+      setNextMediaAnimation(undefined);
+      setNextMediaAnimationId(undefined);
     }
-  }, [nextPhotoAnimationId, setNextPhotoAnimation]);
+  }, [nextMediaAnimationId, setNextMediaAnimation]);
   const [shouldRespondToKeyboardCommands, setShouldRespondToKeyboardCommands] =
     useState(true);
   // ENVIRONMENT
@@ -105,8 +105,8 @@ export default function AppStateProvider({
     useState(HIGH_DENSITY_GRID);
   const [areZoomControlsShown, setAreZoomControlsShown] =
     useState(SHOW_ZOOM_CONTROLS);
-  const [arePhotosMatted, setArePhotosMatted] =
-    useState(MATTE_PHOTOS);
+  const [areMediaMatted, setAreMediaMatted] =
+    useState(MATTE_MEDIA);
   const [shouldDebugImageFallbacks, setShouldDebugImageFallbacks] =
     useState(false);
   const [shouldShowBaselineGrid, setShouldShowBaselineGrid] =
@@ -226,10 +226,10 @@ export default function AppStateProvider({
         // CORE
         hasLoadedWithAnimations,
         invalidateSwr,
-        nextPhotoAnimation,
-        setNextPhotoAnimation,
-        getNextPhotoAnimationId,
-        clearNextPhotoAnimation,
+        nextMediaAnimation,
+        setNextMediaAnimation,
+        getNextMediaAnimationId,
+        clearNextMediaAnimation,
         shouldRespondToKeyboardCommands,
         setShouldRespondToKeyboardCommands,
         categoriesWithCounts,
@@ -271,8 +271,8 @@ export default function AppStateProvider({
         setIsGridHighDensity,
         areZoomControlsShown,
         setAreZoomControlsShown,
-        arePhotosMatted,
-        setArePhotosMatted,
+        areMediaMatted,
+        setAreMediaMatted,
         shouldDebugImageFallbacks,
         setShouldDebugImageFallbacks,
         shouldShowBaselineGrid,

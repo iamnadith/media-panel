@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
-import { countPendingVideoTranscodes, claimPendingVideoTranscodes, markTranscodeFailed } from '@/photo/query';
-import { syncPhotoAction } from '@/photo/actions';
+import { countPendingVideoTranscodes, claimPendingVideoTranscodes, markTranscodeFailed } from '@/media/query';
+import { syncMediaAction } from '@/media/actions';
 
 export const runtime = 'nodejs';
 
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
     if (claimedIds.length > 0) {
       for (const id of claimedIds) {
         try {
-          await syncPhotoAction(id, { isBatch: true });
+          await syncMediaAction(id, { isBatch: true });
           processed += 1;
         } catch (error) {
           // Mark failed so it can be retried later

@@ -2,16 +2,55 @@ import { query, sql } from '@/platforms/postgres';
 
 interface Migration {
   label: string
-  table?: 'photos' | 'albums'
+  table?: 'media' | 'albums'
   fields: string[]
   run: () => ReturnType<typeof sql>
 }
 
 export const MIGRATIONS: Migration[] = [{
+  label: '00: Rename Photos To Media',
+  fields: ['__media_table__'],
+  run: () => query(`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_name='photos'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_name='media'
+      ) THEN
+        ALTER TABLE photos RENAME TO media;
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_name='album_photo'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_name='album_media'
+      ) THEN
+        ALTER TABLE album_photo RENAME TO album_media;
+      END IF;
+
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name='album_media'
+        AND column_name='photo_id'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name='album_media'
+        AND column_name='media_id'
+      ) THEN
+        ALTER TABLE album_media RENAME COLUMN photo_id TO media_id;
+      END IF;
+    END $$;
+  `),
+}, {
   label: '01: AI Text Generation',
   fields: ['caption', 'semantic_description'],
   run: () => sql`
-    ALTER TABLE photos
+    ALTER TABLE media
     ADD COLUMN IF NOT EXISTS caption TEXT,
     ADD COLUMN IF NOT EXISTS semantic_description TEXT
   `,
@@ -19,7 +58,7 @@ export const MIGRATIONS: Migration[] = [{
   label: '02: Lens Metadata',
   fields: ['lens_make', 'lens_model'],
   run: () => sql`
-    ALTER TABLE photos
+    ALTER TABLE media
     ADD COLUMN IF NOT EXISTS lens_make VARCHAR(255),
     ADD COLUMN IF NOT EXISTS lens_model VARCHAR(255)
   `,
@@ -32,14 +71,14 @@ export const MIGRATIONS: Migration[] = [{
       IF EXISTS(
         SELECT 1
         FROM information_schema.columns
-        WHERE table_name='photos'
+        WHERE table_name='media'
         AND column_name='fujifilm_recipe'
       )
       THEN
-        ALTER TABLE photos
+        ALTER TABLE media
         RENAME COLUMN fujifilm_recipe TO recipe_data;
       ELSE
-        ALTER TABLE photos
+        ALTER TABLE media
         ADD COLUMN IF NOT EXISTS recipe_data JSONB;
       END IF;
     END $$;
@@ -48,7 +87,7 @@ export const MIGRATIONS: Migration[] = [{
   label: '04: Fujifilm Recipe: Title',
   fields: ['recipe_title'],
   run: () => sql`
-    ALTER TABLE photos
+    ALTER TABLE media
     ADD COLUMN IF NOT EXISTS recipe_title VARCHAR(255)
   `,
 }, {
@@ -60,14 +99,14 @@ export const MIGRATIONS: Migration[] = [{
       IF EXISTS(
         SELECT 1
         FROM information_schema.columns
-        WHERE table_name='photos'
+        WHERE table_name='media'
         AND column_name='film_simulation'
       )
       THEN
-        ALTER TABLE photos
+        ALTER TABLE media
         RENAME COLUMN film_simulation TO film;
       ELSE
-        ALTER TABLE photos
+        ALTER TABLE media
         ADD COLUMN IF NOT EXISTS film VARCHAR(255);
       END IF;
     END $$;
@@ -76,14 +115,14 @@ export const MIGRATIONS: Migration[] = [{
   label: '06: Exclude from feeds',
   fields: ['exclude_from_feeds'],
   run: () => sql`
-    ALTER TABLE photos
+    ALTER TABLE media
     ADD COLUMN IF NOT EXISTS exclude_from_feeds BOOLEAN DEFAULT FALSE
   `,
 }, {
   label: '07: Color Data',
   fields: ['color_data', 'color_sort'],
   run: () => sql`
-    ALTER TABLE photos
+    ALTER TABLE media
     ADD COLUMN IF NOT EXISTS color_data JSONB,
     ADD COLUMN IF NOT EXISTS color_sort SMALLINT
   `,
@@ -115,7 +154,7 @@ export const MIGRATIONS: Migration[] = [{
     'transcode_error',
   ],
   run: () => sql`
-    ALTER TABLE photos
+    ALTER TABLE media
     ADD COLUMN IF NOT EXISTS media_type VARCHAR(10) DEFAULT 'photo',
     ADD COLUMN IF NOT EXISTS duration_seconds REAL,
     ADD COLUMN IF NOT EXISTS frame_rate REAL,
@@ -126,13 +165,56 @@ export const MIGRATIONS: Migration[] = [{
     ADD COLUMN IF NOT EXISTS transcode_status VARCHAR(50),
     ADD COLUMN IF NOT EXISTS transcode_error TEXT
   `,
+}, {
+  label: '10: 12 Digit Media IDs',
+  fields: ['id'],
+  run: () => query(`
+    DO $$
+    DECLARE
+      album_media_constraint_name text;
+    BEGIN
+      SELECT constraint_name INTO album_media_constraint_name
+      FROM information_schema.table_constraints
+      WHERE table_name='album_media'
+      AND constraint_type='FOREIGN KEY'
+      LIMIT 1;
+
+      IF album_media_constraint_name IS NOT NULL THEN
+        EXECUTE format(
+          'ALTER TABLE album_media DROP CONSTRAINT IF EXISTS %I',
+          album_media_constraint_name
+        );
+      END IF;
+
+      ALTER TABLE media
+      ALTER COLUMN id TYPE VARCHAR(12);
+
+      IF EXISTS (
+        SELECT 1
+        FROM information_schema.tables
+        WHERE table_name='album_media'
+      ) THEN
+        ALTER TABLE album_media
+        ALTER COLUMN media_id TYPE VARCHAR(12);
+
+        ALTER TABLE album_media
+        ADD CONSTRAINT album_media_media_id_fkey
+        FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE CASCADE;
+      END IF;
+    END $$;
+  `),
 }];
 
 export const migrationForError = (e: any) =>
-  MIGRATIONS.find(({ fields, table = 'photos' }) =>
+  /relation "media" does not exist/i.test(e.message) ||
+  /relation "album_media" does not exist/i.test(e.message)
+    ? MIGRATIONS.find(({ label }) => label === '00: Rename Photos To Media')
+    : /value too long for type character varying\(8\)/i.test(e.message)
+    ? MIGRATIONS.find(({ label }) => label === '10: 12 Digit Media IDs')
+    : MIGRATIONS.find(({ fields, table = 'media' }) =>
     fields.some(field =>(
       // eslint-disable-next-line max-len
       new RegExp(`column "${field}" of relation "${table}" does not exist`, 'i').test(e.message) ||
       new RegExp(`column "${field}" does not exist`, 'i').test(e.message)
     )),
-  );
+    );

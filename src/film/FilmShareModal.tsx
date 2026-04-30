@@ -1,5 +1,5 @@
 import { absolutePathForFilm } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import FilmOGTile from './FilmOGTile';
 import { labelForFilm, shareTextForFilm } from '.';
@@ -12,7 +12,7 @@ export default function FilmShareModal({
   dateRange,
 }: {
   film: string
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

@@ -3,7 +3,7 @@
 import { clsx } from 'clsx/lite';
 import SimpleCheckbox from './primitives/SimpleCheckbox';
 import Spinner from './Spinner';
-import { useSelectPhotosState } from '@/admin/select/SelectPhotosState';
+import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 
 export default function SelectTileOverlay({
   isSelected,
@@ -12,7 +12,7 @@ export default function SelectTileOverlay({
   isSelected: boolean
   onSelectChange: () => void
 }) {
-  const { isPerformingSelectEdit } = useSelectPhotosState();
+  const { isPerformingSelectEdit } = useSelectMediaState();
 
   return (
     <div className={clsx(

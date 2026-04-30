@@ -1,20 +1,20 @@
 import { PARAM_UPLOAD_ORIGINAL_NAME, PARAM_UPLOAD_TITLE, PATH_ADMIN } from '@/app/path';
-import { extractImageDataFromBlobPath } from '@/photo/server';
+import { extractImageDataFromBlobPath } from '@/media/server';
 import { redirect } from 'next/navigation';
 import {
   getUniqueFilmsCached,
   getUniqueRecipesCached,
   getUniqueTagsCached,
-} from '@/photo/cache';
-import UploadPageClient from '@/photo/UploadPageClient';
+} from '@/media/cache';
+import UploadPageClient from '@/media/UploadPageClient';
 import {
   AI_CONTENT_GENERATION_ENABLED,
   BLUR_ENABLED,
 } from '@/app/config';
 import ErrorNote from '@/components/ErrorNote';
-import { getRecipeTitleForData } from '@/photo/query';
+import { getRecipeTitleForData } from '@/media/query';
 import { getAlbumsWithMeta } from '@/album/query';
-import { addAiTextToFormData } from '@/photo/ai/server';
+import { addAiTextToFormData } from '@/media/ai/server';
 import AppGrid from '@/components/AppGrid';
 
 export const maxDuration = 60;
@@ -48,7 +48,7 @@ export default async function UploadPage({ params, searchParams }: Params) {
     getUniqueFilmsCached(),
     getUniqueTagsCached(),
     extractImageDataFromBlobPath(uploadPath, {
-      includeInitialPhotoFields: true,
+      includeInitialMediaFields: true,
       generateBlurData: BLUR_ENABLED,
       generateResizedImage: AI_CONTENT_GENERATION_ENABLED,
     }),

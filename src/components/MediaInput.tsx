@@ -7,7 +7,7 @@ import {
   ACCEPTED_MEDIA_FILE_TYPES,
   ACCEPTED_VIDEO_FILE_TYPES,
   MediaType,
-} from '@/photo';
+} from '@/media';
 import { FiUploadCloud } from 'react-icons/fi';
 import { MAX_IMAGE_SIZE } from '@/platforms/next-image';
 import ProgressButton from './primitives/ProgressButton';
@@ -99,7 +99,7 @@ export default function MediaInput({
                     appText.admin.uploading,
                   )
                   : appText.admin.uploading
-                : appText.admin.uploadPhotos}
+                : appText.admin.uploadMedia}
             </ProgressButton>}
           <input
             ref={inputRef}

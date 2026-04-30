@@ -1,9 +1,9 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import { pathForTag, pathForTagImage } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
-import { descriptionForTaggedPhotos, titleForTag } from '.';
+import { descriptionForTaggedMedia, titleForTag } from '.';
 import { useAppText } from '@/i18n/state/client';
 
 export default function TagOGTile({
@@ -14,16 +14,16 @@ export default function TagOGTile({
   ...props
 }: {
   tag: string
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
     <OGTile {...{
       ...props,
       title: titleForTag(tag, photos, appText, count),
-      description: descriptionForTaggedPhotos(
+      description: descriptionForTaggedMedia(
         photos,
         appText,
         true,

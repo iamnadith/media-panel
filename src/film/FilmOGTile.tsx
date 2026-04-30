@@ -1,12 +1,12 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import {
   pathForFilm,
   pathForFilmImage,
 } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
-import { descriptionForFilmPhotos, titleForFilm } from '.';
+import { descriptionForFilmMedia, titleForFilm } from '.';
 import { useAppText } from '@/i18n/state/client';
 
 export default function FilmOGTile({
@@ -17,9 +17,9 @@ export default function FilmOGTile({
   ...props
 }: {
   film: string
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
@@ -27,7 +27,7 @@ export default function FilmOGTile({
       ...props,
       title: titleForFilm(film, photos, appText, count),
       description:
-        descriptionForFilmPhotos(photos, appText, true, count, dateRange),
+        descriptionForFilmMedia(photos, appText, true, count, dateRange),
       path: pathForFilm(film),
       pathImage: pathForFilmImage(film),
     }}/>

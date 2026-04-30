@@ -1,12 +1,12 @@
 import AdminChildPage from '@/components/AdminChildPage';
 import { redirect } from 'next/navigation';
-import { getPhotosCached, getPhotosMetaCached } from '@/photo/cache';
+import { getMediaCached, getMediaMetaCached } from '@/media/cache';
 import AdminTagForm from '@/admin/AdminTagForm';
 import { PATH_ADMIN, PATH_ADMIN_TAGS, pathForTag } from '@/app/path';
-import PhotoLightbox from '@/photo/PhotoLightbox';
+import MediaLightbox from '@/media/MediaLightbox';
 import AdminTagBadge from '@/admin/AdminTagBadge';
 
-const MAX_PHOTO_TO_SHOW = 6;
+const MAX_MEDIA_TO_SHOW = 6;
 
 interface Props {
   params: Promise<{ tag: string }>
@@ -23,8 +23,8 @@ export default async function TagPageEdit({
     { count },
     photos,
   ] = await Promise.all([
-    getPhotosMetaCached({ tag }),
-    getPhotosCached({ tag, limit: MAX_PHOTO_TO_SHOW }),
+    getMediaMetaCached({ tag }),
+    getMediaCached({ tag, limit: MAX_MEDIA_TO_SHOW }),
   ]);
 
   if (count === 0) { redirect(PATH_ADMIN); }
@@ -36,9 +36,9 @@ export default async function TagPageEdit({
       breadcrumb={<AdminTagBadge {...{ tag, count, hideBadge: true }} />}
     >
       <AdminTagForm {...{ tag }}>
-        <PhotoLightbox
+        <MediaLightbox
           {...{ count, photos, tag }}
-          maxPhotosToShow={MAX_PHOTO_TO_SHOW}
+          maxMediaToShow={MAX_MEDIA_TO_SHOW}
           moreLink={pathForTag(tag)}
         />
       </AdminTagForm>

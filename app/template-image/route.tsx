@@ -1,13 +1,13 @@
-import { getPhotosCached } from '@/photo/cache';
+import { getMediaCached } from '@/media/cache';
 import {
   GRID_OG_DIMENSION,
-  MAX_PHOTOS_TO_SHOW_TEMPLATE,
+  MAX_MEDIA_TO_SHOW_TEMPLATE,
 } from '@/image-response';
 import TemplateImageResponse from
   '@/app/TemplateImageResponse';
 import { getIBMPlexMono } from '@/app/font';
 import { getImageResponseCacheControlHeaders } from '@/image-response/cache';
-import { safePhotoImageResponse } from '@/platforms/safe-photo-image-response';
+import { safeMediaImageResponse } from '@/platforms/safe-photo-image-response';
 
 export async function GET() {
   const [
@@ -15,9 +15,9 @@ export async function GET() {
     { fontFamily, fonts },
     headers,
   ] = await Promise.all([
-    getPhotosCached({
+    getMediaCached({
       sortWithPriority: true,
-      limit: MAX_PHOTOS_TO_SHOW_TEMPLATE,
+      limit: MAX_MEDIA_TO_SHOW_TEMPLATE,
     }).catch(() => []),
     getIBMPlexMono(),
     getImageResponseCacheControlHeaders(),
@@ -25,7 +25,7 @@ export async function GET() {
 
   const { width, height } = GRID_OG_DIMENSION;
 
-  return safePhotoImageResponse(
+  return safeMediaImageResponse(
     photos,
     isNextImageReady => (
       <TemplateImageResponse {...{

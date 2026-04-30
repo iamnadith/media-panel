@@ -1,6 +1,6 @@
 import CommandKClient from './CommandKClient';
-import { getPhotosMetaCached } from '@/photo/cache';
-import { photoQuantityText } from '@/photo';
+import { getMediaMetaCached } from '@/media/cache';
+import { photoQuantityText } from '@/media';
 import { getDataForCategoriesCached } from '@/category/cache';
 import { getAppText } from '@/i18n/state/server';
 
@@ -9,7 +9,7 @@ export default async function CommandK() {
     count,
     categories,
   ] = await Promise.all([
-    getPhotosMetaCached()
+    getMediaMetaCached()
       .then(({ count }) => count)
       .catch(() => 0),
     getDataForCategoriesCached(),

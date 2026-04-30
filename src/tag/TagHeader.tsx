@@ -1,50 +1,50 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoTag from './PhotoTag';
-import { descriptionForTaggedPhotos, isTagFavs } from '.';
-import PhotoHeader from '@/photo/PhotoHeader';
-import PhotoFavs from './PhotoFavs';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaTag from './MediaTag';
+import { descriptionForTaggedMedia, isTagFavs } from '.';
+import MediaHeader from '@/media/MediaHeader';
+import MediaFavs from './MediaFavs';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function TagHeader({
   tag,
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
   tag: string
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
   const appText = await getAppText();
   return (
-    <PhotoHeader
+    <MediaHeader
       tag={tag}
       entity={isTagFavs(tag) 
-        ? <PhotoFavs
+        ? <MediaFavs
           contrast="high"
           hoverType="none"
         />
-        : <PhotoTag
+        : <MediaTag
           tag={tag}
           contrast="high"
           hoverType="none"
           showAdminMenu
         />}
       entityVerb={appText.category.tagged}
-      entityDescription={descriptionForTaggedPhotos(
+      entityDescription={descriptionForTaggedMedia(
         photos,
         appText,
         undefined,
         count,
       )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

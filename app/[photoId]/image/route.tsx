@@ -1,12 +1,12 @@
-import { getPhotoCached } from '@/photo/cache';
+import { getMediaCached } from '@/media/cache';
 import { IMAGE_OG_DIMENSION } from '@/image-response';
-import PhotoImageResponse from '@/photo/PhotoImageResponse';
+import MediaImageResponse from '@/media/MediaImageResponse';
 import { getIBMPlexMono } from '@/app/font';
 import { getImageResponseCacheControlHeaders } from '@/image-response/cache';
-import { staticallyGeneratePhotosIfConfigured } from '@/app/static';
-import { safePhotoImageResponse } from '@/platforms/safe-photo-image-response';
+import { staticallyGenerateMediaIfConfigured } from '@/app/static';
+import { safeMediaImageResponse } from '@/platforms/safe-photo-image-response';
 
-export const generateStaticParams = staticallyGeneratePhotosIfConfigured(
+export const generateStaticParams = staticallyGenerateMediaIfConfigured(
   'image',
 );
 
@@ -21,19 +21,19 @@ export async function GET(
     { fontFamily, fonts },
     headers,
   ] = await Promise.all([
-    getPhotoCached(photoId),
+    getMediaCached(photoId),
     getIBMPlexMono(),
     getImageResponseCacheControlHeaders(),
   ]);
   
-  if (!photo) { return new Response('Photo not found', { status: 404 }); }
+  if (!photo) { return new Response('Media not found', { status: 404 }); }
 
   const { width, height } = IMAGE_OG_DIMENSION;
   
-  return safePhotoImageResponse(
+  return safeMediaImageResponse(
     [photo],
     isNextImageReady => (
-      <PhotoImageResponse {...{
+      <MediaImageResponse {...{
         photo,
         width,
         height,

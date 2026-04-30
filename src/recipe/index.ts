@@ -1,10 +1,10 @@
 import { absolutePathForRecipe, absolutePathForRecipeImage } from '@/app/path';
 import {
-  descriptionForPhotoSet,
-  Photo,
+  descriptionForMediaSet,
+  Media,
   photoQuantityText,
-  PhotoDateRangePostgres,
-} from '@/photo';
+  MediaDateRangePostgres,
+} from '@/media';
 import {
   capitalizeWords,
   formatCount,
@@ -32,7 +32,7 @@ export const formatRecipe = (recipe?: string) =>
 
 export const titleForRecipe = (
   recipe: string,
-  photos:Photo[] = [],
+  photos:Media[] = [],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
@@ -46,14 +46,14 @@ export const shareTextForRecipe = (
 ) =>
   appText.category.recipeShare(formatRecipe(recipe));
 
-export const descriptionForRecipePhotos = (
-  photos: Photo[] = [],
+export const descriptionForRecipeMedia = (
+  photos: Media[] = [],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
     undefined,
@@ -146,15 +146,15 @@ export const generateRecipeText = (
 
 export const generateMetaForRecipe = (
   recipe: string,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForRecipe(recipe),
   title: titleForRecipe(recipe, photos, appText, explicitCount),
   description:
-    descriptionForRecipePhotos(
+    descriptionForRecipeMedia(
       photos,
       appText,
       true,
@@ -164,21 +164,21 @@ export const generateMetaForRecipe = (
   images: absolutePathForRecipeImage(recipe),
 });
 
-const photoHasRecipe = (photo?: Photo) =>
+const photoHasRecipe = (photo?: Media) =>
   photo?.film && photo?.recipeData;
 
-const getPhotoWithRecipeFromPhotos = (
-  photos: Photo[],
-  preferredPhoto?: Photo,
+const getMediaWithRecipeFromMedia = (
+  photos: Media[],
+  preferredMedia?: Media,
 ) =>
-  photoHasRecipe(preferredPhoto)
-    ? preferredPhoto
+  photoHasRecipe(preferredMedia)
+    ? preferredMedia
     : photos.find(photoHasRecipe);
 
-export const getRecipePropsFromPhotos = (
-  ...args: Parameters<typeof getPhotoWithRecipeFromPhotos>
+export const getRecipePropsFromMedia = (
+  ...args: Parameters<typeof getMediaWithRecipeFromMedia>
 ): RecipeProps | undefined => {
-  const photo = getPhotoWithRecipeFromPhotos(...args);
+  const photo = getMediaWithRecipeFromMedia(...args);
   return photo?.recipeData && photo?.film
     ? {
       title: photo.recipeTitle,

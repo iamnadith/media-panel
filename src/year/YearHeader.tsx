@@ -1,37 +1,37 @@
 'use client';
 
-import { descriptionForPhotoSet, Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoHeader from '@/photo/PhotoHeader';
+import { descriptionForMediaSet, Media, MediaDateRangePostgres } from '@/media';
+import MediaHeader from '@/media/MediaHeader';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
-import PhotoYear from './PhotoYear';
+import MediaYear from './MediaYear';
 import { useAppText } from '@/i18n/state/client';
 
 export default function YearHeader({
   year,
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
   year: string
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
   const appText = useAppText();
 
   return (
-    <PhotoHeader
+    <MediaHeader
       year={year}
-      entity={<PhotoYear
+      entity={<MediaYear
         year={year}
         contrast="high"
         hoverType="none"
       />}
-      entityDescription={descriptionForPhotoSet(
+      entityDescription={descriptionForMediaSet(
         photos,
         appText,
         undefined,
@@ -39,7 +39,7 @@ export default function YearHeader({
         count,
       )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

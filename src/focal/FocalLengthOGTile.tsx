@@ -1,12 +1,12 @@
 'use client';
 
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import {
   pathForFocalLength,
   pathForFocalLengthImage,
 } from '@/app/path';
 import OGTile, { OGTilePropsCore } from '@/components/og/OGTile';
-import { descriptionForFocalLengthPhotos, titleForFocalLength } from '.';
+import { descriptionForFocalLengthMedia, titleForFocalLength } from '.';
 import { useAppText } from '@/i18n/state/client';
 
 export default function FocalLengthOGTile({
@@ -17,9 +17,9 @@ export default function FocalLengthOGTile({
   ...props
 }: {
   focal: number
-  photos: Photo[]
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 } & OGTilePropsCore) {
   const appText = useAppText();
   return (
@@ -27,7 +27,7 @@ export default function FocalLengthOGTile({
       ...props,
       title: titleForFocalLength(focal, photos, appText, count),
       description:
-        descriptionForFocalLengthPhotos(
+        descriptionForFocalLengthMedia(
           photos,
           appText,
           true,

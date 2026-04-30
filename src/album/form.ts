@@ -1,4 +1,4 @@
-import { AnnotatedTag, FieldSetType } from '@/photo/form';
+import { AnnotatedTag, FieldSetType } from '@/media/form';
 import { Album, Albums } from '.';
 import { formatCount, formatCountDescriptive } from '@/utility/string';
 

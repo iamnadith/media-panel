@@ -1,5 +1,5 @@
 import { absolutePathForLens } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import { formatLensText, Lens } from '.';
 import { shareTextForLens } from './meta';
@@ -13,7 +13,7 @@ export default function LensShareModal({
   dateRange,
 }: {
   lens: Lens
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

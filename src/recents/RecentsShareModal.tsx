@@ -1,5 +1,5 @@
 import { absolutePathForRecents } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import RecentsOGTile from './RecentsOGTile';
 import { useAppText } from '@/i18n/state/client';
@@ -8,7 +8,7 @@ export default function RecentsShareModal({
   photos,
   count,
   dateRange,
-}: PhotoSetAttributes) {
+}: MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

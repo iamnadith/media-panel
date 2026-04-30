@@ -1,9 +1,9 @@
 import { Metadata } from 'next/types';
-import { INFINITE_SCROLL_GRID_INITIAL } from '@/photo';
+import { INFINITE_SCROLL_GRID_INITIAL } from '@/media';
 import { cache } from 'react';
-import { getUniqueLenses } from '@/photo/query';
+import { getUniqueLenses } from '@/media/query';
 import { generateMetaForLens } from '@/lens/meta';
-import { getPhotosLensDataCached } from '@/lens/data';
+import { getMediaLensDataCached } from '@/lens/data';
 import LensOverview from '@/lens/LensOverview';
 import {
   getLensFromParams,
@@ -15,10 +15,10 @@ import {
 } from '@/app/static';
 import { getAppText } from '@/i18n/state/server';
 
-const getPhotosLensDataCachedCached = cache((
+const getMediaLensDataCachedCached = cache((
   make: string | undefined,
   model: string,
-) => getPhotosLensDataCached(
+) => getMediaLensDataCached(
   make,
   model,
   INFINITE_SCROLL_GRID_INITIAL,
@@ -40,7 +40,7 @@ export async function generateMetadata({
     photos,
     { count, dateRange },
     lens,
-  ] = await getPhotosLensDataCachedCached(make, model);
+  ] = await getMediaLensDataCachedCached(make, model);
 
   const appText = await getAppText();
 
@@ -77,7 +77,7 @@ export default async function LensPage({
     photos,
     { count, dateRange },
     lens,
-  ] = await getPhotosLensDataCachedCached(make, model);
+  ] = await getMediaLensDataCachedCached(make, model);
 
   return (
     <LensOverview {...{ lens, photos, count, dateRange }} />

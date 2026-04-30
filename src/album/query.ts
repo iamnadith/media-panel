@@ -17,13 +17,13 @@ export const createAlbumsTable = () =>
     )
   `;
 
-export const createAlbumPhotoTable = () =>
+export const createAlbumMediaTable = () =>
   sql`
-    CREATE TABLE IF NOT EXISTS album_photo (
+    CREATE TABLE IF NOT EXISTS album_media (
       album_id uuid NOT NULL REFERENCES albums(id) ON DELETE CASCADE,
-      photo_id VARCHAR(8) NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+      media_id VARCHAR(12) NOT NULL REFERENCES media(id) ON DELETE CASCADE,
       sort_order SMALLINT NOT NULL DEFAULT 0,
-      PRIMARY KEY (album_id, photo_id)
+      PRIMARY KEY (album_id, media_id)
     )
   `;
 
@@ -77,9 +77,9 @@ export const getAlbumsWithMeta = () =>
   safelyQuery(() => sql`
     SELECT 
       a.*,
-      COALESCE(COUNT(ap.photo_id), 0) as count
+      COALESCE(COUNT(ap.media_id), 0) as count
     FROM albums a
-    LEFT JOIN album_photo ap ON a.id = ap.album_id
+    LEFT JOIN album_media ap ON a.id = ap.album_id
     GROUP BY a.id
     ORDER BY a.created_at DESC
   `.then(({ rows }): Albums => rows.map(({
@@ -90,43 +90,43 @@ export const getAlbumsWithMeta = () =>
       count: parseInt(count, 10),
       lastModified: album.updated_at as Date,
     })))
-  , 'getAlbumsWithPhotoCounts');
+  , 'getAlbumsWithMediaCounts');
 
-export const clearPhotoAlbumIds = (photoId: string) =>
+export const clearMediaAlbumIds = (photoId: string) =>
   safelyQuery(() => sql`
-    DELETE FROM album_photo WHERE photo_id=${photoId}
-  `, 'clearPhotoAlbumIds');
+    DELETE FROM album_media WHERE media_id=${photoId}
+  `, 'clearMediaAlbumIds');
 
-export const addPhotoAlbumIds = (photoIds: string[], albumIds: string[]) => {
+export const addMediaAlbumIds = (photoIds: string[], albumIds: string[]) => {
   if (photoIds.length > 0 && albumIds.length > 0) {
     const {
       valueString,
       values,
     } = generateManyToManyValues(albumIds, photoIds);
     return safelyQuery(() => query(`
-      INSERT INTO album_photo (album_id, photo_id)
+      INSERT INTO album_media (album_id, media_id)
       ${valueString}
-      ON CONFLICT (album_id, photo_id) DO NOTHING
-    `, values), 'updateAlbumPhoto');
+      ON CONFLICT (album_id, media_id) DO NOTHING
+    `, values), 'updateAlbumMedia');
   }
 };
 
-export const addPhotoAlbumId = (photoId: string, albumId: string) =>
-  addPhotoAlbumIds([photoId], [albumId]);
+export const addMediaAlbumId = (photoId: string, albumId: string) =>
+  addMediaAlbumIds([photoId], [albumId]);
 
-export const getAlbumTitlesForPhoto = (photoId: string) =>
+export const getAlbumTitlesForMedia = (photoId: string) =>
   safelyQuery(() => sql<{ title: string }>`
     SELECT a.title FROM albums a
-    JOIN album_photo ap ON a.id = ap.album_id
-    WHERE ap.photo_id=${photoId}
+    JOIN album_media ap ON a.id = ap.album_id
+    WHERE ap.media_id=${photoId}
   `.then(({ rows }) => rows.map(({ title }) => title))
-  , 'getAlbumTitlesForPhoto');
+  , 'getAlbumTitlesForMedia');
 
 export const getTagsForAlbum = (albumId: string) =>
   safelyQuery(() => sql`
     SELECT DISTINCT unnest(p.tags) as tag
-    FROM photos p
-    LEFT JOIN album_photo ap ON p.id = ap.photo_id
+    FROM media p
+    LEFT JOIN album_media ap ON p.id = ap.media_id
     WHERE album_id=${albumId}
   `.then(({ rows }) => rows.map(({ tag }) => tag))
   , 'getTagsForAlbum');

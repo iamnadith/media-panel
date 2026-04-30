@@ -1,5 +1,5 @@
 import {
-  getPhotosMeta,
+  getMediaMeta,
   getUniqueCameras,
   getUniqueFilms,
   getUniqueFocalLengths,
@@ -7,7 +7,7 @@ import {
   getUniqueRecipes,
   getUniqueTags,
   getUniqueYears,
-} from '@/photo/query';
+} from '@/media/query';
 import {
   SHOW_FILMS,
   SHOW_FOCAL_LENGTHS,
@@ -41,7 +41,7 @@ export const NULL_CATEGORY_DATA: CategoryData = {
 
 export const getDataForCategories = () => Promise.all([
   SHOW_RECENTS
-    ? getPhotosMeta({ recent: true })
+    ? getMediaMeta({ recent: true })
       .then(({ count, dateRange }) => count && dateRange
         ? [{
           count,

@@ -1,17 +1,17 @@
-import { INFINITE_SCROLL_GRID_INITIAL } from '@/photo';
-import { getUniqueTags } from '@/photo/query';
+import { INFINITE_SCROLL_GRID_INITIAL } from '@/media';
+import { getUniqueTags } from '@/media/query';
 import { PATH_ROOT } from '@/app/path';
 import { generateMetaForTag } from '@/tag';
 import TagOverview from '@/tag/TagOverview';
-import { getPhotosTagDataCached } from '@/tag/data';
+import { getMediaTagDataCached } from '@/tag/data';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
 import { staticallyGenerateCategoryIfConfigured } from '@/app/static';
 import { getAppText } from '@/i18n/state/server';
 
-const getPhotosTagDataCachedCached = cache((tag: string) =>
-  getPhotosTagDataCached({ tag, limit: INFINITE_SCROLL_GRID_INITIAL}));
+const getMediaTagDataCachedCached = cache((tag: string) =>
+  getMediaTagDataCached({ tag, limit: INFINITE_SCROLL_GRID_INITIAL}));
 
 export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   'tags',
@@ -34,7 +34,7 @@ export async function generateMetadata({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosTagDataCachedCached(tag);
+  ] = await getMediaTagDataCachedCached(tag);
 
   if (photos.length === 0) { return {}; }
 
@@ -74,7 +74,7 @@ export default async function TagPage({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosTagDataCachedCached(tag);
+  ] = await getMediaTagDataCachedCached(tag);
 
   if (photos.length === 0) { redirect(PATH_ROOT); }
 

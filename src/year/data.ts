@@ -1,9 +1,9 @@
 import {
-  getPhotosCached,
-  getPhotosMetaCached,
-} from '@/photo/cache';
+  getMediaCached,
+  getMediaMetaCached,
+} from '@/media/cache';
 
-export const getPhotosYearDataCached = ({
+export const getMediaYearDataCached = ({
   year,
   limit,
 }: {
@@ -11,6 +11,6 @@ export const getPhotosYearDataCached = ({
   limit?: number,
 }) =>
   Promise.all([
-    getPhotosCached({ year, limit }),
-    getPhotosMetaCached({ year }),
+    getMediaCached({ year, limit }),
+    getMediaMetaCached({ year }),
   ]);

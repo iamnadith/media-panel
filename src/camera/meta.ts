@@ -1,10 +1,10 @@
 import {
-  Photo,
-  PhotoDateRangePostgres,
-  descriptionForPhotoSet,
+  Media,
+  MediaDateRangePostgres,
+  descriptionForMediaSet,
   photoQuantityText,
-} from '@/photo';
-import { Camera, cameraFromPhoto, formatCameraText } from '.';
+} from '@/media';
+import { Camera, cameraFromMedia, formatCameraText } from '.';
 import {
   absolutePathForCamera,
   absolutePathForCameraImage,
@@ -17,33 +17,33 @@ import { AppTextState } from '@/i18n/state';
 
 export const titleForCamera = (
   camera: Camera,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
 ) => [
   appText.category.cameraTitle(
-    formatCameraText(cameraFromPhoto(photos[0], camera)),
+    formatCameraText(cameraFromMedia(photos[0], camera)),
   ),
   photoQuantityText(explicitCount ?? photos.length, appText),
 ].join(' ');
 
 export const shareTextForCamera = (
   camera: Camera,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
 ) =>
   appText.category.cameraShare(
-    formatCameraText(cameraFromPhoto(photos[0], camera)),
+    formatCameraText(cameraFromMedia(photos[0], camera)),
   );
 
-export const descriptionForCameraPhotos = (
-  photos: Photo[],
+export const descriptionForCameraMedia = (
+  photos: Media[],
   appText: AppTextState,
   dateBased?: boolean,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) =>
-  descriptionForPhotoSet(
+  descriptionForMediaSet(
     photos,
     appText,
     undefined,
@@ -54,15 +54,15 @@ export const descriptionForCameraPhotos = (
 
 export const generateMetaForCamera = (
   camera: Camera,
-  photos: Photo[],
+  photos: Media[],
   appText: AppTextState,
   explicitCount?: number,
-  explicitDateRange?: PhotoDateRangePostgres,
+  explicitDateRange?: MediaDateRangePostgres,
 ) => ({
   url: absolutePathForCamera(camera),
   title: titleForCamera(camera, photos, appText, explicitCount),
   description:
-    descriptionForCameraPhotos(
+    descriptionForCameraMedia(
       photos,
       appText,
       true,

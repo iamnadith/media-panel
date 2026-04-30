@@ -1,29 +1,29 @@
 import {
   INFINITE_SCROLL_GRID_INITIAL,
   INFINITE_SCROLL_GRID_MULTIPLE,
-} from '@/photo';
-import { getPhotosCached, getPhotosMetaCached } from '@/photo/cache';
-import StaggeredOgPhotos from '@/photo/StaggeredOgPhotos';
-import StaggeredOgPhotosInfinite from '@/photo/StaggeredOgPhotosInfinite';
+} from '@/media';
+import { getMediaCached, getMediaMetaCached } from '@/media/cache';
+import StaggeredOgMedia from '@/media/StaggeredOgMedia';
+import StaggeredOgMediaInfinite from '@/media/StaggeredOgMediaInfinite';
 
 export default async function OGPage() {
   const [
     photos,
     count,
   ] = await Promise.all([
-    getPhotosCached({ limit: INFINITE_SCROLL_GRID_INITIAL })
+    getMediaCached({ limit: INFINITE_SCROLL_GRID_INITIAL })
       .catch(() => []),
-    getPhotosMetaCached()
+    getMediaMetaCached()
       .then(({ count }) => count)
       .catch(() => 0),
   ]);
   
   return (
     <>
-      <StaggeredOgPhotos {...{ photos }} />
+      <StaggeredOgMedia {...{ photos }} />
       {count > photos.length &&
         <div className="mt-3">
-          <StaggeredOgPhotosInfinite
+          <StaggeredOgMediaInfinite
             initialOffset={photos.length}
             itemsPerPage={INFINITE_SCROLL_GRID_MULTIPLE}
           />

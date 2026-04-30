@@ -1,49 +1,49 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
+import MediaDetailPage from '@/media/MediaDetailPage';
 import {
-  getPhotosMetaCached,
-  getPhotosNearIdCached,
-} from '@/photo/cache';
+  getMediaMetaCached,
+  getMediaNearIdCached,
+} from '@/media/cache';
 import { cache } from 'react';
 
-const getPhotosNearIdCachedCached = cache((
+const getMediaNearIdCachedCached = cache((
   photoId: string,
   film: string,
 ) =>
-  getPhotosNearIdCached(
+  getMediaNearIdCached(
     photoId,
-    { film, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { film, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoFilmProps {
+interface MediaFilmProps {
   params: Promise<{ photoId: string, film: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoFilmProps): Promise<Metadata> {
+}: MediaFilmProps): Promise<Metadata> {
   const { photoId, film } = await params;
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId, film);
+  const { photo } = await getMediaNearIdCachedCached(photoId, film);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo, film: film });
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo, film: film });
 
   return {
     title,
@@ -63,20 +63,20 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoFilmPage({
+export default async function MediaFilmPage({
   params,
-}: PhotoFilmProps) {
+}: MediaFilmProps) {
   const { photoId, film } = await params;
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId, film);
+    await getMediaNearIdCachedCached(photoId, film);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ film: film });
+  const { count, dateRange } = await getMediaMetaCached({ film: film });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

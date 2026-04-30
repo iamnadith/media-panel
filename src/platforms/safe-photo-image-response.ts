@@ -1,14 +1,14 @@
-import { Photo } from '@/photo';
+import { Media } from '@/media';
 import { ImageResponse } from 'next/og';
 import { JSX } from 'react';
 import { IS_PREVIEW } from '@/app/config';
-import { getOptimizedPhotoUrl } from '@/photo/storage';
+import { getOptimizedMediaUrl } from '@/media/storage';
 
-const isNextImageReadyBasedOnPhotos = async (
-  photos: Photo[],
+const isNextImageReadyBasedOnMedia = async (
+  photos: Media[],
 ): Promise<boolean> =>
   photos.length > 0 &&
-  fetch(getOptimizedPhotoUrl({
+  fetch(getOptimizedMediaUrl({
     imageUrl: photos[0].url,
     size: 640,
     addBypassSecret: IS_PREVIEW,
@@ -16,14 +16,14 @@ const isNextImageReadyBasedOnPhotos = async (
     .then(response => response.ok)
     .catch(() => false);
 
-export const safePhotoImageResponse = async (
-  photos: Photo[],
+export const safeMediaImageResponse = async (
+  photos: Media[],
   jsx: (isNextImageReady: boolean) => JSX.Element,
   options: ConstructorParameters<typeof ImageResponse>[1],
 ) => {
   // Make sure next/image can be reached from absolute urls,
   // which may not exist on first pre-render
-  const isNextImageReady = await isNextImageReadyBasedOnPhotos(photos);
+  const isNextImageReady = await isNextImageReadyBasedOnMedia(photos);
 
   return new ImageResponse(
     jsx(isNextImageReady),

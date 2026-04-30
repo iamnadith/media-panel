@@ -1,39 +1,39 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoHeader from '@/photo/PhotoHeader';
-import { Camera, cameraFromPhoto } from '.';
-import PhotoCamera from './PhotoCamera';
-import { descriptionForCameraPhotos } from './meta';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaHeader from '@/media/MediaHeader';
+import { Camera, cameraFromMedia } from '.';
+import MediaCamera from './MediaCamera';
+import { descriptionForCameraMedia } from './meta';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import { getAppText } from '@/i18n/state/server';
 
 export default async function CameraHeader({
   camera: cameraProp,
   photos,
-  selectedPhoto,
+  selectedMedia,
   indexNumber,
   count,
   dateRange,
 }: {
   camera: Camera
-  photos: Photo[]
-  selectedPhoto?: Photo
+  photos: Media[]
+  selectedMedia?: Media
   indexNumber?: number
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }) {
   const appText = await getAppText();
-  const camera = cameraFromPhoto(photos[0], cameraProp);
+  const camera = cameraFromMedia(photos[0], cameraProp);
 
   return (
-    <PhotoHeader
+    <MediaHeader
       camera={camera}
-      entity={<PhotoCamera
+      entity={<MediaCamera
         {...{ camera }}
         contrast="high"
         hoverType="none"
       />}
       entityDescription={
-        descriptionForCameraPhotos(
+        descriptionForCameraMedia(
           photos,
           appText,
           undefined,
@@ -41,7 +41,7 @@ export default async function CameraHeader({
           dateRange,
         )}
       photos={photos}
-      selectedPhoto={selectedPhoto}
+      selectedMedia={selectedMedia}
       indexNumber={indexNumber}
       count={count}
       dateRange={dateRange}

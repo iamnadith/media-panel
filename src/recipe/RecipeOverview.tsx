@@ -1,5 +1,5 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaGridContainer from '@/media/MediaGridContainer';
 import RecipeHeader from './RecipeHeader';
 
 export default function RecipeOverview({
@@ -10,13 +10,13 @@ export default function RecipeOverview({
   animateOnFirstLoadOnly,
 }: {
   recipe: string,
-  photos: Photo[],
+  photos: Media[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `recipe-${recipe}`,
       photos,
       count,

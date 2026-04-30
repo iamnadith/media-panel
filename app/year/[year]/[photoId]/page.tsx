@@ -1,46 +1,46 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
+import MediaDetailPage from '@/media/MediaDetailPage';
 import {
-  getPhotosMetaCached,
-  getPhotosNearIdCached,
-} from '@/photo/cache';
+  getMediaMetaCached,
+  getMediaNearIdCached,
+} from '@/media/cache';
 import { cache } from 'react';
 
-const getPhotosNearIdCachedCached = cache((photoId: string, year: string) =>
-  getPhotosNearIdCached(
+const getMediaNearIdCachedCached = cache((photoId: string, year: string) =>
+  getMediaNearIdCached(
     photoId,
-    { year, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { year, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoYearProps {
+interface MediaYearProps {
   params: Promise<{ photoId: string, year: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoYearProps): Promise<Metadata> {
+}: MediaYearProps): Promise<Metadata> {
   const { photoId, year } = await params;
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId, year);
+  const { photo } = await getMediaNearIdCachedCached(photoId, year);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo, year });
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo, year });
 
   return {
     title,
@@ -60,20 +60,20 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoYearPage({
+export default async function MediaYearPage({
   params,
-}: PhotoYearProps) {
+}: MediaYearProps) {
   const { photoId, year } = await params;
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId, year);
+    await getMediaNearIdCachedCached(photoId, year);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ year: year });
+  const { count, dateRange } = await getMediaMetaCached({ year: year });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

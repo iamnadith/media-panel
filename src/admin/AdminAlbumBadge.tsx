@@ -1,6 +1,6 @@
 import AdminBadge from './AdminBadge';
 import { Album } from '@/album';
-import PhotoAlbum from '@/album/PhotoAlbum';
+import MediaAlbum from '@/album/MediaAlbum';
 
 export default async function AdminAlbumBadge({
   album,
@@ -13,7 +13,7 @@ export default async function AdminAlbumBadge({
 }) {
   return (
     <AdminBadge
-      entity={<PhotoAlbum {...{ album }} hoverType="image" />}
+      entity={<MediaAlbum {...{ album }} hoverType="image" />}
       count={count}
       hideBadge={hideBadge}
     />

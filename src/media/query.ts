@@ -1,0 +1,960 @@
+/* eslint-disable quotes */
+import {
+  sql,
+  query,
+} from '@/platforms/postgres';
+import { convertArrayToPostgresString } from '@/db';
+import {
+  MediaDb,
+  MediaDbInsert,
+  translateMediaId,
+  parseMediaFromDb,
+  Media,
+  MediaDateRangePostgres,
+} from '@/media';
+import { Cameras, createCameraKey } from '@/camera';
+import { Tags } from '@/tag';
+import { Films } from '@/film';
+import {
+  AI_TEXT_AUTO_GENERATED_FIELDS,
+  AI_CONTENT_GENERATION_ENABLED,
+  COLOR_SORT_ENABLED,
+} from '@/app/config';
+import {
+  MediaQueryOptions,
+  getOrderByFromOptions,
+  getLimitAndOffsetFromOptions,
+  getWheresFromOptions,
+  getJoinsFromOptions,
+} from '../db';
+import { FocalLengths } from '@/focal';
+import { Lenses, createLensKey } from '@/lens';
+import {
+  UPDATE_QUERY_LIMIT,
+  OUTDATED_UPDATE_AT_THRESHOLD,
+} from '@/media/update';
+import { Recipes } from '@/recipe';
+import { Years } from '@/year';
+import { MediaColorData } from '@/media/color/client';
+import { safelyQuery } from '@/db/query';
+import { APP_DEFAULT_SORT_BY } from '@/media/sort';
+import {
+  getVirtualStorageVideoMedia,
+  getVirtualStorageVideoMediaItems,
+  isVirtualStorageVideoId,
+} from '@/media/storage/virtual';
+
+const optionsSupportVirtualStorageVideos = (options: MediaQueryOptions = {}) =>
+  options.hidden !== 'only' &&
+  !options.album &&
+  !options.tag &&
+  !options.camera &&
+  !options.lens &&
+  !options.film &&
+  !options.recipe &&
+  !options.focal;
+
+const virtualMediaMatchesOptions = (
+  photo: Media,
+  options: MediaQueryOptions = {},
+) => {
+  if (options.hidden === 'only') { return false; }
+  if (options.excludeFromFeeds && photo.excludeFromFeeds) { return false; }
+  if (
+    options.takenBefore &&
+    photo.takenAt.getTime() >= options.takenBefore.getTime()
+  ) { return false; }
+  if (
+    options.takenAfterInclusive &&
+    photo.takenAt.getTime() < options.takenAfterInclusive.getTime()
+  ) { return false; }
+  if (
+    options.updatedBefore &&
+    photo.updatedAt.getTime() >= options.updatedBefore.getTime()
+  ) { return false; }
+  if (
+    options.query &&
+    ![
+      photo.title,
+      photo.caption,
+      photo.semanticDescription,
+    ].filter(Boolean).join(' ').toLocaleLowerCase()
+      .includes(options.query.toLocaleLowerCase())
+  ) { return false; }
+  if (
+    options.maximumAspectRatio &&
+    photo.aspectRatio > options.maximumAspectRatio
+  ) { return false; }
+  if (
+    options.year &&
+    photo.takenAt.getFullYear().toString() !== options.year
+  ) { return false; }
+  return true;
+};
+
+const sortMediaForOptions = (
+  photos: Media[],
+  {
+    sortBy = APP_DEFAULT_SORT_BY,
+    sortWithPriority,
+  }: MediaQueryOptions = {},
+) => [...photos].sort((a, b) => {
+  if (sortWithPriority) {
+    const priorityA = a.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+    const priorityB = b.priorityOrder ?? Number.MAX_SAFE_INTEGER;
+    if (priorityA !== priorityB) { return priorityA - priorityB; }
+  }
+
+  switch (sortBy) {
+    case 'takenAtAsc':
+      return a.takenAt.getTime() - b.takenAt.getTime();
+    case 'createdAt':
+      return b.createdAt.getTime() - a.createdAt.getTime();
+    case 'createdAtAsc':
+      return a.createdAt.getTime() - b.createdAt.getTime();
+    case 'color':
+      return (b.colorSort ?? -1) - (a.colorSort ?? -1) ||
+        b.takenAt.getTime() - a.takenAt.getTime();
+    case 'colorAsc':
+      return (a.colorSort ?? Number.MAX_SAFE_INTEGER) -
+        (b.colorSort ?? Number.MAX_SAFE_INTEGER) ||
+        a.takenAt.getTime() - b.takenAt.getTime();
+    case 'takenAt':
+    default:
+      return b.takenAt.getTime() - a.takenAt.getTime();
+  }
+});
+
+const applyLimitAndOffset = (
+  photos: Media[],
+  { limit = 100, offset = 0 }: MediaQueryOptions = {},
+) => photos.slice(offset, offset + limit);
+
+export const createMediaTable = () =>
+  sql`
+    CREATE TABLE IF NOT EXISTS media (
+      id VARCHAR(12) PRIMARY KEY,
+      url VARCHAR(255) NOT NULL,
+      extension VARCHAR(255) NOT NULL,
+      media_type VARCHAR(10) NOT NULL DEFAULT 'photo',
+      duration_seconds REAL,
+      frame_rate REAL,
+      media_width INTEGER,
+      media_height INTEGER,
+      poster_url VARCHAR(255),
+      preview_url VARCHAR(255),
+      transcode_status VARCHAR(50),
+      transcode_error TEXT,
+      aspect_ratio REAL DEFAULT 1.5,
+      blur_data TEXT,
+      title VARCHAR(255),
+      caption TEXT,
+      semantic_description TEXT,
+      tags VARCHAR(255)[],
+      make VARCHAR(255),
+      model VARCHAR(255),
+      focal_length SMALLINT,
+      focal_length_in_35mm_format SMALLINT,
+      lens_make VARCHAR(255),
+      lens_model VARCHAR(255),
+      f_number REAL,
+      iso SMALLINT,
+      exposure_time DOUBLE PRECISION,
+      exposure_compensation REAL,
+      location_name VARCHAR(255),
+      latitude DOUBLE PRECISION,
+      longitude DOUBLE PRECISION,
+      film VARCHAR(255),
+      recipe_title VARCHAR(255),
+      recipe_data JSONB,
+      color_data JSONB,
+      color_sort SMALLINT,
+      priority_order REAL,
+      taken_at TIMESTAMP WITH TIME ZONE NOT NULL,
+      taken_at_naive VARCHAR(255) NOT NULL,
+      exclude_from_feeds BOOLEAN DEFAULT FALSE,
+      hidden BOOLEAN DEFAULT FALSE,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+
+// Must provide id as 12-digit media id
+export const insertMedia = (photo: MediaDbInsert) =>
+  safelyQuery(() => sql`
+    INSERT INTO media (
+      id,
+      url,
+      extension,
+      media_type,
+      duration_seconds,
+      frame_rate,
+      media_width,
+      media_height,
+      poster_url,
+      preview_url,
+      transcode_status,
+      transcode_error,
+      aspect_ratio,
+      blur_data,
+      title,
+      caption,
+      semantic_description,
+      tags,
+      make,
+      model,
+      focal_length,
+      focal_length_in_35mm_format,
+      lens_make,
+      lens_model,
+      f_number,
+      iso,
+      exposure_time,
+      exposure_compensation,
+      location_name,
+      latitude,
+      longitude,
+      film,
+      recipe_title,
+      recipe_data,
+      color_data,
+      color_sort,
+      priority_order,
+      exclude_from_feeds,
+      hidden,
+      taken_at,
+      taken_at_naive
+    ) VALUES (
+      ${photo.id},
+      ${photo.url},
+      ${photo.extension},
+      ${photo.mediaType},
+      ${photo.durationSeconds},
+      ${photo.frameRate},
+      ${photo.mediaWidth},
+      ${photo.mediaHeight},
+      ${photo.posterUrl},
+      ${photo.previewUrl},
+      ${photo.transcodeStatus},
+      ${photo.transcodeError},
+      ${photo.aspectRatio},
+      ${photo.blurData},
+      ${photo.title},
+      ${photo.caption},
+      ${photo.semanticDescription},
+      ${convertArrayToPostgresString(photo.tags)},
+      ${photo.make},
+      ${photo.model},
+      ${photo.focalLength},
+      ${photo.focalLengthIn35MmFormat},
+      ${photo.lensMake},
+      ${photo.lensModel},
+      ${photo.fNumber},
+      ${photo.iso},
+      ${photo.exposureTime},
+      ${photo.exposureCompensation},
+      ${photo.locationName},
+      ${photo.latitude},
+      ${photo.longitude},
+      ${photo.film},
+      ${photo.recipeTitle},
+      ${photo.recipeData},
+      ${photo.colorData},
+      ${photo.colorSort},
+      ${photo.priorityOrder},
+      ${photo.excludeFromFeeds},
+      ${photo.hidden},
+      ${photo.takenAt},
+      ${photo.takenAtNaive}
+    )
+  `, 'insertMedia');
+
+export const updateMedia = (photo: MediaDbInsert) =>
+  safelyQuery(() => sql`
+    UPDATE media SET
+      url=${photo.url},
+      extension=${photo.extension},
+      media_type=${photo.mediaType},
+      duration_seconds=${photo.durationSeconds},
+      frame_rate=${photo.frameRate},
+      media_width=${photo.mediaWidth},
+      media_height=${photo.mediaHeight},
+      poster_url=${photo.posterUrl},
+      preview_url=${photo.previewUrl},
+      transcode_status=${photo.transcodeStatus},
+      transcode_error=${photo.transcodeError},
+      aspect_ratio=${photo.aspectRatio},
+      blur_data=${photo.blurData},
+      title=${photo.title},
+      caption=${photo.caption},
+      semantic_description=${photo.semanticDescription},
+      tags=${convertArrayToPostgresString(photo.tags)},
+      make=${photo.make},
+      model=${photo.model},
+      focal_length=${photo.focalLength},
+      focal_length_in_35mm_format=${photo.focalLengthIn35MmFormat},
+      lens_make=${photo.lensMake},
+      lens_model=${photo.lensModel},
+      f_number=${photo.fNumber},
+      iso=${photo.iso},
+      exposure_time=${photo.exposureTime},
+      exposure_compensation=${photo.exposureCompensation},
+      location_name=${photo.locationName},
+      latitude=${photo.latitude},
+      longitude=${photo.longitude},
+      film=${photo.film},
+      recipe_title=${photo.recipeTitle},
+      recipe_data=${photo.recipeData},
+      color_data=${photo.colorData},
+      color_sort=${photo.colorSort},
+      priority_order=${photo.priorityOrder || null},
+      exclude_from_feeds=${photo.excludeFromFeeds},
+      hidden=${photo.hidden},
+      taken_at=${photo.takenAt},
+      taken_at_naive=${photo.takenAtNaive},
+      updated_at=${(new Date()).toISOString()}
+    WHERE id=${photo.id}
+  `, 'updateMedia');
+
+export const deleteMediaTagGlobally = (tag: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET tags=ARRAY_REMOVE(tags, ${tag})
+    WHERE ${tag}=ANY(tags)
+  `, 'deleteMediaTagGlobally');
+
+export const renameMediaTagGlobally = (tag: string, updatedTag: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET tags=ARRAY_REPLACE(tags, ${tag}, ${updatedTag})
+    WHERE ${tag}=ANY(tags)
+  `, 'renameMediaTagGlobally');
+
+export const addTagsToMedia = (tags: string[], photoIds: string[]) =>
+  safelyQuery(() => query(`
+    UPDATE media 
+    SET tags = (
+      SELECT array_agg(DISTINCT elem)
+      FROM unnest(
+        array_cat(tags, $1)
+      ) AS elem
+    )
+    WHERE id = ANY($2)
+  `, [
+    convertArrayToPostgresString(tags),
+    convertArrayToPostgresString(photoIds),
+  ]), 'addTagsToMedia');
+
+export const deleteMediaRecipeGlobally = (recipe: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET recipe_title=NULL
+    WHERE recipe_title=${recipe}
+  `, 'deleteMediaRecipeGlobally');
+
+export const renameMediaRecipeGlobally = (
+  recipe: string,
+  updatedRecipe: string,
+) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET recipe_title=${updatedRecipe}
+    WHERE recipe_title=${recipe}
+  `, 'renameMediaRecipeGlobally');
+
+export const deleteMedia = (id: string) =>
+  safelyQuery(() => sql`
+    DELETE FROM media WHERE id=${id}
+  `, 'deleteMedia');
+
+export const getMediaMostRecentUpdate = async () =>
+  safelyQuery(() => sql`
+    SELECT updated_at FROM media ORDER BY updated_at DESC LIMIT 1
+  `.then(({ rows }) => rows[0] ? rows[0].updated_at as Date : undefined)
+  , 'getMediaMostRecentUpdate');
+
+export const getUniqueCameras = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT make||' '||model as camera, make, model,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND trim(make) <> ''
+    AND trim(model) <> ''
+    GROUP BY make, model
+    ORDER BY camera ASC
+  `.then(({ rows }): Cameras => rows.map(({
+      make, model, count, last_modified,
+    }) => ({
+      cameraKey: createCameraKey({ make, model }),
+      camera: { make, model },
+      count: parseInt(count, 10), 
+      lastModified: last_modified as Date,
+    })))
+  , 'getUniqueCameras');
+
+export const getUniqueLenses = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT lens_make||' '||lens_model as lens,
+      lens_make, lens_model,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND trim(lens_model) <> ''
+    GROUP BY lens_make, lens_model
+    ORDER BY lens ASC
+  `.then(({ rows }): Lenses => rows
+      .map(({ lens_make: make, lens_model: model, count, last_modified }) => ({
+        lensKey: createLensKey({ make, model }),
+        lens: { make, model },
+        count: parseInt(count, 10), 
+        lastModified: last_modified as Date,
+      })))
+  , 'getUniqueLenses');
+
+export const getUniqueTags = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT unnest(tags) as tag,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE
+    GROUP BY tag
+    ORDER BY tag ASC
+  `.then(({ rows }): Tags => rows.map(({ tag, count, last_modified }) => ({
+      tag,
+      count: parseInt(count, 10),
+      lastModified: last_modified as Date,
+    })))
+  , 'getUniqueTags');
+
+export const getUniqueRecipes = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT recipe_title,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE AND recipe_title IS NOT NULL
+    GROUP BY recipe_title
+    ORDER BY recipe_title ASC
+  `.then(({ rows }): Recipes => rows
+      .map(({ recipe_title, count, last_modified }) => ({
+        recipe: recipe_title,
+        count: parseInt(count, 10),
+        lastModified: last_modified as Date,
+      })))
+  , 'getUniqueRecipes');
+
+export const getUniqueYears = async () =>
+  safelyQuery(() => sql`
+    SELECT
+      DISTINCT EXTRACT(YEAR FROM taken_at) AS year,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE
+    GROUP BY year
+    ORDER BY year DESC
+  `.then(({ rows }): Years => rows.map(({ year, count, last_modified }) => ({
+      year,
+      count: parseInt(count, 10),
+      lastModified: last_modified as Date,
+    }))), 'getUniqueYears');
+
+export const getRecipeTitleForData = async (
+  data: string | object,
+  film: string,
+) =>
+  // Includes legacy check on pre-stringified JSON
+  safelyQuery(() => sql`
+    SELECT recipe_title FROM media
+    WHERE hidden IS NOT TRUE
+    AND recipe_data=${typeof data === 'string' ? data : JSON.stringify(data)}
+    AND film=${film}
+    LIMIT 1
+  `
+    .then(({ rows }) => rows[0]?.recipe_title as string | undefined)
+  , 'getRecipeTitleForData');
+
+export const getMediaNeedingRecipeTitleCount = async (
+  data: string,
+  film: string,
+  photoIdToExclude?: string,
+) =>
+  safelyQuery(() => sql`
+    SELECT COUNT(*)
+    FROM media
+    WHERE recipe_title IS NULL
+    AND recipe_data=${data}
+    AND film=${film}
+    AND id <> ${photoIdToExclude}
+  `.then(({ rows }) => parseInt(rows[0].count, 10))
+  , 'getMediaNeedingRecipeTitleCount');
+
+export const updateAllMatchingRecipeTitles = (
+  title: string,
+  data: string,
+  film: string,
+) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET recipe_title=${title}
+    WHERE recipe_title IS NULL
+    AND recipe_data=${data}
+    AND film=${film}
+  `, 'updateAllMatchingRecipeTitles');
+
+export const getUniqueFilms = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT film,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE AND film IS NOT NULL
+    GROUP BY film
+    ORDER BY film ASC
+  `.then(({ rows }): Films => rows
+      .map(({ film, count, last_modified }) => ({
+        film,
+        count: parseInt(count, 10),
+        lastModified: last_modified as Date,
+      })))
+  , 'getUniqueFilms');
+
+export const getUniqueFocalLengths = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT focal_length,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE AND focal_length IS NOT NULL
+    GROUP BY focal_length
+    ORDER BY focal_length ASC
+  `.then(({ rows }): FocalLengths => rows
+      .map(({ focal_length, count, last_modified }) => ({
+        focal: parseInt(focal_length, 10),
+        count: parseInt(count, 10),
+        lastModified: last_modified as Date,
+      })))
+  , 'getUniqueFocalLengths');
+
+const getMediaList = async (options: MediaQueryOptions = {}) =>
+  safelyQuery(async () => {
+    const shouldMergeVirtualVideos = optionsSupportVirtualStorageVideos(options);
+    const dbOptions = shouldMergeVirtualVideos
+      ? { ...options, limit: 10000, offset: 0 }
+      : options;
+    const sql = ['SELECT p.* FROM media p'];
+    const values = [] as (string | number)[];
+
+    const joins = getJoinsFromOptions(dbOptions);
+
+    if (joins) { sql.push(joins); }
+
+    const {
+      wheres,
+      wheresValues,
+      lastValuesIndex,
+    } = getWheresFromOptions(dbOptions);
+    
+    if (wheres) {
+      sql.push(wheres);
+      values.push(...wheresValues);
+    }
+
+    sql.push(getOrderByFromOptions(dbOptions));
+
+    const {
+      limitAndOffset,
+      limitAndOffsetValues,
+    } = getLimitAndOffsetFromOptions(dbOptions, lastValuesIndex);
+
+    // LIMIT + OFFSET
+    sql.push(limitAndOffset);
+    values.push(...limitAndOffsetValues);
+
+    const dbMedia = await query(sql.join(' '), values)
+      .then(({ rows }) => rows.map(parseMediaFromDb));
+
+    if (!shouldMergeVirtualVideos) {
+      return dbMedia;
+    }
+
+    const dbUrls = new Set(dbMedia.map(({ url }) => url));
+    const dbIds = new Set(dbMedia.map(({ id }) => id));
+    const virtualMedia = await getVirtualStorageVideoMediaItems()
+      .then(photos => photos
+        .filter(photo => !dbUrls.has(photo.url) && !dbIds.has(photo.id))
+        .filter(photo => virtualMediaMatchesOptions(photo, options)))
+      .catch(() => [] as Media[]);
+
+    return applyLimitAndOffset(
+      sortMediaForOptions([...dbMedia, ...virtualMedia], options),
+      options,
+    );
+  },
+  'getMedia',
+  // Seemingly necessary to pass `options` for expected cache behavior
+  options,
+  );
+
+export const getMediaNearId = async (
+  photoId: string,
+  options: MediaQueryOptions,
+) =>
+  safelyQuery(async () => {
+    if (
+      isVirtualStorageVideoId(photoId) ||
+      optionsSupportVirtualStorageVideos(options)
+    ) {
+      const { limit = 20 } = options;
+      const photos = await getMediaList({
+        ...options,
+        limit: 10000,
+        offset: 0,
+      });
+      const currentIndex = photos.findIndex(photo => photo.id === photoId);
+      const beforeCount = Math.max(0, Math.floor((limit - 1) / 2));
+      const afterCount = Math.max(0, (limit - 1) - beforeCount);
+      const start = Math.max(0, currentIndex - beforeCount);
+      const end = currentIndex >= 0
+        ? currentIndex + afterCount + 1
+        : limit;
+      return {
+        photos: photos.slice(start, end),
+        indexNumber: currentIndex >= 0 ? currentIndex + 1 : undefined,
+      };
+    }
+
+    const { limit = 20 } = options;
+
+    const beforeCount = Math.max(0, Math.floor((limit - 1) / 2));
+    const afterCount = Math.max(0, (limit - 1) - beforeCount);
+
+    const joins = getJoinsFromOptions(options);
+
+    const {
+      wheres,
+      wheresValues,
+      lastValuesIndex,
+    } = getWheresFromOptions(options);
+
+    let valuesIndex = lastValuesIndex;
+
+    return query(
+      `
+        WITH twi AS (
+          SELECT p.*, row_number()
+          OVER (${getOrderByFromOptions(options)}) as row_number
+          FROM media p
+          ${joins ? `${joins}` : ''}
+          ${wheres}
+        ),
+        current AS (SELECT row_number FROM twi WHERE id = $${valuesIndex++})
+        SELECT twi.*
+        FROM twi, current
+        WHERE twi.row_number BETWEEN GREATEST(current.row_number - $${valuesIndex++}, 1)
+                                 AND (current.row_number + $${valuesIndex++})
+        ORDER BY twi.row_number
+      `,
+      [...wheresValues, photoId, beforeCount, afterCount],
+    )
+      .then(({ rows }) => {
+        const photo = rows.find(({ id }) => id === photoId);
+        const indexNumber = photo ? parseInt(photo.row_number) : undefined;
+        return {
+          photos: rows.map(parseMediaFromDb),
+          indexNumber,
+        };
+      });
+  }, `getMediaNearId: ${photoId}`);
+
+// Background transcode helpers
+export const countPendingVideoTranscodes = async () =>
+  safelyQuery(async () => query<{ count: string }>(
+    `
+      SELECT COUNT(*)::text AS count
+      FROM media
+      WHERE media_type='video'
+        AND (
+          poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status IN ('pending','processing')
+        )
+    `,
+  ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countPendingVideoTranscodes');
+
+export const claimPendingVideoTranscodes = async (limit: number) =>
+  safelyQuery(async () => query<{ id: string }>(
+    `
+      WITH cte AS (
+        SELECT id
+        FROM media
+        WHERE media_type='video'
+          AND (poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status IN ('pending'))
+        ORDER BY created_at DESC
+        LIMIT $1
+      )
+      UPDATE media p
+      SET transcode_status='processing', updated_at=now()
+      WHERE p.id IN (SELECT id FROM cte)
+      RETURNING p.id
+    `,
+    [limit],
+  ).then(({ rows }) => rows.map(r => r.id)), 'claimPendingVideoTranscodes');
+
+export const markTranscodeFailed = async (photoId: string) =>
+  safelyQuery(async () => query(
+    `UPDATE media SET transcode_status='failed', updated_at=now() WHERE id=$1`,
+    [photoId],
+  ), `markTranscodeFailed: ${photoId}`);
+
+export const retryStaleProcessing = async (minutes: number) =>
+  safelyQuery(async () => query<{ updated: number }>(
+    `
+      WITH updated AS (
+        UPDATE media
+        SET transcode_status='failed', updated_at=now()
+        WHERE media_type='video'
+          AND transcode_status='processing'
+          AND updated_at < (now() - ($1 || ' minutes')::interval)
+        RETURNING 1
+      )
+      SELECT COUNT(*)::int AS updated FROM updated
+    `,
+    [String(minutes)],
+  ).then(({ rows }) => rows[0]?.updated ?? 0), `retryStaleProcessing: ${minutes}`);
+
+export const getMediaMeta = (options: MediaQueryOptions = {}) =>
+  safelyQuery(async () => {
+    // eslint-disable-next-line max-len
+    let sql = 'SELECT COUNT(*), MIN(p.taken_at_naive) as start, MAX(p.taken_at_naive) as end FROM media p';
+    const joins = getJoinsFromOptions(options);
+    if (joins) { sql += ` ${joins}`; }
+    const { wheres, wheresValues } = getWheresFromOptions(options);
+    if (wheres) { sql += ` ${wheres}`; }
+    const meta = await query(sql, wheresValues)
+      .then(({ rows }) => ({
+        count: parseInt(rows[0].count, 10),
+        ...rows[0]?.start && rows[0]?.end
+          ? { dateRange: {
+            start: rows[0].start as string,
+            end: rows[0].end as string,
+          } as MediaDateRangePostgres }
+          : undefined,
+      }));
+
+    if (!optionsSupportVirtualStorageVideos(options)) {
+      return meta;
+    }
+
+    const dbMedia = await getMediaList({ ...options, limit: 10000, offset: 0 });
+    const dbUrls = new Set(dbMedia
+      .filter(({ id }) => !isVirtualStorageVideoId(id))
+      .map(({ url }) => url));
+    const virtualMedia = await getVirtualStorageVideoMediaItems()
+      .then(photos => photos
+        .filter(photo => !dbUrls.has(photo.url))
+        .filter(photo => virtualMediaMatchesOptions(photo, options)))
+      .catch(() => [] as Media[]);
+
+    if (virtualMedia.length === 0) {
+      return meta;
+    }
+
+    const dates = [
+      meta.dateRange?.start,
+      meta.dateRange?.end,
+      ...virtualMedia.map(photo => photo.takenAtNaive),
+    ].filter(Boolean).sort() as string[];
+
+    return {
+      count: meta.count + virtualMedia.length,
+      dateRange: {
+        start: dates[0],
+        end: dates[dates.length - 1],
+      } as MediaDateRangePostgres,
+    };
+  }, 'getMediaMeta');
+
+export const getMediaTypeCounts = (options: MediaQueryOptions = {}) =>
+  safelyQuery(async () => {
+    let baseSql = `SELECT 
+      COUNT(*) FILTER (WHERE p.media_type='photo')::int AS photos,
+      COUNT(*) FILTER (WHERE p.media_type='video')::int AS videos,
+      COUNT(*)::int AS total
+    FROM media p`;
+    const joins = getJoinsFromOptions(options);
+    if (joins) { baseSql += ` ${joins}`; }
+    const { wheres, wheresValues } = getWheresFromOptions(options);
+    if (wheres) { baseSql += ` ${wheres}`; }
+    return query(baseSql, wheresValues)
+      .then(({ rows }) => ({
+        photos: rows[0] ? parseInt(rows[0].photos, 10) : 0,
+        videos: rows[0] ? parseInt(rows[0].videos, 10) : 0,
+        total: rows[0] ? parseInt(rows[0].total, 10) : 0,
+      }));
+  }, 'getMediaTypeCounts');
+
+export const getPublicMediaIds = async ({ limit }: { limit?: number }) =>
+  safelyQuery(() => (limit
+    ? sql`SELECT id FROM media WHERE hidden IS NOT TRUE LIMIT ${limit}`
+    : sql`SELECT id FROM media WHERE hidden IS NOT TRUE`)
+    .then(({ rows }) => rows.map(({ id }) => id as string))
+  , 'getPublicMediaIds');
+
+export const getMediaIdsAndUpdatedAt = async () =>
+  safelyQuery(() =>
+    sql`SELECT id, updated_at FROM media WHERE hidden IS NOT TRUE`
+      .then(({ rows }) => rows.map(({ id, updated_at }) =>
+        ({ id: id as string, updatedAt: updated_at as Date })))
+  , 'getMediaIdsAndUpdatedAt');
+
+const getMediaItem = async (
+  id: string,
+  includeHidden?: boolean,
+): Promise<Media | undefined> =>
+  safelyQuery(async () => {
+    const virtualMedia = await getVirtualStorageVideoMedia(id);
+    if (virtualMedia) {
+      return includeHidden || !virtualMedia.hidden ? virtualMedia : undefined;
+    }
+
+    // Check for photo id forwarding and convert short ids to uuids
+    const photoId = translateMediaId(id);
+    return (includeHidden
+      ? sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} LIMIT 1`
+      // eslint-disable-next-line max-len
+      : sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} AND hidden IS NOT TRUE LIMIT 1`)
+      .then(({ rows }) => rows.map(parseMediaFromDb))
+      .then(photos => photos.length > 0 ? photos[0] : undefined);
+  }, 'getMediaItem');
+
+export function getMedia(id: string, includeHidden?: boolean): Promise<Media | undefined>;
+export function getMedia(options?: MediaQueryOptions): Promise<Media[]>;
+export function getMedia(
+  arg?: string | MediaQueryOptions,
+  includeHidden?: boolean,
+) {
+  return typeof arg === 'string'
+    ? getMediaItem(arg, includeHidden)
+    : getMediaList(arg ?? {});
+}
+
+export const getMediaByStorageUrl = async (url: string) =>
+  safelyQuery(
+    () => sql<MediaDb>`SELECT * FROM media WHERE url=${url} ORDER BY created_at ASC`
+      .then(({ rows }) => rows.map(parseMediaFromDb)),
+    'getMediaByStorageUrl',
+  );
+
+export const getFirstMediaByStorageUrl = async (url: string) =>
+  getMediaByStorageUrl(url).then(photos =>
+    photos.length > 0 ? photos[0] : undefined,
+  );
+
+export const getMediaByFileNameBase = async (fileNameBase: string) =>
+  safelyQuery(
+    () => sql<MediaDb>`
+      SELECT * FROM media
+      WHERE
+        url ILIKE ${`%/${fileNameBase}.%`} OR
+        url ILIKE ${`%/${fileNameBase}-%`}
+      ORDER BY updated_at DESC
+      LIMIT 1
+    `.then(({ rows }) => rows.map(parseMediaFromDb))
+      .then(photos => photos.length > 0 ? photos[0] : undefined),
+    'getMediaByFileNameBase',
+  );
+
+// Update queries
+
+const outdatedWhereClauses = [
+  `updated_at < $1`,
+];
+
+const outdatedWhereValues = [
+  OUTDATED_UPDATE_AT_THRESHOLD.toISOString(),
+];
+
+const needsAiTextWhereClauses =
+  AI_CONTENT_GENERATION_ENABLED
+    ? AI_TEXT_AUTO_GENERATED_FIELDS
+      .map(field => {
+        switch (field) {
+          case 'title': return `(title <> '') IS NOT TRUE`;
+          case 'caption': return `(caption <> '') IS NOT TRUE`;
+          case 'tags': return `(tags IS NULL OR array_length(tags, 1) = 0)`;
+          case 'semantic': return `(semantic_description <> '') IS NOT TRUE`;
+        }
+      })
+    : [];
+
+const needsColorDataWhereClauses = COLOR_SORT_ENABLED
+  ? [`(
+    color_data IS NULL OR
+    color_sort IS NULL
+  )`]
+  : [];
+
+const needsSyncWhereStatement =
+  `WHERE ${[
+    ...outdatedWhereClauses,
+    ...needsAiTextWhereClauses,
+    ...needsColorDataWhereClauses,
+  ].join(' OR ')}`;
+
+export const getMediaInNeedOfUpdate = () =>
+  safelyQuery(
+    () => query(`
+      SELECT * FROM media
+      ${needsSyncWhereStatement}
+      ORDER BY created_at DESC
+      LIMIT ${UPDATE_QUERY_LIMIT}
+    `,
+    outdatedWhereValues,
+    )
+      .then(({ rows }) => rows.map(parseMediaFromDb)),
+    'getMediaInNeedOfUpdate',
+  );
+
+export const getMediaInNeedOfUpdateCount = () =>
+  safelyQuery(
+    () => query(`
+      SELECT COUNT(*) FROM media
+      ${needsSyncWhereStatement}
+    `,
+    outdatedWhereValues,
+    )
+      .then(({ rows }) => parseInt(rows[0].count, 10)),
+    'getMediaInNeedOfUpdateCount',
+  );
+
+// Backfills and experimentation
+
+export const getColorDataForMedia = () =>
+  safelyQuery(() => sql<{
+    id: string,
+    url: string,
+    color_data?: MediaColorData,
+  }>`
+    SELECT id, url, color_data FROM media
+    LIMIT ${UPDATE_QUERY_LIMIT}
+  `.then(({ rows }) => rows.map(({ id, url, color_data }) =>
+        ({ id, url, colorData: color_data })))
+  , 'getColorDataForMedia');
+
+export const updateColorDataForMedia = (
+  photoId: string,
+  colorData: string,
+  colorSort: number,
+) =>
+  safelyQuery(
+    () => sql`
+      UPDATE media SET
+      color_data=${colorData},
+      color_sort=${colorSort}
+      WHERE id=${photoId}
+    `,
+    'updateColorDataForMedia',
+  );

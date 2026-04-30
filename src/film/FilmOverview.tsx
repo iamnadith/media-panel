@@ -1,6 +1,6 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
+import { Media, MediaDateRangePostgres } from '@/media';
 import FilmHeader from './FilmHeader';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import MediaGridContainer from '@/media/MediaGridContainer';
 
 export default function FilmOverview({
   film,
@@ -10,13 +10,13 @@ export default function FilmOverview({
   animateOnFirstLoadOnly,
 }: {
   film: string,
-  photos: Photo[],
+  photos: Media[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `film-${film}`, 
       photos,
       count,

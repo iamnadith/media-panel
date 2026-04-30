@@ -2,15 +2,15 @@ import {
   getEscapePath,
   getPathComponents,
   isPathCamera,
-  isPathCameraPhoto,
+  isPathCameraMedia,
   isPathFilm,
-  isPathFilmPhoto,
+  isPathFilmMedia,
   isPathFocalLength,
-  isPathFocalLengthPhoto,
-  isPathPhoto,
+  isPathFocalLengthMedia,
+  isPathMedia,
   isPathProtected,
   isPathTag,
-  isPathTagPhoto,
+  isPathTagMedia,
 } from '@/app/path';
 import { TAG_PRIVATE } from '@/tag';
 
@@ -67,18 +67,18 @@ describe('Paths', () => {
   });
   it('can be classified', () => {
     // Positive
-    expect(isPathPhoto(PATH_PHOTO)).toBe(true);
+    expect(isPathMedia(PATH_PHOTO)).toBe(true);
     expect(isPathTag(PATH_TAG)).toBe(true);
-    expect(isPathTagPhoto(PATH_TAG_PHOTO)).toBe(true);
+    expect(isPathTagMedia(PATH_TAG_PHOTO)).toBe(true);
     expect(isPathCamera(PATH_CAMERA)).toBe(true);
-    expect(isPathCameraPhoto(PATH_CAMERA_PHOTO)).toBe(true);
+    expect(isPathCameraMedia(PATH_CAMERA_PHOTO)).toBe(true);
     expect(isPathFilm(PATH_FILM)).toBe(true);
-    expect(isPathFilmPhoto(PATH_FILM_PHOTO)).toBe(true);
+    expect(isPathFilmMedia(PATH_FILM_PHOTO)).toBe(true);
     expect(isPathFocalLength(PATH_FOCAL_LENGTH)).toBe(true);
-    expect(isPathFocalLengthPhoto(PATH_FOCAL_LENGTH_PHOTO)).toBe(true);
+    expect(isPathFocalLengthMedia(PATH_FOCAL_LENGTH_PHOTO)).toBe(true);
     // Negative
     expect(isPathFocalLength(PATH_FILM)).toBe(false);
-    expect(isPathFocalLengthPhoto(PATH_FILM_PHOTO)).toBe(false);
+    expect(isPathFocalLengthMedia(PATH_FILM_PHOTO)).toBe(false);
   });
   it('can be parsed', () => {
     // Core
@@ -125,7 +125,7 @@ describe('Paths', () => {
     expect(getEscapePath(PATH_GRID)).toEqual(undefined);
     expect(getEscapePath(PATH_FULL)).toEqual(undefined);
     expect(getEscapePath(PATH_ADMIN)).toEqual(undefined);
-    // Photo
+    // Media
     expect(getEscapePath(PATH_PHOTO)).toEqual(PATH_ROOT);
     // Tag
     expect(getEscapePath(PATH_TAG)).toEqual(PATH_ROOT);

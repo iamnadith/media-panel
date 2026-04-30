@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { PATH_ADMIN_TAGS } from '@/app/path';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { ReactNode, useMemo, useState } from 'react';
-import { renamePhotoTagGloballyAction } from '@/photo/actions';
+import { renameMediaTagGloballyAction } from '@/media/actions';
 import { parameterize } from '@/utility/string';
 import { useAppState } from '@/app/AppState';
 
@@ -31,7 +31,7 @@ export default function AdminTagForm({
 
   return (
     <form
-      action={renamePhotoTagGloballyAction}
+      action={renameMediaTagGloballyAction}
       className="space-y-8"
     >
       <FieldsetWithStatus

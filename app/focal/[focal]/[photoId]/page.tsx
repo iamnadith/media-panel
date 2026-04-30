@@ -1,46 +1,46 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
-import { getPhotosNearIdCached, getPhotosMetaCached } from '@/photo/cache';
+import MediaDetailPage from '@/media/MediaDetailPage';
+import { getMediaNearIdCached, getMediaMetaCached } from '@/media/cache';
 import { cache } from 'react';
 import { getFocalLengthFromString } from '@/focal';
 
-const getPhotosNearIdCachedCached = cache((photoId: string, focal: number) =>
-  getPhotosNearIdCached(
+const getMediaNearIdCachedCached = cache((photoId: string, focal: number) =>
+  getMediaNearIdCached(
     photoId,
-    { focal, limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1 },
+    { focal, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
   ));
 
-interface PhotoFocalLengthProps {
+interface MediaFocalLengthProps {
   params: Promise<{ photoId: string, focal: string }>
 }
 
 export async function generateMetadata({
   params,
-}: PhotoFocalLengthProps): Promise<Metadata> {
+}: MediaFocalLengthProps): Promise<Metadata> {
   const { photoId, focal: focalString } = await params;
 
   const focal = getFocalLengthFromString(focalString);
 
-  const { photo } = await getPhotosNearIdCachedCached(photoId, focal);
+  const { photo } = await getMediaNearIdCachedCached(photoId, focal);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo);
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo, focal });
+  const title = titleForMedia(photo);
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo, focal });
 
   return {
     title,
@@ -60,22 +60,22 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoFocalLengthPage({
+export default async function MediaFocalLengthPage({
   params,
-}: PhotoFocalLengthProps) {
+}: MediaFocalLengthProps) {
   const { photoId, focal: focalString } = await params;
 
   const focal = getFocalLengthFromString(focalString);
 
   const { photo, photos, photosGrid, indexNumber } =
-    await getPhotosNearIdCachedCached(photoId, focal);
+    await getMediaNearIdCachedCached(photoId, focal);
 
   if (!photo) { redirect(PATH_ROOT); }
 
-  const { count, dateRange } = await getPhotosMetaCached({ focal });
+  const { count, dateRange } = await getMediaMetaCached({ focal });
 
   return (
-    <PhotoDetailPage {...{
+    <MediaDetailPage {...{
       photo,
       photos,
       photosGrid,

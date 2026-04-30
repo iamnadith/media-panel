@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
-import { isUploadPathnameValid } from '@/photo/storage';
+import { isUploadPathnameValid } from '@/media/storage';
 import {
   CURRENT_STORAGE,
   HAS_AWS_S3_STORAGE,
@@ -21,7 +21,7 @@ import {
   minioPutObjectCommandForKey,
 } from '@/platforms/storage/minio';
 
-const PRESIGNED_URL_TTL_SECONDS = 60;
+const PRESIGNED_URL_TTL_SECONDS = 60 * 30;
 export const runtime = 'nodejs';
 
 const createSignedUrlForKey = (key: string) => {

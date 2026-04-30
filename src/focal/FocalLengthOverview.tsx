@@ -1,5 +1,5 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaGridContainer from '@/media/MediaGridContainer';
 import FocalLengthHeader from './FocalLengthHeader';
 
 export default function FocalLengthOverview({
@@ -10,13 +10,13 @@ export default function FocalLengthOverview({
   animateOnFirstLoadOnly,
 }: {
   focal: number,
-  photos: Photo[],
+  photos: Media[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `focal-${focal}`,
       photos,
       count,

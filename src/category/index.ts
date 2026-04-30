@@ -1,4 +1,4 @@
-import { Photo, PhotoDateRangePostgres } from '../photo';
+import { Media, MediaDateRangePostgres } from '../media';
 import { Camera, Cameras } from '@/camera';
 import { Films } from '@/film';
 import { Lens, Lenses } from '@/lens';
@@ -53,7 +53,7 @@ export interface CategoryQueryMeta {
 export const getHiddenDefaultCategories = (keys: CategoryKeys): CategoryKeys =>
   DEFAULT_CATEGORY_KEYS.filter(key => !keys.includes(key));
 
-export interface PhotoSetCategory {
+export interface MediaSetCategory {
   recent?: boolean
   year?: string
   camera?: Camera
@@ -65,7 +65,7 @@ export interface PhotoSetCategory {
   focal?: number
 }
 
-export interface PhotoSetCategories {
+export interface MediaSetCategories {
   recents: Recents
   years: Years
   cameras: Cameras
@@ -77,10 +77,10 @@ export interface PhotoSetCategories {
   focalLengths: FocalLengths
 }
 
-export interface PhotoSetAttributes {
-  photos: Photo[]
+export interface MediaSetAttributes {
+  photos: Media[]
   count?: number
-  dateRange?: PhotoDateRangePostgres
+  dateRange?: MediaDateRangePostgres
 }
 
 export const sortCategoryByCount = (
@@ -93,7 +93,7 @@ export const sortCategoriesByCount = <T extends { count: number }>(
 ) => categories.sort(sortCategoryByCount);
 
 const convertCategoryKeysToCategoryNames =
-  (categoryKeys: CategoryKeys): (keyof PhotoSetCategories)[] => {
+  (categoryKeys: CategoryKeys): (keyof MediaSetCategories)[] => {
     return categoryKeys.map(key => {
       return key === 'focal-lengths'
         ? 'focalLengths'
@@ -103,7 +103,7 @@ const convertCategoryKeysToCategoryNames =
 
 export const getCategoryItemsCount = (
   categoryKeys: CategoryKeys,
-  categories: PhotoSetCategories,
+  categories: MediaSetCategories,
 ) =>
   convertCategoryKeysToCategoryNames(categoryKeys).reduce((acc, key) =>
     acc + (categories[key]?.length ?? 0)
@@ -111,7 +111,7 @@ export const getCategoryItemsCount = (
 
 export const getCategoriesWithItemsCount = (
   categoryKeys: CategoryKeys,
-  categories: PhotoSetCategories,
+  categories: MediaSetCategories,
 ) =>
   convertCategoryKeysToCategoryNames(categoryKeys).reduce((acc, key) =>
     (categories[key]?.length ?? 0) > 0

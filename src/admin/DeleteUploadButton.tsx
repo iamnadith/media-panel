@@ -1,15 +1,15 @@
 'use client';
 
-import { deleteUploadsAction } from '@/photo/actions';
+import { deleteUploadsAction } from '@/media/actions';
 import DeleteButton from './DeleteButton';
 import { useRouter } from 'next/navigation';
-import { PATH_ADMIN_PHOTOS } from '@/app/path';
+import { PATH_ADMIN_MEDIA } from '@/app/path';
 import { ComponentProps, useState } from 'react';
 import LoaderButton from '@/components/primitives/LoaderButton';
 
 export default function DeleteUploadButton({
   urls,
-  shouldRedirectToAdminPhotos,
+  shouldRedirectToAdminMedia,
   onDeleteStart,
   onDelete,
   children,
@@ -17,7 +17,7 @@ export default function DeleteUploadButton({
   ...props
 }: {
   urls: string[]
-  shouldRedirectToAdminPhotos?: boolean
+  shouldRedirectToAdminMedia?: boolean
   onDeleteStart?: () => void
   onDelete?: (didFail?: boolean) => void
 } & ComponentProps<typeof LoaderButton>) {
@@ -37,8 +37,8 @@ export default function DeleteUploadButton({
         deleteUploadsAction(urls)
           .then(() => {
             onDelete?.();
-            if (shouldRedirectToAdminPhotos) {
-              router.push(PATH_ADMIN_PHOTOS);
+            if (shouldRedirectToAdminMedia) {
+              router.push(PATH_ADMIN_MEDIA);
             } else {
               setIsDeleting(false);
             }

@@ -1,5 +1,5 @@
 import { absolutePathForTag } from '@/app/path';
-import { PhotoSetAttributes } from '../category';
+import { MediaSetAttributes } from '../category';
 import ShareModal from '@/share/ShareModal';
 import TagOGTile from './TagOGTile';
 import { formatTag, shareTextForTag } from '.';
@@ -12,7 +12,7 @@ export default function TagShareModal({
   dateRange,
 }: {
   tag: string
-} & PhotoSetAttributes) {
+} & MediaSetAttributes) {
   const appText = useAppText();
   return (
     <ShareModal

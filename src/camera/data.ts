@@ -1,22 +1,22 @@
-import { cameraFromPhoto, formatCameraParams } from '.';
+import { cameraFromMedia, formatCameraParams } from '.';
 import {
-  getPhotosCached,
-  getPhotosMetaCached,
-} from '@/photo/cache';
+  getMediaCached,
+  getMediaMetaCached,
+} from '@/media/cache';
 
-export const getPhotosCameraDataCached = async (
+export const getMediaCameraDataCached = async (
   make: string,
   model: string,
   limit: number,
 ) => {
   const camera = formatCameraParams({ make, model });
   return Promise.all([
-    getPhotosCached({ camera, limit }),
-    getPhotosMetaCached({ camera }),
+    getMediaCached({ camera, limit }),
+    getMediaMetaCached({ camera }),
   ])
     .then(([photos, meta]) => [
       photos,
       meta,
-      cameraFromPhoto(photos[0], camera),
+      cameraFromMedia(photos[0], camera),
     ] as const);
 };

@@ -1,19 +1,19 @@
-import { generateOgImageMetaForPhotos } from '@/photo';
-import PhotosEmptyState from '@/photo/PhotosEmptyState';
+import { generateOgImageMetaForMedia } from '@/media';
+import MediaEmptyState from '@/media/MediaEmptyState';
 import { Metadata } from 'next/types';
 import { cache } from 'react';
-import { getPhotos } from '@/photo/query';
-import PhotoFullPage from '@/photo/PhotoFullPage';
-import { getPhotosMetaCached } from '@/photo/cache';
-import { SortProps } from '@/photo/sort';
-import { getSortOptionsFromParams } from '@/photo/sort/path';
-import { PhotoQueryOptions } from '@/db';
+import { getMedia } from '@/media/query';
+import MediaFullPage from '@/media/MediaFullPage';
+import { getMediaMetaCached } from '@/media/cache';
+import { SortProps } from '@/media/sort';
+import { getSortOptionsFromParams } from '@/media/sort/path';
+import { MediaQueryOptions } from '@/db';
 import { FEED_META_QUERY_OPTIONS, getFeedQueryOptions } from '@/feed';
 
 export const maxDuration = 60;
 
-const getPhotosCached = cache((options: PhotoQueryOptions) =>
-  getPhotos(getFeedQueryOptions({
+const getMediaCached = cache((options: MediaQueryOptions) =>
+  getMedia(getFeedQueryOptions({
     isGrid: false,
     ...options,
   })));
@@ -22,9 +22,9 @@ export async function generateMetadata({
   params,
 }: SortProps): Promise<Metadata> {
   const sortOptions = await getSortOptionsFromParams(params);
-  const photos = await getPhotosCached(sortOptions)
+  const photos = await getMediaCached(sortOptions)
     .catch(() => []);
-  return generateOgImageMetaForPhotos(photos);
+  return generateOgImageMetaForMedia(photos);
 }
 
 export default async function FullPageSort({ params }: SortProps) {
@@ -33,20 +33,20 @@ export default async function FullPageSort({ params }: SortProps) {
     photos,
     photosCount,
   ] = await Promise.all([
-    getPhotosCached(sortOptions)
+    getMediaCached(sortOptions)
       .catch(() => []),
-    getPhotosMetaCached(FEED_META_QUERY_OPTIONS)
+    getMediaMetaCached(FEED_META_QUERY_OPTIONS)
       .then(({ count }) => count)
       .catch(() => 0),
   ]);
 
   return (
     photos.length > 0
-      ? <PhotoFullPage {...{
+      ? <MediaFullPage {...{
         photos,
         photosCount,
         ...sortOptions,
       }} />
-      : <PhotosEmptyState />
+      : <MediaEmptyState />
   );
 }

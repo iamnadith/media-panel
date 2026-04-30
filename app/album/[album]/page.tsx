@@ -1,5 +1,5 @@
-import { INFINITE_SCROLL_GRID_INITIAL } from '@/photo';
-import { getPhotos } from '@/photo/query';
+import { INFINITE_SCROLL_GRID_INITIAL } from '@/media';
+import { getMedia } from '@/media/query';
 import { PATH_ROOT } from '@/app/path';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -13,10 +13,10 @@ import {
   getTagsForAlbum,
 } from '@/album/query';
 import { Album, generateMetaForAlbum } from '@/album';
-import { getPhotosAlbumDataCached } from '@/album/data';
+import { getMediaAlbumDataCached } from '@/album/data';
 
-const getPhotosAlbumDataCachedCached = cache((album: Album) =>
-  getPhotosAlbumDataCached({ album, limit: INFINITE_SCROLL_GRID_INITIAL}));
+const getMediaAlbumDataCachedCached = cache((album: Album) =>
+  getMediaAlbumDataCached({ album, limit: INFINITE_SCROLL_GRID_INITIAL}));
 
 export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   'albums',
@@ -43,7 +43,7 @@ export async function generateMetadata({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosAlbumDataCachedCached(album);
+  ] = await getMediaAlbumDataCachedCached(album);
 
   if (photos.length === 0) { return {}; }
 
@@ -84,7 +84,7 @@ export default async function AlbumPage({
 
   if (!album) { redirect(PATH_ROOT); }
 
-  const photos = await getPhotos({ album });
+  const photos = await getMedia({ album });
 
   const tags = await getTagsForAlbum(album.id);
 

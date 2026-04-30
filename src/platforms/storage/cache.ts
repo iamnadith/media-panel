@@ -1,8 +1,8 @@
 import { unstable_noStore } from 'next/cache';
 import {
-  getStoragePhotoUrls,
+  getStorageMediaUrls,
   getStorageUploadUrls,
-} from '@/photo/storage';
+} from '@/media/storage/list';
 
 export const getStorageUploadUrlsNoStore: typeof getStorageUploadUrls =
   (...args) => {
@@ -10,8 +10,8 @@ export const getStorageUploadUrlsNoStore: typeof getStorageUploadUrls =
     return getStorageUploadUrls(...args);
   };
 
-export const getStoragePhotoUrlsNoStore: typeof getStoragePhotoUrls =
+export const getStorageMediaUrlsNoStore: typeof getStorageMediaUrls =
   (...args) => {
     unstable_noStore();
-    return getStoragePhotoUrls(...args);
+    return getStorageMediaUrls(...args);
   };

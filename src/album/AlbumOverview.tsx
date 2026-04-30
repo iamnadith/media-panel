@@ -1,5 +1,5 @@
-import { Photo, PhotoDateRangePostgres } from '@/photo';
-import PhotoGridContainer from '@/photo/PhotoGridContainer';
+import { Media, MediaDateRangePostgres } from '@/media';
+import MediaGridContainer from '@/media/MediaGridContainer';
 import { Album } from '.';
 import AlbumHeader from './AlbumHeader';
 
@@ -12,14 +12,14 @@ export default function AlbumOverview({
   animateOnFirstLoadOnly,
 }: {
   album: Album,
-  photos: Photo[],
+  photos: Media[],
   tags: string[],
   count: number,
-  dateRange?: PhotoDateRangePostgres,
+  dateRange?: MediaDateRangePostgres,
   animateOnFirstLoadOnly?: boolean,
 }) {
   return (
-    <PhotoGridContainer {...{
+    <MediaGridContainer {...{
       cacheKey: `album-${album.slug}`,
       photos,
       count,

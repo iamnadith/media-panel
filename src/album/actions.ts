@@ -2,13 +2,13 @@
 
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
 import {
-  addPhotoAlbumIds,
+  addMediaAlbumIds,
   deleteAlbum,
   updateAlbum,
   getAlbumsWithMeta,
-  getAlbumTitlesForPhoto,
+  getAlbumTitlesForMedia,
 } from './query';
-import { revalidateAllKeysAndPaths } from '@/photo/cache';
+import { revalidateAllKeysAndPaths } from '@/media/cache';
 import { redirect } from 'next/navigation';
 import { PATH_ADMIN_ALBUMS, PATH_ROOT, pathForAlbum } from '@/app/path';
 import { convertFormDataToAlbum } from './form';
@@ -25,10 +25,10 @@ export const getAlbumsWithMetaAction = async () =>
     }
   });
 
-export const getAlbumTitlesForPhotoAction = async (photoId: string) =>
+export const getAlbumTitlesForMediaAction = async (photoId: string) =>
   runAuthenticatedAdminServerAction(async () => {
     try {
-      return await getAlbumTitlesForPhoto(photoId);
+      return await getAlbumTitlesForMedia(photoId);
     } catch (error) {
       console.error(`Error fetching album titles for photo ${photoId}`, error);
       return [];
@@ -62,12 +62,12 @@ export const deleteAlbumAction = async (
     }
   });
 
-export const addPhotosToAlbumsAction = async (
+export const addMediaToAlbumsAction = async (
   photoIds: string[],
   albumTitles: string[],
 ) =>
   runAuthenticatedAdminServerAction(async () => {
     const albumIds = await createAlbumsAndGetIds(albumTitles);
-    await addPhotoAlbumIds(photoIds, albumIds);
+    await addMediaAlbumIds(photoIds, albumIds);
     revalidateAllKeysAndPaths();
   });

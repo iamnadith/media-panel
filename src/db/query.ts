@@ -1,8 +1,24 @@
 import { migrationForError } from './migration';
-import { createPhotosTable } from '@/photo/query';
+import { createMediaTable } from '@/media/query';
 import sleep from '@/utility/sleep';
 import { ADMIN_SQL_DEBUG_ENABLED } from '@/app/config';
-import { createAlbumPhotoTable, createAlbumsTable } from '@/album/query';
+import { createAlbumMediaTable, createAlbumsTable } from '@/album/query';
+
+const isMissingMediaTableError = (e: any) =>
+  /relation "media" does not exist/i.test(e.message);
+
+const isMissingAlbumTableError = (e: any) =>
+  /relation "albums" does not exist/i.test(e.message);
+
+const isMissingAlbumMediaTableError = (e: any) =>
+  /relation "album_media" does not exist/i.test(e.message);
+
+const createAllTables = async () => {
+  console.log('Creating all tables ...');
+  await createMediaTable();
+  await createAlbumsTable();
+  await createAlbumMediaTable();
+};
 
 // Safe wrapper intended for most queries with JIT migration/table creation
 // Catches up to 3 migrations in older installations
@@ -18,50 +34,45 @@ export const safelyQuery = async <T>(
   try {
     result = await callback();
   } catch (e: any) {
-    // Catch 1st migration
+    // Catch migrations for older installations before falling back to table
+    // creation for fresh databases or partially created schemas.
     let migration = migrationForError(e);
-    if (migration) {
+    let migrationError = e;
+    for (let attempt = 0; attempt < 3 && migration; attempt++) {
       console.log(`Running Migration ${migration.label} ...`);
       await migration.run();
       try {
         result = await callback();
-      } catch (e: any) {
-        // Catch 2nd migration
-        migration = migrationForError(e);
-        if (migration) {
-          console.log(`Running Migration ${migration.label} ...`);
-          await migration.run();
-          result = await callback();
-        } else {
-          try {
-            result = await callback();
-          } catch (e: any) {
-            // Catch 3rd migration
-            migration = migrationForError(e);
-            if (migration) {
-              console.log(`Running Migration ${migration.label} ...`);
-              await migration.run();
-              result = await callback();
-            } else {
-              throw e;
-            }
-          }
+        migrationError = undefined;
+        break;
+      } catch (retryError: any) {
+        migrationError = retryError;
+        const nextMigration = migrationForError(retryError);
+        if (
+          nextMigration?.label === migration.label &&
+          (
+            isMissingMediaTableError(retryError) ||
+            isMissingAlbumTableError(retryError) ||
+            isMissingAlbumMediaTableError(retryError)
+          )
+        ) {
+          migration = undefined;
+          break;
         }
+        migration = nextMigration;
       }
-    } else if (/relation "photos" does not exist/i.test(e.message)) {
-      // Create all tables if 'photos' doesn't exist
-      console.log('Creating all tables ...');
-      await createPhotosTable();
-      await createAlbumsTable();
-      await createAlbumPhotoTable();
+    }
+
+    if (migrationError && (
+      isMissingMediaTableError(migrationError) ||
+      isMissingAlbumTableError(migrationError) ||
+      isMissingAlbumMediaTableError(migrationError)
+    )) {
+      await createAllTables();
       result = await callback();
-    } else if (/relation "albums" does not exist/i.test(e.message)) {
-      // Create albums tables if they don't exist
-      console.log('Creating albums tables ...');
-      await createAlbumsTable();
-      await createAlbumPhotoTable();
-      result = await callback();
-    } else if (/endpoint is in transition/i.test(e.message)) {
+    } else if (migrationError && migration) {
+      throw migrationError;
+    } else if (migrationError && /endpoint is in transition/i.test(e.message)) {
       console.log(
         'SQL query error: endpoint is in transition (setting timeout)',
       );

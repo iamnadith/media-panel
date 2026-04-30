@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { SHOW_REPO_LINK } from '@/app/config';
 import RepoLink from '../components/RepoLink';
 import { usePathname } from 'next/navigation';
-import { PATH_ADMIN_PHOTOS, isPathAdmin, isPathSignIn } from './path';
+import { PATH_ADMIN_MEDIA, isPathAdmin, isPathSignIn } from './path';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import { signOutAction } from '@/auth/actions';
 import AnimateItems from '@/components/AnimateItems';
@@ -52,7 +52,7 @@ export default function Footer() {
                 {userEmail || userEmailEager
                   ? <>
                     <Link
-                      href={PATH_ADMIN_PHOTOS}
+                      href={PATH_ADMIN_MEDIA}
                       className="truncate max-w-full"
                     >
                       {userEmail || userEmailEager}
@@ -68,7 +68,7 @@ export default function Footer() {
                     ? <Spinner size={16} className="translate-y-[2px]" />
                     : SHOW_REPO_LINK
                       ? <RepoLink />
-                      : <Link href={PATH_ADMIN_PHOTOS}>
+                      : <Link href={PATH_ADMIN_MEDIA}>
                         {appText.nav.admin}
                       </Link>}
               </div>

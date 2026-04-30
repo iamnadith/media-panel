@@ -1,8 +1,8 @@
 import { generateMetaForFocalLength, getFocalLengthFromString } from '@/focal';
 import FocalLengthOverview from '@/focal/FocalLengthOverview';
-import { getPhotosFocalLengthDataCached } from '@/focal/data';
-import { INFINITE_SCROLL_GRID_INITIAL } from '@/photo';
-import { getUniqueFocalLengths } from '@/photo/query';
+import { getMediaFocalLengthDataCached } from '@/focal/data';
+import { INFINITE_SCROLL_GRID_INITIAL } from '@/media';
+import { getUniqueFocalLengths } from '@/media/query';
 import { PATH_ROOT } from '@/app/path';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
@@ -10,8 +10,8 @@ import { cache } from 'react';
 import { staticallyGenerateCategoryIfConfigured } from '@/app/static';
 import { getAppText } from '@/i18n/state/server';
 
-const getPhotosFocalDataCachedCached = cache((focal: number) =>
-  getPhotosFocalLengthDataCached({
+const getMediaFocalDataCachedCached = cache((focal: number) =>
+  getMediaFocalLengthDataCached({
     focal,
     limit: INFINITE_SCROLL_GRID_INITIAL,
   }));
@@ -38,7 +38,7 @@ export async function generateMetadata({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosFocalDataCachedCached(focal);
+  ] = await getMediaFocalDataCachedCached(focal);
 
   if (photos.length === 0) { return {}; }
 
@@ -78,7 +78,7 @@ export default async function TagPage({
   const [
     photos,
     { count, dateRange },
-  ] = await getPhotosFocalDataCachedCached(focal);
+  ] = await getMediaFocalDataCachedCached(focal);
 
   if (photos.length === 0) { redirect(PATH_ROOT); }
 

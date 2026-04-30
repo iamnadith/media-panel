@@ -1,12 +1,12 @@
-import { descriptionForPhoto, Photo, titleForPhoto } from '@/photo';
-import { getOptimizedPhotoUrl } from '@/photo/storage';
+import { descriptionForMedia, Media, titleForMedia } from '@/media';
+import { getOptimizedMediaUrl } from '@/media/storage';
 import { NextImageSize } from '@/platforms/next-image';
 
-export const FEED_PHOTO_REQUEST_LIMIT = 40;
+export const FEED_MEDIA_REQUEST_LIMIT = 40;
 
-export const FEED_PHOTO_WIDTH_SMALL = 200;
-export const FEED_PHOTO_WIDTH_MEDIUM = 640;
-export const FEED_PHOTO_WIDTH_LARGE = 1200;
+export const FEED_MEDIA_WIDTH_SMALL = 200;
+export const FEED_MEDIA_WIDTH_MEDIUM = 640;
+export const FEED_MEDIA_WIDTH_LARGE = 1200;
 
 export interface FeedMedia {
   url: string
@@ -15,16 +15,16 @@ export interface FeedMedia {
 }
 
 export const generateFeedMedia = (
-  photo: Photo,
+  photo: Media,
   size: NextImageSize,
 ): FeedMedia => ({
-  url: getOptimizedPhotoUrl({ imageUrl: photo.url, size }),
+  url: getOptimizedMediaUrl({ imageUrl: photo.url, size }),
   width: size,
   height: Math.round(size / photo.aspectRatio),
 });
 
-export const getCoreFeedFields = (photo: Photo) => ({
+export const getCoreFeedFields = (photo: Media) => ({
   id: photo.id,
-  title: titleForPhoto(photo),
-  description: descriptionForPhoto(photo, true),
+  title: titleForMedia(photo),
+  description: descriptionForMedia(photo, true),
 });

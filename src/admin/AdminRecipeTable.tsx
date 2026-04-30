@@ -1,9 +1,9 @@
 import FormWithConfirm from '@/components/FormWithConfirm';
-import { deletePhotoRecipeGloballyAction } from '@/photo/actions';
+import { deleteMediaRecipeGloballyAction } from '@/media/actions';
 import AdminTable from '@/admin/AdminTable';
 import { Fragment } from 'react';
 import DeleteFormButton from '@/admin/DeleteFormButton';
-import { photoQuantityText } from '@/photo';
+import { photoQuantityText } from '@/media';
 import EditButton from '@/admin/EditButton';
 import { pathForAdminRecipeEdit } from '@/app/path';
 import { clsx } from 'clsx/lite';
@@ -30,7 +30,7 @@ export default async function AdminRecipeTable({
           )}>
             <EditButton path={pathForAdminRecipeEdit(recipe)} />
             <FormWithConfirm
-              action={deletePhotoRecipeGloballyAction}
+              action={deleteMediaRecipeGloballyAction}
               confirmText={
                 // eslint-disable-next-line max-len
                 `Are you sure you want to remove "${formatRecipe(recipe)}" from ${photoQuantityText(count, appText, false, false).toLowerCase()}?`}

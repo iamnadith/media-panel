@@ -14,7 +14,7 @@ import {
 } from '@/app/config';
 import AppStateProvider from '@/app/AppStateProvider';
 import ToasterWithThemes from '@/toast/ToasterWithThemes';
-import PhotoEscapeHandler from '@/photo/PhotoEscapeHandler';
+import MediaEscapeHandler from '@/media/MediaEscapeHandler';
 import { Metadata } from 'next/types';
 import { ThemeProvider } from 'next-themes';
 import Nav from '@/app/Nav';
@@ -29,7 +29,7 @@ import ThemeColors from '@/app/ThemeColors';
 import AppTextProvider from '@/i18n/state/AppTextProvider';
 import SharedHoverProvider from '@/components/shared-hover/SharedHoverProvider';
 import { PATH_FEED_JSON, PATH_RSS_XML } from '@/app/path';
-import SelectPhotosProvider from '@/admin/select/SelectPhotosProvider';
+import SelectMediaProvider from '@/admin/select/SelectMediaProvider';
 import AdminBatchEditPanel from '@/admin/select/AdminBatchEditPanel';
 import Script from 'next/script';
 
@@ -97,7 +97,7 @@ export default function RootLayout({
       )}>
         <AppStateProvider areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}>
           <AppTextProvider>
-            <SelectPhotosProvider>
+            <SelectMediaProvider>
               <ThemeColors />
               <ThemeProvider attribute="class" defaultTheme={DEFAULT_THEME}>
                 <SwrConfigClient>
@@ -140,10 +140,10 @@ export default function RootLayout({
                 </SwrConfigClient>
                 <Analytics debug={false} />
                 <SpeedInsights debug={false} />
-                <PhotoEscapeHandler />
+                <MediaEscapeHandler />
                 <ToasterWithThemes />
               </ThemeProvider>
-            </SelectPhotosProvider>
+            </SelectMediaProvider>
           </AppTextProvider>
         </AppStateProvider>
         {PAGE_SCRIPT_URLS.map(url => <Script key={url} src={url} />)}

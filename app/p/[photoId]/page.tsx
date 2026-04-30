@@ -1,24 +1,24 @@
 import {
-  RELATED_GRID_PHOTOS_TO_SHOW,
-  descriptionForPhoto,
-  titleForPhoto,
-} from '@/photo';
+  RELATED_GRID_MEDIA_TO_SHOW,
+  descriptionForMedia,
+  titleForMedia,
+} from '@/media';
 import { Metadata } from 'next/types';
 import { redirect } from 'next/navigation';
 import {
   PATH_ROOT,
-  absolutePathForPhoto,
-  absolutePathForPhotoImage,
+  absolutePathForMedia,
+  absolutePathForMediaImage,
 } from '@/app/path';
-import PhotoDetailPage from '@/photo/PhotoDetailPage';
-import { getPhotoCached, getPhotosNearIdCached } from '@/photo/cache';
+import MediaDetailPage from '@/media/MediaDetailPage';
+import { getMediaCached, getMediaNearIdCached } from '@/media/cache';
 import { cache } from 'react';
-import { staticallyGeneratePhotosIfConfigured } from '@/app/static';
+import { staticallyGenerateMediaIfConfigured } from '@/app/static';
 
 export const maxDuration = 60;
 
-const getPhotosNearIdCachedCached = cache(async (photoId: string) => {
-  const photo = await getPhotoCached(photoId);
+const getMediaNearIdCachedCached = cache(async (photoId: string) => {
+  const photo = await getMediaCached(photoId);
   // Omit related photos when photo is excluded from feeds
   return photo?.excludeFromFeeds
     ? {
@@ -27,36 +27,36 @@ const getPhotosNearIdCachedCached = cache(async (photoId: string) => {
       photosGrid: [],
       indexNumber: 0,
     }
-    :getPhotosNearIdCached(
+    :getMediaNearIdCached(
       photoId, {
-        // Fetch enough items to have at least RELATED_GRID_PHOTOS_TO_SHOW after current
-        limit: (RELATED_GRID_PHOTOS_TO_SHOW * 2) + 1,
+        // Fetch enough items to have at least RELATED_GRID_MEDIA_TO_SHOW after current
+        limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1,
         excludeFromFeeds: true,
       },
     );
 });
 
-export const generateStaticParams = staticallyGeneratePhotosIfConfigured(
+export const generateStaticParams = staticallyGenerateMediaIfConfigured(
   'page',
 );
 
-interface PhotoProps {
+interface MediaProps {
   params: Promise<{ photoId: string }>
 }
 
 export async function generateMetadata({
   params,
-}:PhotoProps): Promise<Metadata> {
+}:MediaProps): Promise<Metadata> {
   const { photoId } = await params;
-  const { photo } = await getPhotosNearIdCachedCached(photoId);
+  const { photo } = await getMediaNearIdCachedCached(photoId);
 
   if (!photo) { return {}; }
 
-  const title = titleForPhoto(photo)?.toLocaleUpperCase();
-  const description = descriptionForPhoto(photo);
-  const descriptionHtml = descriptionForPhoto(photo, true);
-  const images = absolutePathForPhotoImage(photo);
-  const url = absolutePathForPhoto({ photo });
+  const title = titleForMedia(photo)?.toLocaleUpperCase();
+  const description = descriptionForMedia(photo);
+  const descriptionHtml = descriptionForMedia(photo, true);
+  const images = absolutePathForMediaImage(photo);
+  const url = absolutePathForMedia({ photo });
 
   return {
     title,
@@ -76,16 +76,16 @@ export async function generateMetadata({
   };
 }
 
-export default async function PhotoPage({
+export default async function MediaPage({
   params,
-}: PhotoProps) {
+}: MediaProps) {
   const { photoId } = await params;
   const { photo, photos, photosGrid } =
-    await getPhotosNearIdCachedCached(photoId);
+    await getMediaNearIdCachedCached(photoId);
 
   if (!photo) { redirect(PATH_ROOT); }
 
   return (
-    <PhotoDetailPage {...{ photo, photos, photosGrid }} />
+    <MediaDetailPage {...{ photo, photos, photosGrid }} />
   );
 }

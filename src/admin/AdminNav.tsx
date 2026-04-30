@@ -1,13 +1,13 @@
 import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
 import {
-  getPhotosMetaCached,
-  getPhotosMostRecentUpdateCached,
+  getMediaMetaCached,
+  getMediaMostRecentUpdateCached,
   getUniqueRecipesCached,
   getUniqueTagsCached,
-} from '@/photo/cache';
+} from '@/media/cache';
 import {
   PATH_ADMIN_ALBUMS,
-  PATH_ADMIN_PHOTOS,
+  PATH_ADMIN_MEDIA,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -18,14 +18,14 @@ import { getAlbumsWithMeta } from '@/album/query';
 
 export default async function AdminNav() {
   const [
-    countPhotos,
+    countMedia,
     countUploads,
     countAlbums,
     countTags,
     countRecipes,
-    mostRecentPhotoUpdateTime,
+    mostRecentMediaUpdateTime,
   ] = await Promise.all([
-    getPhotosMetaCached({ hidden: 'include' })
+    getMediaMetaCached({ hidden: 'include' })
       .then(({ count }) => count)
       .catch(() => 0),
     getStorageUploadUrlsNoStore()
@@ -40,18 +40,18 @@ export default async function AdminNav() {
       .catch(() => 0),
     getUniqueRecipesCached().then(recipes => recipes.length)
       .catch(() => 0),
-    getPhotosMostRecentUpdateCached().catch(() => undefined),
+    getMediaMostRecentUpdateCached().catch(() => undefined),
   ]);
 
   const appText = await getAppText();
 
-  const includeInsights = countPhotos > 0;
+  const includeInsights = countMedia > 0;
 
-  // Photos
+  // Media
   const items = [{
     label: appText.photo.photoPlural,
-    href: PATH_ADMIN_PHOTOS,
-    count: countPhotos,
+    href: PATH_ADMIN_MEDIA,
+    count: countMedia,
   }];
 
   // Uploads
@@ -85,7 +85,7 @@ export default async function AdminNav() {
   return (
     <AdminNavClient {...{
       items,
-      mostRecentPhotoUpdateTime,
+      mostRecentMediaUpdateTime,
       includeInsights,
     }} />
   );

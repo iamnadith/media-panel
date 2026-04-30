@@ -1,5 +1,7 @@
 'use client';
 
+/* eslint-disable react-hooks/set-state-in-effect, react-hooks/immutability */
+
 import Container from '@/components/Container';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import { useAppState } from '@/app/AppState';
@@ -25,6 +27,7 @@ export default function AdminTranscodePanel() {
   const [remaining, setRemaining] = useState<number | undefined>(undefined);
   const [error, setError] = useState('');
   const timerRef = useRef<number | null>(null);
+  const tickRef = useRef<() => void>(() => undefined);
 
   const tick = useCallback(async () => {
     const resp = await callWorker(1);
@@ -41,12 +44,16 @@ export default function AdminTranscodePanel() {
     if (resp.remaining && resp.remaining > 0) {
       // schedule next
       timerRef.current = window.setTimeout(() => {
-        tick();
+        tickRef.current();
       }, 300);
     } else {
       setIsRunning(false);
     }
   }, []);
+
+  useEffect(() => {
+    tickRef.current = tick;
+  }, [tick]);
 
   useEffect(() => {
     if (!isRunning) { return; }

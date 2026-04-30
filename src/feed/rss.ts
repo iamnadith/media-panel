@@ -1,17 +1,17 @@
-import { Photo } from '@/photo';
+import { Media } from '@/media';
 import {
-  FEED_PHOTO_WIDTH_LARGE,
-  FEED_PHOTO_WIDTH_MEDIUM,
+  FEED_MEDIA_WIDTH_LARGE,
+  FEED_MEDIA_WIDTH_MEDIUM,
   FeedMedia,
   generateFeedMedia,
   getCoreFeedFields,
 } from './programmatic';
-import { ABSOLUTE_PATH_RSS_XML, absolutePathForPhoto } from '@/app/path';
+import { ABSOLUTE_PATH_RSS_XML, absolutePathForMedia } from '@/app/path';
 import { formatDate } from '@/utility/date';
 import { formatStringForXml } from '@/utility/string';
 import { BASE_URL, META_DESCRIPTION, META_TITLE } from '@/app/config';
 
-interface FeedPhotoRss {
+interface FeedMediaRss {
   id: string
   title: string
   description?: string
@@ -20,17 +20,17 @@ interface FeedPhotoRss {
   media: Record<'content' | 'thumb', FeedMedia>
 }
 
-const formatPhotoForFeedRss = (photo: Photo): FeedPhotoRss => ({
+const formatMediaForFeedRss = (photo: Media): FeedMediaRss => ({
   ...getCoreFeedFields(photo),
-  link: absolutePathForPhoto({ photo }),
+  link: absolutePathForMedia({ photo }),
   pubDate: photo.createdAt,
   media: {
-    content: generateFeedMedia(photo, FEED_PHOTO_WIDTH_LARGE),
-    thumb: generateFeedMedia(photo, FEED_PHOTO_WIDTH_MEDIUM),
+    content: generateFeedMedia(photo, FEED_MEDIA_WIDTH_LARGE),
+    thumb: generateFeedMedia(photo, FEED_MEDIA_WIDTH_MEDIUM),
   },
 });
 
-const feedPhotoToXml = (photo: FeedPhotoRss): string => {
+const feedMediaToXml = (photo: FeedMediaRss): string => {
   return `<item>
     <title>${photo.title}</title>
     <link>${photo.link}</link>
@@ -57,7 +57,7 @@ const feedPhotoToXml = (photo: FeedPhotoRss): string => {
   </item>`;
 };
 
-export const formatFeedRssXml = (photos: Photo[]) =>
+export const formatFeedRssXml = (photos: Media[]) =>
   `<?xml version="1.0" encoding="UTF-8"?>
    <rss version="2.0"
      xmlns:content="http://purl.org/rss/1.0/modules/content/"
@@ -73,6 +73,6 @@ export const formatFeedRssXml = (photos: Photo[]) =>
       />
       <link>${BASE_URL}</link>
       <description>${META_DESCRIPTION}</description>
-      ${photos.map(formatPhotoForFeedRss).map(feedPhotoToXml).join('\n')}
+      ${photos.map(formatMediaForFeedRss).map(feedMediaToXml).join('\n')}
     </channel>
   </rss>`;

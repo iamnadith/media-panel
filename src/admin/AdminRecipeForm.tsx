@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { PATH_ADMIN_RECIPES } from '@/app/path';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { ReactNode, useMemo, useState } from 'react';
-import { renamePhotoRecipeGloballyAction } from '@/photo/actions';
+import { renameMediaRecipeGloballyAction } from '@/media/actions';
 import { parameterize } from '@/utility/string';
 import { useAppState } from '@/app/AppState';
 
@@ -31,7 +31,7 @@ export default function AdminRecipeForm({
 
   return (
     <form
-      action={renamePhotoRecipeGloballyAction}
+      action={renameMediaRecipeGloballyAction}
       className="space-y-8"
     >
       <FieldsetWithStatus
