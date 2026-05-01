@@ -100,15 +100,15 @@ export default function AdminAppMenu({
         href: PATH_ADMIN_MEDIA_UPDATES,
       });
     }
+    items.push({
+      label: appText.admin.manageMedia,
+      icon: <IconMedia
+        size={15}
+        className="translate-x-[-0.5px] translate-y-[0.5px]"
+      />,
+      href: PATH_ADMIN_MEDIA,
+    });
     if (photosCountTotal) {
-      items.push({
-        label: appText.admin.manageMedia,
-        icon: <IconMedia
-          size={15}
-          className="translate-x-[-0.5px] translate-y-[0.5px]"
-        />,
-        href: PATH_ADMIN_MEDIA,
-      });
       // Insert Background Preview Generation entry after Manage Media
       items.push({
         label: 'Generate previews',

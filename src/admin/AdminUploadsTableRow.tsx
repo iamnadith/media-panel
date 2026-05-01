@@ -48,6 +48,7 @@ export default function AdminUploadsTableRow({
   isDeleting,
   isComplete,
   hideManualActions,
+  isClientUpload: isClientUploadProp,
   setIsDeleting,
   setUrlAddStatuses,
 }: UrlAddStatus & {
@@ -112,7 +113,7 @@ export default function AdminUploadsTableRow({
 
   const uploadMetadata = uploadMetadataByUrl?.[url];
   const isAutoAddRow = hideManualActions;
-  const isClientUpload = status === 'uploading';
+  const isClientUpload = Boolean(isClientUploadProp);
   const isProcessing = status === 'adding' || status === 'waiting';
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
@@ -153,7 +154,10 @@ export default function AdminUploadsTableRow({
             className={clsx(
               'bg-dim',
               isAutoAddRow
-                ? 'rounded-[3px] overflow-hidden border-main'
+                ? clsx(
+                  'w-[50px] h-[28px]',
+                  'rounded-[3px] overflow-hidden border-main',
+                )
                 : clsx(
                   'max-sm:m-2 max-sm:mr-0',
                   'max-sm:outline-medium max-sm:shadow-sm',
@@ -199,8 +203,16 @@ export default function AdminUploadsTableRow({
                 ? <>
                   {status === 'added'
                     ? <FaRegCircleCheck size={18} />
-                    : isClientUpload
+                    : isClientUpload && (
+                      status === 'uploading' ||
+                      statusMessage === 'Queued'
+                    )
                       ? <UploadProgressCircle progress={progress} />
+                      : isClientUpload
+                        ? <Spinner
+                          size={19}
+                          className="translate-y-[2px]"
+                        />
                       : isProcessing &&
                       <Spinner
                         size={19}
@@ -264,14 +276,7 @@ export default function AdminUploadsTableRow({
             isAutoAddRow ? 'text-sm text-dim justify-end' : 'ml-0.5',
           )}>
             {isAdding || isComplete || isProcessing || isClientUpload
-              ? <span className="inline-flex min-w-0 items-center gap-2">
-                {isClientUpload
-                  ? <UploadProgressCircle progress={progress} />
-                  : isProcessing &&
-                    <Spinner
-                      size={14}
-                      className="shrink-0 translate-y-[1px]"
-                    />}
+              ? <span className="inline-flex min-w-0 items-center">
                 <span className="truncate">
                 {status === 'added'
                   ? 'Added'

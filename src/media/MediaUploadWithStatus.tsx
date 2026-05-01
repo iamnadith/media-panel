@@ -142,14 +142,6 @@ export default function MediaUploadWithStatus({
     ));
   }, [setClientUploads]);
 
-  const removeClientUpload = useCallback((id: string) => {
-    const upload = clientUploadsRef.current.find(item => item.id === id);
-    if (upload?.previewUrl) {
-      URL.revokeObjectURL(upload.previewUrl);
-    }
-    setClientUploads(clientUploadsRef.current.filter(upload => upload.id !== id));
-  }, [setClientUploads]);
-
   const resetFinishedUploadState = useCallback(() => {
     setUploadState?.({
       isUploading: false,
@@ -292,10 +284,38 @@ export default function MediaUploadWithStatus({
             setUploadState?.({
               isUploading: true,
               uploadError: '',
+              hideUploadPanel: false,
             });
+            if (pathname !== PATH_ADMIN_UPLOADS) {
+              router.push(PATH_ADMIN_UPLOADS);
+            }
+          }}
+          onFilesSelected={files => {
+            setClientUploads([
+              ...clientUploadsRef.current,
+              ...files.map(({ id, file, previewUrl }) => ({
+                id,
+                fileName: file.name,
+                previewUrl,
+                progress: 0,
+                status: 'queued' as const,
+                statusMessage: 'Queued',
+              })),
+            ]);
+            setUploadState?.({
+              isUploading: true,
+              uploadError: '',
+              filesLength: files.length,
+              hideUploadPanel: false,
+            });
+            if (pathname !== PATH_ADMIN_UPLOADS) {
+              router.push(PATH_ADMIN_UPLOADS);
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onBlobReady={async ({
             blob,
+            clientUploadId,
             extension, 
             isLastBlob,
             mediaType,
@@ -314,6 +334,10 @@ export default function MediaUploadWithStatus({
               let resolvedOriginalFileName = originalFileName;
               let resolvedExtension = extension;
               let overwriteMetadataForThisUpload: UploadMetadata | undefined;
+              updateClientUpload(clientUploadId, {
+                status: 'uploading',
+                statusMessage: 'Uploading',
+              });
               if (resolvedOriginalFileName) {
                 try {
                   const conflictResponse = await checkUploadConflictAction({
@@ -403,23 +427,6 @@ export default function MediaUploadWithStatus({
                   console.error('Failed to check for existing media before upload', conflictError);
                 }
               }
-              const clientUploadId =
-                `${Date.now()}-${fileUploadIndex}-${resolvedOriginalFileName}`;
-              const previewUrl = URL.createObjectURL(blob);
-              setClientUploads([
-                ...clientUploadsRef.current,
-                {
-                  id: clientUploadId,
-                  fileName: resolvedOriginalFileName,
-                  previewUrl,
-                  progress: 0,
-                  status: 'uploading',
-                  statusMessage: 'Uploading',
-                },
-              ]);
-              if (pathname !== PATH_ADMIN_UPLOADS) {
-                router.push(PATH_ADMIN_UPLOADS);
-              }
               return uploadMediaFromClient(
                 blob,
                 {
@@ -443,6 +450,7 @@ export default function MediaUploadWithStatus({
                     progress: 1,
                     status: 'processing',
                     statusMessage: 'Processing',
+                    uploadedUrl: url,
                   });
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
@@ -458,7 +466,6 @@ export default function MediaUploadWithStatus({
                   setUploadState?.({
                     uploadMetadataByUrl: uploadMetadataByUrlRef.current,
                   });
-                  removeClientUpload(clientUploadId);
                   router.refresh();
                   if (isLastBlob) {
                     await onLastUpload?.();

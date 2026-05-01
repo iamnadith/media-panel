@@ -18,6 +18,7 @@ export default function MediaInput({
   ref: inputRefExternal,
   id = 'file',
   onStart,
+  onFilesSelected,
   onBlobReady,
   shouldResize,
   maxSize = MAX_IMAGE_SIZE,
@@ -29,8 +30,14 @@ export default function MediaInput({
   ref?: RefObject<HTMLInputElement | null>
   id?: string
   onStart?: () => void
+  onFilesSelected?: (files: {
+    id: string
+    file: File
+    previewUrl: string
+  }[]) => void
   onBlobReady?: (args: {
     blob: Blob
+    clientUploadId: string
     extension?: string
     hasMultipleUploads?: boolean
     isLastBlob?: boolean
@@ -113,9 +120,15 @@ export default function MediaInput({
               onStart?.();
               const { files } = e.currentTarget;
               if (files && files.length > 0) {
+                const selectedFiles = Array.from(files).map((file, index) => ({
+                  id: `${Date.now()}-${index}-${file.name}`,
+                  file,
+                  previewUrl: URL.createObjectURL(file),
+                }));
+                onFilesSelected?.(selectedFiles);
                 setUploadState?.({ filesLength: files.length });
-                for (let i = 0; i < files.length; i++) {
-                  const file = files[i];
+                for (let i = 0; i < selectedFiles.length; i++) {
+                  const { file, id: clientUploadId } = selectedFiles[i];
                   const normalizedMime = file.type?.toLowerCase() ?? '';
                   const inputExtension = file.name
                     .split('.')
@@ -141,6 +154,7 @@ export default function MediaInput({
                   
                   const callbackArgs = {
                     extension: outputExtension,
+                    clientUploadId,
                     hasMultipleUploads: files.length > 1,
                     isLastBlob: i === files.length - 1,
                     mediaType,

@@ -100,15 +100,20 @@ export default function AdminNavClient({
                 </LinkWithLoaderBackground>)}
             </MaskedScroll>
             <LoaderButton
-              icon={<FaPlus size={14} />}
+              icon={<FaPlus size={16} />}
               isLoading={isUploading}
               onClick={() => { void startUpload?.(); }}
               styleAs="link-without-hover"
               hideText="always"
               tooltip="Upload media"
               className={clsx(
-                'text-dim hover:text-main active:text-dim',
+                'self-center justify-center',
+                'h-6! w-6! rounded-full border',
+                'border-gray-300 dark:border-gray-700',
+                'bg-gray-50 dark:bg-gray-900',
+                'text-main hover:text-main active:text-dim',
               )}
+              classNameIcon="min-w-0! translate-y-0!"
             />
             <LinkWithIconLoader
               href={includeInsights

@@ -30,6 +30,7 @@ export type UrlAddStatus = StorageListItem & {
 
 const UPLOAD_BATCH_SIZE = 1;
 const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
+const ACTIVE_UPLOAD_POLL_INTERVAL_MS = 1500;
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -58,6 +59,10 @@ export default function AdminUploadsClient({
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
   const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
+  const storageUrlSet = useMemo(
+    () => new Set(urls.map(({ url }) => url)),
+    [urls],
+  );
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
     fileName: metadataByUrl[item.url]?.originalFileName ??
@@ -75,18 +80,33 @@ export default function AdminUploadsClient({
 
   const [urlAddStatuses, setUrlAddStatuses] =
     useState<UrlAddStatus[]>(urlsWithDefaults);
+  useEffect(() => {
+    const completedClientUploads = clientUploads
+      .filter(upload => upload.uploadedUrl && storageUrlSet.has(upload.uploadedUrl));
+    if (completedClientUploads.length === 0) { return; }
+
+    completedClientUploads.forEach(upload =>
+      URL.revokeObjectURL(upload.previewUrl));
+    setUploadState?.({
+      clientUploads: clientUploads.filter(upload =>
+        !upload.uploadedUrl || !storageUrlSet.has(upload.uploadedUrl)),
+    });
+  }, [clientUploads, setUploadState, storageUrlSet]);
+
   const clientUploadStatuses = useMemo<UrlAddStatus[]>(
     () => clientUploads.map(upload => ({
       url: upload.previewUrl,
       fileName: upload.fileName,
       status: upload.status === 'uploading'
         ? 'uploading'
-        : upload.status === 'processing'
+        : upload.status === 'queued' || upload.status === 'processing'
           ? 'waiting'
           : 'error',
       statusMessage: upload.statusMessage ??
         (upload.status === 'uploading'
           ? 'Uploading'
+          : upload.status === 'queued'
+            ? 'Queued'
           : upload.status === 'processing'
             ? 'Processing'
             : 'Upload failed'),
@@ -96,9 +116,28 @@ export default function AdminUploadsClient({
     })),
     [clientUploads],
   );
+  const clientUploadUrlSet = useMemo(
+    () => new Set(clientUploads.map(({ uploadedUrl }) => uploadedUrl)
+      .filter(Boolean)),
+    [clientUploads],
+  );
+  const visibleUrlAddStatuses = useMemo(
+    () => urlAddStatuses.filter(({ url }) => !clientUploadUrlSet.has(url)),
+    [clientUploadUrlSet, urlAddStatuses],
+  );
+  const visibleUploadStatuses = useMemo(
+    () => [
+      ...clientUploadStatuses,
+      ...visibleUrlAddStatuses,
+    ],
+    [clientUploadStatuses, visibleUrlAddStatuses],
+  );
 
   useEffect(() => {
-    setUrlAddStatuses(urlsWithDefaults);
+    setUrlAddStatuses(current => urlsWithDefaults.map(upload => ({
+      ...upload,
+      ...current.find(({ url }) => url === upload.url),
+    })));
   }, [urlsWithDefaultsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploadUrls = useMemo(() => urlAddStatuses
@@ -242,14 +281,17 @@ export default function AdminUploadsClient({
   ]);
 
   useEffect(() => {
-    if (!autoAdd || isAdding) { return; }
+    if (!autoAdd) { return; }
+    if (isAdding && clientUploads.length === 0) { return; }
 
     const interval = window.setInterval(() => {
       router.refresh();
-    }, AUTO_SYNC_POLL_INTERVAL_MS);
+    }, clientUploads.length > 0
+      ? ACTIVE_UPLOAD_POLL_INTERVAL_MS
+      : AUTO_SYNC_POLL_INTERVAL_MS);
 
     return () => window.clearInterval(interval);
-  }, [autoAdd, isAdding, router]);
+  }, [autoAdd, clientUploads.length, isAdding, router]);
 
   return (
     <div className="space-y-4">
@@ -257,13 +299,6 @@ export default function AdminUploadsClient({
         <div className="text-sm text-dim">
           {autoAddStatusText}
         </div>}
-      {clientUploadStatuses.length > 0 &&
-        <AdminUploadsTable {...{
-          hideManualActions: true,
-          isAdding,
-          urlAddStatuses: clientUploadStatuses,
-          isDeleting,
-        }} />}
       {!autoAdd && (urls.length > 1 || isAdding) &&
       <AdminBatchUploadActions {...{
         uploadUrls,
@@ -277,14 +312,20 @@ export default function AdminUploadsClient({
         isDeleting,
         setIsDeleting,
       }} />}
-      <AdminUploadsTable {...{
-        hideManualActions: autoAdd,
-        isAdding,
-        urlAddStatuses,
-        setUrlAddStatuses,
-        isDeleting,
-        setIsDeleting,
-      }} />
+      {visibleUploadStatuses.length > 0
+        ? <AdminUploadsTable {...{
+          hideManualActions: autoAdd,
+          isAdding,
+          urlAddStatuses: autoAdd
+            ? visibleUploadStatuses
+            : urlAddStatuses,
+          setUrlAddStatuses,
+          isDeleting,
+          setIsDeleting,
+        }} />
+        : <div className="text-sm text-dim">
+          No uploads waiting.
+        </div>}
     </div>
   );
 }

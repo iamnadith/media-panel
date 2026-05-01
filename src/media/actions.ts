@@ -394,12 +394,11 @@ const addUpload = async ({
     const isVideoUpload = extensionLower
       ? VIDEO_EXTENSION_SET.has(extensionLower)
       : false;
-    const resolvedOriginalFileName = UNIQUE_MEDIA_NAMES
-      ? undefined
-      : originalFileName
-        ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
-          ? formDataFromExif.uploadOriginalFileName
-          : undefined);
+    const resolvedOriginalFileName =
+      originalFileName
+      ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
+        ? formDataFromExif.uploadOriginalFileName
+        : undefined);
     const derivedBaseFromOriginal = resolvedOriginalFileName
       ? sanitizeStorageFileNameBase(
         resolvedOriginalFileName.replace(/\.[^/.]+$/, ''),
@@ -430,7 +429,7 @@ const addUpload = async ({
     const originalTitleFromFileName =
       deriveTitleFromOriginalFileName(resolvedOriginalFileName);
 
-    const title = _title || formDataFromExif.title;
+    const title = _title || originalTitleFromFileName || formDataFromExif.title;
     const caption = formDataFromExif.caption;
     const tags = _tags || formDataFromExif.tags;
 
@@ -467,7 +466,7 @@ const addUpload = async ({
       ...formDataFromExif,
       id: mediaId,
       mediaType: isVideoUpload ? 'video' : 'photo',
-      title: title || aiTitle || originalTitleFromFileName,
+      title: title || aiTitle,
       caption: caption || aiCaption,
       tags: tags || aiTags,
       excludeFromFeeds,

@@ -10,12 +10,17 @@ export type UploadMetadata = {
   preferredFileNameBase?: string
 };
 
-export type ClientUploadStatus = 'uploading' | 'processing' | 'error';
+export type ClientUploadStatus =
+  'queued' |
+  'uploading' |
+  'processing' |
+  'error';
 
 export type ClientUploadItem = {
   id: string
   fileName: string
   previewUrl: string
+  uploadedUrl?: string
   progress: number
   status: ClientUploadStatus
   statusMessage?: string
