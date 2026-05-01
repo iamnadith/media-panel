@@ -44,15 +44,8 @@ import {
   isVirtualStorageVideoId,
 } from '@/media/storage/virtual';
 
-const optionsSupportVirtualStorageVideos = (options: MediaQueryOptions = {}) =>
-  !options.hidden &&
-  !options.album &&
-  !options.tag &&
-  !options.camera &&
-  !options.lens &&
-  !options.film &&
-  !options.recipe &&
-  !options.focal;
+const optionsSupportVirtualStorageVideos = (_options: MediaQueryOptions = {}) =>
+  false;
 
 const virtualMediaMatchesOptions = (
   photo: Media,

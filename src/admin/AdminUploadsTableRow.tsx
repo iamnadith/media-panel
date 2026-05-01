@@ -115,6 +115,21 @@ export default function AdminUploadsTableRow({
   const isAutoAddRow = hideManualActions;
   const isClientUpload = Boolean(isClientUploadProp);
   const isProcessing = status === 'adding' || status === 'waiting';
+  const progressPercent = Math.max(0, Math.min(100, Math.round((progress ?? 0) * 100)));
+  const clientUploadStatusText = status === 'uploading'
+    ? 'Uploading'
+    : statusMessage ?? 'Uploading';
+  const rowStatusText = status === 'added'
+    ? 'Added'
+    : isClientUpload
+      ? clientUploadStatusText
+      : status === 'adding'
+        ? statusMessage ?? 'Processing'
+        : 'Processing';
+  const shouldShowStatusSpinner =
+    rowStatusText === 'Processing' && status !== 'added';
+  const shouldShowUploadProgress =
+    isClientUpload && status === 'uploading';
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
@@ -198,26 +213,12 @@ export default function AdminUploadsTableRow({
                 capitalize
                 hideLabel
               />}
-            <div className="flex items-center gap-2">
+            {!isClientUpload && <div className="flex items-center gap-2">
               {isAdding || isComplete || hideManualActions || isProcessing
                 ? <>
                   {status === 'added'
                     ? <FaRegCircleCheck size={18} />
-                    : isClientUpload && (
-                      status === 'uploading' ||
-                      statusMessage === 'Queued'
-                    )
-                      ? <UploadProgressCircle progress={progress} />
-                      : isClientUpload
-                        ? <Spinner
-                          size={19}
-                          className="translate-y-[2px]"
-                        />
-                      : isProcessing &&
-                      <Spinner
-                        size={19}
-                        className="translate-y-[2px]"
-                      />}
+                    : undefined}
                 </>
                 : <>
                   <AddUploadButton
@@ -269,23 +270,29 @@ export default function AdminUploadsTableRow({
                     tooltipSide="bottom"
                   />
                 </>}
-            </div>
+            </div>}
           </div>
           <div className={clsx(
             'flex gap-2 sm:gap-3 min-w-0',
             isAutoAddRow ? 'text-sm text-dim justify-end' : 'ml-0.5',
           )}>
             {isAdding || isComplete || isProcessing || isClientUpload
-              ? <span className="inline-flex min-w-0 items-center">
+              ? <span
+                className="inline-flex min-w-0 items-center"
+                aria-live={isClientUpload ? 'polite' : undefined}
+              >
                 <span className="truncate">
-                {status === 'added'
-                  ? 'Added'
-                  : isClientUpload
-                    ? statusMessage ?? 'Uploading'
-                    : status === 'adding'
-                    ? statusMessage ?? 'Processing'
-                    : 'Processing'}
+                  {rowStatusText}
                 </span>
+                {shouldShowStatusSpinner &&
+                  <Spinner
+                    size={13}
+                    className="ml-1.5 translate-y-[0.5px]"
+                  />}
+                {shouldShowUploadProgress &&
+                  <span className="ml-1.5">
+                    <UploadProgressCircle progress={progress} />
+                  </span>}
               </span>
               : hideManualActions
                 ? <span className="truncate">
