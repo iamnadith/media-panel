@@ -127,7 +127,7 @@ export const createMediaTable = () =>
   sql`
     CREATE TABLE IF NOT EXISTS media (
       id VARCHAR(12) PRIMARY KEY,
-      url VARCHAR(255) NOT NULL,
+      url VARCHAR(255) NOT NULL UNIQUE,
       extension VARCHAR(255) NOT NULL,
       media_type VARCHAR(10) NOT NULL DEFAULT 'photo',
       duration_seconds REAL,
@@ -260,7 +260,49 @@ export const insertMedia = (photo: MediaDbInsert) =>
       ${photo.takenAt},
       ${photo.takenAtNaive}
     )
-  `, 'insertMedia');
+    ON CONFLICT (url) DO UPDATE SET
+      extension=EXCLUDED.extension,
+      media_type=EXCLUDED.media_type,
+      duration_seconds=EXCLUDED.duration_seconds,
+      frame_rate=EXCLUDED.frame_rate,
+      media_width=EXCLUDED.media_width,
+      media_height=EXCLUDED.media_height,
+      poster_url=EXCLUDED.poster_url,
+      preview_url=EXCLUDED.preview_url,
+      transcode_status=EXCLUDED.transcode_status,
+      transcode_error=EXCLUDED.transcode_error,
+      aspect_ratio=EXCLUDED.aspect_ratio,
+      blur_data=EXCLUDED.blur_data,
+      title=EXCLUDED.title,
+      caption=EXCLUDED.caption,
+      semantic_description=EXCLUDED.semantic_description,
+      tags=EXCLUDED.tags,
+      make=EXCLUDED.make,
+      model=EXCLUDED.model,
+      focal_length=EXCLUDED.focal_length,
+      focal_length_in_35mm_format=EXCLUDED.focal_length_in_35mm_format,
+      lens_make=EXCLUDED.lens_make,
+      lens_model=EXCLUDED.lens_model,
+      f_number=EXCLUDED.f_number,
+      iso=EXCLUDED.iso,
+      exposure_time=EXCLUDED.exposure_time,
+      exposure_compensation=EXCLUDED.exposure_compensation,
+      location_name=EXCLUDED.location_name,
+      latitude=EXCLUDED.latitude,
+      longitude=EXCLUDED.longitude,
+      film=EXCLUDED.film,
+      recipe_title=EXCLUDED.recipe_title,
+      recipe_data=EXCLUDED.recipe_data,
+      color_data=EXCLUDED.color_data,
+      color_sort=EXCLUDED.color_sort,
+      priority_order=COALESCE(media.priority_order, EXCLUDED.priority_order),
+      exclude_from_feeds=EXCLUDED.exclude_from_feeds,
+      hidden=EXCLUDED.hidden,
+      taken_at=EXCLUDED.taken_at,
+      taken_at_naive=EXCLUDED.taken_at_naive,
+      updated_at=now()
+    RETURNING id
+  `.then(({ rows }) => rows[0]?.id as string | undefined), 'insertMedia');
 
 export const updateMedia = (photo: MediaDbInsert) =>
   safelyQuery(() => sql`

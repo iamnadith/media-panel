@@ -203,6 +203,63 @@ export const MIGRATIONS: Migration[] = [{
       END IF;
     END $$;
   `),
+}, {
+  label: '11: Unique Media Storage URLs',
+  fields: ['__media_url_unique__'],
+  run: () => query(`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.tables
+        WHERE table_name='media'
+      ) THEN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.tables
+          WHERE table_name='album_media'
+        ) THEN
+          WITH ranked AS (
+            SELECT
+              id,
+              FIRST_VALUE(id) OVER (
+                PARTITION BY url
+                ORDER BY created_at ASC, updated_at ASC, id ASC
+              ) AS keeper_id,
+              ROW_NUMBER() OVER (
+                PARTITION BY url
+                ORDER BY created_at ASC, updated_at ASC, id ASC
+              ) AS duplicate_rank
+            FROM media
+          )
+          INSERT INTO album_media (album_id, media_id, sort_order)
+          SELECT am.album_id, ranked.keeper_id, am.sort_order
+          FROM album_media am
+          JOIN ranked ON ranked.id=am.media_id
+          WHERE ranked.duplicate_rank > 1
+          ON CONFLICT (album_id, media_id) DO NOTHING;
+        END IF;
+
+        WITH ranked AS (
+          SELECT
+            id,
+            ROW_NUMBER() OVER (
+              PARTITION BY url
+              ORDER BY created_at ASC, updated_at ASC, id ASC
+            ) AS duplicate_rank
+          FROM media
+        )
+        DELETE FROM media
+        USING ranked
+        WHERE media.id=ranked.id
+        AND ranked.duplicate_rank > 1;
+
+        ALTER TABLE media
+        ADD CONSTRAINT media_url_unique UNIQUE (url);
+      END IF;
+    EXCEPTION
+      WHEN duplicate_object THEN
+        NULL;
+    END $$;
+  `),
 }];
 
 export const migrationForError = (e: any) =>
@@ -211,6 +268,8 @@ export const migrationForError = (e: any) =>
     ? MIGRATIONS.find(({ label }) => label === '00: Rename Photos To Media')
     : /value too long for type character varying\(8\)/i.test(e.message)
     ? MIGRATIONS.find(({ label }) => label === '10: 12 Digit Media IDs')
+    : /there is no unique or exclusion constraint matching the ON CONFLICT specification/i.test(e.message)
+    ? MIGRATIONS.find(({ label }) => label === '11: Unique Media Storage URLs')
     : MIGRATIONS.find(({ fields, table = 'media' }) =>
     fields.some(field =>(
       // eslint-disable-next-line max-len

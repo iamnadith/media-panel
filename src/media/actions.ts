@@ -562,7 +562,10 @@ const addUpload = async ({
         }
         await updateMedia(photo);
       } else {
-        await insertMedia(photo);
+        const insertedId = await insertMedia(photo);
+        if (insertedId) {
+          photo.id = insertedId;
+        }
       }
       if (duplicateMedia.length > 0) {
         await Promise.all(
