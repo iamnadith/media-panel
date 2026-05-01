@@ -19,12 +19,12 @@ import { differenceInMinutes } from 'date-fns';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { FaRegClock } from 'react-icons/fa';
+import { FiPlus } from 'react-icons/fi';
 import AdminAppInfoIcon from './AdminAppInfoIcon';
 import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
-import IconAddUpload from '@/components/icons/IconAddUpload';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -141,13 +141,13 @@ export default function AdminNavClient({
               title="Upload media"
               className={clsx(
                 'inline-flex self-center items-center justify-center',
-                'h-7! w-7! rounded-full border border-main',
+                'size-5! rounded-full border border-main',
                 'bg-dim hover:bg-medium active:bg-extra-dim',
                 'text-main shadow-sm',
                 'transition-colors',
               )}
             >
-              <IconAddUpload size={15} />
+              <FiPlus size={12} strokeWidth={2.4} />
             </button>
             <LinkWithIconLoader
               href={includeInsights

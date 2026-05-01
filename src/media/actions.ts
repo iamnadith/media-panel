@@ -568,7 +568,7 @@ const addUpload = async ({
     const normalizedFormTitle = normalizeTitle(form.title);
     form.title = normalizeUploadTitle(normalizedFormTitle ?? form.title);
 
-    onStreamUpdate?.('Transferring to photo storage');
+    onStreamUpdate?.('Transferring to media storage');
     const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
       ? lockedGeneratedFileNameBase ?? mediaId
       : (overwriteExistingMedia || overwriteTargetUrls)
@@ -751,7 +751,7 @@ export const addUploadsAction = async ({
           const overwriteMediaId = uploadOverwriteMediaIds?.[index];
           const overwriteTargetUrls = uploadOverwriteTargetUrls?.[index];
           const preferredFileNameBase = uploadPreferredFileNameBases?.[index];
-          streamUpdate('Parsing EXIF data');
+          streamUpdate('Generating metadata');
 
           await addUpload({
             url,

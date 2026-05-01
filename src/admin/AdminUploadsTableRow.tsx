@@ -163,6 +163,8 @@ export default function AdminUploadsTableRow({
       : status === 'adding'
         ? statusMessage ?? 'Processing'
         : 'Processing';
+  const shouldShowClientStatusSpinner =
+    isClientUpload && !isError && rowStatusText !== 'Queued';
   const shouldShowStatusSpinner =
     !isClientUpload && rowStatusText === 'Processing' && status !== 'added';
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
@@ -321,7 +323,7 @@ export default function AdminUploadsTableRow({
                 className="inline-flex min-w-0 items-center gap-1.5"
                 aria-live={isClientUpload ? 'polite' : undefined}
               >
-                {isClientUpload && !isError &&
+                {shouldShowClientStatusSpinner &&
                   <Spinner
                     size={13}
                     className="shrink-0 translate-y-[0.5px]"

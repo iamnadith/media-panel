@@ -37,6 +37,8 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+let clientUploadQueue: Promise<unknown> = Promise.resolve();
+
 export default function MediaUploadWithStatus({
   inputRef,
   inputId,
@@ -84,7 +86,6 @@ export default function MediaUploadWithStatus({
   const uploadMetadataByUrlRef =
     useRef<Record<string, UploadMetadata | undefined>>(uploadMetadataByUrl);
   const clientUploadsRef = useRef(clientUploads);
-  const uploadQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => {
     uploadMetadataByUrlRef.current = uploadMetadataByUrl;
@@ -419,11 +420,11 @@ export default function MediaUploadWithStatus({
                 });
             }
             };
-            const queuedUpload = uploadQueueRef.current
+            const queuedUpload = clientUploadQueue
               .catch(() => undefined)
               .then(runQueuedUpload);
-            uploadQueueRef.current = queuedUpload;
-            return queuedUpload;
+            clientUploadQueue = queuedUpload;
+            void queuedUpload;
           }}
           showButton={showButton}
           debug={debug}
