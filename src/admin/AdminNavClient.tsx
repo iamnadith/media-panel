@@ -1,6 +1,7 @@
 'use client';
 
 import LinkWithIconLoader from '@/components/LinkWithIconLoader';
+import LoaderButton from '@/components/primitives/LoaderButton';
 import Note from '@/components/Note';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
@@ -22,6 +23,7 @@ import AdminAppInfoIcon from './AdminAppInfoIcon';
 import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
+import { FaPlus } from 'react-icons/fa6';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -42,7 +44,11 @@ export default function AdminNavClient({
 }) {
   const pathname = usePathname();
 
-  const { adminUpdateTimes = [] } = useAppState();
+  const {
+    adminUpdateTimes = [],
+    startUpload,
+    uploadState: { isUploading },
+  } = useAppState();
 
   const updateTimes = useMemo(() =>
     (mostRecentMediaUpdateTime ? [mostRecentMediaUpdateTime] : [])
@@ -93,6 +99,17 @@ export default function AdminNavClient({
                     <span>({count})</span>}
                 </LinkWithLoaderBackground>)}
             </MaskedScroll>
+            <LoaderButton
+              icon={<FaPlus size={14} />}
+              isLoading={isUploading}
+              onClick={() => { void startUpload?.(); }}
+              styleAs="link-without-hover"
+              hideText="always"
+              tooltip="Upload media"
+              className={clsx(
+                'text-dim hover:text-main active:text-dim',
+              )}
+            />
             <LinkWithIconLoader
               href={includeInsights
                 ? PATH_ADMIN_INSIGHTS

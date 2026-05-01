@@ -1,6 +1,7 @@
 import { PATH_API_VERCEL_BLOB_UPLOAD } from '@/app/path';
 import { copy, del, list, put } from '@vercel/blob';
 import { upload } from '@vercel/blob/client';
+import type { OnUploadProgressCallback } from '@vercel/blob/client';
 import { getFileNamePartsFromStorageUrl, StorageListResponse } from '.';
 import { formatBytes } from '@/utility/number';
 
@@ -19,12 +20,16 @@ export const isUrlFromVercelBlob = (url?: string) =>
 export const vercelBlobUploadFromClient = async (
   file: File | Blob,
   fileName: string,
+  options?: {
+    onUploadProgress?: OnUploadProgressCallback
+  },
 ): Promise<string> =>
   upload(
     fileName,
     file, {
       access: 'public',
       handleUploadUrl: PATH_API_VERCEL_BLOB_UPLOAD,
+      onUploadProgress: options?.onUploadProgress,
     },
   )
     .then(({ url }) => url);

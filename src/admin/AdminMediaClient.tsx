@@ -7,18 +7,13 @@ import AdminMediaTableInfinite from '@/admin/AdminMediaTableInfinite';
 import PathLoaderButton from '@/components/primitives/PathLoaderButton';
 import { PATH_ADMIN_MEDIA_UPDATES } from '@/app/path';
 import { Media } from '@/media';
-import { StorageListResponse } from '@/platforms/storage';
 import { Timezone } from '@/utility/timezone';
 import { useAppState } from '@/app/AppState';
-import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
 import { pluralize } from '@/utility/string';
 import IconBroom from '@/components/icons/IconBroom';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import SyncColorButton from '@/media/color/SyncColorButton';
-import AdminUploadsClient from './AdminUploadsClient';
-import { Albums } from '@/album';
-import { Tags } from '@/tag';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 
@@ -28,12 +23,7 @@ export default function AdminMediaClient({
   photos,
   photosCount,
   photosCountNeedsSync,
-  pendingUploadUrls,
-  uniqueAlbums,
-  uniqueTags,
-  shouldResize,
   hasAiTextGeneration,
-  onLastUpload,
   infiniteScrollInitial,
   infiniteScrollMultiple,
   timezone,
@@ -42,12 +32,7 @@ export default function AdminMediaClient({
   photos: Media[]
   photosCount: number
   photosCountNeedsSync: number
-  pendingUploadUrls: StorageListResponse
-  uniqueAlbums: Albums
-  uniqueTags: Tags
-  shouldResize: boolean
   hasAiTextGeneration: boolean
-  onLastUpload: () => Promise<void>
   infiniteScrollInitial: number
   infiniteScrollMultiple: number
   timezone: Timezone
@@ -72,14 +57,8 @@ export default function AdminMediaClient({
     <AppGrid
       contentMain={
         <div className="space-y-4">
-          <div className="flex gap-4">
-            <div className="grow min-w-0">
-              <MediaUploadWithStatus
-                inputId="admin-photos"
-                shouldResize={shouldResize}
-                onLastUpload={onLastUpload}
-              />
-            </div>
+          {(debugColorData || photosCountNeedsSync > 0) &&
+          <div className="flex justify-end gap-4">
             {debugColorData &&
               <SyncColorButton />}
             {photosCountNeedsSync > 0 &&
@@ -116,23 +95,7 @@ export default function AdminMediaClient({
                   )}
                 </ResponsiveText>
               </PathLoaderButton>}
-          </div>
-          {pendingUploadUrls.length > 0 &&
-            <div className={clsx(
-              'border-b pb-6',
-              'border-gray-200 dark:border-gray-700',
-              'space-y-4',
-            )}>
-              <div className="font-bold">
-                Pending Uploads ({pendingUploadUrls.length})
-              </div>
-              <AdminUploadsClient
-                urls={pendingUploadUrls}
-                uniqueAlbums={uniqueAlbums}
-                uniqueTags={uniqueTags}
-                autoAdd
-              />
-            </div>}
+          </div>}
           {/* Use custom spacing to address gap/space-y compatibility quirks */}
           <div className="space-y-[6px] sm:space-y-[10px]">
             <AdminMediaTable

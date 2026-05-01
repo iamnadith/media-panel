@@ -19,7 +19,6 @@ import { ComponentProps, useMemo, useState } from 'react';
 import useIsKeyBeingPressed from '@/utility/useIsKeyBeingPressed';
 import IconMedia from '@/components/icons/IconMedia';
 import IconFolder from '@/components/icons/IconFolder';
-import IconUpload from '@/components/icons/IconUpload';
 import IconRecipe from '@/components/icons/IconRecipe';
 import IconTag from '@/components/icons/IconTag';
 import IconSignOut from '@/components/icons/IconSignOut';
@@ -27,7 +26,6 @@ import { IoMdCheckboxOutline } from 'react-icons/io';
 import IconBroom from '@/components/icons/IconBroom';
 import InsightsIndicatorDot from './insights/InsightsIndicatorDot';
 import MoreMenuItem from '@/components/more/MoreMenuItem';
-import Spinner from '@/components/Spinner';
 import { useAppText } from '@/i18n/state/client';
 import SwitcherItemMenu from '@/components/switcher/SwitcherItemMenu';
 import { MoreMenuSection } from '@/components/more/MoreMenu';
@@ -52,8 +50,6 @@ export default function AdminAppMenu({
     albumsCount = 0,
     tagsCount = 0,
     recipesCount = 0,
-    isLoadingAdminData,
-    startUpload,
     refreshAdminData,
     clearAuthStateAndRedirectIfNecessary,
   } = useAppState();
@@ -69,17 +65,6 @@ export default function AdminAppMenu({
   const isAltPressed = useIsKeyBeingPressed('alt');
 
   const showAppInsightsLink = photosCountTotal > 0 && !isAltPressed;
-
-  const sectionUpload: MoreMenuSection = useMemo(() => ({ items: [{
-    label: appText.admin.uploadMedia,
-    icon: <IconUpload
-      size={15}
-      className="translate-x-[0.5px] translate-y-[0.5px]"
-    />,
-    annotation: isLoadingAdminData &&
-      <Spinner className="translate-y-[1.5px]" />,
-    action: startUpload,
-  }]}), [appText, isLoadingAdminData, startUpload]);
 
   const sectionMain: MoreMenuSection = useMemo(() => {
     const items: ComponentProps<typeof MoreMenuItem>[] = [];
@@ -222,8 +207,8 @@ export default function AdminAppMenu({
   }), [appText.auth.signOut, clearAuthStateAndRedirectIfNecessary]);
 
   const sections = useMemo(() =>
-    [sectionUpload, sectionMain, sectionSignOut]
-  , [sectionUpload, sectionMain, sectionSignOut]);
+    [sectionMain, sectionSignOut]
+  , [sectionMain, sectionSignOut]);
 
   return (
     <>

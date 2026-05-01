@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { PATH_ADMIN_MEDIA, PATH_ADMIN_UPLOADS } from '@/app/path';
+import { PATH_ADMIN_UPLOADS } from '@/app/path';
 import MediaInput from '../components/MediaInput';
 import { clsx } from 'clsx/lite';
 import { useAppState } from '@/app/AppState';
@@ -18,7 +18,6 @@ import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
 import {
-  addUploadAction,
   checkUploadConflictAction,
 } from '@/media/actions';
 import Modal from '@/components/Modal';
@@ -26,10 +25,6 @@ import LoaderButton from '@/components/primitives/LoaderButton';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { UploadMetadata } from '@/admin/upload';
 import { sanitizeStorageFileNameBase } from '@/platforms/storage';
-import {
-  generateLocalNaivePostgresString,
-  generateLocalPostgresString,
-} from '@/utility/date';
 
 type ConflictResolution =
   | {
@@ -96,6 +91,8 @@ export default function MediaUploadWithStatus({
       fileUploadIndex,
       filesLength,
       debugDownload,
+      uploadMetadataByUrl,
+      clientUploads,
     },
     setUploadState,
     resetUploadState,
@@ -117,18 +114,58 @@ export default function MediaUploadWithStatus({
 
   const shouldResetUploadStateAfterPending = useRef(false);
   const uploadFinishFallbackTimer = useRef<number | undefined>(undefined);
+  const uploadMetadataByUrlRef =
+    useRef<Record<string, UploadMetadata | undefined>>(uploadMetadataByUrl);
+  const clientUploadsRef = useRef(clientUploads);
   const [isFinishingNavigation, setIsFinishingNavigation] = useState(false);
   const [isPending, startTransition] = useTransition();
 
+  useEffect(() => {
+    uploadMetadataByUrlRef.current = uploadMetadataByUrl;
+  }, [uploadMetadataByUrl]);
+  useEffect(() => {
+    clientUploadsRef.current = clientUploads;
+  }, [clientUploads]);
+
+  const setClientUploads = useCallback((clientUploadsUpdated: typeof clientUploads) => {
+    clientUploadsRef.current = clientUploadsUpdated;
+    setUploadState?.({ clientUploads: clientUploadsUpdated });
+  }, [setUploadState]);
+
+  const updateClientUpload = useCallback((
+    id: string,
+    update: Partial<(typeof clientUploads)[number]>,
+  ) => {
+    setClientUploads(clientUploadsRef.current.map(upload =>
+      upload.id === id ? { ...upload, ...update } : upload,
+    ));
+  }, [setClientUploads]);
+
+  const removeClientUpload = useCallback((id: string) => {
+    const upload = clientUploadsRef.current.find(item => item.id === id);
+    if (upload?.previewUrl) {
+      URL.revokeObjectURL(upload.previewUrl);
+    }
+    setClientUploads(clientUploadsRef.current.filter(upload => upload.id !== id));
+  }, [setClientUploads]);
+
   const resetFinishedUploadState = useCallback(() => {
-    resetUploadState?.();
+    setUploadState?.({
+      isUploading: false,
+      uploadError: '',
+      hideUploadPanel: false,
+      fileUploadName: '',
+      fileUploadIndex: 0,
+      filesLength: 0,
+      debugDownload: undefined,
+    });
     shouldResetUploadStateAfterPending.current = false;
     setIsFinishingNavigation(false);
     if (uploadFinishFallbackTimer.current) {
       window.clearTimeout(uploadFinishFallbackTimer.current);
       uploadFinishFallbackTimer.current = undefined;
     }
-  }, [resetUploadState]);
+  }, [setUploadState]);
 
   // Only reset upload state after route transition completes
   useEffect(() => {
@@ -145,10 +182,10 @@ export default function MediaUploadWithStatus({
         window.clearTimeout(uploadFinishFallbackTimer.current);
       }
       if (shouldResetUploadStateAfterPending.current) {
-        resetUploadState?.();
+        resetFinishedUploadState();
       }
     };
-  }, [resetUploadState]);
+  }, [resetFinishedUploadState]);
 
   const isFinishing = isFinishingNavigation;
 
@@ -259,7 +296,6 @@ export default function MediaUploadWithStatus({
           onBlobReady={async ({
             blob,
             extension, 
-            hasMultipleUploads,
             isLastBlob,
             mediaType,
             originalFileName,
@@ -366,49 +402,83 @@ export default function MediaUploadWithStatus({
                   console.error('Failed to check for existing media before upload', conflictError);
                 }
               }
+              const clientUploadId =
+                `${Date.now()}-${fileUploadIndex}-${resolvedOriginalFileName}`;
+              const previewUrl = URL.createObjectURL(blob);
+              setClientUploads([
+                ...clientUploadsRef.current,
+                {
+                  id: clientUploadId,
+                  fileName: resolvedOriginalFileName,
+                  previewUrl,
+                  progress: 0,
+                  status: 'uploading',
+                  statusMessage: 'Uploading',
+                },
+              ]);
+              if (pathname !== PATH_ADMIN_UPLOADS) {
+                router.push(PATH_ADMIN_UPLOADS);
+              }
               return uploadMediaFromClient(
                 blob,
                 {
                   extension: resolvedExtension,
                   mediaType,
                   originalFileName: resolvedOriginalFileName,
+                  onUploadProgress: ({ percentage }) => {
+                    const normalizedProgress = percentage > 1
+                      ? percentage / 100
+                      : percentage;
+                    updateClientUpload(clientUploadId, {
+                      progress: normalizedProgress,
+                      status: 'uploading',
+                      statusMessage: 'Uploading',
+                    });
+                  },
                 },
               )
                 .then(async ({ url }) => {
+                  updateClientUpload(clientUploadId, {
+                    progress: 1,
+                    status: 'processing',
+                    statusMessage: 'Processing',
+                  });
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
-                  await addUploadAction({
-                    url,
-                    title: deriveTitleFromFileName(resolvedOriginalFileName),
-                    originalFileName: resolvedOriginalFileName,
-                    overwriteMediaId:
-                      overwriteMetadataForThisUpload?.overwriteMediaId,
-                    overwriteTargetUrls:
-                      overwriteMetadataForThisUpload?.overwriteTargetUrls,
-                    preferredFileNameBase:
-                      overwriteMetadataForThisUpload?.preferredFileNameBase,
-                    takenAtLocal: generateLocalPostgresString(),
-                    takenAtNaiveLocal: generateLocalNaivePostgresString(),
+                  uploadMetadataByUrlRef.current = {
+                    ...uploadMetadataByUrlRef.current,
+                    [url]: {
+                      ...overwriteMetadataForThisUpload,
+                      title: deriveTitleFromFileName(resolvedOriginalFileName),
+                      originalFileName: resolvedOriginalFileName,
+                    },
+                  };
+                  setUploadState?.({
+                    uploadMetadataByUrl: uploadMetadataByUrlRef.current,
                   });
+                  removeClientUpload(clientUploadId);
+                  router.refresh();
                   if (isLastBlob) {
                     await onLastUpload?.();
                     shouldResetUploadStateAfterPending.current = true;
                     if (pathname === PATH_ADMIN_UPLOADS) {
                       setUploadState?.({ isUploading: false });
                       router.refresh();
-                      window.setTimeout(() => resetUploadState?.(), 500);
+                      window.setTimeout(resetFinishedUploadState, 500);
                     } else {
                       finishUploadWithNavigation(() => {
-                        router.push(hasMultipleUploads
-                          ? PATH_ADMIN_UPLOADS
-                          : PATH_ADMIN_MEDIA);
+                        router.push(PATH_ADMIN_UPLOADS);
                       });
                     }
                   }
                 })
                 .catch(error => {
                   console.error(error);
+                  updateClientUpload(clientUploadId, {
+                    status: 'error',
+                    statusMessage: error.message,
+                  });
                   setUploadState?.({
                     isUploading: false,
                     uploadError: error.message,

@@ -9,6 +9,7 @@ import {
   sanitizeStorageFileNameBase,
   uploadFileFromClient,
 } from '@/platforms/storage';
+import type { OnUploadProgressCallback } from '@vercel/blob/client';
 import { MediaType, isVideoMedia } from '..';
 import type { Media } from '..';
 import { UNIQUE_MEDIA_NAMES } from '@/app/config';
@@ -95,10 +96,12 @@ export const uploadMediaFromClient = (
     extension = EXTENSION_DEFAULT,
     mediaType = 'photo',
     originalFileName,
+    onUploadProgress,
   }: {
     extension?: string
     mediaType?: MediaType
     originalFileName?: string
+    onUploadProgress?: OnUploadProgressCallback
   } = {},
 ) => {
   const normalizedOriginalBase = originalFileName
@@ -115,7 +118,7 @@ export const uploadMediaFromClient = (
     file,
     uploadBase,
     extensionToUse,
-    { addRandomSuffix: false },
+    { addRandomSuffix: false, onUploadProgress },
   ).then(url => ({
     url,
     mediaType,

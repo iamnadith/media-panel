@@ -15,6 +15,25 @@ import AddUploadButton from './AddUploadButton';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { useAppState } from '@/app/AppState';
 
+function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
+  const progressPercent = Math.max(0, Math.min(100, Math.round(progress * 100)));
+  return (
+    <span
+      className={clsx(
+        'relative inline-flex size-5 shrink-0 items-center justify-center',
+        'rounded-full text-[9px] tabular-nums text-dim',
+      )}
+      style={{
+        background: `conic-gradient(currentColor ${progressPercent}%, transparent 0)`,
+      }}
+      aria-label={`Upload ${progressPercent}%`}
+    >
+      <span className="absolute inset-[2px] rounded-full bg-main" />
+      <span className="relative">{progressPercent}</span>
+    </span>
+  );
+}
+
 export default function AdminUploadsTableRow({
   url,
   status,
@@ -92,6 +111,8 @@ export default function AdminUploadsTableRow({
 
   const uploadMetadata = uploadMetadataByUrl?.[url];
   const isAutoAddRow = hideManualActions;
+  const isClientUpload = status === 'uploading';
+  const isProcessing = status === 'adding' || status === 'waiting';
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
@@ -110,22 +131,35 @@ export default function AdminUploadsTableRow({
         isAutoAddRow ? 'shrink-0' : 'self-stretch w-[40%] sm:w-auto shrink-0',
         'transition-transform',
       )}>
-        <PreviewImage
-          title={fileId}
-          src={url}
-          alt={url}
-          aspectRatio={3.0 / 2.0}
-          className={clsx(
-            'bg-dim',
-            isAutoAddRow
-              ? 'rounded-[3px] overflow-hidden border-main'
-              : clsx(
-                'max-sm:m-2 max-sm:mr-0',
-                'max-sm:outline-medium max-sm:shadow-sm',
-                'max-sm:rounded-sm overflow-hidden',
-              ),
-          )}
-        />
+        {isClientUpload
+          ? <img
+            title={fileId}
+            src={url}
+            alt={url}
+            width={50}
+            height={28}
+            className={clsx(
+              'bg-dim object-cover',
+              'w-[50px] h-[28px]',
+              'rounded-[3px] overflow-hidden border-main',
+            )}
+          />
+          : <PreviewImage
+            title={fileId}
+            src={url}
+            alt={url}
+            aspectRatio={16 / 9}
+            className={clsx(
+              'bg-dim',
+              isAutoAddRow
+                ? 'rounded-[3px] overflow-hidden border-main'
+                : clsx(
+                  'max-sm:m-2 max-sm:mr-0',
+                  'max-sm:outline-medium max-sm:shadow-sm',
+                  'max-sm:rounded-sm overflow-hidden',
+                ),
+            )}
+          />}
       </div>
       <div className={clsx(
         'flex w-full min-w-0',
@@ -160,11 +194,13 @@ export default function AdminUploadsTableRow({
                 hideLabel
               />}
             <div className="flex items-center gap-2">
-              {isAdding || isComplete || hideManualActions
+              {isAdding || isComplete || hideManualActions || isProcessing
                 ? <>
                   {status === 'added'
                     ? <FaRegCircleCheck size={18} />
-                    : status === 'adding' &&
+                    : isClientUpload
+                      ? <UploadProgressCircle progress={progress} />
+                      : isProcessing &&
                       <Spinner
                         size={19}
                         className="translate-y-[2px]"
@@ -180,7 +216,7 @@ export default function AdminUploadsTableRow({
                     preferredFileNameBase={uploadMetadata?.preferredFileNameBase}
                     onAddStart={() => updateStatus({
                       status: 'adding',
-                      statusMessage: 'Adding ...',
+                      statusMessage: 'Processing',
                     })}
                     onAddFinish={didSucceed => {
                       if (didSucceed) {
@@ -226,13 +262,24 @@ export default function AdminUploadsTableRow({
             'flex gap-2 sm:gap-3 min-w-0',
             isAutoAddRow ? 'text-sm text-dim justify-end' : 'ml-0.5',
           )}>
-            {isAdding || isComplete
-              ? <span className="truncate">
+            {isAdding || isComplete || isProcessing || isClientUpload
+              ? <span className="inline-flex min-w-0 items-center gap-2">
+                {isClientUpload
+                  ? <UploadProgressCircle progress={progress} />
+                  : isProcessing &&
+                    <Spinner
+                      size={14}
+                      className="shrink-0 translate-y-[1px]"
+                    />}
+                <span className="truncate">
                 {status === 'added'
                   ? 'Added'
-                  : status === 'adding'
-                    ? statusMessage ?? 'Adding ...'
-                    : 'Waiting'}
+                  : isClientUpload
+                    ? statusMessage ?? 'Uploading'
+                    : status === 'adding'
+                    ? statusMessage ?? 'Processing'
+                    : 'Processing'}
+                </span>
               </span>
               : hideManualActions
                 ? <span className="truncate">

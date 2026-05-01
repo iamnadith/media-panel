@@ -45,7 +45,7 @@ import {
 } from '@/media/storage/virtual';
 
 const optionsSupportVirtualStorageVideos = (options: MediaQueryOptions = {}) =>
-  options.hidden !== 'only' &&
+  !options.hidden &&
   !options.album &&
   !options.tag &&
   !options.camera &&

@@ -6,6 +6,7 @@ import {
   vercelBlobPut,
   vercelBlobUploadFromClient,
 } from './vercel-blob';
+import type { OnUploadProgressCallback } from '@vercel/blob/client';
 import {
   AWS_S3_BASE_URL,
   awsS3Copy,
@@ -137,6 +138,7 @@ export const uploadFromClientViaPresignedUrl = async (
   fileNameBase: string,
   extension: string,
   addRandomSuffix?: boolean,
+  onUploadProgress?: OnUploadProgressCallback,
 ) => {
   const key = addRandomSuffix
     ? `${fileNameBase}-${generateStorageId()}.${extension}`
@@ -159,21 +161,36 @@ export const uploadFromClientViaPresignedUrl = async (
   const headers: Record<string, string> = {};
   if (CURRENT_STORAGE === 'aws-s3') headers['x-amz-acl'] = 'public-read';
 
-  let uploadResponse: Response;
-  try {
-    uploadResponse = await fetch(url, {
-      method: 'PUT',
-      body: file,
-      headers: Object.keys(headers).length ? headers : undefined,
-      mode: 'cors',
-    });
-  } catch (error) {
-    throw new Error(
-      'Upload failed before storage returned a response. ' +
-      'Check bucket CORS, network stability, and upload URL expiry.',
-      { cause: error },
-    );
-  }
+  const uploadResponse = await new Promise<Response>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    xhr.responseType = 'text';
+    for (const [key, value] of Object.entries(headers)) {
+      xhr.setRequestHeader(key, value);
+    }
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable) {
+        onUploadProgress?.({
+          loaded: event.loaded,
+          total: event.total,
+          percentage: event.total > 0 ? event.loaded / event.total : 0,
+        });
+      }
+    };
+    xhr.onload = () => {
+      resolve(new Response(xhr.responseText, {
+        status: xhr.status,
+        statusText: xhr.statusText,
+      }));
+    };
+    xhr.onerror = () => {
+      reject(new Error(
+        'Upload failed before storage returned a response. ' +
+        'Check bucket CORS, network stability, and upload URL expiry.',
+      ));
+    };
+    xhr.send(file);
+  });
   if (!uploadResponse.ok) {
     const errorBody = await uploadResponse.text();
     throw new Error(errorBody || 'Upload failed. Check storage credentials or CORS configuration.');
@@ -188,20 +205,23 @@ export const uploadFileFromClient = async (
   extension: string,
   options?: {
     addRandomSuffix?: boolean
+    onUploadProgress?: OnUploadProgressCallback
   },
 ) => (
   CURRENT_STORAGE === 'cloudflare-r2' ||
   CURRENT_STORAGE === 'aws-s3' ||
   CURRENT_STORAGE === 'minio'
 ) ? uploadFromClientViaPresignedUrl(
-    file,
-    fileNameBase,
-    extension,
-    options?.addRandomSuffix ?? true,
-  )
+  file,
+  fileNameBase,
+  extension,
+  options?.addRandomSuffix ?? true,
+  options?.onUploadProgress,
+)
   : vercelBlobUploadFromClient(
     file,
     `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
+    { onUploadProgress: options?.onUploadProgress },
   );
 
 export const putFile = (

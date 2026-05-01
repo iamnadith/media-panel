@@ -1,4 +1,6 @@
 export type UploadMetadata = {
+  title?: string
+  originalFileName?: string
   overwriteMediaId?: string
   overwriteTargetUrls?: {
     url: string
@@ -6,6 +8,17 @@ export type UploadMetadata = {
     previewUrl?: string
   }
   preferredFileNameBase?: string
+};
+
+export type ClientUploadStatus = 'uploading' | 'processing' | 'error';
+
+export type ClientUploadItem = {
+  id: string
+  fileName: string
+  previewUrl: string
+  progress: number
+  status: ClientUploadStatus
+  statusMessage?: string
 };
 
 export interface UploadState {
@@ -16,6 +29,7 @@ export interface UploadState {
   fileUploadName: string
   fileUploadIndex: number
   filesLength: number
+  clientUploads: ClientUploadItem[]
   uploadMetadataByUrl: Record<string, UploadMetadata | undefined>
 }
 
@@ -26,5 +40,6 @@ export const INITIAL_UPLOAD_STATE: UploadState = {
   fileUploadName: '',
   fileUploadIndex: 0,
   filesLength: 0,
+  clientUploads: [],
   uploadMetadataByUrl: {},
 };

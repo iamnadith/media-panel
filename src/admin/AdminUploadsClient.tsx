@@ -21,10 +21,11 @@ import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 
 export type UrlAddStatus = StorageListItem & {
-  status?: 'waiting' | 'adding' | 'added' | 'error'
+  status?: 'uploading' | 'waiting' | 'adding' | 'added' | 'error'
   statusMessage?: string
   draftTitle?: string
   progress?: number
+  isClientUpload?: boolean
 };
 
 const UPLOAD_BATCH_SIZE = 1;
@@ -55,20 +56,50 @@ export default function AdminUploadsClient({
 }) {
   const router = useRouter();
   const { uploadState, setUploadState } = useAppState();
+  const { clientUploads } = uploadState;
+  const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
-    fileName: getDisplayFileName(item.url, item.fileName),
-    draftTitle: deriveTitleFromFileName(
+    fileName: metadataByUrl[item.url]?.originalFileName ??
       getDisplayFileName(item.url, item.fileName),
-    ),
-  })), [urls]);
+    draftTitle: metadataByUrl[item.url]?.title ??
+      deriveTitleFromFileName(
+        metadataByUrl[item.url]?.originalFileName ??
+        getDisplayFileName(item.url, item.fileName),
+      ),
+  })), [metadataByUrl, urls]);
+  const urlsWithDefaultsSignature = useMemo(
+    () => urlsWithDefaults.map(({ url }) => url).join('|'),
+    [urlsWithDefaults],
+  );
 
   const [urlAddStatuses, setUrlAddStatuses] =
     useState<UrlAddStatus[]>(urlsWithDefaults);
+  const clientUploadStatuses = useMemo<UrlAddStatus[]>(
+    () => clientUploads.map(upload => ({
+      url: upload.previewUrl,
+      fileName: upload.fileName,
+      status: upload.status === 'uploading'
+        ? 'uploading'
+        : upload.status === 'processing'
+          ? 'waiting'
+          : 'error',
+      statusMessage: upload.statusMessage ??
+        (upload.status === 'uploading'
+          ? 'Uploading'
+          : upload.status === 'processing'
+            ? 'Processing'
+            : 'Upload failed'),
+      draftTitle: deriveTitleFromFileName(upload.fileName),
+      progress: upload.progress,
+      isClientUpload: true,
+    })),
+    [clientUploads],
+  );
 
   useEffect(() => {
     setUrlAddStatuses(urlsWithDefaults);
-  }, [urlsWithDefaults]);
+  }, [urlsWithDefaultsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploadUrls = useMemo(() => urlAddStatuses
     .map(({ url }) => url), [urlAddStatuses]);
@@ -89,7 +120,7 @@ export default function AdminUploadsClient({
       status === 'adding') ?? urlAddStatuses.find(({ status }) =>
       status === 'waiting') ?? urlAddStatuses[0];
     const parts = [
-      `Auto importing ${addedCount}/${urlAddStatuses.length}`,
+      `Processing ${addedCount}/${urlAddStatuses.length}`,
       errorCount > 0 ? `${errorCount} failed` : undefined,
       activeStatus?.statusMessage,
     ].filter(Boolean);
@@ -115,8 +146,8 @@ export default function AdminUploadsClient({
         ...status,
         status: index === 0 ? 'adding' : 'waiting',
         statusMessage: index === 0
-          ? 'Auto importing ...'
-          : 'Waiting to import',
+          ? 'Processing'
+          : 'Processing',
       })));
 
       const pendingUrls = uploadUrls.slice();
@@ -179,7 +210,7 @@ export default function AdminUploadsClient({
         router.refresh();
       } catch (error: any) {
         if (cancelled) { return; }
-        const message = error?.message || 'Auto import failed';
+        const message = error?.message || 'Processing failed';
         setIsAdding(false);
         setUrlAddStatuses(current => current.map(status =>
           status.status === 'added'
@@ -226,6 +257,13 @@ export default function AdminUploadsClient({
         <div className="text-sm text-dim">
           {autoAddStatusText}
         </div>}
+      {clientUploadStatuses.length > 0 &&
+        <AdminUploadsTable {...{
+          hideManualActions: true,
+          isAdding,
+          urlAddStatuses: clientUploadStatuses,
+          isDeleting,
+        }} />}
       {!autoAdd && (urls.length > 1 || isAdding) &&
       <AdminBatchUploadActions {...{
         uploadUrls,
