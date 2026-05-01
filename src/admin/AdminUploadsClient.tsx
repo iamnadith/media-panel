@@ -17,7 +17,6 @@ import {
 } from '@/utility/date';
 import { readStreamableValue } from '@ai-sdk/rsc';
 import sleep from '@/utility/sleep';
-import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import { UploadState } from './upload';
 import {
@@ -36,8 +35,6 @@ export type UrlAddStatus = StorageListItem & {
   isClientUpload?: boolean
 };
 
-const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
-const ACTIVE_UPLOAD_POLL_INTERVAL_MS = 1500;
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -135,7 +132,6 @@ export default function AdminUploadsClient({
   uniqueAlbums: Albums
   autoAdd?: boolean
 }) {
-  const router = useRouter();
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
   const clientUploadsRef = useRef(clientUploads);
@@ -165,8 +161,7 @@ export default function AdminUploadsClient({
     urlAddStatusesRef.current = urlAddStatuses;
   }, [urlAddStatuses]);
   useEffect(() => {
-    const completedClientUploads = clientUploads
-      .filter(upload => upload.uploadedUrl);
+    const completedClientUploads: typeof clientUploads = [];
     const storageItemsAvailableForRestoredRows = urls.slice();
     const completedRestoredClientUploads = clientUploads
       .flatMap(upload => {
@@ -462,7 +457,6 @@ export default function AdminUploadsClient({
           delete remainingMetadata[upload.url];
           setUploadState({ uploadMetadataByUrl: remainingMetadata });
         }
-        router.refresh();
       } catch (error: any) {
         if (cancelled) { return; }
         clearAutoAddProcessingUrl(upload.url);
@@ -491,7 +485,6 @@ export default function AdminUploadsClient({
   }, [
     autoAdd,
     isAdding,
-    router,
     setUploadState,
     uploadState.uploadMetadataByUrl,
     uploadUrls,
@@ -513,19 +506,6 @@ export default function AdminUploadsClient({
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [autoAdd, urlsWithDefaultsSignature]);
-
-  useEffect(() => {
-    if (!autoAdd) { return; }
-    if (isAdding && clientUploads.length === 0) { return; }
-
-    const interval = window.setInterval(() => {
-      router.refresh();
-    }, clientUploads.length > 0
-      ? ACTIVE_UPLOAD_POLL_INTERVAL_MS
-      : AUTO_SYNC_POLL_INTERVAL_MS);
-
-    return () => window.clearInterval(interval);
-  }, [autoAdd, clientUploads.length, isAdding, router]);
 
   return (
     <div className="space-y-4">

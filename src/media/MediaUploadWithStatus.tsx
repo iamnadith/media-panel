@@ -1,12 +1,10 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import MediaInput from '../components/MediaInput';
 import { clsx } from 'clsx/lite';
 import { useAppState } from '@/app/AppState';
 import {
   RefObject,
-  useTransition,
   useRef,
   useEffect,
   useCallback,
@@ -74,9 +72,6 @@ export default function MediaUploadWithStatus({
   } = useAppState();
 
   const appText = useAppText();
-
-  const router = useRouter();
-
   useEffect(() => {
     // Hide upload panel while button is shown
     if (showButton) {
@@ -91,7 +86,6 @@ export default function MediaUploadWithStatus({
     useRef<Record<string, UploadMetadata | undefined>>(uploadMetadataByUrl);
   const clientUploadsRef = useRef(clientUploads);
   const uploadQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
     uploadMetadataByUrlRef.current = uploadMetadataByUrl;
@@ -213,7 +207,6 @@ export default function MediaUploadWithStatus({
       });
       await new Promise(resolve => window.setTimeout(resolve, 250));
       removeFinishedClientUpload(id, url);
-      router.refresh();
     } catch (error: any) {
       clearAutoAddProcessingUrl(url);
       if (!isClientUploadActive(id)) {
@@ -238,7 +231,6 @@ export default function MediaUploadWithStatus({
   }, [
     isClientUploadActive,
     removeFinishedClientUpload,
-    router,
     setUploadState,
     updateClientUpload,
   ]);
@@ -260,13 +252,6 @@ export default function MediaUploadWithStatus({
     }
   }, [setUploadState]);
 
-  // Only reset upload state after route transition completes
-  useEffect(() => {
-    if (!isPending && shouldResetUploadStateAfterPending.current) {
-      const resetTimer = window.setTimeout(resetFinishedUploadState, 0);
-      return () => window.clearTimeout(resetTimer);
-    }
-  }, [isPending, resetFinishedUploadState]);
   // Reset upload state when component unmounts
   // when not reset during route transition
   useEffect(() => {
@@ -280,22 +265,10 @@ export default function MediaUploadWithStatus({
     };
   }, [resetFinishedUploadState]);
 
-  const finishUploadWithRefresh = useCallback(() => {
-    shouldResetUploadStateAfterPending.current = true;
-    startTransition(() => {
-      router.refresh();
-    });
-    uploadFinishFallbackTimer.current = window.setTimeout(() => {
-      if (shouldResetUploadStateAfterPending.current) {
-        resetFinishedUploadState();
-      }
-    }, 3000);
-  }, [resetFinishedUploadState, router, startTransition]);
-
   const uploadStatusText = filesLength > 1
     ? appText.utility.paginate(fileUploadIndex + 1, filesLength)
     : undefined;
-  const isFinishing = isPending && shouldResetUploadStateAfterPending.current;
+  const isFinishing = shouldResetUploadStateAfterPending.current;
 
   return (
     <>
@@ -422,7 +395,6 @@ export default function MediaUploadWithStatus({
                     statusMessage: 'Processing',
                     uploadedUrl: url,
                   });
-                  router.refresh();
                   await processUploadedClientMedia({
                     id: clientUploadId,
                     url,
@@ -430,8 +402,6 @@ export default function MediaUploadWithStatus({
                   });
                   if (isLastBlob) {
                     await onLastUpload?.();
-                    setUploadState?.({ isUploading: false });
-                    finishUploadWithRefresh();
                   }
                 })
                 .catch(error => {
