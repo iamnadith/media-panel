@@ -71,7 +71,6 @@ function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
           className="transition-[stroke-dashoffset] duration-300 ease-out"
         />
       </svg>
-      <span className="relative">{progressPercent}</span>
     </span>
   );
 }
@@ -83,6 +82,7 @@ export default function AdminUploadsTableRow({
   statusMessage,
   progress,
   draftTitle = '',
+  originalFileName,
   uploadedAt,
   size,
   tabIndex,
@@ -113,7 +113,12 @@ export default function AdminUploadsTableRow({
     fileName,
   } = getFileNamePartsFromStorageUrl(url);
 
-  const derivedOriginalFileName = fileName || undefined;
+  const derivedOriginalFileName =
+    (
+      uploadMetadataByUrl?.[url]?.originalFileName ??
+      originalFileName ??
+      fileName
+    ) || undefined;
 
   const extension = fileExtension?.toUpperCase();
 

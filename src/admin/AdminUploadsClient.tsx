@@ -24,6 +24,7 @@ import { UploadState } from './upload';
 
 export type UrlAddStatus = StorageListItem & {
   clientUploadId?: string
+  originalFileName?: string
   status?: 'uploading' | 'waiting' | 'adding' | 'added' | 'error'
   statusMessage?: string
   draftTitle?: string
@@ -33,6 +34,7 @@ export type UrlAddStatus = StorageListItem & {
 
 const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 const ACTIVE_UPLOAD_POLL_INTERVAL_MS = 1500;
+const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -57,6 +59,42 @@ const titleForUpload = (
   metadataByUrl[url]?.title ??
   deriveTitleFromFileName(metadataByUrl[url]?.originalFileName ?? fallbackFileName);
 
+const mergeUploadStatusWithDefaults = (
+  upload: UrlAddStatus,
+  current?: UrlAddStatus,
+): UrlAddStatus => {
+  if (!current) { return upload; }
+
+  const storageFallbackTitle = deriveTitleFromFileName(
+    getDisplayFileName(upload.url, upload.fileName),
+  );
+  const shouldReplaceCurrentTitle =
+    !current.draftTitle ||
+    (
+      Boolean(upload.draftTitle) &&
+      current.draftTitle === storageFallbackTitle &&
+      current.draftTitle !== upload.draftTitle
+    ) ||
+    (
+      Boolean(upload.draftTitle) &&
+      GENERATED_MEDIA_ID_PATTERN.test(current.draftTitle)
+    );
+  const shouldReplaceCurrentOriginalFileName =
+    Boolean(upload.originalFileName) &&
+    !current.originalFileName;
+
+  return {
+    ...upload,
+    ...current,
+    originalFileName: shouldReplaceCurrentOriginalFileName
+      ? upload.originalFileName
+      : current.originalFileName,
+    draftTitle: shouldReplaceCurrentTitle
+      ? upload.draftTitle
+      : current.draftTitle,
+  };
+};
+
 export default function AdminUploadsClient({
   urls,
   uniqueTags,
@@ -78,8 +116,8 @@ export default function AdminUploadsClient({
   const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
-    fileName: metadataByUrl[item.url]?.originalFileName ??
-      getDisplayFileName(item.url, item.fileName),
+    fileName: getDisplayFileName(item.url, item.fileName),
+    originalFileName: metadataByUrl[item.url]?.originalFileName,
     draftTitle: titleForUpload(
       item.url,
       getDisplayFileName(item.url, item.fileName),
@@ -169,6 +207,7 @@ export default function AdminUploadsClient({
           return [{
             url: upload.uploadedUrl,
             fileName: upload.fileName,
+            originalFileName: upload.fileName,
             draftTitle: deriveTitleFromFileName(upload.fileName),
             uploadedAt: new Date(upload.createdAt),
             status: 'waiting' as const,
@@ -182,7 +221,7 @@ export default function AdminUploadsClient({
           if (currentUrlSet.has(storageItem.url)) { return []; }
           return [{
             ...storageItem,
-            fileName: upload.fileName,
+            originalFileName: upload.fileName,
             draftTitle: deriveTitleFromFileName(upload.fileName),
             status: 'waiting' as const,
             statusMessage: 'Processing',
@@ -214,6 +253,7 @@ export default function AdminUploadsClient({
       clientUploadId: upload.id,
       url: upload.previewUrl,
       fileName: upload.fileName,
+      originalFileName: upload.fileName,
       status: upload.status === 'uploading'
         ? 'uploading'
         : upload.status === 'queued' || upload.status === 'processing'
@@ -254,10 +294,11 @@ export default function AdminUploadsClient({
     const timeout = window.setTimeout(() => {
       setUrlAddStatuses(current => {
         const storageUrlSet = new Set(urlsWithDefaults.map(({ url }) => url));
-        const mergedStorageUploads = urlsWithDefaults.map(upload => ({
-          ...upload,
-          ...current.find(({ url }) => url === upload.url),
-        }));
+        const mergedStorageUploads = urlsWithDefaults.map(upload =>
+          mergeUploadStatusWithDefaults(
+            upload,
+            current.find(({ url }) => url === upload.url),
+          ));
         const clientOnlyUploads = current.filter(({ url, status }) =>
           !storageUrlSet.has(url) &&
           (status === 'waiting' || status === 'adding' || status === 'error'));
@@ -275,7 +316,8 @@ export default function AdminUploadsClient({
   const uploadTitles = useMemo(() => urlAddStatuses
     .map(({ draftTitle }) => draftTitle ?? ''), [urlAddStatuses]);
   const uploadOriginalFileNames = useMemo(() => urlAddStatuses
-    .map(({ fileName }) => fileName || undefined), [urlAddStatuses]);
+    .map(({ originalFileName, fileName }) => originalFileName || fileName || undefined),
+  [urlAddStatuses]);
 
   const [isAdding, setIsAdding] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -311,7 +353,9 @@ export default function AdminUploadsClient({
         metadataByUrl,
       );
       const uploadOriginalFileName =
-        metadataByUrl[upload.url]?.originalFileName ?? upload.fileName;
+        metadataByUrl[upload.url]?.originalFileName ??
+        upload.originalFileName ??
+        upload.fileName;
 
       setIsAdding(true);
       setUrlAddStatuses(current => current.map(status =>

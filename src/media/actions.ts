@@ -189,9 +189,7 @@ export const createMediaAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
     const shouldStripGpsData = formData.get('shouldStripGpsData') === 'true';
     const originalFileNameFromForm =
-      UNIQUE_MEDIA_NAMES
-        ? undefined
-        : formData.get('uploadOriginalFileName')?.toString();
+      formData.get('uploadOriginalFileName')?.toString();
     const originalTitleFromFileName =
       deriveTitleFromOriginalFileName(originalFileNameFromForm);
 
@@ -420,16 +418,28 @@ const addUpload = async ({
       overwriteTargetUrls?.url
         ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
         : undefined;
-    const preferredFileNameBase = UNIQUE_MEDIA_NAMES
+    const resolvedPreferredFileNameBase = UNIQUE_MEDIA_NAMES
       ? undefined
       : overwriteExistingMedia
-        ? (derivedBaseFromOriginal ??
+        ? (preferredFileNameBase ??
+          derivedBaseFromOriginal ??
           getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileNameBase)
-        : derivedBaseFromOriginal ?? overwriteTargetFromArgs?.fileNameBase;
+        : preferredFileNameBase ??
+          derivedBaseFromOriginal ??
+          overwriteTargetFromArgs?.fileNameBase;
     const originalTitleFromFileName =
       deriveTitleFromOriginalFileName(resolvedOriginalFileName);
+    const submittedTitle = _title?.trim();
+    const submittedTitleIsGeneratedId = Boolean(
+      submittedTitle &&
+      originalTitleFromFileName &&
+      GENERATED_MEDIA_ID_PATTERN.test(submittedTitle),
+    );
 
-    const title = _title || originalTitleFromFileName || formDataFromExif.title;
+    const title =
+      (submittedTitleIsGeneratedId ? undefined : submittedTitle) ||
+      originalTitleFromFileName ||
+      formDataFromExif.title;
     const caption = formDataFromExif.caption;
     const tags = _tags || formDataFromExif.tags;
 
@@ -483,7 +493,9 @@ const addUpload = async ({
     const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
       ? lockedGeneratedFileNameBase ?? mediaId
       : (overwriteExistingMedia || overwriteTargetUrls)
-        ? (preferredFileNameBase ?? derivedBaseFromOriginal ?? overwriteTargetFromArgs?.fileNameBase)
+        ? (resolvedPreferredFileNameBase ??
+          derivedBaseFromOriginal ??
+          overwriteTargetFromArgs?.fileNameBase)
         : undefined;
 
     const convertedMedia = await convertUploadToMedia({
