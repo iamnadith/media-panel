@@ -23,10 +23,10 @@ import AdminAppInfoIcon from './AdminAppInfoIcon';
 import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
-import { FaPlus } from 'react-icons/fa6';
 import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
 import { PRESERVE_ORIGINAL_UPLOADS } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
+import IconAddUpload from '@/components/icons/IconAddUpload';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -150,7 +150,7 @@ export default function AdminNavClient({
                 'text-main hover:text-main active:text-dim',
               )}
             >
-              <FaPlus size={16} />
+              <IconAddUpload size={18} />
             </button>
             <LinkWithIconLoader
               href={includeInsights

@@ -8,7 +8,7 @@ import { FaRegCircleCheck } from 'react-icons/fa6';
 import { IoCloseSharp } from 'react-icons/io5';
 import { pathForAdminUploadUrl } from '@/app/path';
 import DeleteUploadButton from './DeleteUploadButton';
-import { Dispatch, SetStateAction, useEffect, useRef } from 'react';
+import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
 import { isElementEntirelyInViewport } from '@/utility/dom';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import EditButton from './EditButton';
@@ -18,19 +18,59 @@ import { useAppState } from '@/app/AppState';
 import { abortClientUpload } from './upload/cancel';
 
 function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
-  const progressPercent = Math.max(0, Math.min(100, Math.round(progress * 100)));
+  const [displayProgress, setDisplayProgress] = useState(progress);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      setDisplayProgress(progress);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [progress]);
+
+  const progressPercent = Math.max(
+    0,
+    Math.min(100, Math.round(displayProgress * 100)),
+  );
+  const radius = 8;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset =
+    circumference - (progressPercent / 100) * circumference;
+
   return (
     <span
       className={clsx(
         'relative inline-flex size-5 shrink-0 items-center justify-center',
-        'rounded-full text-[9px] tabular-nums text-dim',
+        'text-[9px] tabular-nums text-dim',
       )}
-      style={{
-        background: `conic-gradient(currentColor ${progressPercent}%, transparent 0)`,
-      }}
       aria-label={`Upload ${progressPercent}%`}
     >
-      <span className="absolute inset-[2px] rounded-full bg-main" />
+      <svg
+        className="absolute inset-0 -rotate-90"
+        viewBox="0 0 20 20"
+        aria-hidden="true"
+      >
+        <circle
+          cx="10"
+          cy="10"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity="0.2"
+          strokeWidth="2"
+        />
+        <circle
+          cx="10"
+          cy="10"
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+          className="transition-[stroke-dashoffset] duration-300 ease-out"
+        />
+      </svg>
       <span className="relative">{progressPercent}</span>
     </span>
   );
@@ -131,8 +171,12 @@ export default function AdminUploadsTableRow({
   const isAutoAddRow = hideManualActions;
   const isClientUpload = Boolean(isClientUploadProp);
   const isProcessing = status === 'adding' || status === 'waiting';
+  const uploadProgressPercent = Math.max(
+    0,
+    Math.min(100, Math.round((progress ?? 0) * 100)),
+  );
   const clientUploadStatusText = status === 'uploading'
-    ? 'Uploading'
+    ? `Uploading ${uploadProgressPercent}%`
     : statusMessage ?? 'Uploading';
   const rowStatusText = status === 'added'
     ? 'Added'
@@ -144,7 +188,7 @@ export default function AdminUploadsTableRow({
   const shouldShowStatusSpinner =
     rowStatusText === 'Processing' && status !== 'added';
   const shouldShowUploadProgress =
-    isClientUpload && status === 'uploading';
+    isClientUpload && (status === 'uploading' || status === 'waiting');
   const hasClientPreview = isClientUpload && url.startsWith('blob:');
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
@@ -322,8 +366,8 @@ export default function AdminUploadsTableRow({
                   <button
                     type="button"
                     className={clsx(
-                      'ml-2 inline-flex h-6 shrink-0 items-center gap-1',
-                      'rounded-full border px-2 text-xs',
+                      'ml-2 inline-flex size-6 shrink-0 items-center justify-center',
+                      'rounded-full border',
                       'border-gray-300 dark:border-gray-700',
                       'text-dim hover:text-main',
                     )}
@@ -332,10 +376,9 @@ export default function AdminUploadsTableRow({
                     title="Cancel upload"
                   >
                     <IoCloseSharp
-                      size={14}
+                      size={16}
                       className="shrink-0 translate-y-[0.5px]"
                     />
-                    <span>Cancel</span>
                   </button>}
               </span>
               : hideManualActions

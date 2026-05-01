@@ -147,6 +147,24 @@ export default function MediaUploadWithStatus({
     ));
   }, [setClientUploads]);
 
+  const startUploadProgressTicker = useCallback((id: string) => {
+    const interval = window.setInterval(() => {
+      const upload = clientUploadsRef.current.find(upload => upload.id === id);
+      if (!upload || upload.status !== 'uploading') {
+        window.clearInterval(interval);
+        return;
+      }
+      const nextProgress = Math.min(
+        0.95,
+        Math.max(upload.progress, upload.progress + 0.015),
+      );
+      if (nextProgress > upload.progress) {
+        updateClientUpload(id, { progress: nextProgress });
+      }
+    }, 400);
+    return () => window.clearInterval(interval);
+  }, [updateClientUpload]);
+
   const isClientUploadActive = useCallback((id: string) =>
     clientUploadsRef.current.some(upload => upload.id === id),
   []);
@@ -351,9 +369,12 @@ export default function MediaUploadWithStatus({
                 return;
               }
               updateClientUpload(clientUploadId, {
+                progress: 0.01,
                 status: 'uploading',
                 statusMessage: 'Uploading',
               });
+              const stopUploadProgressTicker =
+                startUploadProgressTicker(clientUploadId);
               if (resolvedOriginalFileName) {
                 try {
                   const conflictResponse = await checkUploadConflictAction({
@@ -525,6 +546,7 @@ export default function MediaUploadWithStatus({
                   });
                 })
                 .finally(() => {
+                  stopUploadProgressTicker?.();
                   unregisterUploadAbortController(clientUploadId);
                 });
             }

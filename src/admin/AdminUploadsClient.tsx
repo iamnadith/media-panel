@@ -20,6 +20,7 @@ import sleep from '@/utility/sleep';
 import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import { PATH_ADMIN_MEDIA } from '@/app/path';
+import { UploadState } from './upload';
 
 export type UrlAddStatus = StorageListItem & {
   clientUploadId?: string
@@ -49,6 +50,14 @@ const getDisplayFileName = (url: string, fileName?: string) =>
 const getFileExtension = (fileName?: string) =>
   fileName?.split('.').pop()?.toLowerCase();
 
+const titleForUpload = (
+  url: string,
+  fallbackFileName?: string,
+  metadataByUrl: Pick<UploadState, 'uploadMetadataByUrl'>['uploadMetadataByUrl'] = {},
+) =>
+  metadataByUrl[url]?.title ??
+  deriveTitleFromFileName(metadataByUrl[url]?.originalFileName ?? fallbackFileName);
+
 export default function AdminUploadsClient({
   urls,
   uniqueTags,
@@ -72,11 +81,11 @@ export default function AdminUploadsClient({
     ...item,
     fileName: metadataByUrl[item.url]?.originalFileName ??
       getDisplayFileName(item.url, item.fileName),
-    draftTitle: metadataByUrl[item.url]?.title ??
-      deriveTitleFromFileName(
-        metadataByUrl[item.url]?.originalFileName ??
-        getDisplayFileName(item.url, item.fileName),
-      ),
+    draftTitle: titleForUpload(
+      item.url,
+      getDisplayFileName(item.url, item.fileName),
+      metadataByUrl,
+    ),
   })), [metadataByUrl, urls]);
   const urlsWithDefaultsSignature = useMemo(
     () => urlsWithDefaults.map(({ url }) => url).join('|'),
@@ -127,8 +136,6 @@ export default function AdminUploadsClient({
       ...completedClientUploads,
       ...completedRestoredClientUploads.map(({ upload }) => upload),
     ].map(({ id }) => id));
-    const remainingClientUploads = clientUploads.filter(upload =>
-      !completedClientUploadIds.has(upload.id));
     const restoredMetadataByUrl = [
       ...completedClientUploads
         .filter(upload => upload.uploadedUrl)
@@ -152,6 +159,8 @@ export default function AdminUploadsClient({
       uploadState.uploadMetadataByUrl ?? {},
     );
     const timeout = window.setTimeout(() => {
+      const remainingClientUploads = clientUploadsRef.current.filter(upload =>
+        !completedClientUploadIds.has(upload.id));
       setUrlAddStatuses(current => {
         const currentUrlSet = new Set(current.map(({ url }) => url));
         const completedStatuses = completedClientUploads.flatMap(upload => {
@@ -299,6 +308,13 @@ export default function AdminUploadsClient({
         statusMessage: index === 0
           ? 'Processing'
           : 'Processing',
+        draftTitle: titleForUpload(
+          status.url,
+          status.fileName,
+          metadataByUrl,
+        ),
+        fileName: metadataByUrl[status.url]?.originalFileName ??
+          status.fileName,
       })));
 
       const pendingUrls = uploadUrls.slice();
@@ -332,6 +348,13 @@ export default function AdminUploadsClient({
               status.url === data?.url
                 ? {
                   ...status,
+                  draftTitle: titleForUpload(
+                    status.url,
+                    status.fileName,
+                    metadataByUrl,
+                  ),
+                  fileName: metadataByUrl[status.url]?.originalFileName ??
+                    status.fileName,
                   status: status.status !== 'added'
                     ? data.status
                     : 'added',
@@ -344,6 +367,29 @@ export default function AdminUploadsClient({
               addedUrls.push(data.url);
             }
           }
+
+          nextUrls.forEach(url => {
+            if (!addedUrls.includes(url)) {
+              addedUrls.push(url);
+            }
+          });
+          setUrlAddStatuses(current => current.map(status =>
+            nextUrls.includes(status.url) && status.status !== 'error'
+              ? {
+                ...status,
+                draftTitle: titleForUpload(
+                  status.url,
+                  status.fileName,
+                  metadataByUrl,
+                ),
+                fileName: metadataByUrl[status.url]?.originalFileName ??
+                  status.fileName,
+                status: 'added',
+                statusMessage: status.statusMessage ?? 'Added',
+                progress: 1,
+              }
+              : status,
+          ));
 
           await sleep(250);
         }
