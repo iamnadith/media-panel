@@ -5,6 +5,7 @@ import clsx from 'clsx/lite';
 import ResponsiveDate from '@/components/ResponsiveDate';
 import Spinner from '@/components/Spinner';
 import { FaRegCircleCheck } from 'react-icons/fa6';
+import { FiRotateCcw } from 'react-icons/fi';
 import { IoCloseSharp } from 'react-icons/io5';
 import { pathForAdminUploadUrl } from '@/app/path';
 import DeleteUploadButton from './DeleteUploadButton';
@@ -15,7 +16,7 @@ import EditButton from './EditButton';
 import AddUploadButton from './AddUploadButton';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { useAppState } from '@/app/AppState';
-import { abortClientUpload } from './upload/cancel';
+import { abortClientUpload, retryClientUpload } from './upload/cancel';
 
 function UploadProgressPercent({
   progress = 0,
@@ -28,7 +29,7 @@ function UploadProgressPercent({
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
-      setDisplayProgress(progress);
+      setDisplayProgress(current => Math.max(current, progress));
     });
     return () => window.cancelAnimationFrame(frame);
   }, [progress]);
@@ -147,6 +148,9 @@ export default function AdminUploadsTableRow({
       isUploading: remainingClientUploads.some(upload =>
         upload.status === 'queued' || upload.status === 'uploading'),
     });
+  };
+  const retryUpload = () => {
+    retryClientUpload(clientUploadId);
   };
 
   const uploadMetadata = uploadMetadataByUrl?.[url];
@@ -337,23 +341,43 @@ export default function AdminUploadsTableRow({
                     className="ml-1.5 translate-y-[0.5px]"
                   />}
                 {isClientUpload &&
-                  <button
-                    type="button"
-                    className={clsx(
-                      'ml-2 inline-flex size-6 shrink-0 items-center justify-center',
-                      'rounded-full border',
-                      'border-gray-300 dark:border-gray-700',
-                      'text-dim hover:text-main',
-                    )}
-                    onClick={cancelClientUpload}
-                    aria-label="Cancel upload"
-                    title="Cancel upload"
-                  >
-                    <IoCloseSharp
-                      size={16}
-                      className="shrink-0 translate-y-[0.5px]"
-                    />
-                  </button>}
+                  <span className="ml-2 inline-flex shrink-0 items-center gap-1">
+                    {isError &&
+                      <button
+                        type="button"
+                        className={clsx(
+                          'inline-flex size-6 items-center justify-center',
+                          'rounded-full border',
+                          'border-gray-300 dark:border-gray-700',
+                          'text-dim hover:text-main',
+                        )}
+                        onClick={retryUpload}
+                        aria-label="Retry upload"
+                        title="Retry upload"
+                      >
+                        <FiRotateCcw
+                          size={13}
+                          className="shrink-0"
+                        />
+                      </button>}
+                    <button
+                      type="button"
+                      className={clsx(
+                        'inline-flex size-6 items-center justify-center',
+                        'rounded-full border',
+                        'border-gray-300 dark:border-gray-700',
+                        'text-dim hover:text-main',
+                      )}
+                      onClick={cancelClientUpload}
+                      aria-label="Cancel upload"
+                      title="Cancel upload"
+                    >
+                      <IoCloseSharp
+                        size={16}
+                        className="shrink-0 translate-y-[0.5px]"
+                      />
+                    </button>
+                  </span>}
               </span>
               : hideManualActions
                 ? <span className="truncate">

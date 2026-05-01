@@ -16,7 +16,9 @@ import { uploadMediaFromClient } from './storage';
 import { UploadMetadata } from '@/admin/upload';
 import {
   registerUploadAbortController,
+  registerUploadRetryHandler,
   unregisterUploadAbortController,
+  unregisterUploadRetryHandler,
 } from '@/admin/upload/cancel';
 import type { UploadProgressEvent } from '@vercel/blob';
 import { addUploadsAction } from './actions';
@@ -104,7 +106,18 @@ export default function MediaUploadWithStatus({
     update: Partial<(typeof clientUploads)[number]>,
   ) => {
     setClientUploads(clientUploadsRef.current.map(upload =>
-      upload.id === id ? { ...upload, ...update } : upload,
+      upload.id === id
+        ? {
+          ...upload,
+          ...update,
+          ...typeof update.progress === 'number' && {
+            progress:
+              upload.status === 'uploading' || update.status === 'uploading'
+                ? Math.max(upload.progress, update.progress)
+                : update.progress,
+          },
+        }
+        : upload,
     ));
   }, [setClientUploads]);
 
@@ -116,8 +129,8 @@ export default function MediaUploadWithStatus({
         return;
       }
       const nextProgress = Math.min(
-        0.95,
-        Math.max(upload.progress, upload.progress + 0.015),
+        0.9,
+        Math.max(upload.progress, upload.progress + 0.005),
       );
       if (nextProgress > upload.progress) {
         updateClientUpload(id, { progress: nextProgress });
@@ -187,6 +200,14 @@ export default function MediaUploadWithStatus({
           return;
         }
         if (data?.url === url) {
+          if (data.status === 'added') {
+            updateClientUpload(id, {
+              status: 'processing',
+              statusMessage: data.statusMessage ?? 'Added',
+              progress: 1,
+            });
+            continue;
+          }
           updateClientUpload(id, {
             status: data.status === 'error' ? 'error' : 'processing',
             statusMessage: data.statusMessage ?? 'Processing',
@@ -316,6 +337,13 @@ export default function MediaUploadWithStatus({
             mediaType,
             originalFileName,
           }) => {
+            const enqueueUpload = (upload: () => Promise<unknown>) => {
+              const queuedUpload = clientUploadQueue
+                .catch(() => undefined)
+                .then(upload);
+              clientUploadQueue = queuedUpload;
+              void queuedUpload;
+            };
             const runQueuedUpload = async () => {
             if (!isClientUploadActive(clientUploadId)) {
               return;
@@ -372,6 +400,7 @@ export default function MediaUploadWithStatus({
                   if (!isClientUploadActive(clientUploadId)) {
                     return;
                   }
+                  unregisterUploadRetryHandler(clientUploadId);
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
@@ -420,11 +449,18 @@ export default function MediaUploadWithStatus({
                 });
             }
             };
-            const queuedUpload = clientUploadQueue
-              .catch(() => undefined)
-              .then(runQueuedUpload);
-            clientUploadQueue = queuedUpload;
-            void queuedUpload;
+            registerUploadRetryHandler(clientUploadId, () => {
+              updateClientUpload(clientUploadId, {
+                status: 'queued',
+                statusMessage: 'Queued',
+              });
+              setUploadState?.({
+                isUploading: true,
+                uploadError: '',
+              });
+              enqueueUpload(runQueuedUpload);
+            });
+            enqueueUpload(runQueuedUpload);
           }}
           showButton={showButton}
           debug={debug}

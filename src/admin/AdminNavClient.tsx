@@ -19,7 +19,6 @@ import { differenceInMinutes } from 'date-fns';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { FaRegClock } from 'react-icons/fa';
-import { FiPlus } from 'react-icons/fi';
 import AdminAppInfoIcon from './AdminAppInfoIcon';
 import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
@@ -140,14 +139,29 @@ export default function AdminNavClient({
               aria-label="Upload media"
               title="Upload media"
               className={clsx(
-                'inline-flex self-center items-center justify-center',
+                'relative inline-flex self-center items-center justify-center',
                 'size-5! rounded-full border border-main',
                 'bg-dim hover:bg-medium active:bg-extra-dim',
                 'text-main shadow-sm',
                 'transition-colors',
               )}
             >
-              <FiPlus size={12} strokeWidth={2.4} />
+              <span
+                aria-hidden="true"
+                className={clsx(
+                  'absolute left-1/2 top-1/2 block h-[2px] w-2.5',
+                  '-translate-x-1/2 -translate-y-1/2 rounded-full',
+                  'bg-current',
+                )}
+              />
+              <span
+                aria-hidden="true"
+                className={clsx(
+                  'absolute left-1/2 top-1/2 block h-2.5 w-[2px]',
+                  '-translate-x-1/2 -translate-y-1/2 rounded-full',
+                  'bg-current',
+                )}
+              />
             </button>
             <LinkWithIconLoader
               href={includeInsights

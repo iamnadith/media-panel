@@ -448,6 +448,7 @@ const addUpload = async ({
     imageResizedBase64,
     shouldStripGpsData,
     fileBytes,
+    error: metadataError,
   } = await extractImageDataFromBlobPath(url, {
     includeInitialMediaFields: true,
     generateBlurData: BLUR_ENABLED,
@@ -568,7 +569,11 @@ const addUpload = async ({
     const normalizedFormTitle = normalizeTitle(form.title);
     form.title = normalizeUploadTitle(normalizedFormTitle ?? form.title);
 
-    onStreamUpdate?.('Transferring to media storage');
+    onStreamUpdate?.(
+      metadataError && isVideoUpload
+        ? 'Metadata failed; transferring to media storage'
+        : 'Transferring to media storage',
+    );
     const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
       ? lockedGeneratedFileNameBase ?? mediaId
       : (overwriteExistingMedia || overwriteTargetUrls)
@@ -594,6 +599,8 @@ const addUpload = async ({
         }
         : overwriteTargetUrls,
       preferredFileNameBase: conversionPreferredFileNameBase,
+      skipVideoProcessing: isVideoUpload && Boolean(metadataError),
+      processingError: metadataError,
     });
     if (convertedMedia?.url) {
       const matchingMediaMap = new Map<string, Media>();

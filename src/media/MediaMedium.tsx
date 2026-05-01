@@ -14,13 +14,11 @@ import ImageMedium from '@/components/image/ImageMedium';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { SHOULD_PREFETCH_ALL_LINKS } from '@/app/config';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import MediaColors from './color/MediaColors';
-import { useEffect, useState } from 'react';
-import { LuPlay } from 'react-icons/lu';
 
 export default function MediaMedium({
   photo,
@@ -51,6 +49,11 @@ export default function MediaMedium({
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
+  const statusLabel = isVideoMedia(photo) &&
+    photo.transcodeStatus &&
+    photo.transcodeStatus !== 'ready'
+    ? photo.transcodeStatus
+    : undefined;
 
   useVisibility({
     ref,
@@ -167,6 +170,17 @@ export default function MediaMedium({
                 )}
               />
               {/* Removed top-left video label */}
+              {statusLabel &&
+                <span className={clsx(
+                  'absolute left-1.5 top-1.5 z-10',
+                  'rounded-sm px-1.5 py-1',
+                  'text-[10px] font-medium uppercase leading-none',
+                  statusLabel === 'failed'
+                    ? 'bg-red-600 text-white'
+                    : 'bg-black/70 text-white',
+                )}>
+                  {statusLabel}
+                </span>}
             </div>
             : <ImageMedium
               src={photo.url}
@@ -182,5 +196,3 @@ export default function MediaMedium({
     </LinkWithStatus>
   );
 };
-
-

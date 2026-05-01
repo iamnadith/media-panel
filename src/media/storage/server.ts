@@ -123,6 +123,7 @@ const conversionKeyForArgs = ({
   mediaType,
   overwriteTarget,
   deferTranscode,
+  skipVideoProcessing,
 }: {
   uploadUrl: string
   originalFileName?: string
@@ -133,6 +134,7 @@ const conversionKeyForArgs = ({
     previewUrl?: string
   }
   deferTranscode?: boolean
+  skipVideoProcessing?: boolean
 }) => {
   const [normalizedUrl] = decodeURIComponent(uploadUrl ?? '').split('?');
   const { fileName } = getFileNamePartsFromStorageUrl(normalizedUrl);
@@ -143,6 +145,7 @@ const conversionKeyForArgs = ({
     mediaType ?? '',
     overwriteTarget?.url ?? '',
     deferTranscode ? 'defer' : 'process',
+    skipVideoProcessing ? 'transfer-only' : 'full',
   ].join('::');
 };
 
@@ -195,6 +198,8 @@ type ConvertUploadToMediaArgs = {
   }
   preferredFileNameBase?: string
   deferTranscode?: boolean
+  skipVideoProcessing?: boolean
+  processingError?: string
 };
 
 export type ConvertUploadToMediaResult = VideoMetadata & {
@@ -517,6 +522,8 @@ const convertUploadToMediaInternal = async ({
   overwriteTarget,
   preferredFileNameBase,
   deferTranscode,
+  skipVideoProcessing,
+  processingError,
 }: ConvertUploadToMediaArgs): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
@@ -685,18 +692,22 @@ const convertUploadToMediaInternal = async ({
     }));
   };
 
+  const shouldTransferOnlyVideo =
+    mediaType === 'video' && Boolean(skipVideoProcessing);
   const fileBytes = providedFileBytes ??
-    await withRetry(async () => {
-      const response = await fetch(uploadUrl);
-      if (!response.ok) {
-        throw new Error(`Failed to download upload (${response.status})`);
-      }
-      return response.arrayBuffer();
-    }, {
-      label: `download upload ${fileName}`,
-    });
+    (shouldTransferOnlyVideo
+      ? undefined
+      : await withRetry(async () => {
+        const response = await fetch(uploadUrl);
+        if (!response.ok) {
+          throw new Error(`Failed to download upload (${response.status})`);
+        }
+        return response.arrayBuffer();
+      }, {
+        label: `download upload ${fileName}`,
+      }));
 
-  if (!fileBytes) {
+  if (!fileBytes && !shouldTransferOnlyVideo) {
     throw new Error(`Unable to retrieve bytes for upload ${uploadUrl}`);
   }
 
@@ -735,7 +746,7 @@ const convertUploadToMediaInternal = async ({
   if (mediaType === 'photo') {
     let destinationUrl: string;
     if (shouldStripGpsData) {
-      const fileWithoutGps = await removeGpsData(fileBytes);
+      const fileWithoutGps = await removeGpsData(fileBytes as ArrayBuffer);
       destinationUrl = await withRetry(
         () => putFile(fileWithoutGps, fileName),
         { label: `store stripped photo ${fileName}` },
@@ -759,7 +770,7 @@ const convertUploadToMediaInternal = async ({
     }
     assertUniqueDestination(destinationUrl);
     await renameExistingSidecars();
-    const url = await storeOptimizedMedia(destinationUrl, fileBytes);
+    const url = await storeOptimizedMedia(destinationUrl, fileBytes as ArrayBuffer);
     await cleanupStalePrefixes();
     return {
       url,
@@ -778,6 +789,20 @@ const convertUploadToMediaInternal = async ({
   await renameExistingSidecars();
   await cleanupStalePrefixes();
 
+  if (shouldTransferOnlyVideo) {
+    const existingSidecars = await getVideoSidecarUrls(fileNameBase);
+    return {
+      url,
+      mediaType,
+      posterUrl: existingSidecars.posterUrl,
+      previewUrl: existingSidecars.previewUrl,
+      transcodeStatus: 'failed',
+      transcodeError:
+        processingError ||
+        'Video metadata generation failed; manual sync required',
+    };
+  }
+
   const videoTooling = await getVideoTooling();
   const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
   const shouldTranscodeNow = !deferTranscode && canProcessVideo;
@@ -794,7 +819,7 @@ const convertUploadToMediaInternal = async ({
     try {
       metadata = await withTempDir(async (tempDir) => {
         const inputPath = path.join(tempDir, `source.${extension || 'mp4'}`);
-        await fs.writeFile(inputPath, Buffer.from(fileBytes));
+        await fs.writeFile(inputPath, Buffer.from(fileBytes as ArrayBuffer));
         const probed = await probeVideo(inputPath, videoTooling.ffmpeg!);
         if (!shouldTranscodeNow) {
           return probed;

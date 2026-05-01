@@ -44,6 +44,11 @@ export default function MediaSmall({
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [hasVideoFailed, setHasVideoFailed] = useState(false);
   const [hasPosterFailed, setHasPosterFailed] = useState(false);
+  const statusLabel = isVideo &&
+    photo.transcodeStatus &&
+    photo.transcodeStatus !== 'ready'
+    ? photo.transcodeStatus
+    : undefined;
 
   return (
     <Link
@@ -102,6 +107,17 @@ export default function MediaSmall({
           )}>
             <LuPlay size={16} className="drop-shadow" />
           </span>
+          {statusLabel &&
+            <span className={clsx(
+              'absolute left-1 top-1',
+              'rounded-sm px-1 py-0.5',
+              'text-[8px] font-medium uppercase leading-none',
+              statusLabel === 'failed'
+                ? 'bg-red-600 text-white'
+                : 'bg-black/70 text-white',
+            )}>
+              {statusLabel}
+            </span>}
         </div>
         : <ImageSmall
           src={photo.url}
