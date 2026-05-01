@@ -127,6 +127,7 @@ export default function MediaInput({
                 }));
                 onFilesSelected?.(selectedFiles);
                 setUploadState?.({ filesLength: files.length });
+                await new Promise(resolve => window.setTimeout(resolve, 0));
                 for (let i = 0; i < selectedFiles.length; i++) {
                   const { file, id: clientUploadId } = selectedFiles[i];
                   const normalizedMime = file.type?.toLowerCase() ?? '';

@@ -19,6 +19,7 @@ import { readStreamableValue } from '@ai-sdk/rsc';
 import sleep from '@/utility/sleep';
 import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
+import { PATH_ADMIN_MEDIA } from '@/app/path';
 
 export type UrlAddStatus = StorageListItem & {
   clientUploadId?: string
@@ -62,6 +63,10 @@ export default function AdminUploadsClient({
   const router = useRouter();
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
+  const clientUploadsRef = useRef(clientUploads);
+  useEffect(() => {
+    clientUploadsRef.current = clientUploads;
+  }, [clientUploads]);
   const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
@@ -80,6 +85,10 @@ export default function AdminUploadsClient({
 
   const [urlAddStatuses, setUrlAddStatuses] =
     useState<UrlAddStatus[]>(urlsWithDefaults);
+  const urlAddStatusesRef = useRef<UrlAddStatus[]>(urlsWithDefaults);
+  useEffect(() => {
+    urlAddStatusesRef.current = urlAddStatuses;
+  }, [urlAddStatuses]);
   useEffect(() => {
     const completedClientUploads = clientUploads
       .filter(upload => upload.uploadedUrl);
@@ -120,11 +129,22 @@ export default function AdminUploadsClient({
     ].map(({ id }) => id));
     const remainingClientUploads = clientUploads.filter(upload =>
       !completedClientUploadIds.has(upload.id));
-    const restoredMetadataByUrl = completedRestoredClientUploads.reduce(
-      (metadata, { upload, storageItem }) => ({
+    const restoredMetadataByUrl = [
+      ...completedClientUploads
+        .filter(upload => upload.uploadedUrl)
+        .map(upload => ({
+          upload,
+          url: upload.uploadedUrl as string,
+        })),
+      ...completedRestoredClientUploads.map(({ upload, storageItem }) => ({
+        upload,
+        url: storageItem.url,
+      })),
+    ].reduce(
+      (metadata, { upload, url }) => ({
         ...metadata,
-        [storageItem.url]: {
-          ...metadata[storageItem.url],
+        [url]: {
+          ...metadata[url],
           title: deriveTitleFromFileName(upload.fileName),
           originalFileName: upload.fileName,
         },
@@ -330,6 +350,12 @@ export default function AdminUploadsClient({
 
         if (cancelled) { return; }
         setIsAdding(false);
+        const addedUrlSet = new Set(addedUrls);
+        const remainingStatuses = urlAddStatusesRef.current
+          .filter(({ url, status }) =>
+            !addedUrlSet.has(url) || status === 'error');
+        urlAddStatusesRef.current = remainingStatuses;
+        setUrlAddStatuses(remainingStatuses);
         if (setUploadState) {
           const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
           const remainingMetadata = { ...currentMetadata };
@@ -338,7 +364,14 @@ export default function AdminUploadsClient({
           }
           setUploadState({ uploadMetadataByUrl: remainingMetadata });
         }
-        router.refresh();
+        if (
+          remainingStatuses.length === 0 &&
+          clientUploadsRef.current.length === 0
+        ) {
+          router.push(PATH_ADMIN_MEDIA);
+        } else {
+          router.refresh();
+        }
       } catch (error: any) {
         if (cancelled) { return; }
         const message = error?.message || 'Processing failed';
@@ -363,6 +396,7 @@ export default function AdminUploadsClient({
   }, [
     autoAdd,
     autoAddSignature,
+    clientUploads.length,
     isAdding,
     router,
     setUploadState,

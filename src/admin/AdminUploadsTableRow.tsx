@@ -322,14 +322,20 @@ export default function AdminUploadsTableRow({
                   <button
                     type="button"
                     className={clsx(
-                      'ml-2 inline-flex size-5 shrink-0 items-center justify-center',
-                      'rounded-full text-dim hover:text-main',
+                      'ml-2 inline-flex h-6 shrink-0 items-center gap-1',
+                      'rounded-full border px-2 text-xs',
+                      'border-gray-300 dark:border-gray-700',
+                      'text-dim hover:text-main',
                     )}
                     onClick={cancelClientUpload}
                     aria-label="Cancel upload"
                     title="Cancel upload"
                   >
-                    <IoCloseSharp size={16} />
+                    <IoCloseSharp
+                      size={14}
+                      className="shrink-0 translate-y-[0.5px]"
+                    />
+                    <span>Cancel</span>
                   </button>}
               </span>
               : hideManualActions

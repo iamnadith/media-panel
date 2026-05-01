@@ -1,7 +1,6 @@
 'use client';
 
 import LinkWithIconLoader from '@/components/LinkWithIconLoader';
-import LoaderButton from '@/components/primitives/LoaderButton';
 import Note from '@/components/Note';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
@@ -9,6 +8,7 @@ import {
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_MEDIA_UPDATES,
+  PATH_ADMIN_UPLOADS,
   checkPathPrefix,
   isPathAdminInfo,
   isPathTopLevelAdmin,
@@ -26,6 +26,7 @@ import MaskedScroll from '@/components/MaskedScroll';
 import { FaPlus } from 'react-icons/fa6';
 import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
 import { PRESERVE_ORIGINAL_UPLOADS } from '@/app/config';
+import { useAppText } from '@/i18n/state/client';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -45,12 +46,16 @@ export default function AdminNavClient({
   includeInsights?: boolean
 }) {
   const pathname = usePathname();
+  const appText = useAppText();
 
   const {
     adminUpdateTimes = [],
     startUpload,
     uploadInputRef,
-    uploadState: { isUploading },
+    uploadState: {
+      clientUploads,
+      uploadMetadataByUrl,
+    },
   } = useAppState();
 
   const updateTimes = useMemo(() =>
@@ -73,6 +78,36 @@ export default function AdminNavClient({
     hasRecentUpdates &&
     isPathTopLevelAdmin(pathname) &&
     pathname !== PATH_ADMIN_MEDIA_UPDATES;
+  const uploadCountFromClient =
+    clientUploads.length + Object.keys(uploadMetadataByUrl).length;
+  const navItems = useMemo(() => {
+    const hasUploadsLink = items.some(({ href }) =>
+      href === PATH_ADMIN_UPLOADS);
+    if (
+      hasUploadsLink ||
+      (
+        uploadCountFromClient === 0 &&
+        !checkPathPrefix(pathname, PATH_ADMIN_UPLOADS)
+      )
+    ) {
+      return items;
+    }
+    const uploadsItem = {
+      label: appText.admin.uploadPlural,
+      href: PATH_ADMIN_UPLOADS,
+      count: uploadCountFromClient,
+    };
+    return [
+      ...items.slice(0, 1),
+      uploadsItem,
+      ...items.slice(1),
+    ];
+  }, [
+    appText.admin.uploadPlural,
+    items,
+    pathname,
+    uploadCountFromClient,
+  ]);
 
   return (
     <AppGrid
@@ -86,7 +121,7 @@ export default function AdminNavClient({
               className="grow -mx-1 flex gap-0.5 md:gap-1.5"
               direction="horizontal"
             >
-              {items.map(({ label, href, count }) =>
+              {navItems.map(({ label, href, count }) =>
                 <LinkWithLoaderBackground
                   key={label}
                   href={href}
@@ -102,22 +137,21 @@ export default function AdminNavClient({
                     <span>({count})</span>}
                 </LinkWithLoaderBackground>)}
             </MaskedScroll>
-            <LoaderButton
-              icon={<FaPlus size={16} />}
-              isLoading={isUploading}
+            <button
+              type="button"
               onClick={() => { void startUpload?.(); }}
-              styleAs="link-without-hover"
-              hideText="always"
-              tooltip="Upload media"
+              aria-label="Upload media"
+              title="Upload media"
               className={clsx(
-                'self-center justify-center',
+                'inline-flex self-center items-center justify-center',
                 'h-6! w-6! rounded-full border',
                 'border-gray-300 dark:border-gray-700',
                 'bg-gray-50 dark:bg-gray-900',
                 'text-main hover:text-main active:text-dim',
               )}
-              classNameIcon="min-w-0! translate-y-0!"
-            />
+            >
+              <FaPlus size={16} />
+            </button>
             <LinkWithIconLoader
               href={includeInsights
                 ? PATH_ADMIN_INSIGHTS

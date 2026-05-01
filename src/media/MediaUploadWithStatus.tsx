@@ -475,12 +475,6 @@ export default function MediaUploadWithStatus({
                   if (!isClientUploadActive(clientUploadId)) {
                     return;
                   }
-                  updateClientUpload(clientUploadId, {
-                    progress: 1,
-                    status: 'processing',
-                    statusMessage: 'Processing',
-                    uploadedUrl: url,
-                  });
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
@@ -494,6 +488,12 @@ export default function MediaUploadWithStatus({
                   };
                   setUploadState?.({
                     uploadMetadataByUrl: uploadMetadataByUrlRef.current,
+                  });
+                  updateClientUpload(clientUploadId, {
+                    progress: 1,
+                    status: 'processing',
+                    statusMessage: 'Processing',
+                    uploadedUrl: url,
                   });
                   router.refresh();
                   if (isLastBlob) {
