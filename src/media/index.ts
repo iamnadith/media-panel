@@ -167,6 +167,22 @@ export interface Media extends Omit<MediaDb, 'recipeData' | 'colorData'> {
   updateStatus?: MediaUpdateStatus
 }
 
+const parseJsonSafely = <T>(value: unknown, fallback: T): T => {
+  if (typeof value !== 'string') {
+    return (value ?? fallback) as T;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) { return fallback; }
+
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch (error) {
+    console.warn('Invalid JSON value ignored', error);
+    return fallback;
+  }
+};
+
 export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
   const photoDb = camelcaseKeys(
     photoDbRaw as unknown as Record<string, unknown>,
@@ -219,7 +235,10 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
     recipeData: photoDb.recipeData
       // Legacy check on escaped, string-based JSON
       ? typeof photoDb.recipeData === 'string'
-        ? JSON.parse(photoDb.recipeData)
+        ? parseJsonSafely<FujifilmRecipe | undefined>(
+          photoDb.recipeData,
+          undefined,
+        )
         : photoDb.recipeData
       : undefined,
     colorData: photoDb.colorData
@@ -288,8 +307,9 @@ export const generateOgImageMetaForMedia = (photos: Media[]): Metadata => {
   }
 };
 
-const MEDIA_ID_FORWARDING_TABLE: Record<string, string> = JSON.parse(
-  process.env.MEDIA_ID_FORWARDING_TABLE || '{}',
+const MEDIA_ID_FORWARDING_TABLE = parseJsonSafely<Record<string, string>>(
+  process.env.MEDIA_ID_FORWARDING_TABLE,
+  {},
 );
 
 export const translateMediaId = (id: string) =>
@@ -463,6 +483,50 @@ export const downloadFileNameForMedia = (photo: Media) =>
 export const isMediaMedia = (photo: Media) => photo.mediaType === 'photo';
 
 export const isVideoMedia = (photo: Media) => photo.mediaType === 'video';
+
+const replaceMediaFileBase = (
+  url: string,
+  suffix: string,
+  extension: string,
+) => {
+  try {
+    const parsedUrl = new URL(url);
+    const fileName = parsedUrl.pathname.split('/').pop() || '';
+    const fileNameBase = fileName.includes('.')
+      ? fileName.slice(0, fileName.lastIndexOf('.'))
+      : fileName;
+    parsedUrl.pathname = parsedUrl.pathname.replace(
+      fileName,
+      `${fileNameBase}-${suffix}.${extension}`,
+    );
+    return parsedUrl.toString();
+  } catch {
+    const [pathOnly, query] = url.split('?');
+    const parts = pathOnly.split('/');
+    const fileName = parts.pop() || '';
+    const fileNameBase = fileName.includes('.')
+      ? fileName.slice(0, fileName.lastIndexOf('.'))
+      : fileName;
+    const replaced = [...parts, `${fileNameBase}-${suffix}.${extension}`]
+      .join('/');
+    return query ? `${replaced}?${query}` : replaced;
+  }
+};
+
+export const getMediaPosterUrl = (photo: Media): string | undefined =>
+  isVideoMedia(photo)
+    ? photo.posterUrl || replaceMediaFileBase(photo.url, 'poster', 'jpg')
+    : undefined;
+
+export const getMediaPreviewUrl = (photo: Media): string | undefined =>
+  isVideoMedia(photo)
+    ? photo.previewUrl || replaceMediaFileBase(photo.url, 'preview', 'mp4')
+    : undefined;
+
+export const getMediaThumbnailUrl = (photo: Media): string =>
+  isVideoMedia(photo)
+    ? getMediaPosterUrl(photo) ?? photo.url
+    : photo.url;
 
 export const getMediaAspectRatio = (photo: Media) =>
   photo.mediaType === 'video' && photo.mediaWidth && photo.mediaHeight

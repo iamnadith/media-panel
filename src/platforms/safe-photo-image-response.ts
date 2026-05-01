@@ -1,4 +1,4 @@
-import { Media } from '@/media';
+import { Media, getMediaThumbnailUrl } from '@/media';
 import { ImageResponse } from 'next/og';
 import { JSX } from 'react';
 import { IS_PREVIEW } from '@/app/config';
@@ -9,7 +9,7 @@ const isNextImageReadyBasedOnMedia = async (
 ): Promise<boolean> =>
   photos.length > 0 &&
   fetch(getOptimizedMediaUrl({
-    imageUrl: photos[0].url,
+    imageUrl: getMediaThumbnailUrl(photos[0]),
     size: 640,
     addBypassSecret: IS_PREVIEW,
   }))

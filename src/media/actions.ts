@@ -105,6 +105,7 @@ import { storeUploadedSubtitles } from './storage/server';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
+const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 
 const generateUniqueMediaId = async () => {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -121,14 +122,39 @@ const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const getPreferredFileNameBaseForExistingMedia = (
+  photo: Pick<MediaDbInsert, 'id' | 'url'>,
+  originalFileName?: string,
+) => {
+  const existingFileNameBase =
+    getFileNamePartsFromStorageUrl(photo.url).fileNameBase;
+  if (GENERATED_MEDIA_ID_PATTERN.test(existingFileNameBase)) {
+    return existingFileNameBase;
+  }
+
+  if (UNIQUE_MEDIA_NAMES) {
+    return photo.id;
+  }
+
+  return sanitizeStorageFileNameBase(
+    (originalFileName?.replace(/\.[^/.]+$/, '') ||
+      existingFileNameBase ||
+      ''),
+  );
+};
+
 const applyConvertedMediaToMedia = (
   photo: MediaDbInsert,
   converted: ConvertUploadToMediaResult,
 ) => {
   photo.url = converted.url;
   photo.mediaType = converted.mediaType;
-  photo.posterUrl = converted.posterUrl;
-  photo.previewUrl = converted.previewUrl;
+  photo.posterUrl = converted.mediaType === 'video'
+    ? converted.posterUrl ?? photo.posterUrl
+    : converted.posterUrl;
+  photo.previewUrl = converted.mediaType === 'video'
+    ? converted.previewUrl ?? photo.previewUrl
+    : converted.previewUrl;
   photo.durationSeconds = converted.durationSeconds;
   photo.frameRate = converted.frameRate;
   photo.mediaWidth = converted.mediaWidth;
@@ -356,6 +382,12 @@ const addUpload = async ({
   });
 
   if (formDataFromExif) {
+    const uploadFileNameBase =
+      getFileNamePartsFromStorageUrl(url).fileNameBase;
+    const lockedGeneratedFileNameBase =
+      GENERATED_MEDIA_ID_PATTERN.test(uploadFileNameBase)
+        ? uploadFileNameBase
+        : undefined;
     const extensionLower = formDataFromExif.extension?.toLowerCase();
     const isVideoUpload = extensionLower
       ? VIDEO_EXTENSION_SET.has(extensionLower)
@@ -374,6 +406,11 @@ const addUpload = async ({
     const overwriteExistingMedia =
       (overwriteMediaId
         ? await getMedia(overwriteMediaId, true)
+        : lockedGeneratedFileNameBase
+          ? await getMedia(lockedGeneratedFileNameBase, true)
+          : undefined) ??
+      (lockedGeneratedFileNameBase
+        ? await getMediaByFileNameBase(lockedGeneratedFileNameBase)
         : undefined) ??
       (derivedBaseFromOriginal
         ? await getMediaByFileNameBase(derivedBaseFromOriginal)
@@ -396,7 +433,9 @@ const addUpload = async ({
     const tags = _tags || formDataFromExif.tags;
 
     const uniqueTags = _uniqueTags || await getUniqueTags();
-    const mediaId = overwriteExistingMedia?.id ?? await generateUniqueMediaId();
+    const mediaId = overwriteExistingMedia?.id ??
+      lockedGeneratedFileNameBase ??
+      await generateUniqueMediaId();
 
     let aiTitle: string | undefined;
     let aiCaption: string | undefined;
@@ -441,7 +480,7 @@ const addUpload = async ({
 
     onStreamUpdate?.('Transferring to photo storage');
     const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
-      ? mediaId
+      ? lockedGeneratedFileNameBase ?? mediaId
       : (overwriteExistingMedia || overwriteTargetUrls)
         ? (preferredFileNameBase ?? derivedBaseFromOriginal ?? overwriteTargetFromArgs?.fileNameBase)
         : undefined;
@@ -512,7 +551,13 @@ const addUpload = async ({
 };
 
 export const addUploadAction = async (args: Parameters<typeof addUpload>[0]) =>
-  runAuthenticatedAdminServerAction(() => addUpload(args));
+  runAuthenticatedAdminServerAction(() =>
+    addUpload({
+      ...args,
+      shouldRevalidateAllKeysAndPaths:
+        args.shouldRevalidateAllKeysAndPaths ?? true,
+    }),
+  );
 
 export const addUploadsAction = async ({
   uploadUrls,
@@ -641,13 +686,10 @@ export const updateMediaAction = async (formData: FormData) =>
         VIDEO_EXTENSION_SET.has(extensionLower)
         ? 'video'
         : photo.mediaType;
-      // Preserve original filename base during backfill/sync to avoid duplicates
-      const preferredFileNameBaseForBackfill = UNIQUE_MEDIA_NAMES
-        ? undefined
-        : sanitizeStorageFileNameBase(
-          (originalFileNameFromForm?.replace(/\.[^/.]+$/, '') ||
-            getFileNamePartsFromStorageUrl(photo.url).fileNameBase ||
-            ''),
+      const preferredFileNameBaseForBackfill =
+        getPreferredFileNameBaseForExistingMedia(
+          photo,
+          originalFileNameFromForm,
         );
       const convertedMedia = await convertUploadToMedia({
         uploadUrl: photo.url,
@@ -1053,16 +1095,10 @@ export const syncMediaAction = async (
           await shouldBackfillMediaStorage(photo) ||
           shouldStripGpsData
         ) {
-          // Anonymize storage url on update if necessary by
-          // re-running image upload transfer logic
-          // Preserve original filename base during sync to avoid creating
-          // new suffixed duplicates on each run
-          const preferredFileNameBaseForSync = UNIQUE_MEDIA_NAMES
-            ? undefined
-            : sanitizeStorageFileNameBase(
-              (originalFileNameFromExif?.replace(/\.[^/.]+$/, '') ||
-                getFileNamePartsFromStorageUrl(photo.url).fileNameBase ||
-                ''),
+          const preferredFileNameBaseForSync =
+            getPreferredFileNameBaseForExistingMedia(
+              photo,
+              originalFileNameFromExif,
             );
           convertedMediaResult = await convertUploadToMedia({
             uploadUrl: photo.url,

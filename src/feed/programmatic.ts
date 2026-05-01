@@ -1,4 +1,9 @@
-import { descriptionForMedia, Media, titleForMedia } from '@/media';
+import {
+  descriptionForMedia,
+  getMediaThumbnailUrl,
+  Media,
+  titleForMedia,
+} from '@/media';
 import { getOptimizedMediaUrl } from '@/media/storage';
 import { NextImageSize } from '@/platforms/next-image';
 
@@ -18,7 +23,7 @@ export const generateFeedMedia = (
   photo: Media,
   size: NextImageSize,
 ): FeedMedia => ({
-  url: getOptimizedMediaUrl({ imageUrl: photo.url, size }),
+  url: getOptimizedMediaUrl({ imageUrl: getMediaThumbnailUrl(photo), size }),
   width: size,
   height: Math.round(size / photo.aspectRatio),
 });

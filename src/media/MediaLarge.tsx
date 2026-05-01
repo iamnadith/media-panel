@@ -4,7 +4,9 @@ import {
   Media,
   altTextForMedia,
   doesMediaNeedBlurCompatibility,
+  getMediaPosterUrl,
   getMediaAspectRatio,
+  getMediaPreviewUrl,
   isVideoMedia,
   shouldShowCameraDataForMedia,
   shouldShowExifDataForMedia,
@@ -203,6 +205,7 @@ export default function MediaLarge({
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
+  const [hasPreviewFailed, setHasPreviewFailed] = useState(false);
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
@@ -250,6 +253,7 @@ export default function MediaLarge({
   useEffect(() => {
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
+    setHasPreviewFailed(false);
   }, [photo.id]);
 
   useEffect(() => {
@@ -281,9 +285,11 @@ export default function MediaLarge({
 
   const isVideo = isVideoMedia(photo);
   const mediaAspectRatio = getMediaAspectRatio(photo);
+  const posterSrc = getMediaPosterUrl(photo);
+  const previewSrc = getMediaPreviewUrl(photo);
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
-    : (photo.previewUrl || photo.url);
+    : (hasPreviewFailed ? '' : (previewSrc || ''));
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
   // Load persisted captions preference on mount
@@ -823,7 +829,18 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? <video
+            ? !isFullVideoPlaying && hasPreviewFailed && posterSrc
+              ? <img
+                className={clsx(
+                  'max-h-full w-full',
+                  areMediaMatted ? 'object-contain' : 'object-cover',
+                  'rounded-md bg-black',
+                )}
+                src={posterSrc}
+                alt={altTextForMedia(photo)}
+                style={{ aspectRatio: mediaAspectRatio }}
+              />
+              : <video
               ref={videoRef}
               className={clsx(
                 'max-h-full w-full',
@@ -836,7 +853,7 @@ export default function MediaLarge({
                 return actualUrl;
               })()}
               style={{ aspectRatio: mediaAspectRatio }}
-              poster={photo.posterUrl ?? undefined}
+              poster={posterSrc ?? undefined}
               playsInline
               autoPlay={!isFullVideoPlaying}
               muted={!isFullVideoPlaying}
@@ -845,6 +862,11 @@ export default function MediaLarge({
               controlsList="nodownload noplaybackrate"
               onContextMenu={(e) => e.preventDefault()}
               preload="metadata"
+              onError={() => {
+                if (!isFullVideoPlaying) {
+                  setHasPreviewFailed(true);
+                }
+              }}
               onLoadedMetadata={(e) => {
                 const v = e.currentTarget as HTMLVideoElement;
                 // Apply caption mode when tracks are present
@@ -913,7 +935,7 @@ export default function MediaLarge({
                 areMediaMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black pointer-events-none',
               )}
-              src={photo.previewUrl || photo.url}
+              src={previewSrc || photo.url}
               playsInline
               autoPlay
               muted
@@ -1405,7 +1427,7 @@ return (
         open={isVideoZoomOpen}
         onClose={() => setIsVideoZoomOpen(false)}
         videoUrl={photo.url}
-        posterUrl={photo.posterUrl ?? undefined}
+        posterUrl={posterSrc ?? undefined}
         onPlayManaged={async (videoEl) => {
           await VideoPlaybackManager.requestPlay(videoEl, { preferPiP: VideoPlaybackManager.isPiPActive() });
         }}

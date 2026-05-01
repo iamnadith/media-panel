@@ -22,9 +22,6 @@ export const shouldBackfillMediaStorage = async (
   const isVideo = photo.mediaType === 'video' ||
     (extension ? VIDEO_EXTENSIONS.has(extension) : false);
 
-  if (photo.url.includes(photo.id)) {
-    return true;
-  }
   if (isVideo && !photo.posterUrl) {
     return true;
   }

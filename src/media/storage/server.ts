@@ -396,6 +396,24 @@ const buildAndStoreSubtitlesManifest = async (fileNameBase: string) => {
   ).catch(() => undefined);
 };
 
+const getVideoSidecarUrls = async (fileNameBase: string) => {
+  const existing = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const posterUrl = existing.find(({ url }) => {
+    const { fileName } = getFileNamePartsFromStorageUrl(url);
+    return fileName.toLowerCase() === `${fileNameBase}-poster.jpg`.toLowerCase();
+  })?.url;
+  const previewUrl = existing.find(({ url }) => {
+    const { fileName } = getFileNamePartsFromStorageUrl(url);
+    return /^.+-preview\.(mp4|webm)$/i.test(fileName) &&
+      fileName.toLowerCase().startsWith(`${fileNameBase}-preview.`);
+  })?.url;
+
+  return {
+    posterUrl,
+    previewUrl,
+  };
+};
+
 // Convert arbitrary subtitle uploads to WebVTT and store
 export const storeUploadedSubtitles = async ({
   fileNameBase,
@@ -593,7 +611,10 @@ const convertUploadToMediaInternal = async ({
   };
 
   let fileName: string;
-  if (
+  if (UNIQUE_MEDIA_NAMES && preferredFileNameBase && shouldReuseMediaBase(preferredFileNameBase)) {
+    fileNameBase = preferredFileNameBase;
+    fileName = `${fileNameBase}.${extension}`;
+  } else if (
     overwriteTargetFile?.fileName &&
     shouldReuseMediaBase(overwriteTargetFile.fileNameBase)
   ) {
@@ -892,6 +913,10 @@ const convertUploadToMediaInternal = async ({
       transcodeError = error?.message || 'Video processing failed';
     }
   }
+
+  const existingSidecars = await getVideoSidecarUrls(fileNameBase);
+  posterUrl = posterUrl ?? existingSidecars.posterUrl;
+  previewUrl = previewUrl ?? existingSidecars.previewUrl;
 
   return {
     url,

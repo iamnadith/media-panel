@@ -17,12 +17,19 @@ import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
-import { checkUploadConflictAction } from '@/media/actions';
+import {
+  addUploadAction,
+  checkUploadConflictAction,
+} from '@/media/actions';
 import Modal from '@/components/Modal';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { UploadMetadata } from '@/admin/upload';
 import { sanitizeStorageFileNameBase } from '@/platforms/storage';
+import {
+  generateLocalNaivePostgresString,
+  generateLocalPostgresString,
+} from '@/utility/date';
 
 type ConflictResolution =
   | {
@@ -55,6 +62,13 @@ type ConflictModalState = {
   resolve: (resolution: ConflictResolution) => void
 };
 
+const deriveTitleFromFileName = (fileName?: string) =>
+  fileName
+    ?.replace(/\.[^/.]+$/, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export default function MediaUploadWithStatus({
   inputRef,
   inputId,
@@ -82,7 +96,6 @@ export default function MediaUploadWithStatus({
       fileUploadIndex,
       filesLength,
       debugDownload,
-      uploadMetadataByUrl,
     },
     setUploadState,
     resetUploadState,
@@ -362,14 +375,22 @@ export default function MediaUploadWithStatus({
                 },
               )
                 .then(async ({ url }) => {
-                  if (overwriteMetadataForThisUpload?.overwriteMediaId) {
-                    setUploadState?.({
-                      uploadMetadataByUrl: {
-                        ...uploadMetadataByUrl,
-                        [url]: overwriteMetadataForThisUpload,
-                      },
-                    });
-                  }
+                  setUploadState?.({
+                    fileUploadName: resolvedOriginalFileName,
+                  });
+                  await addUploadAction({
+                    url,
+                    title: deriveTitleFromFileName(resolvedOriginalFileName),
+                    originalFileName: resolvedOriginalFileName,
+                    overwriteMediaId:
+                      overwriteMetadataForThisUpload?.overwriteMediaId,
+                    overwriteTargetUrls:
+                      overwriteMetadataForThisUpload?.overwriteTargetUrls,
+                    preferredFileNameBase:
+                      overwriteMetadataForThisUpload?.preferredFileNameBase,
+                    takenAtLocal: generateLocalPostgresString(),
+                    takenAtNaiveLocal: generateLocalNaivePostgresString(),
+                  });
                   if (isLastBlob) {
                     await onLastUpload?.();
                     shouldResetUploadStateAfterPending.current = true;

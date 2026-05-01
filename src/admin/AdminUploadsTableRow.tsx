@@ -1,4 +1,5 @@
 import ImageMedium from '@/components/image/ImageMedium';
+import ImageSmall from '@/components/image/ImageSmall';
 import { UrlAddStatus } from './AdminUploadsClient';
 import clsx from 'clsx/lite';
 import ResponsiveDate from '@/components/ResponsiveDate';
@@ -90,55 +91,74 @@ export default function AdminUploadsTableRow({
   };
 
   const uploadMetadata = uploadMetadataByUrl?.[url];
+  const isAutoAddRow = hideManualActions;
+  const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
     <div
       ref={ref}
       className={clsx(
-        'flex items-center grow',
+        'flex items-center grow min-w-0',
         'transition-opacity',
-        'rounded-lg overflow-hidden',
-        'border-medium bg-extra-dim',
+        isAutoAddRow
+          ? 'rounded-[3px]'
+          : 'rounded-lg overflow-hidden border-medium bg-extra-dim',
         isAdding && !isComplete && status !== 'adding' && 'opacity-30',
       )}
     >
       <div className={clsx(
-        'self-stretch',
-        'w-[40%] sm:w-auto shrink-0',
+        isAutoAddRow ? 'shrink-0' : 'self-stretch w-[40%] sm:w-auto shrink-0',
         'transition-transform',
       )}>
-        <ImageMedium
+        <PreviewImage
           title={fileId}
           src={url}
           alt={url}
           aspectRatio={3.0 / 2.0}
           className={clsx(
             'bg-dim',
-            'max-sm:m-2 max-sm:mr-0',
-            'max-sm:outline-medium max-sm:shadow-sm',
-            'max-sm:rounded-sm overflow-hidden',
+            isAutoAddRow
+              ? 'rounded-[3px] overflow-hidden border-main'
+              : clsx(
+                'max-sm:m-2 max-sm:mr-0',
+                'max-sm:outline-medium max-sm:shadow-sm',
+                'max-sm:rounded-sm overflow-hidden',
+              ),
           )}
         />
       </div>
       <div className={clsx(
-        'flex self-stretch w-full min-w-0',
-        'gap-2 sm:gap-3',
-        'p-2 sm:p-3',
+        'flex w-full min-w-0',
+        isAutoAddRow
+          ? 'items-center gap-2 sm:gap-3 pl-2 sm:pl-3'
+          : 'self-stretch gap-2 sm:gap-3 p-2 sm:p-3',
       )}>
-        <div className="flex flex-col gap-6 w-full">
-          <div className="flex flex-col grow gap-2">
-            <FieldsetWithStatus
-              id={`title-${url}`}
-              label="Title"
-              value={draftTitle}
-              onChange={titleUpdated =>
-                updateStatus({ draftTitle: titleUpdated })}
-              placeholder="Title (optional)"
-              tabIndex={tabIndex}
-              readOnly={isRowLoading}
-              capitalize
-              hideLabel
-            />
+        <div className={clsx(
+          'w-full min-w-0',
+          isAutoAddRow
+            ? 'grid grid-cols-[1fr_auto] items-center gap-2'
+            : 'flex flex-col gap-6',
+        )}>
+          <div className={clsx(
+            'min-w-0',
+            isAutoAddRow ? 'flex flex-col gap-0.5' : 'flex flex-col grow gap-2',
+          )}>
+            {isAutoAddRow
+              ? <div className="truncate">
+                {draftTitle || fileName}
+              </div>
+              : <FieldsetWithStatus
+                id={`title-${url}`}
+                label="Title"
+                value={draftTitle}
+                onChange={titleUpdated =>
+                  updateStatus({ draftTitle: titleUpdated })}
+                placeholder="Title (optional)"
+                tabIndex={tabIndex}
+                readOnly={isRowLoading}
+                capitalize
+                hideLabel
+              />}
             <div className="flex items-center gap-2">
               {isAdding || isComplete || hideManualActions
                 ? <>
@@ -203,17 +223,21 @@ export default function AdminUploadsTableRow({
             </div>
           </div>
           <div className={clsx(
-            'flex gap-2 sm:gap-3',
-            'ml-0.5',
+            'flex gap-2 sm:gap-3 min-w-0',
+            isAutoAddRow ? 'text-sm text-dim justify-end' : 'ml-0.5',
           )}>
             {isAdding || isComplete
-              ? status === 'added'
-                ? 'Added'
-                : status === 'adding'
-                  ? statusMessage ?? 'Adding ...'
-                  : 'Waiting'
+              ? <span className="truncate">
+                {status === 'added'
+                  ? 'Added'
+                  : status === 'adding'
+                    ? statusMessage ?? 'Adding ...'
+                    : 'Waiting'}
+              </span>
               : hideManualActions
-                ? statusMessage ?? 'Detected'
+                ? <span className="truncate">
+                  {statusMessage ?? 'Detected'}
+                </span>
               : <>
                 {uploadedAt
                   ? <ResponsiveDate
@@ -224,7 +248,7 @@ export default function AdminUploadsTableRow({
                 <div className="max-sm:hidden text-dim truncate">
                   {size
                     ? `${size} ${extension}`
-                    : extension}
+                  : extension}
                 </div>
               </>}
           </div>

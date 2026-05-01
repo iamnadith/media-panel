@@ -28,6 +28,7 @@ export type UrlAddStatus = StorageListItem & {
 };
 
 const UPLOAD_BATCH_SIZE = 1;
+const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -192,6 +193,16 @@ export default function AdminUploadsClient({
     uploadTitles,
     uploadUrls,
   ]);
+
+  useEffect(() => {
+    if (!autoAdd || isAdding) { return; }
+
+    const interval = window.setInterval(() => {
+      router.refresh();
+    }, AUTO_SYNC_POLL_INTERVAL_MS);
+
+    return () => window.clearInterval(interval);
+  }, [autoAdd, isAdding, router]);
 
   return (
     <div className="space-y-4">

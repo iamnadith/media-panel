@@ -2,6 +2,8 @@ import {
   Media,
   altTextForMedia,
   doesMediaNeedBlurCompatibility,
+  getMediaPosterUrl,
+  getMediaPreviewUrl,
   getMediaAspectRatio,
   isVideoMedia,
 } from '.';
@@ -12,7 +14,7 @@ import Link from 'next/link';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { SHOULD_PREFETCH_ALL_LINKS } from '@/app/config';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import { LuPlay } from 'react-icons/lu';
 
@@ -35,8 +37,10 @@ export default function MediaSmall({
   useVisibility({ ref, onVisible });
 
   const isVideo = isVideoMedia(photo);
-  const posterSrc = isVideo ? photo.posterUrl : photo.url;
-  const videoSrc = isVideo ? (photo.previewUrl ?? photo.url) : undefined;
+  const posterSrc = getMediaPosterUrl(photo);
+  const videoSrc = isVideo ? (getMediaPreviewUrl(photo) ?? photo.url) : undefined;
+  const [isVideoReady, setIsVideoReady] = useState(false);
+  const [hasVideoFailed, setHasVideoFailed] = useState(false);
 
   return (
     <Link
@@ -70,14 +74,23 @@ export default function MediaSmall({
               className="w-full h-full object-cover"
               loading="lazy"
             />
-            : <video
+            : <div className="absolute inset-0 bg-black" />}
+          {videoSrc && !hasVideoFailed &&
+            <video
               src={videoSrc}
-              className="w-full h-full object-cover"
-              preload="auto"
+              className={clsx(
+                'absolute inset-0 w-full h-full object-cover',
+                'transition-opacity duration-200',
+                isVideoReady ? 'opacity-100' : 'opacity-0',
+              )}
+              preload="metadata"
               playsInline
               muted
-            />
-          }
+              loop
+              autoPlay
+              onLoadedData={() => setIsVideoReady(true)}
+              onError={() => setHasVideoFailed(true)}
+            />}
           <div className="absolute inset-0 bg-black/20" />
           <span className={clsx(
             'absolute inset-0 flex items-center justify-center',

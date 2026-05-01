@@ -1,6 +1,6 @@
 /* eslint-disable jsx-a11y/alt-text */
 
-import { Media, isVideoMedia } from '@/media';
+import { Media, getMediaPosterUrl, isVideoMedia } from '@/media';
 import { NextImageSize } from '@/platforms/next-image';
 import { IS_PREVIEW } from '@/app/config';
 import {
@@ -55,7 +55,7 @@ export default async function ImageMediaGrid({
 
   const renderMedia = (photo: Media, width: number, height: number) => {
     const isVideo = isVideoMedia(photo);
-    const posterSrc = photo.posterUrl;
+    const posterSrc = getMediaPosterUrl(photo);
 
     if (isVideo && !posterSrc) {
       return (

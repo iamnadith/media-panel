@@ -4,6 +4,8 @@ import {
   Media,
   altTextForMedia,
   doesMediaNeedBlurCompatibility,
+  getMediaPosterUrl,
+  getMediaPreviewUrl,
   getMediaAspectRatio,
   isVideoMedia,
 } from '.';
@@ -41,8 +43,12 @@ export default function MediaMedium({
   const ref = useRef<HTMLAnchorElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
+  const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
   const [shouldShowVideo, setShouldShowVideo] = useState(false);
   const isVideoReady = videoReadyMediaId === photo.id;
+  const hasVideoFailed = videoFailedMediaId === photo.id;
+  const posterSrc = getMediaPosterUrl(photo);
+  const previewSrc = getMediaPreviewUrl(photo);
 
   useVisibility({
     ref,
@@ -61,6 +67,7 @@ export default function MediaMedium({
         videoRef.current.currentTime = 0;
       }
       setVideoReadyMediaId(undefined);
+      setVideoFailedMediaId(undefined);
       setShouldShowVideo(false);
     },
   });
@@ -112,34 +119,37 @@ export default function MediaMedium({
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
             >
-              {photo.posterUrl
+              {posterSrc
                 ? <img
-                  src={photo.posterUrl}
+                  src={posterSrc}
                   alt={altTextForMedia(photo)}
                   className="w-full h-full object-cover"
                   loading="lazy"
                 />
                 : <div className="absolute inset-0 bg-black" />}
               {/* Overlay video fades in once ready */}
-              {(shouldShowVideo || !photo.posterUrl) && (
+              {previewSrc && !hasVideoFailed && (
                 <video
                   ref={videoRef}
                   className={clsx(
                     'absolute inset-0 w-full h-full object-cover',
                     'transition-opacity duration-200',
-                    isVideoReady || !photo.posterUrl
+                    isVideoReady
                       ? 'opacity-100'
                       : 'opacity-0',
                   )}
-                  poster={photo.posterUrl}
+                  poster={posterSrc}
                   playsInline
                   muted
                   loop
-                  autoPlay={shouldShowVideo || !photo.posterUrl}
+                  autoPlay
                   preload="metadata"
-                  src={photo.previewUrl ?? photo.url}
+                  src={previewSrc}
                   onLoadedData={() => {
                     setVideoReadyMediaId(photo.id);
+                  }}
+                  onError={() => {
+                    setVideoFailedMediaId(photo.id);
                   }}
                 />
               )}
@@ -147,7 +157,9 @@ export default function MediaMedium({
                 className={clsx(
                   'absolute inset-0 pointer-events-none',
                   'transition-opacity duration-200',
-                  isVideoReady ? 'opacity-0 group-hover:opacity-20' : 'opacity-100',
+                  isVideoReady && !hasVideoFailed
+                    ? 'opacity-0 group-hover:opacity-20'
+                    : 'opacity-100',
                   'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
                 )}
               />

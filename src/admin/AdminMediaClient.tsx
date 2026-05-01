@@ -19,6 +19,10 @@ import SyncColorButton from '@/media/color/SyncColorButton';
 import AdminUploadsClient from './AdminUploadsClient';
 import { Albums } from '@/album';
 import { Tags } from '@/tag';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+
+const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 
 export default function AdminMediaClient({
   photos,
@@ -50,8 +54,19 @@ export default function AdminMediaClient({
   debugColorData?: boolean
 }) {
   const { uploadState: { isUploading } } = useAppState();
+  const router = useRouter();
 
   const appText = useAppText();
+
+  useEffect(() => {
+    if (isUploading) { return; }
+
+    const interval = window.setInterval(() => {
+      router.refresh();
+    }, AUTO_SYNC_POLL_INTERVAL_MS);
+
+    return () => window.clearInterval(interval);
+  }, [isUploading, router]);
 
   return (
     <AppGrid

@@ -3,6 +3,8 @@
 import {
   Media,
   descriptionForMedia,
+  getMediaPosterUrl,
+  getMediaPreviewUrl,
   titleForMedia,
 } from '@/media';
 import { MediaSetCategory } from '../category';
@@ -18,14 +20,17 @@ export default function MediaOGTile({
 }: {
   photo: Media
 } & MediaSetCategory & OGTilePropsCore) {
+  const posterSrc = getMediaPosterUrl(photo);
+  const previewSrc = getMediaPreviewUrl(photo);
+
   return (
     <OGTile {...{
       title: (titleForMedia(photo) || '').toLocaleUpperCase(),
       description: descriptionForMedia(photo),
       path: pathForMedia({ photo, ...categories }),
       pathImage: pathForMediaImage(photo),
-      ...(photo.mediaType === 'video' && (photo.previewUrl || photo.posterUrl)
-        ? { videoSrc: photo.previewUrl || photo.url, poster: photo.posterUrl }
+      ...(photo.mediaType === 'video' && (previewSrc || posterSrc)
+        ? { videoSrc: previewSrc || photo.url, poster: posterSrc }
         : {}),
       riseOnHover,
       retryTime,
