@@ -17,50 +17,12 @@ import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
-import {
-  checkUploadConflictAction,
-} from '@/media/actions';
-import Modal from '@/components/Modal';
-import LoaderButton from '@/components/primitives/LoaderButton';
-import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { UploadMetadata } from '@/admin/upload';
 import {
   registerUploadAbortController,
   unregisterUploadAbortController,
 } from '@/admin/upload/cancel';
-import { sanitizeStorageFileNameBase } from '@/platforms/storage';
 import type { UploadProgressEvent } from '@vercel/blob';
-
-type ConflictResolution =
-  | {
-    action: 'overwrite'
-    overwriteMediaId?: string
-    overwriteTargetUrls?: {
-      url: string
-      posterUrl?: string
-      previewUrl?: string
-    }
-    preferredFileNameBase?: string
-  }
-  | { action: 'cancel' }
-  | { action: 'skip' }
-  | { action: 'overwriteAll' }
-  | { action: 'rename', fileName: string, extension?: string };
-
-type ConflictModalState = {
-  fileName: string
-  mediaType: 'photo' | 'video'
-  extension?: string
-  canOverwrite: boolean
-  overwriteMediaId?: string
-  overwriteTargetUrls?: {
-    url: string
-    posterUrl?: string
-    previewUrl?: string
-  }
-  preferredFileNameBase?: string
-  resolve: (resolution: ConflictResolution) => void
-};
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -72,7 +34,7 @@ const deriveTitleFromFileName = (fileName?: string) =>
 export default function MediaUploadWithStatus({
   inputRef,
   inputId,
-  shouldResize,
+  shouldResize: _shouldResize,
   onLastUpload,
   showStatusText = true,
   showButton = true,
@@ -100,7 +62,6 @@ export default function MediaUploadWithStatus({
       clientUploads,
     },
     setUploadState,
-    resetUploadState,
   } = useAppState();
 
   const appText = useAppText();
@@ -224,73 +185,6 @@ export default function MediaUploadWithStatus({
     ? appText.utility.paginate(fileUploadIndex + 1, filesLength)
     : undefined;
 
-  const [conflictModalState, setConflictModalState] =
-    useState<ConflictModalState>();
-  const shouldOverwriteAllRef = useRef(false);
-  const [isConflictRenameMode, setIsConflictRenameMode] = useState(false);
-  const [conflictRenameInput, setConflictRenameInput] = useState('');
-  const [conflictRenameError, setConflictRenameError] = useState('');
-  const [conflictIsProcessing, setConflictIsProcessing] = useState(false);
-  const conflictRenameInputRef = useRef<HTMLInputElement>(null);
-
-  const awaitConflictDecision = useCallback(({
-    fileName,
-    mediaType,
-    extension,
-    canOverwrite,
-    overwriteMediaId,
-    overwriteTargetUrls,
-  }: {
-    fileName: string
-    mediaType: 'photo' | 'video'
-    extension?: string
-    canOverwrite: boolean
-    overwriteMediaId?: string
-    overwriteTargetUrls?: {
-      url: string
-      posterUrl?: string
-      previewUrl?: string
-    }
-  }) =>
-    new Promise<ConflictResolution>(resolve => {
-      setConflictRenameInput(fileName);
-      setConflictRenameError('');
-      setConflictIsProcessing(false);
-      setIsConflictRenameMode(false);
-      setConflictModalState({
-        fileName,
-        mediaType,
-        extension,
-        canOverwrite,
-        overwriteMediaId,
-        overwriteTargetUrls,
-        preferredFileNameBase: sanitizeStorageFileNameBase(
-          fileName.replace(/\.[^/.]+$/, ''),
-        ),
-        resolve,
-      });
-    }), []);
-
-  const handleConflictResolve = useCallback((resolution: ConflictResolution) => {
-    setConflictModalState(previous => {
-      previous?.resolve(resolution);
-      return undefined;
-    });
-    setConflictRenameInput('');
-    setConflictRenameError('');
-    setIsConflictRenameMode(false);
-    setConflictIsProcessing(false);
-  }, []);
-
-  useEffect(() => {
-    if (isConflictRenameMode) {
-      requestAnimationFrame(() => {
-        conflictRenameInputRef.current?.focus();
-        conflictRenameInputRef.current?.select();
-      });
-    }
-  }, [isConflictRenameMode]);
-
   return (
     <>
       <div className={clsx(
@@ -304,7 +198,7 @@ export default function MediaUploadWithStatus({
         <MediaInput
           ref={inputRef}
           id={inputId}
-          shouldResize={shouldResize}
+          shouldResize={false}
           disabled={isFinishing}
           onStart={() => {
             setUploadState?.({
@@ -362,9 +256,8 @@ export default function MediaUploadWithStatus({
                 },
               });
             } else {
-              let resolvedOriginalFileName = originalFileName;
-              let resolvedExtension = extension;
-              let overwriteMetadataForThisUpload: UploadMetadata | undefined;
+              const resolvedOriginalFileName = originalFileName;
+              const resolvedExtension = extension;
               if (!isClientUploadActive(clientUploadId)) {
                 return;
               }
@@ -375,97 +268,6 @@ export default function MediaUploadWithStatus({
               });
               const stopUploadProgressTicker =
                 startUploadProgressTicker(clientUploadId);
-              if (resolvedOriginalFileName) {
-                try {
-                  const conflictResponse = await checkUploadConflictAction({
-                    originalFileName: resolvedOriginalFileName,
-                    mediaType,
-                    extension: resolvedExtension,
-                  });
-                  if (conflictResponse?.exists) {
-                    if (shouldOverwriteAllRef.current && conflictResponse?.existingMediaId) {
-                      overwriteMetadataForThisUpload = {
-                        overwriteMediaId: conflictResponse.existingMediaId,
-                        overwriteTargetUrls: conflictResponse?.existingUrl
-                          ? {
-                            url: conflictResponse.existingUrl,
-                            posterUrl: conflictResponse.existingPosterUrl,
-                            previewUrl: conflictResponse.existingPreviewUrl,
-                          }
-                          : undefined,
-                        preferredFileNameBase: sanitizeStorageFileNameBase(
-                          (resolvedOriginalFileName || '').replace(/\.[^/.]+$/, ''),
-                        ),
-                      } as UploadMetadata;
-                    } else {
-                      const decision = await awaitConflictDecision({
-                        fileName: resolvedOriginalFileName,
-                        mediaType,
-                        extension: resolvedExtension,
-                        canOverwrite: Boolean(conflictResponse?.existingMediaId),
-                        overwriteMediaId: conflictResponse?.existingMediaId,
-                        overwriteTargetUrls: conflictResponse?.existingUrl
-                          ? {
-                            url: conflictResponse.existingUrl,
-                            posterUrl: conflictResponse.existingPosterUrl,
-                            previewUrl: conflictResponse.existingPreviewUrl,
-                          }
-                          : undefined,
-                      });
-                      if (decision.action === 'cancel' || decision.action === 'skip') {
-                        const upload = clientUploadsRef.current.find(upload =>
-                          upload.id === clientUploadId);
-                        if (upload?.previewUrl.startsWith('blob:')) {
-                          URL.revokeObjectURL(upload.previewUrl);
-                        }
-                        setClientUploads(clientUploadsRef.current.filter(upload =>
-                          upload.id !== clientUploadId));
-                        return;
-                      }
-                      if (decision.action === 'overwriteAll') {
-                        if (conflictResponse?.existingMediaId) {
-                          shouldOverwriteAllRef.current = true;
-                          overwriteMetadataForThisUpload = {
-                            overwriteMediaId: conflictResponse.existingMediaId,
-                            overwriteTargetUrls: conflictResponse?.existingUrl
-                              ? {
-                                url: conflictResponse.existingUrl,
-                                posterUrl: conflictResponse.existingPosterUrl,
-                                previewUrl: conflictResponse.existingPreviewUrl,
-                              }
-                              : undefined,
-                            preferredFileNameBase: sanitizeStorageFileNameBase(
-                              (resolvedOriginalFileName || '').replace(/\.[^/.]+$/, ''),
-                            ),
-                          } as UploadMetadata;
-                        }
-                      }
-                      if (decision.action === 'rename') {
-                        resolvedOriginalFileName = decision.fileName;
-                        resolvedExtension = decision.extension ?? resolvedExtension;
-                        setUploadState?.({ fileUploadName: resolvedOriginalFileName });
-                      }
-                      if (decision.action === 'overwrite') {
-                        if (decision.overwriteMediaId) {
-                          overwriteMetadataForThisUpload = {
-                            overwriteMediaId: decision.overwriteMediaId,
-                            overwriteTargetUrls: decision.overwriteTargetUrls,
-                            preferredFileNameBase: decision.preferredFileNameBase,
-                          };
-                        } else {
-                          console.warn('Overwrite requested but no target photo found; falling back to rename prompt.');
-                          setUploadState?.({ isUploading: false, uploadError: 'Unable to locate existing post to overwrite.' });
-                          resetUploadState?.();
-                          return;
-                        }
-                      }
-                      // Overwrite continues
-                    }
-                  }
-                } catch (conflictError) {
-                  console.error('Failed to check for existing media before upload', conflictError);
-                }
-              }
               return uploadMediaFromClient(
                 blob,
                 {
@@ -502,7 +304,6 @@ export default function MediaUploadWithStatus({
                   uploadMetadataByUrlRef.current = {
                     ...uploadMetadataByUrlRef.current,
                     [url]: {
-                      ...overwriteMetadataForThisUpload,
                       title: deriveTitleFromFileName(resolvedOriginalFileName),
                       originalFileName: resolvedOriginalFileName,
                     },
@@ -605,152 +406,6 @@ export default function MediaUploadWithStatus({
           Download
         </a>}
       </div>
-      {conflictModalState &&
-        <Modal
-          onClose={() => handleConflictResolve({ action: 'cancel' })}
-          fast
-        >
-          <div className="p-4 sm:p-6 space-y-4">
-            <div className="space-y-1">
-              <h2 className="text-lg font-semibold">
-                Media already exists
-              </h2>
-              <p className="text-sm text-dim">
-                {isConflictRenameMode
-                  ? 'Update the file name below or go back to choose another option.'
-                  : `Media named "${conflictModalState.fileName}" is already in storage. Choose how you want to continue.`}
-              </p>
-            </div>
-            {isConflictRenameMode
-              ? <div className="space-y-3">
-                <FieldsetWithStatus
-                  label="File name"
-                  value={conflictRenameInput}
-                  onChange={setConflictRenameInput}
-                  error={conflictRenameError}
-                  inputRef={conflictRenameInputRef}
-                  placeholder="Enter file name with extension"
-                />
-                <div className="flex flex-col sm:flex-row justify-end gap-2">
-                  <LoaderButton
-                    onClick={() => {
-                      setIsConflictRenameMode(false);
-                      setConflictRenameError('');
-                    }}
-                    disabled={conflictIsProcessing}
-                  >
-                    Back
-                  </LoaderButton>
-                  <LoaderButton
-                    primary
-                    isLoading={conflictIsProcessing}
-                    onClick={async () => {
-                      if (!conflictModalState) { return; }
-                      const trimmed = conflictRenameInput.trim();
-                      if (!trimmed) {
-                        setConflictRenameError('File name is required.');
-                        return;
-                      }
-                      const hasExtension = trimmed.includes('.');
-                      const fallbackExtension =
-                        conflictModalState.extension ?? 'mp4';
-                      const extensionFromName = hasExtension
-                        ? trimmed.split('.').pop()?.toLowerCase()
-                        : undefined;
-                      const finalExtension = (extensionFromName ?? fallbackExtension)?.toLowerCase();
-                      if (!finalExtension) {
-                        setConflictRenameError('A file extension is required.');
-                        return;
-                      }
-                      const nameWithoutExtension = hasExtension
-                        ? trimmed.slice(0, trimmed.length - (extensionFromName?.length ?? 0) - 1)
-                        : trimmed;
-                      if (!nameWithoutExtension) {
-                        setConflictRenameError('Enter a file name before the extension.');
-                        return;
-                      }
-                      const baseName = `${nameWithoutExtension}.${finalExtension}`;
-                      setConflictIsProcessing(true);
-                      try {
-                        const renamedConflict = await checkUploadConflictAction({
-                          originalFileName: baseName,
-                          mediaType: conflictModalState.mediaType,
-                          extension: finalExtension,
-                        });
-                        if (renamedConflict?.exists) {
-                          setConflictRenameError('Media with this name already exists. Choose another name.');
-                          setConflictIsProcessing(false);
-                          return;
-                        }
-                        handleConflictResolve({
-                          action: 'rename',
-                          fileName: baseName,
-                          extension: finalExtension,
-                        });
-                      } catch (error) {
-                        console.error('Failed to verify renamed upload', error);
-                        setConflictRenameError('Unable to verify the file name. Try again.');
-                        setConflictIsProcessing(false);
-                      }
-                    }}
-                  >
-                    Upload with new name
-                  </LoaderButton>
-                </div>
-              </div>
-              : <div className="flex flex-col gap-2">
-                {/* Primary actions */}
-                <div className="flex justify-end gap-2">
-                  <LoaderButton
-                    primary
-                    onClick={() => handleConflictResolve({ action: 'overwriteAll' })}
-                    disabled={!conflictModalState.canOverwrite}
-                    tooltip={!conflictModalState.canOverwrite
-                      ? 'No existing post found to overwrite'
-                      : 'Apply overwrite to all remaining conflicts'}
-                  >
-                    Overwrite all remaining
-                  </LoaderButton>
-                  <LoaderButton
-                    primary
-                    onClick={() => handleConflictResolve({
-                      action: 'overwrite',
-                      overwriteMediaId: conflictModalState.overwriteMediaId,
-                      overwriteTargetUrls: conflictModalState.overwriteTargetUrls,
-                      preferredFileNameBase: conflictModalState.preferredFileNameBase,
-                    })}
-                    disabled={!conflictModalState.canOverwrite}
-                    tooltip={!conflictModalState.canOverwrite
-                      ? 'No existing post found to overwrite'
-                      : undefined}
-                  >
-                    Overwrite current file
-                  </LoaderButton>
-                </div>
-                {/* Secondary actions */}
-                <div className="flex justify-end gap-2">
-                  <LoaderButton
-                    onClick={() => {
-                      setIsConflictRenameMode(true);
-                      setConflictRenameError('');
-                    }}
-                  >
-                    Upload with new name
-                  </LoaderButton>
-                  <LoaderButton
-                    onClick={() => handleConflictResolve({ action: 'skip' })}
-                  >
-                    Skip this file
-                  </LoaderButton>
-                  <LoaderButton
-                    onClick={() => handleConflictResolve({ action: 'cancel' })}
-                  >
-                    Cancel
-                  </LoaderButton>
-                </div>
-              </div>}
-          </div>
-        </Modal>}
     </>
   );
 };

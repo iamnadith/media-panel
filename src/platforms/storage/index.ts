@@ -89,7 +89,11 @@ export const getFileNamePartsFromStorageUrl = (url: string) => {
   };
 };
 
-export const sanitizeStorageFileNameBase = (base?: string, fallback?: string) => {
+export const sanitizeStorageFileNameBase = (
+  base?: string,
+  fallback?: string,
+  { preserveCase = false }: { preserveCase?: boolean } = {},
+) => {
   if (!base) { return fallback ?? 'media'; }
   const normalized = base
     .normalize('NFKD')
@@ -97,9 +101,9 @@ export const sanitizeStorageFileNameBase = (base?: string, fallback?: string) =>
     .replace(/[^a-zA-Z0-9._@-]+/g, '-')
     .replace(/-{2,}/g, '-')
     .replace(/_+/g, '_')
-    .replace(/^-+|[-.]+$/g, '')
-    .toLowerCase();
-  const trimmed = normalized.slice(0, 120);
+    .replace(/^-+|[-.]+$/g, '');
+  const cased = preserveCase ? normalized : normalized.toLowerCase();
+  const trimmed = cased.slice(0, 120);
   return trimmed.length > 0 ? trimmed : (fallback ?? 'media');
 };
 

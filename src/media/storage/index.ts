@@ -10,9 +10,7 @@ import {
   uploadFileFromClient,
 } from '@/platforms/storage';
 import type { OnUploadProgressCallback } from '@vercel/blob';
-import { MediaType, isVideoMedia } from '..';
-import type { Media } from '..';
-import { UNIQUE_MEDIA_NAMES } from '@/app/config';
+import { MediaType, isVideoMedia, type Media } from '..';
 
 const PREFIX_POSTER = 'poster';
 const PREFIX_PREVIEW = 'preview';
@@ -109,13 +107,15 @@ export const uploadMediaFromClient = (
   const normalizedOriginalBase = originalFileName
     ? sanitizeStorageFileNameBase(
       originalFileName.replace(/\.[^/.]+$/, ''),
+      undefined,
+      { preserveCase: true },
     )
     : undefined;
   const extensionToUse =
-    extension ?? (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4');
-  const uploadBase = UNIQUE_MEDIA_NAMES || !normalizedOriginalBase
-    ? generateMediaStorageId()
-    : normalizedOriginalBase;
+    originalFileName?.split('.').pop() ??
+    extension ??
+    (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4');
+  const uploadBase = normalizedOriginalBase ?? generateMediaStorageId();
   return uploadFileFromClient(
     file,
     uploadBase,
