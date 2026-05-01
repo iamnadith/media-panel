@@ -35,6 +35,8 @@ export type UrlAddStatus = StorageListItem & {
 const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 const ACTIVE_UPLOAD_POLL_INTERVAL_MS = 1500;
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
+const AUTO_ADD_PROCESSING_STORAGE_KEY = 'media-panel:auto-add-processing';
+const AUTO_ADD_PROCESSING_TTL_MS = 30 * 60 * 1000;
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -58,6 +60,68 @@ const titleForUpload = (
 ) =>
   metadataByUrl[url]?.title ??
   deriveTitleFromFileName(metadataByUrl[url]?.originalFileName ?? fallbackFileName);
+
+const readAutoAddProcessingMap = () => {
+  try {
+    const raw = window.localStorage.getItem(AUTO_ADD_PROCESSING_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) as Record<string, number> : {};
+    const now = Date.now();
+    return Object.fromEntries(
+      Object.entries(parsed).filter(([, startedAt]) =>
+        now - startedAt < AUTO_ADD_PROCESSING_TTL_MS),
+    );
+  } catch {
+    return {};
+  }
+};
+
+const writeAutoAddProcessingMap = (map: Record<string, number>) => {
+  window.localStorage.setItem(
+    AUTO_ADD_PROCESSING_STORAGE_KEY,
+    JSON.stringify(map),
+  );
+};
+
+const isAutoAddProcessingUrl = (url: string) =>
+  Boolean(readAutoAddProcessingMap()[url]);
+
+const markAutoAddProcessingUrl = (url: string) => {
+  writeAutoAddProcessingMap({
+    ...readAutoAddProcessingMap(),
+    [url]: Date.now(),
+  });
+};
+
+const clearAutoAddProcessingUrl = (url: string) => {
+  const { [url]: _cleared, ...remaining } = readAutoAddProcessingMap();
+  writeAutoAddProcessingMap(remaining);
+};
+
+const dedupeUploadStatuses = (statuses: UrlAddStatus[]) => {
+  const statusRank = {
+    adding: 5,
+    waiting: 4,
+    uploading: 3,
+    error: 2,
+    added: 1,
+  } satisfies Record<NonNullable<UrlAddStatus['status']>, number>;
+
+  const byUrl = new Map<string, UrlAddStatus>();
+  for (const status of statuses) {
+    const existing = byUrl.get(status.url);
+    if (!existing) {
+      byUrl.set(status.url, status);
+      continue;
+    }
+
+    const existingRank = existing.status ? statusRank[existing.status] : 0;
+    const statusRankValue = status.status ? statusRank[status.status] : 0;
+    byUrl.set(status.url, statusRankValue > existingRank
+      ? { ...existing, ...status }
+      : { ...status, ...existing });
+  }
+  return Array.from(byUrl.values());
+};
 
 const mergeUploadStatusWithDefaults = (
   upload: UrlAddStatus,
@@ -227,11 +291,11 @@ export default function AdminUploadsClient({
             statusMessage: 'Processing',
           }];
         });
-        return [
+        return dedupeUploadStatuses([
           ...completedStatuses,
           ...restoredStatuses,
           ...current,
-        ];
+        ]);
       });
       setUploadState?.({
         clientUploads: remainingClientUploads,
@@ -302,10 +366,10 @@ export default function AdminUploadsClient({
         const clientOnlyUploads = current.filter(({ url, status }) =>
           !storageUrlSet.has(url) &&
           (status === 'waiting' || status === 'adding' || status === 'error'));
-        return [
+        return dedupeUploadStatuses([
           ...clientOnlyUploads,
           ...mergedStorageUploads,
-        ];
+        ]);
       });
     }, 0);
     return () => window.clearTimeout(timeout);
@@ -344,8 +408,11 @@ export default function AdminUploadsClient({
     let cancelled = false;
 
     const runAutoAdd = async () => {
-      const upload = urlAddStatusesRef.current.find(({ status }) =>
-        status !== 'adding' && status !== 'added' && status !== 'error');
+      const upload = urlAddStatusesRef.current.find(({ status, url }) =>
+        status !== 'adding' &&
+        status !== 'added' &&
+        status !== 'error' &&
+        !isAutoAddProcessingUrl(url));
       if (!upload) { return; }
       const uploadTitle = titleForUpload(
         upload.url,
@@ -358,6 +425,7 @@ export default function AdminUploadsClient({
         upload.fileName;
 
       setIsAdding(true);
+      markAutoAddProcessingUrl(upload.url);
       setUrlAddStatuses(current => current.map(status =>
         status.url === upload.url
           ? {
@@ -404,6 +472,7 @@ export default function AdminUploadsClient({
         }
 
         if (cancelled) { return; }
+        clearAutoAddProcessingUrl(upload.url);
         setUrlAddStatuses(current => current.map(status =>
           status.url === upload.url
             ? {
@@ -438,6 +507,7 @@ export default function AdminUploadsClient({
         }
       } catch (error: any) {
         if (cancelled) { return; }
+        clearAutoAddProcessingUrl(upload.url);
         const message = error?.message || 'Processing failed';
         setIsAdding(false);
         setUrlAddStatuses(current => current.map(status =>
@@ -468,6 +538,23 @@ export default function AdminUploadsClient({
     uploadState.uploadMetadataByUrl,
     uploadUrls,
   ]);
+
+  useEffect(() => {
+    if (!autoAdd) { return; }
+    const timeout = window.setTimeout(() => {
+      setUrlAddStatuses(current => current.map(status =>
+        isAutoAddProcessingUrl(status.url) &&
+        status.status !== 'added' &&
+        status.status !== 'error'
+          ? {
+            ...status,
+            status: status.status ?? 'waiting',
+            statusMessage: status.statusMessage ?? 'Processing',
+          }
+          : status));
+    }, 0);
+    return () => window.clearTimeout(timeout);
+  }, [autoAdd, urlsWithDefaultsSignature]);
 
   useEffect(() => {
     if (!autoAdd) { return; }

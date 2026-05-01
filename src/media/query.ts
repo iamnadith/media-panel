@@ -43,6 +43,7 @@ import {
   getVirtualStorageVideoMediaItems,
   isVirtualStorageVideoId,
 } from '@/media/storage/virtual';
+import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 
 const optionsSupportVirtualStorageVideos = (_options: MediaQueryOptions = {}) =>
   false;
@@ -122,6 +123,21 @@ const applyLimitAndOffset = (
   photos: Media[],
   { limit = 100, offset = 0 }: MediaQueryOptions = {},
 ) => photos.slice(offset, offset + limit);
+
+const getMediaStorageDedupeKey = (photo: Media) =>
+  getFileNamePartsFromStorageUrl(photo.url).fileName.toLowerCase() ||
+  photo.url.toLowerCase();
+
+const dedupeMediaByStorageKey = (photos: Media[]) => {
+  const photosByStorageKey = new Map<string, Media>();
+  for (const photo of photos) {
+    const key = getMediaStorageDedupeKey(photo);
+    if (!photosByStorageKey.has(key)) {
+      photosByStorageKey.set(key, photo);
+    }
+  }
+  return Array.from(photosByStorageKey.values());
+};
 
 export const createMediaTable = () =>
   sql`
@@ -611,7 +627,8 @@ const getMediaList = async (options: MediaQueryOptions = {}) =>
     values.push(...limitAndOffsetValues);
 
     const dbMedia = await query(sql.join(' '), values)
-      .then(({ rows }) => rows.map(parseMediaFromDb));
+      .then(({ rows }) =>
+        dedupeMediaByStorageKey(rows.map(parseMediaFromDb)));
 
     if (!shouldMergeVirtualVideos) {
       return dbMedia;
@@ -900,6 +917,18 @@ export const getMediaByFileNameBase = async (fileNameBase: string) =>
     `.then(({ rows }) => rows.map(parseMediaFromDb))
       .then(photos => photos.length > 0 ? photos[0] : undefined),
     'getMediaByFileNameBase',
+  );
+
+export const getMediaItemsByFileNameBase = async (fileNameBase: string) =>
+  safelyQuery(
+    () => sql<MediaDb>`
+      SELECT * FROM media
+      WHERE
+        url ILIKE ${`%/${fileNameBase}.%`} OR
+        url ILIKE ${`%/${fileNameBase}-%`}
+      ORDER BY created_at ASC, updated_at ASC
+    `.then(({ rows }) => rows.map(parseMediaFromDb)),
+    'getMediaItemsByFileNameBase',
   );
 
 // Update queries

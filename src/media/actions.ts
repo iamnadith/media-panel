@@ -16,6 +16,7 @@ import {
   getColorDataForMedia,
   getMediaByStorageUrl,
   getMediaByFileNameBase,
+  getMediaItemsByFileNameBase,
 } from '@/media/query';
 import { MediaQueryOptions, areOptionsSensitive } from '@/db';
 import {
@@ -544,6 +545,15 @@ const addUpload = async ({
       photosByUrl.forEach(photo => {
         matchingMediaMap.set(photo.id, photo);
       });
+      const convertedFileNameBase =
+        getFileNamePartsFromStorageUrl(convertedMedia.url).fileNameBase;
+      if (convertedFileNameBase) {
+        const photosByFileNameBase =
+          await getMediaItemsByFileNameBase(convertedFileNameBase);
+        photosByFileNameBase.forEach(photo => {
+          matchingMediaMap.set(photo.id, photo);
+        });
+      }
       const [existingMedia, ...duplicateMedia] =
         Array.from(matchingMediaMap.values());
       const isUpdatingExisting = Boolean(existingMedia);
