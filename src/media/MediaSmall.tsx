@@ -38,9 +38,12 @@ export default function MediaSmall({
 
   const isVideo = isVideoMedia(photo);
   const posterSrc = getMediaPosterUrl(photo);
-  const videoSrc = isVideo ? (getMediaPreviewUrl(photo) ?? photo.url) : undefined;
+  const videoSrc = isVideo
+    ? (getMediaPreviewUrl(photo) ?? photo.url)
+    : undefined;
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [hasVideoFailed, setHasVideoFailed] = useState(false);
+  const [hasPosterFailed, setHasPosterFailed] = useState(false);
 
   return (
     <Link
@@ -67,12 +70,13 @@ export default function MediaSmall({
             width: IMAGE_WIDTH_SMALL,
           }}
         >
-          {posterSrc
+          {posterSrc && !hasPosterFailed
             ? <img
               src={posterSrc}
               alt={altTextForMedia(photo)}
               className="w-full h-full object-cover"
               loading="lazy"
+              onError={() => setHasPosterFailed(true)}
             />
             : <div className="absolute inset-0 bg-black" />}
           {videoSrc && !hasVideoFailed &&

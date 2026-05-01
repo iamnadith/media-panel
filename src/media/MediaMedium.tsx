@@ -44,9 +44,11 @@ export default function MediaMedium({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
   const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
+  const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [shouldShowVideo, setShouldShowVideo] = useState(false);
   const isVideoReady = videoReadyMediaId === photo.id;
   const hasVideoFailed = videoFailedMediaId === photo.id;
+  const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
 
@@ -119,12 +121,13 @@ export default function MediaMedium({
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
             >
-              {posterSrc
+              {posterSrc && !hasPosterFailed
                 ? <img
                   src={posterSrc}
                   alt={altTextForMedia(photo)}
                   className="w-full h-full object-cover"
                   loading="lazy"
+                  onError={() => setPosterFailedMediaId(photo.id)}
                 />
                 : <div className="absolute inset-0 bg-black" />}
               {/* Overlay video fades in once ready */}

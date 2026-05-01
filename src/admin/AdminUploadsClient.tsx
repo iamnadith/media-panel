@@ -79,6 +79,22 @@ export default function AdminUploadsClient({
 
   const [isAdding, setIsAdding] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const autoAddStatusText = useMemo(() => {
+    if (!autoAdd || urlAddStatuses.length === 0) { return undefined; }
+    const addedCount = urlAddStatuses.filter(({ status }) => status === 'added')
+      .length;
+    const errorCount = urlAddStatuses.filter(({ status }) => status === 'error')
+      .length;
+    const activeStatus = urlAddStatuses.find(({ status }) =>
+      status === 'adding') ?? urlAddStatuses.find(({ status }) =>
+      status === 'waiting') ?? urlAddStatuses[0];
+    const parts = [
+      `Auto importing ${addedCount}/${urlAddStatuses.length}`,
+      errorCount > 0 ? `${errorCount} failed` : undefined,
+      activeStatus?.statusMessage,
+    ].filter(Boolean);
+    return parts.join(' - ');
+  }, [autoAdd, urlAddStatuses]);
   const autoAddSignature = useMemo(
     () => uploadUrls.join('|'),
     [uploadUrls],
@@ -206,6 +222,10 @@ export default function AdminUploadsClient({
 
   return (
     <div className="space-y-4">
+      {autoAddStatusText &&
+        <div className="text-sm text-dim">
+          {autoAddStatusText}
+        </div>}
       {!autoAdd && (urls.length > 1 || isAdding) &&
       <AdminBatchUploadActions {...{
         uploadUrls,

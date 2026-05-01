@@ -102,6 +102,7 @@ import {
   getSubtitleLanguages,
 } from '@/subtitle/query';
 import { storeUploadedSubtitles } from './storage/server';
+import { isVirtualStorageVideoId } from './storage/virtual';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -177,6 +178,9 @@ const applyConvertedMediaToMedia = (
     converted.mediaHeight
   ) {
     photo.aspectRatio = converted.mediaWidth / converted.mediaHeight;
+    photo.blurData = undefined;
+  } else if (converted.mediaType === 'video') {
+    photo.aspectRatio = 16 / 9;
     photo.blurData = undefined;
   }
 };
@@ -1046,6 +1050,18 @@ export const syncMediaAction = async (
     const photo = await getMedia(photoId ?? '', true);
 
     if (photo) {
+      if (isVirtualStorageVideoId(photo.id)) {
+        await addUpload({
+          url: photo.url,
+          title: photo.title,
+          originalFileName: getFileNamePartsFromStorageUrl(photo.url).fileName,
+          takenAtLocal: photo.takenAt.toISOString(),
+          takenAtNaiveLocal: photo.takenAtNaive,
+        });
+        revalidateAllKeysAndPaths();
+        return;
+      }
+
       const {
         formDataFromExif,
         imageResizedBase64,
@@ -1422,5 +1438,4 @@ export const searchMediaAction = async (query: string) =>
       console.error('Could not query photos', e);
       return [] as Media[];
     });
-
 

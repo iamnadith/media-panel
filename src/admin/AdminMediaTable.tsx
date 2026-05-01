@@ -1,6 +1,6 @@
 'use client';
 
-import { Media, titleForMedia } from '@/media';
+import { Media, isVideoMedia, titleForMedia } from '@/media';
 import AdminTable from './AdminTable';
 import { Fragment } from 'react';
 import MediaSmall from '@/media/MediaSmall';
@@ -20,6 +20,13 @@ import { doesMediaHaveDefaultVisibility } from '@/media/visibility';
 import UpdateTooltip from '@/media/update/UpdateTooltip';
 import MediaColors from '@/media/color/MediaColors';
 import SyncColorButton from '@/media/color/SyncColorButton';
+
+const getMediaStatusLabel = (photo: Media) =>
+  isVideoMedia(photo) &&
+  photo.transcodeStatus &&
+  photo.transcodeStatus !== 'ready'
+    ? photo.transcodeStatus
+    : undefined;
 
 export default function AdminMediaTable({
   photos,
@@ -58,8 +65,9 @@ export default function AdminMediaTable({
 
   return (
     <AdminTable>
-      {photos.map((photo, index) =>
-        <Fragment key={photo.id}>
+      {photos.map((photo, index) => {
+        const statusLabel = getMediaStatusLabel(photo);
+        return <Fragment key={photo.id}>
           <MediaSmall
             photo={photo}
             onVisible={index === photos.length - 1
@@ -109,6 +117,23 @@ export default function AdminMediaTable({
                 )}>
                   {photo.priorityOrder}
                 </span>}
+              {statusLabel &&
+                <span className={clsx(
+                  'px-[5px] py-[3px] sm:ml-[3px]',
+                  'text-xs leading-none uppercase',
+                  statusLabel === 'failed'
+                    ? clsx(
+                      'bg-red-100 text-red-700',
+                      'dark:bg-red-950/50 dark:text-red-300',
+                    )
+                    : clsx(
+                      'bg-blue-100 text-blue-700',
+                      'dark:bg-blue-950/50 dark:text-blue-300',
+                    ),
+                  'rounded-sm',
+                )}>
+                  {statusLabel}
+                </span>}
             </span>
             <div className={clsx(
               'flex min-w-0 gap-1.5 w-full',
@@ -148,7 +173,8 @@ export default function AdminMediaTable({
                 onDelete={() => revalidateMedia?.(photo.id, true)}
               />}
           </div>
-        </Fragment>)}
+        </Fragment>;
+      })}
     </AdminTable>
   );
 }

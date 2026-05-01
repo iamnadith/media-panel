@@ -206,6 +206,7 @@ export default function MediaLarge({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const [hasPreviewFailed, setHasPreviewFailed] = useState(false);
+  const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
@@ -290,6 +291,9 @@ export default function MediaLarge({
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
     : (hasPreviewFailed ? '' : (previewSrc || ''));
+  const hasPosterFailed = posterFailedMediaId === photo.id;
+  const shouldShowPosterFallback =
+    !isFullVideoPlaying && hasPreviewFailed && posterSrc && !hasPosterFailed;
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
   // Load persisted captions preference on mount
@@ -829,7 +833,7 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? !isFullVideoPlaying && hasPreviewFailed && posterSrc
+            ? shouldShowPosterFallback
               ? <img
                 className={clsx(
                   'max-h-full w-full',
@@ -839,83 +843,115 @@ export default function MediaLarge({
                 src={posterSrc}
                 alt={altTextForMedia(photo)}
                 style={{ aspectRatio: mediaAspectRatio }}
+                onError={() => setPosterFailedMediaId(photo.id)}
               />
-              : <video
-              ref={videoRef}
-              className={clsx(
-                'max-h-full w-full',
-                areMediaMatted ? 'object-contain' : 'object-cover',
-                'rounded-md bg-black',
-              )}
-              key={`video-${photo.id}-${isFullVideoPlaying ? 'full' : 'preview'}`}
-              src={(() => {
-                const actualUrl = isPiPLocked ? (pipLockedSrc ?? currentVideoUrl) : currentVideoUrl;
-                return actualUrl;
-              })()}
-              style={{ aspectRatio: mediaAspectRatio }}
-              poster={posterSrc ?? undefined}
-              playsInline
-              autoPlay={!isFullVideoPlaying}
-              muted={!isFullVideoPlaying}
-              loop={!isFullVideoPlaying}
-              controls={isFullVideoPlaying}
-              controlsList="nodownload noplaybackrate"
-              onContextMenu={(e) => e.preventDefault()}
-              preload="metadata"
-              onError={() => {
-                if (!isFullVideoPlaying) {
-                  setHasPreviewFailed(true);
-                }
-              }}
-              onLoadedMetadata={(e) => {
-                const v = e.currentTarget as HTMLVideoElement;
-                // Apply caption mode when tracks are present
-                try {
-                  const tracks = v.textTracks;
-                  if (tracks && tracks.length > 0) {
-                    for (let i = 0; i < tracks.length; i++) {
-                      // While preview is playing, keep all tracks disabled
-                      if (!isFullVideoPlaying) { (tracks[i] as any).mode = 'disabled'; continue; }
-                      (tracks[i] as any).mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden';
+              : !isFullVideoPlaying && hasPreviewFailed
+                ? <div
+                  className={clsx(
+                    'max-h-full w-full',
+                    'rounded-md bg-black',
+                  )}
+                  style={{ aspectRatio: mediaAspectRatio }}
+                />
+                : <video
+                  ref={videoRef}
+                  className={clsx(
+                    'max-h-full w-full',
+                    areMediaMatted ? 'object-contain' : 'object-cover',
+                    'rounded-md bg-black',
+                  )}
+                  key={[
+                    'video',
+                    photo.id,
+                    isFullVideoPlaying ? 'full' : 'preview',
+                  ].join('-')}
+                  src={(() => {
+                    const actualUrl = isPiPLocked
+                      ? (pipLockedSrc ?? currentVideoUrl)
+                      : currentVideoUrl;
+                    return actualUrl;
+                  })()}
+                  style={{ aspectRatio: mediaAspectRatio }}
+                  poster={posterSrc ?? undefined}
+                  playsInline
+                  autoPlay={!isFullVideoPlaying}
+                  muted={!isFullVideoPlaying}
+                  loop={!isFullVideoPlaying}
+                  controls={isFullVideoPlaying}
+                  controlsList="nodownload noplaybackrate"
+                  onContextMenu={(e) => e.preventDefault()}
+                  preload="metadata"
+                  onError={() => {
+                    if (!isFullVideoPlaying) {
+                      setHasPreviewFailed(true);
                     }
-                  }
-                } catch {}
-              }}
-            >
-              {isFullVideoPlaying && (() => {
-                // Only attach tracks for full video, never for preview
-                const actualUrl = photo.url;
-                const base = (() => {
-                  try {
-                    const { pathname } = new URL(actualUrl);
-                    const last = pathname.split('/').pop() || '';
-                    return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
-                  } catch {
-                    const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
-                    const parts = pathOnly.split('/');
-                    const file = parts.pop() || '';
-                    const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
-                    return [...parts, baseNoExt].join('/')
-                  }
-                })();
-                const tracks = subtitleTracks && subtitleTracks.length > 0
-                  ? subtitleTracks
-                  : [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
-                return <>
-                  {tracks.map((t: any, i: number) => (
-                    <track
-                      key={`${t.src}-${i}`}
-                      kind="captions"
-                      src={t.src}
-                      srcLang={t.lang}
-                      label={t.label || t.lang}
-                      {...(captionsOn && i === activeCaptionIndex ? { default: true } : {})}
-                    />
-                  ))}
-                </>;
-              })()}
-              Sorry, your browser does not support embedded videos.
-            </video>
+                  }}
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget as HTMLVideoElement;
+                    // Apply caption mode when tracks are present
+                    try {
+                      const tracks = v.textTracks;
+                      if (tracks && tracks.length > 0) {
+                        for (let i = 0; i < tracks.length; i++) {
+                          // While preview is playing, keep all tracks disabled
+                          if (!isFullVideoPlaying) {
+                            (tracks[i] as any).mode = 'disabled';
+                            continue;
+                          }
+                          (tracks[i] as any).mode =
+                            captionsOn && i === activeCaptionIndex
+                              ? 'showing'
+                              : 'hidden';
+                        }
+                      }
+                    } catch {}
+                  }}
+                >
+                  {isFullVideoPlaying && (() => {
+                    // Only attach tracks for full video, never for preview
+                    const actualUrl = photo.url;
+                    const base = (() => {
+                      try {
+                        const { pathname } = new URL(actualUrl);
+                        const last = pathname.split('/').pop() || '';
+                        return actualUrl.replace(
+                          last,
+                          (last.split('.').slice(0, -1).join('.')) || last,
+                        );
+                      } catch {
+                        const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
+                        const parts = pathOnly.split('/');
+                        const file = parts.pop() || '';
+                        const baseNoExt = file.includes('.')
+                          ? file.substring(0, file.lastIndexOf('.'))
+                          : file;
+                        return [...parts, baseNoExt].join('/');
+                      }
+                    })();
+                    const tracks = subtitleTracks && subtitleTracks.length > 0
+                      ? subtitleTracks
+                      : [{
+                        src: `${base}-subtitles.vtt`,
+                        lang: 'default',
+                        label: 'Subtitles',
+                      }];
+                    return <>
+                      {tracks.map((t: any, i: number) => (
+                        <track
+                          key={`${t.src}-${i}`}
+                          kind="captions"
+                          src={t.src}
+                          srcLang={t.lang}
+                          label={t.label || t.lang}
+                          {...(captionsOn && i === activeCaptionIndex
+                            ? { default: true }
+                            : {})}
+                        />
+                      ))}
+                    </>;
+                  })()}
+                  Sorry, your browser does not support embedded videos.
+                </video>
             : <ImageLarge
               className={clsx(areMediaMatted && 'h-full')}
               classNameImage={clsx(areMediaMatted &&
@@ -952,7 +988,7 @@ export default function MediaLarge({
               className={clsx(
                 'absolute inset-0 grid place-items-center',
                 'bg-black/0 hover:bg-black/10 focus:bg-black/10 transition-colors',
-                'cursor-pointer'
+                'cursor-pointer',
               )}
               onClick={async () => {
                 flushSync(() => {
@@ -1020,44 +1056,44 @@ export default function MediaLarge({
   );
   const shouldWrapInLink = !showZoomControls && !isVideo;
 
-return (
-  <>
-    <AppGrid
-      containerRef={ref}
-      className={className}
-      contentMain={showZoomControls
-        ? <div className={largeMediaContainerClassName}>
-          {renderLargeMedia}
-        </div>
-        : shouldWrapInLink
-          ? <Link
-            href={pathForMedia({ photo })}
-            className={largeMediaContainerClassName}
-            prefetch={prefetch}
-          >
+  return (
+    <>
+      <AppGrid
+        containerRef={ref}
+        className={className}
+        contentMain={showZoomControls
+          ? <div className={largeMediaContainerClassName}>
             {renderLargeMedia}
-          </Link>
-          : <div className={largeMediaContainerClassName}>
-            {renderLargeMedia}
-          </div>}
-      classNameSide="relative"
-      sideHiddenOnMobile={false}
-      contentSide={
-        <div className="md:absolute inset-0 -mt-1">
-          <MaskedScroll className="sticky top-4 self-start">
-            <DivDebugBaselineGrid className={clsx(
-              'relative',
-              'grid grid-cols-2 md:grid-cols-1',
-              'gap-x-0.5 sm:gap-x-1 gap-y-baseline',
-              'mb-6 md:mb-4',
-            )}>
-              <div className="absolute right-0 top-0 hidden md:block">
-                {renderAdminMenu}
-              </div>
-              {/* Meta */}
-              <div className={clsx(
-                'pr-3 md:pr-7',
-                !hasTitleContent &&
+          </div>
+          : shouldWrapInLink
+            ? <Link
+              href={pathForMedia({ photo })}
+              className={largeMediaContainerClassName}
+              prefetch={prefetch}
+            >
+              {renderLargeMedia}
+            </Link>
+            : <div className={largeMediaContainerClassName}>
+              {renderLargeMedia}
+            </div>}
+        classNameSide="relative"
+        sideHiddenOnMobile={false}
+        contentSide={
+          <div className="md:absolute inset-0 -mt-1">
+            <MaskedScroll className="sticky top-4 self-start">
+              <DivDebugBaselineGrid className={clsx(
+                'relative',
+                'grid grid-cols-2 md:grid-cols-1',
+                'gap-x-0.5 sm:gap-x-1 gap-y-baseline',
+                'mb-6 md:mb-4',
+              )}>
+                <div className="absolute right-0 top-0 hidden md:block">
+                  {renderAdminMenu}
+                </div>
+                {/* Meta */}
+                <div className={clsx(
+                  'pr-3 md:pr-7',
+                  !hasTitleContent &&
                   !(
                     showCameraContent ||
                     showLensContent ||
@@ -1065,21 +1101,21 @@ return (
                     showTagsContent
                   ) &&
                   'md:hidden',
-              )}>
-                {hasTitle && (showTitleAsH1
-                  ? <h1>{renderMediaLink}</h1>
-                  : renderMediaLink)}
-                <div className="space-y-baseline">
-                  {photo.caption &&
+                )}>
+                  {hasTitle && (showTitleAsH1
+                    ? <h1>{renderMediaLink}</h1>
+                    : renderMediaLink)}
+                  <div className="space-y-baseline">
+                    {photo.caption &&
                     <div className="uppercase">
                       {photo.caption}
                     </div>}
-                  {(
-                    showCameraContent ||
+                    {(
+                      showCameraContent ||
                     showLensContent ||
                     showRecipeContent ||
                     showTagsContent
-                  ) &&
+                    ) &&
                     <div>
                       {(showCameraContent || showLensContent) &&
                         <div className="flex flex-col *:self-start">
@@ -1112,17 +1148,17 @@ return (
                           prefetch={prefetchRelatedLinks}
                         />}
                     </div>}
+                  </div>
                 </div>
-              </div>
-              {/* EXIF Data */}
-              <div className={clsx(
-                'space-y-baseline',
-                !hasTitleContent && 'md:pr-7',
-              )}>
-                <div className="float-end md:hidden">
-                  {renderAdminMenu}
-                </div>
-                {showVideoMeta &&
+                {/* EXIF Data */}
+                <div className={clsx(
+                  'space-y-baseline',
+                  !hasTitleContent && 'md:pr-7',
+                )}>
+                  <div className="float-end md:hidden">
+                    {renderAdminMenu}
+                  </div>
+                  {showVideoMeta &&
                   <ul className="text-medium space-y-1">
                     {videoDurationText &&
                       <li>
@@ -1147,7 +1183,7 @@ return (
                           </Tooltip>}
                       </li>}
                   </ul>}
-                {showExifContent &&
+                  {showExifContent &&
                   <>
                     <ul className="text-medium">
                       <li>
@@ -1198,38 +1234,38 @@ return (
                         }}
                       />}
                   </>}
-                <div className={clsx(
-                  'flex gap-x-3 gap-y-baseline',
-                  'md:flex-col flex-wrap',
-                  'md:justify-normal',
-                )}>
-                  <MediaDate
-                    photo={photo}
-                    className={clsx(
-                      'text-medium',
-                      // Prevent collision with admin button
-                      !hasNonDateContent && isUserSignedIn && 'md:pr-7',
-                    )}
-                    // 'createdAt' is a naive datetime which does not require
-                    // a timezone and will not cause server/client mismatch
-                    timezone={null}
-                    hideTime={!SHOW_TAKEN_AT_TIME}
-                  />
                   <div className={clsx(
-                    'flex gap-1 translate-y-[0.5px]',
-                    'translate-x-[-2.5px]',
-                    'relative z-10'
+                    'flex gap-x-3 gap-y-baseline',
+                    'md:flex-col flex-wrap',
+                    'md:justify-normal',
                   )}>
-                    {showZoomControls ?
-                      <LoaderButton
-                        tooltip={appText.tooltip.zoom}
-                        icon={<LuExpand size={15} />}
-                        onClick={() => refZoomControls.current?.open()}
-                        styleAs="link"
-                        className="text-medium translate-y-[0.25px]"
-                        hideFocusOutline
-                      />
-                      : isVideo &&
+                    <MediaDate
+                      photo={photo}
+                      className={clsx(
+                        'text-medium',
+                        // Prevent collision with admin button
+                        !hasNonDateContent && isUserSignedIn && 'md:pr-7',
+                      )}
+                      // 'createdAt' is a naive datetime which does not require
+                      // a timezone and will not cause server/client mismatch
+                      timezone={null}
+                      hideTime={!SHOW_TAKEN_AT_TIME}
+                    />
+                    <div className={clsx(
+                      'flex gap-1 translate-y-[0.5px]',
+                      'translate-x-[-2.5px]',
+                      'relative z-10',
+                    )}>
+                      {showZoomControls ?
+                        <LoaderButton
+                          tooltip={appText.tooltip.zoom}
+                          icon={<LuExpand size={15} />}
+                          onClick={() => refZoomControls.current?.open()}
+                          styleAs="link"
+                          className="text-medium translate-y-[0.25px]"
+                          hideFocusOutline
+                        />
+                        : isVideo &&
                         <LoaderButton
                           tooltip={appText.tooltip.zoom}
                           icon={<LuExpand size={15} />}
@@ -1249,72 +1285,72 @@ return (
                           className="text-medium translate-y-[0.25px]"
                           hideFocusOutline
                         />}
-                    {isVideo && canUsePiP && (
-                      <LoaderButton
-                        tooltip={'Picture in Picture'}
-                        icon={<LuPictureInPicture size={15} />}
-                        onClick={async () => {
-                          const video = videoRef.current;
-                          if (!video) { return; }
-                          if (!isFullVideoPlaying) {
-                            setIsFullVideoPlaying(true);
-                            requestAnimationFrame(() => {
-                              const v = videoRef.current;
-                              if (!v) { return; }
-                              const onLoaded = async () => {
-                                v.removeEventListener('loadeddata', onLoaded as any);
-                                setIsPiPLocked(false);
-                                try {
+                      {isVideo && canUsePiP && (
+                        <LoaderButton
+                          tooltip={'Picture in Picture'}
+                          icon={<LuPictureInPicture size={15} />}
+                          onClick={async () => {
+                            const video = videoRef.current;
+                            if (!video) { return; }
+                            if (!isFullVideoPlaying) {
+                              setIsFullVideoPlaying(true);
+                              requestAnimationFrame(() => {
+                                const v = videoRef.current;
+                                if (!v) { return; }
+                                const onLoaded = async () => {
+                                  v.removeEventListener('loadeddata', onLoaded as any);
+                                  setIsPiPLocked(false);
+                                  try {
                                   // Ensure selected track is active before PiP opens
-                                  const tracks: any = v.textTracks as any;
-                                  const count = tracks?.length ?? 0;
-                                  isProgrammaticCaptionChange.current = true;
-                                  for (let i = 0; i < count; i++) {
-                                    const t = tracks[i];
-                                    if (!t) { continue; }
-                                    t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
-                                  }
-                                  const trackEls = v.querySelectorAll('track');
-                                  for (let i = 0; i < trackEls.length; i++) {
-                                    const el = trackEls[i] as HTMLTrackElement;
-                                    if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
-                                    else { el.removeAttribute('default'); }
-                                  }
-                                  setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
-                                } catch { /* ignore */ }
-                                await VideoPlaybackManager.togglePiP(v);
-                              };
-                              v.addEventListener('loadeddata', onLoaded as any, { once: true } as any);
-                              try { v.load?.(); } catch {}
-                            });
-                          } else {
-                            try {
+                                    const tracks: any = v.textTracks as any;
+                                    const count = tracks?.length ?? 0;
+                                    isProgrammaticCaptionChange.current = true;
+                                    for (let i = 0; i < count; i++) {
+                                      const t = tracks[i];
+                                      if (!t) { continue; }
+                                      t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
+                                    }
+                                    const trackEls = v.querySelectorAll('track');
+                                    for (let i = 0; i < trackEls.length; i++) {
+                                      const el = trackEls[i] as HTMLTrackElement;
+                                      if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
+                                      else { el.removeAttribute('default'); }
+                                    }
+                                    setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+                                  } catch { /* ignore */ }
+                                  await VideoPlaybackManager.togglePiP(v);
+                                };
+                                v.addEventListener('loadeddata', onLoaded as any, { once: true } as any);
+                                try { v.load?.(); } catch {}
+                              });
+                            } else {
+                              try {
                               // Ensure track states are correct before PiP opens
-                              const tracks: any = video.textTracks as any;
-                              const count = tracks?.length ?? 0;
-                              isProgrammaticCaptionChange.current = true;
-                              for (let i = 0; i < count; i++) {
-                                const t = tracks[i];
-                                if (!t) { continue; }
-                                t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
-                              }
-                              const trackEls = video.querySelectorAll('track');
-                              for (let i = 0; i < trackEls.length; i++) {
-                                const el = trackEls[i] as HTMLTrackElement;
-                                if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
-                                else { el.removeAttribute('default'); }
-                              }
-                              setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
-                            } catch { /* ignore */ }
-                            await VideoPlaybackManager.togglePiP(video);
-                          }
-                        }}
-                        styleAs="link"
-                        className="text-medium translate-y-[0.25px]"
-                        hideFocusOutline
-                      />
-                    )}
-                    {shouldShare &&
+                                const tracks: any = video.textTracks as any;
+                                const count = tracks?.length ?? 0;
+                                isProgrammaticCaptionChange.current = true;
+                                for (let i = 0; i < count; i++) {
+                                  const t = tracks[i];
+                                  if (!t) { continue; }
+                                  t.mode = (captionsOn && i === activeCaptionIndex) ? 'showing' : 'hidden';
+                                }
+                                const trackEls = video.querySelectorAll('track');
+                                for (let i = 0; i < trackEls.length; i++) {
+                                  const el = trackEls[i] as HTMLTrackElement;
+                                  if (captionsOn && i === activeCaptionIndex) { el.setAttribute('default', ''); }
+                                  else { el.removeAttribute('default'); }
+                                }
+                                setTimeout(() => { isProgrammaticCaptionChange.current = false; }, 0);
+                              } catch { /* ignore */ }
+                              await VideoPlaybackManager.togglePiP(video);
+                            }
+                          }}
+                          styleAs="link"
+                          className="text-medium translate-y-[0.25px]"
+                          hideFocusOutline
+                        />
+                      )}
+                      {shouldShare &&
                       <ShareButton
                         tooltip={appText.tooltip.shareMedia}
                         photo={photo}
@@ -1347,82 +1383,82 @@ return (
                           : undefined}
                         prefetch={prefetchRelatedLinks}
                       />}
-                    {isVideo && (subtitleTracks?.length ?? 0) > 0 && (
-                      <LoaderButton
-                        tooltip={captionsOn ? 'Hide Subtitles' : 'Show Subtitles'}
-                        icon={captionsOn ? <LuCaptionsOff size={15} /> : <LuCaptions size={15} />}
-                        onClick={toggleCaptions}
-                        styleAs="link"
-                        className="text-medium translate-y-[0.25px]"
-                        hideFocusOutline
-                      />
-                    )}
-                    {isVideo && (subtitleTracks?.length ?? 0) >= 1 && (
-                      <div className="relative overflow-visible">
-                        <button
-                          type="button"
-                          aria-label="Subtitle language"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-3px] translate-x-[-4px] hover:underline border border-transparent focus:outline-none"
-                          ref={langBtnRef}
-                          onClick={() => {
-                            setIsLangMenuOpen(v => {
-                              const next = !v;
-                              if (next) { setLangMenuIgnoreUntil(Date.now() + 250); }
-                              return next;
-                            });
-                            try {
-                              const r = langBtnRef.current?.getBoundingClientRect();
-                              if (r) { setLangMenuRect({ top: r.bottom - 2, left: r.right, width: r.width }); }
-                            } catch {}
-                          }}
-                        >
-                          {(() => {
-                            const t = (subtitleTracks || [])[activeCaptionIndex];
-                            return (t?.label || t?.lang || `Track ${activeCaptionIndex + 1}`);
-                          })()}
-                          {isLangMenuOpen ? <LuChevronUp size={14} /> : <LuChevronDown size={14} />}
-                        </button>
-                        {isLangMenuOpen && langMenuRect && typeof document !== 'undefined' && createPortal(
-                          <div
-                            className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-24 overflow-auto overscroll-contain border border-gray-200/0 dark:border-gray-700/0"
-                            data-subtitle-lang-menu
-                            style={{ position: 'fixed', top: langMenuRect.top, left: Math.max(8, langMenuRect.left - 160) }}
+                      {isVideo && (subtitleTracks?.length ?? 0) > 0 && (
+                        <LoaderButton
+                          tooltip={captionsOn ? 'Hide Subtitles' : 'Show Subtitles'}
+                          icon={captionsOn ? <LuCaptionsOff size={15} /> : <LuCaptions size={15} />}
+                          onClick={toggleCaptions}
+                          styleAs="link"
+                          className="text-medium translate-y-[0.25px]"
+                          hideFocusOutline
+                        />
+                      )}
+                      {isVideo && (subtitleTracks?.length ?? 0) >= 1 && (
+                        <div className="relative overflow-visible">
+                          <button
+                            type="button"
+                            aria-label="Subtitle language"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-3px] translate-x-[-4px] hover:underline border border-transparent focus:outline-none"
+                            ref={langBtnRef}
+                            onClick={() => {
+                              setIsLangMenuOpen(v => {
+                                const next = !v;
+                                if (next) { setLangMenuIgnoreUntil(Date.now() + 250); }
+                                return next;
+                              });
+                              try {
+                                const r = langBtnRef.current?.getBoundingClientRect();
+                                if (r) { setLangMenuRect({ top: r.bottom - 2, left: r.right, width: r.width }); }
+                              } catch {}
+                            }}
                           >
-                            {(subtitleTracks || []).map((t: any, i: number) => (
-                              <button
-                                key={`${t.src}-${i}`}
-                                type="button"
-                                className={clsx(
-                                  'block w-full text-left px-2 py-1 rounded',
-                                  i === activeCaptionIndex ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800',
-                                )}
-                                onClick={() => {
-                                  if (Date.now() < langMenuIgnoreUntil) { return; }
-                                  changeCaptionLanguage(i);
-                                  setIsLangMenuOpen(false);
-                                }}
-                              >
-                                {t.label || t.lang || `Track ${i + 1}`}
-                              </button>
-                            ))}
-                          </div>,
-                          document.body,
-                        )}
-                      </div>
-                    )}
-                    {ALLOW_PUBLIC_DOWNLOADS && !isVideo &&
+                            {(() => {
+                              const t = (subtitleTracks || [])[activeCaptionIndex];
+                              return (t?.label || t?.lang || `Track ${activeCaptionIndex + 1}`);
+                            })()}
+                            {isLangMenuOpen ? <LuChevronUp size={14} /> : <LuChevronDown size={14} />}
+                          </button>
+                          {isLangMenuOpen && langMenuRect && typeof document !== 'undefined' && createPortal(
+                            <div
+                              className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-24 overflow-auto overscroll-contain border border-gray-200/0 dark:border-gray-700/0"
+                              data-subtitle-lang-menu
+                              style={{ position: 'fixed', top: langMenuRect.top, left: Math.max(8, langMenuRect.left - 160) }}
+                            >
+                              {(subtitleTracks || []).map((t: any, i: number) => (
+                                <button
+                                  key={`${t.src}-${i}`}
+                                  type="button"
+                                  className={clsx(
+                                    'block w-full text-left px-2 py-1 rounded',
+                                    i === activeCaptionIndex ? 'bg-gray-100 dark:bg-gray-800' : 'hover:bg-gray-100 dark:hover:bg-gray-800',
+                                  )}
+                                  onClick={() => {
+                                    if (Date.now() < langMenuIgnoreUntil) { return; }
+                                    changeCaptionLanguage(i);
+                                    setIsLangMenuOpen(false);
+                                  }}
+                                >
+                                  {t.label || t.lang || `Track ${i + 1}`}
+                                </button>
+                              ))}
+                            </div>,
+                            document.body,
+                          )}
+                        </div>
+                      )}
+                      {ALLOW_PUBLIC_DOWNLOADS && !isVideo &&
                       <DownloadButton
                         className="translate-y-[0.5px] md:translate-y-0"
                         photo={photo}
                       />}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </DivDebugBaselineGrid>
-          </MaskedScroll>
-        </div>}
-    />
-    {isVideo &&
+              </DivDebugBaselineGrid>
+            </MaskedScroll>
+          </div>}
+      />
+      {isVideo &&
       <VideoZoomOverlay
         open={isVideoZoomOpen}
         onClose={() => setIsVideoZoomOpen(false)}
@@ -1444,8 +1480,8 @@ return (
           }
         }}
       />}
-  </>
-);
+    </>
+  );
 };
 
 function VideoZoomOverlay({
@@ -1575,22 +1611,22 @@ function VideoZoomOverlay({
             const tracks = (subtitleTracks && subtitleTracks.length > 0)
               ? subtitleTracks
               : (() => {
-                  const actualUrl = videoUrl;
-                  const base = (() => {
-                    try {
-                      const { pathname } = new URL(actualUrl);
-                      const last = pathname.split('/').pop() || '';
-                      return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
-                    } catch {
-                      const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
-                      const parts = pathOnly.split('/');
-                      const file = parts.pop() || '';
-                      const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
-                      return [...parts, baseNoExt].join('/');
-                    }
-                  })();
-                  return [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
+                const actualUrl = videoUrl;
+                const base = (() => {
+                  try {
+                    const { pathname } = new URL(actualUrl);
+                    const last = pathname.split('/').pop() || '';
+                    return actualUrl.replace(last, (last.split('.').slice(0, -1).join('.')) || last);
+                  } catch {
+                    const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
+                    const parts = pathOnly.split('/');
+                    const file = parts.pop() || '';
+                    const baseNoExt = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+                    return [...parts, baseNoExt].join('/');
+                  }
                 })();
+                return [{ src: `${base}-subtitles.vtt`, lang: 'default', label: 'Subtitles' }];
+              })();
             return <>
               {tracks.map((t: any, i: number) => (
                 <track
@@ -1610,6 +1646,4 @@ function VideoZoomOverlay({
     document.body,
   );
 }
-
-
 

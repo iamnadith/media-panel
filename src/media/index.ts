@@ -531,7 +531,9 @@ export const getMediaThumbnailUrl = (photo: Media): string =>
 export const getMediaAspectRatio = (photo: Media) =>
   photo.mediaType === 'video' && photo.mediaWidth && photo.mediaHeight
     ? photo.mediaWidth / photo.mediaHeight
-    : photo.aspectRatio || DEFAULT_ASPECT_RATIO;
+    : photo.mediaType === 'video'
+      ? photo.aspectRatio || 16 / 9
+      : photo.aspectRatio || DEFAULT_ASPECT_RATIO;
 
 export const doesMediaNeedBlurCompatibility = (photo: Media) =>
   isBefore(photo.updatedAt, new Date('2024-05-07'));

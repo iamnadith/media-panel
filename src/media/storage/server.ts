@@ -779,12 +779,15 @@ const convertUploadToMediaInternal = async ({
     shouldTranscodeNow ? undefined : (canProcessVideo ? 'Transcoding deferred' : 'Video processing unavailable');
   let metadata: VideoMetadata = {};
 
-  if (shouldTranscodeNow && videoTooling.ffmpeg) {
+  if (canProcessVideo && videoTooling.ffmpeg) {
     try {
       metadata = await withTempDir(async (tempDir) => {
         const inputPath = path.join(tempDir, `source.${extension || 'mp4'}`);
         await fs.writeFile(inputPath, Buffer.from(fileBytes));
         const probed = await probeVideo(inputPath, videoTooling.ffmpeg!);
+        if (!shouldTranscodeNow) {
+          return probed;
+        }
         try {
           const { posterFilePath, previewFilePath } = await generateVideoDerivatives({
             tempDir,

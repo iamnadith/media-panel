@@ -4,6 +4,7 @@ import {
 } from '@/platforms/storage';
 import { getMedia } from '@/media/query';
 import type { Media } from '..';
+import { isVirtualStorageVideoId } from './virtual';
 
 const MEDIA_EXTENSIONS = new Set([
   'jpg',
@@ -50,6 +51,9 @@ export const getStorageUploadUrls = async () => {
   const knownStorageUrls = new Set<string>();
   const knownFileNameBases = new Set<string>();
   for (const photo of photos) {
+    if (isVirtualStorageVideoId(photo.id)) {
+      continue;
+    }
     [
       photo.url,
       photo.posterUrl,
