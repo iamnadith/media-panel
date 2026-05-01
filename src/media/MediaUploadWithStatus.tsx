@@ -27,7 +27,6 @@ import {
 import { readStreamableValue } from '@ai-sdk/rsc';
 import {
   clearAutoAddProcessingUrl,
-  isAutoAddProcessingUrl,
   markAutoAddProcessingUrl,
 } from '@/admin/upload/auto-add';
 
@@ -156,10 +155,6 @@ export default function MediaUploadWithStatus({
     url: string
     originalFileName: string
   }) => {
-    if (isAutoAddProcessingUrl(url)) {
-      return;
-    }
-
     const metadata = uploadMetadataByUrlRef.current[url];
     const uploadTitle = metadata?.title ?? deriveTitleFromFileName(originalFileName);
     const uploadOriginalFileName =
