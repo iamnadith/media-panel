@@ -171,12 +171,8 @@ export default function AdminUploadsTableRow({
   const isAutoAddRow = hideManualActions;
   const isClientUpload = Boolean(isClientUploadProp);
   const isProcessing = status === 'adding' || status === 'waiting';
-  const uploadProgressPercent = Math.max(
-    0,
-    Math.min(100, Math.round((progress ?? 0) * 100)),
-  );
   const clientUploadStatusText = status === 'uploading'
-    ? `Uploading ${uploadProgressPercent}%`
+    ? 'Uploading'
     : statusMessage ?? 'Uploading';
   const rowStatusText = status === 'added'
     ? 'Added'

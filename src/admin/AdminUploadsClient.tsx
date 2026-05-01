@@ -31,7 +31,6 @@ export type UrlAddStatus = StorageListItem & {
   isClientUpload?: boolean
 };
 
-const UPLOAD_BATCH_SIZE = 1;
 const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 const ACTIVE_UPLOAD_POLL_INTERVAL_MS = 1500;
 
@@ -253,10 +252,20 @@ export default function AdminUploadsClient({
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
-      setUrlAddStatuses(current => urlsWithDefaults.map(upload => ({
-        ...upload,
-        ...current.find(({ url }) => url === upload.url),
-      })));
+      setUrlAddStatuses(current => {
+        const storageUrlSet = new Set(urlsWithDefaults.map(({ url }) => url));
+        const mergedStorageUploads = urlsWithDefaults.map(upload => ({
+          ...upload,
+          ...current.find(({ url }) => url === upload.url),
+        }));
+        const clientOnlyUploads = current.filter(({ url, status }) =>
+          !storageUrlSet.has(url) &&
+          (status === 'waiting' || status === 'adding' || status === 'error'));
+        return [
+          ...clientOnlyUploads,
+          ...mergedStorageUploads,
+        ];
+      });
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [urlsWithDefaultsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -286,128 +295,93 @@ export default function AdminUploadsClient({
     ].filter(Boolean);
     return parts.join(' - ');
   }, [autoAdd, urlAddStatuses]);
-  const autoAddSignature = useMemo(
-    () => uploadUrls.join('|'),
-    [uploadUrls],
-  );
-  const processedAutoAddSignature = useRef<string | undefined>(undefined);
-
   useEffect(() => {
     if (!autoAdd || isAdding || uploadUrls.length === 0) { return; }
-    if (processedAutoAddSignature.current === autoAddSignature) { return; }
 
-    processedAutoAddSignature.current = autoAddSignature;
     const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
     let cancelled = false;
 
     const runAutoAdd = async () => {
-      setIsAdding(true);
-      setUrlAddStatuses(current => current.map((status, index) => ({
-        ...status,
-        status: index === 0 ? 'adding' : 'waiting',
-        statusMessage: index === 0
-          ? 'Processing'
-          : 'Processing',
-        draftTitle: titleForUpload(
-          status.url,
-          status.fileName,
-          metadataByUrl,
-        ),
-        fileName: metadataByUrl[status.url]?.originalFileName ??
-          status.fileName,
-      })));
+      const upload = urlAddStatusesRef.current.find(({ status }) =>
+        status !== 'adding' && status !== 'added' && status !== 'error');
+      if (!upload) { return; }
+      const uploadTitle = titleForUpload(
+        upload.url,
+        upload.fileName,
+        metadataByUrl,
+      );
+      const uploadOriginalFileName =
+        metadataByUrl[upload.url]?.originalFileName ?? upload.fileName;
 
-      const pendingUrls = uploadUrls.slice();
-      const pendingTitles = uploadTitles.slice();
-      const pendingOriginals = uploadOriginalFileNames.slice();
-      const addedUrls: string[] = [];
+      setIsAdding(true);
+      setUrlAddStatuses(current => current.map(status =>
+        status.url === upload.url
+          ? {
+            ...status,
+            status: 'adding',
+            statusMessage: 'Processing',
+            draftTitle: uploadTitle,
+            fileName: uploadOriginalFileName,
+          }
+          : status,
+      ));
 
       try {
-        while (pendingUrls.length > 0 && !cancelled) {
-          const nextUrls = pendingUrls.splice(0, UPLOAD_BATCH_SIZE);
-          const nextTitles = pendingTitles.splice(0, UPLOAD_BATCH_SIZE);
-          const nextOriginals = pendingOriginals.splice(0, UPLOAD_BATCH_SIZE);
-          const stream = await addUploadsAction({
-            uploadUrls: nextUrls,
-            uploadTitles: nextTitles,
-            uploadOriginalFileNames: nextOriginals,
-            uploadOverwriteMediaIds: nextUrls.map(url =>
-              metadataByUrl[url]?.overwriteMediaId),
-            uploadOverwriteTargetUrls: nextUrls.map(url =>
-              metadataByUrl[url]?.overwriteTargetUrls),
-            uploadPreferredFileNameBases: nextUrls.map(url =>
-              metadataByUrl[url]?.preferredFileNameBase),
-            takenAtLocal: generateLocalPostgresString(),
-            takenAtNaiveLocal: generateLocalNaivePostgresString(),
-            shouldRevalidateAllKeysAndPaths: pendingUrls.length === 0,
-          });
+        const stream = await addUploadsAction({
+          uploadUrls: [upload.url],
+          uploadTitles: [uploadTitle],
+          uploadOriginalFileNames: [uploadOriginalFileName],
+          uploadOverwriteMediaIds: [metadataByUrl[upload.url]?.overwriteMediaId],
+          uploadOverwriteTargetUrls: [
+            metadataByUrl[upload.url]?.overwriteTargetUrls,
+          ],
+          uploadPreferredFileNameBases: [
+            metadataByUrl[upload.url]?.preferredFileNameBase,
+          ],
+          takenAtLocal: generateLocalPostgresString(),
+          takenAtNaiveLocal: generateLocalNaivePostgresString(),
+          shouldRevalidateAllKeysAndPaths: true,
+        });
 
-          for await (const data of readStreamableValue(stream)) {
-            if (cancelled) { return; }
-            setUrlAddStatuses(current => current.map(status =>
-              status.url === data?.url
-                ? {
-                  ...status,
-                  draftTitle: titleForUpload(
-                    status.url,
-                    status.fileName,
-                    metadataByUrl,
-                  ),
-                  fileName: metadataByUrl[status.url]?.originalFileName ??
-                    status.fileName,
-                  status: status.status !== 'added'
-                    ? data.status
-                    : 'added',
-                  statusMessage: data.statusMessage,
-                  progress: data.progress,
-                }
-                : status,
-            ));
-            if (data?.status === 'added') {
-              addedUrls.push(data.url);
-            }
-          }
-
-          nextUrls.forEach(url => {
-            if (!addedUrls.includes(url)) {
-              addedUrls.push(url);
-            }
-          });
+        for await (const data of readStreamableValue(stream)) {
+          if (cancelled) { return; }
           setUrlAddStatuses(current => current.map(status =>
-            nextUrls.includes(status.url) && status.status !== 'error'
+            status.url === data?.url
               ? {
                 ...status,
-                draftTitle: titleForUpload(
-                  status.url,
-                  status.fileName,
-                  metadataByUrl,
-                ),
-                fileName: metadataByUrl[status.url]?.originalFileName ??
-                  status.fileName,
-                status: 'added',
-                statusMessage: status.statusMessage ?? 'Added',
-                progress: 1,
+                draftTitle: uploadTitle,
+                fileName: uploadOriginalFileName,
+                status: data.status,
+                statusMessage: data.statusMessage,
+                progress: data.progress,
               }
               : status,
           ));
-
-          await sleep(250);
         }
 
         if (cancelled) { return; }
+        setUrlAddStatuses(current => current.map(status =>
+          status.url === upload.url
+            ? {
+              ...status,
+              draftTitle: uploadTitle,
+              fileName: uploadOriginalFileName,
+              status: 'added',
+              statusMessage: 'Added',
+              progress: 1,
+            }
+            : status,
+        ));
+        await sleep(250);
         setIsAdding(false);
-        const addedUrlSet = new Set(addedUrls);
         const remainingStatuses = urlAddStatusesRef.current
-          .filter(({ url, status }) =>
-            !addedUrlSet.has(url) || status === 'error');
+          .filter(({ url }) => url !== upload.url);
         urlAddStatusesRef.current = remainingStatuses;
         setUrlAddStatuses(remainingStatuses);
         if (setUploadState) {
           const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
           const remainingMetadata = { ...currentMetadata };
-          for (const url of addedUrls) {
-            delete remainingMetadata[url];
-          }
+          delete remainingMetadata[upload.url];
           setUploadState({ uploadMetadataByUrl: remainingMetadata });
         }
         if (
@@ -423,13 +397,16 @@ export default function AdminUploadsClient({
         const message = error?.message || 'Processing failed';
         setIsAdding(false);
         setUrlAddStatuses(current => current.map(status =>
-          status.status === 'added'
-            ? status
-            : {
+          status.url === upload.url
+            ? {
               ...status,
               status: 'error',
               statusMessage: message,
-            },
+            }
+            : {
+              ...status,
+              status: status.status === 'adding' ? 'waiting' : status.status,
+            }
         ));
       }
     };
@@ -441,14 +418,10 @@ export default function AdminUploadsClient({
     };
   }, [
     autoAdd,
-    autoAddSignature,
-    clientUploads.length,
     isAdding,
     router,
     setUploadState,
-    uploadOriginalFileNames,
     uploadState.uploadMetadataByUrl,
-    uploadTitles,
     uploadUrls,
   ]);
 
