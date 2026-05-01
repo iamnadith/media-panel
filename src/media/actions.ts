@@ -19,9 +19,7 @@ import {
 } from '@/media/query';
 import { MediaQueryOptions, areOptionsSensitive } from '@/db';
 import {
-  FIELDS_TO_NOT_OVERWRITE_WITH_NULL_DATA_ON_SYNC,
   MediaFormData,
-  convertMediaToFormData,
 } from './form';
 import { redirect } from 'next/navigation';
 import {
@@ -1038,10 +1036,8 @@ export const getExifDataAction = async (
 // - update blur data (or destroy if blur is disabled)
 // - generate AI text data, if enabled, and auto-generated fields are empty
 export const syncMediaAction = async (
-  photoId: string, {
-    isBatch,
-    updateMode,
-  }: {
+  photoId: string,
+  _options: {
     isBatch?: boolean,
     updateMode?: boolean,
   } = {},
@@ -1064,22 +1060,14 @@ export const syncMediaAction = async (
 
       const {
         formDataFromExif,
-        imageResizedBase64,
         shouldStripGpsData,
         fileBytes,
       } = await extractImageDataFromBlobPath(photo.url, {
         includeInitialMediaFields: false,
-        generateBlurData: BLUR_ENABLED,
-        generateResizedImage: AI_CONTENT_GENERATION_ENABLED,
-        // If in update mode, only update color fields if necessary
-        updateColorFields: !(
-          updateMode &&
-          photo.colorData !== undefined &&
-          photo.colorSort !== undefined
-        ),
+        generateBlurData: false,
+        generateResizedImage: false,
+        updateColorFields: false,
       });
-
-      const uniqueTags = await getUniqueTags();
 
       let urlToDelete: string | undefined;
       let convertedMediaResult: ConvertUploadToMediaResult | undefined;
@@ -1102,8 +1090,6 @@ export const syncMediaAction = async (
           : typeof formDataFromExif.uploadOriginalFileName === 'string'
             ? formDataFromExif.uploadOriginalFileName
             : undefined;
-        const derivedTitleFromOriginalFileName =
-          deriveTitleFromOriginalFileName(originalFileNameFromExif);
         const shouldForceVideoRefresh = inferredMediaType === 'video';
 
         if (
@@ -1123,6 +1109,7 @@ export const syncMediaAction = async (
             shouldDeleteOrigin: false,
             mediaType: inferredMediaType,
             originalFileName: originalFileNameFromExif,
+            deferTranscode: false,
             // Overwrite the current file instead of generating a new suffixed one
             overwriteTarget: {
               url: photo.url,
@@ -1139,88 +1126,7 @@ export const syncMediaAction = async (
           }
         }
 
-        const {
-          title: atTitle,
-          caption: aiCaption,
-          tags: aiTags,
-          semantic: aiSemanticDescription,
-        } = await generateAiImageQueries({
-          imageBase64: imageResizedBase64,
-          textFieldsToGenerate: photo.updateStatus?.isMissingAiTextFields ?? [],
-          isBatch,
-          uniqueTags,
-        });
-
-        const formDataFromMedia = convertMediaToFormData(photo);
-
-        // Don't overwrite manually configured meta with null data
-        FIELDS_TO_NOT_OVERWRITE_WITH_NULL_DATA_ON_SYNC.forEach(field => {
-          if (!formDataFromExif[field] && formDataFromMedia[field]) {
-            delete formDataFromExif[field];
-          }
-        });
-
-        const existingTitleFromMedia =
-          formDataFromMedia.title?.trim() ?? '';
-        const existingTitleFromExif =
-          formDataFromExif.title?.trim() ?? '';
-        const derivedTitleNormalized =
-          derivedTitleFromOriginalFileName?.toLowerCase();
-        const existingTitleNormalized =
-          existingTitleFromMedia.toLowerCase();
-        const shouldSeedTitleFromOriginal =
-          Boolean(derivedTitleFromOriginalFileName) &&
-          existingTitleFromMedia.length === 0 &&
-          existingTitleFromExif.length === 0;
-        const shouldRefreshVideoTitle =
-          inferredMediaType === 'video' &&
-          Boolean(derivedTitleFromOriginalFileName) &&
-          (
-            existingTitleFromMedia.length === 0 ||
-            (derivedTitleNormalized &&
-              existingTitleNormalized === derivedTitleNormalized)
-          );
-
-        const mergedFormData: Partial<MediaFormData> = {
-          ...formDataFromMedia,
-          ...formDataFromExif,
-          ...!BLUR_ENABLED && { blurData: undefined },
-        };
-
-        if (
-          (shouldRefreshVideoTitle || shouldSeedTitleFromOriginal) &&
-          derivedTitleFromOriginalFileName
-        ) {
-          mergedFormData.title = derivedTitleFromOriginalFileName;
-        } else if (!photo.title && !mergedFormData.title && atTitle) {
-          mergedFormData.title = atTitle;
-        }
-
-        if (mergedFormData.title) {
-          const normalizedMergedTitle = normalizeTitle(mergedFormData.title);
-          mergedFormData.title = normalizedMergedTitle ?? mergedFormData.title;
-        }
-
-        if (!photo.caption && !mergedFormData.caption && aiCaption) {
-          mergedFormData.caption = aiCaption;
-        }
-
-        if (photo.tags.length === 0 && !mergedFormData.tags && aiTags) {
-          mergedFormData.tags = aiTags;
-        }
-
-        if (
-          !photo.semanticDescription &&
-          !mergedFormData.semanticDescription &&
-          aiSemanticDescription
-        ) {
-          mergedFormData.semanticDescription = aiSemanticDescription;
-        }
-
-        const photoFormDbInsert =
-          await convertFormDataToMediaDbInsertAndLookupRecipeTitle(
-            mergedFormData,
-          );
+        const photoFormDbInsert = convertMediaToMediaDbInsert(photo);
         if (convertedMediaResult) {
           applyConvertedMediaToMedia(photoFormDbInsert, convertedMediaResult);
         }
@@ -1438,4 +1344,3 @@ export const searchMediaAction = async (query: string) =>
       console.error('Could not query photos', e);
       return [] as Media[];
     });
-

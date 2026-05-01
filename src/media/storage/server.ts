@@ -121,10 +121,18 @@ const conversionKeyForArgs = ({
   uploadUrl,
   originalFileName,
   mediaType,
+  overwriteTarget,
+  deferTranscode,
 }: {
   uploadUrl: string
   originalFileName?: string
   mediaType?: MediaType
+  overwriteTarget?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
+  deferTranscode?: boolean
 }) => {
   const [normalizedUrl] = decodeURIComponent(uploadUrl ?? '').split('?');
   const { fileName } = getFileNamePartsFromStorageUrl(normalizedUrl);
@@ -133,6 +141,8 @@ const conversionKeyForArgs = ({
     fileName,
     originalFileName?.trim().toLowerCase() ?? '',
     mediaType ?? '',
+    overwriteTarget?.url ?? '',
+    deferTranscode ? 'defer' : 'process',
   ].join('::');
 };
 
@@ -813,6 +823,8 @@ const convertUploadToMediaInternal = async ({
               // Keep going if preview fails; poster is sufficient
               transcodeError = (err as any)?.message || transcodeError;
             }
+          } else {
+            transcodeError = transcodeError || 'Video preview generation failed';
           }
           if (GENERATE_STREAM_DERIVATIVES) {
             try {
@@ -903,7 +915,7 @@ const convertUploadToMediaInternal = async ({
           } catch {
             // No subtitles extracted; ignore
           }
-          transcodeStatus = 'ready';
+          transcodeStatus = posterUrl && previewUrl ? 'ready' : 'failed';
         } catch (error: any) {
           // If poster or preview generation fails, mark as failed but try to continue
           transcodeStatus = 'failed';
@@ -920,6 +932,10 @@ const convertUploadToMediaInternal = async ({
   const existingSidecars = await getVideoSidecarUrls(fileNameBase);
   posterUrl = posterUrl ?? existingSidecars.posterUrl;
   previewUrl = previewUrl ?? existingSidecars.previewUrl;
+  if (transcodeStatus === 'failed' && posterUrl && previewUrl) {
+    transcodeStatus = 'ready';
+    transcodeError = undefined;
+  }
 
   return {
     url,
