@@ -1,7 +1,7 @@
 import { PATH_API_VERCEL_BLOB_UPLOAD } from '@/app/path';
 import { copy, del, list, put } from '@vercel/blob';
+import type { OnUploadProgressCallback } from '@vercel/blob';
 import { upload } from '@vercel/blob/client';
-import type { OnUploadProgressCallback } from '@vercel/blob/client';
 import { getFileNamePartsFromStorageUrl, StorageListResponse } from '.';
 import { formatBytes } from '@/utility/number';
 

@@ -25,6 +25,7 @@ import LoaderButton from '@/components/primitives/LoaderButton';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { UploadMetadata } from '@/admin/upload';
 import { sanitizeStorageFileNameBase } from '@/platforms/storage';
+import type { UploadProgressEvent } from '@vercel/blob';
 
 type ConflictResolution =
   | {
@@ -425,7 +426,7 @@ export default function MediaUploadWithStatus({
                   extension: resolvedExtension,
                   mediaType,
                   originalFileName: resolvedOriginalFileName,
-                  onUploadProgress: ({ percentage }) => {
+                  onUploadProgress: ({ percentage }: UploadProgressEvent) => {
                     const normalizedProgress = percentage > 1
                       ? percentage / 100
                       : percentage;

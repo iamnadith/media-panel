@@ -6,7 +6,7 @@ import {
   vercelBlobPut,
   vercelBlobUploadFromClient,
 } from './vercel-blob';
-import type { OnUploadProgressCallback } from '@vercel/blob/client';
+import type { OnUploadProgressCallback } from '@vercel/blob';
 import {
   AWS_S3_BASE_URL,
   awsS3Copy,

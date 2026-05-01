@@ -9,7 +9,7 @@ import {
   sanitizeStorageFileNameBase,
   uploadFileFromClient,
 } from '@/platforms/storage';
-import type { OnUploadProgressCallback } from '@vercel/blob/client';
+import type { OnUploadProgressCallback } from '@vercel/blob';
 import { MediaType, isVideoMedia } from '..';
 import type { Media } from '..';
 import { UNIQUE_MEDIA_NAMES } from '@/app/config';
