@@ -690,6 +690,110 @@ export const addUploadAction = async (args: Parameters<typeof addUpload>[0]) =>
     }),
   );
 
+const addFailedVideoUploadFromStorage = async ({
+  url,
+  title,
+  originalFileName,
+  albumIds,
+  hidden,
+  favorite,
+  excludeFromFeeds,
+  takenAtLocal,
+  takenAtNaiveLocal,
+  preferredFileNameBase,
+  overwriteMediaId,
+  overwriteTargetUrls,
+  errorMessage,
+}: {
+  url: string
+  title?: string
+  originalFileName?: string
+  albumIds?: string[]
+  hidden?: string
+  favorite?: string
+  excludeFromFeeds?: string
+  takenAtLocal: string
+  takenAtNaiveLocal: string
+  preferredFileNameBase?: string
+  overwriteMediaId?: string
+  overwriteTargetUrls?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
+  errorMessage?: string
+}) => {
+  const { fileExtension } = getFileNamePartsFromStorageUrl(url);
+  if (!VIDEO_EXTENSION_SET.has(fileExtension?.toLowerCase() ?? '')) {
+    throw new Error(errorMessage || 'Processing failed');
+  }
+  const existingByUploadUrl = await getMediaByStorageUrl(url);
+  if (existingByUploadUrl.length > 0) { return; }
+
+  const resolvedOriginalFileName = originalFileName;
+  const originalTitleFromFileName =
+    deriveTitleFromOriginalFileName(resolvedOriginalFileName);
+  const submittedTitle = title?.trim();
+  const generatedTitleFromUploadFileName =
+    deriveTitleFromOriginalFileName(getFileNamePartsFromStorageUrl(url).fileName);
+  const submittedTitleIsGenerated = Boolean(
+    submittedTitle &&
+    (
+      isGeneratedMediaTitle(submittedTitle) ||
+      submittedTitle === generatedTitleFromUploadFileName
+    ),
+  );
+  const mediaId = overwriteMediaId ?? await generateUniqueMediaId();
+  const overwriteExistingMedia = overwriteMediaId
+    ? await getMedia(overwriteMediaId, true)
+    : undefined;
+  const convertedMedia = await convertUploadToMedia({
+    uploadUrl: url,
+    shouldDeleteOrigin: true,
+    originalFileName: resolvedOriginalFileName,
+    mediaType: 'video',
+    deferTranscode: true,
+    overwriteTarget: overwriteExistingMedia
+      ? {
+        url: overwriteExistingMedia.url,
+        posterUrl: overwriteExistingMedia.posterUrl,
+        previewUrl: overwriteExistingMedia.previewUrl,
+      }
+      : overwriteTargetUrls,
+    preferredFileNameBase,
+    skipVideoProcessing: true,
+    processingError: errorMessage,
+  });
+  const form: Partial<MediaFormData> = {
+    id: mediaId,
+    mediaType: 'video',
+    extension: fileExtension,
+    url,
+    title: titleForMediaProcessing(
+      overwriteExistingMedia?.title,
+      originalTitleFromFileName,
+      submittedTitleIsGenerated ? undefined : submittedTitle,
+    ),
+    hidden,
+    favorite,
+    excludeFromFeeds,
+    takenAt: takenAtLocal,
+    takenAtNaive: takenAtNaiveLocal,
+  };
+  const photo =
+    await convertFormDataToMediaDbInsertAndLookupRecipeTitle(form);
+  applyConvertedMediaToMedia(photo, convertedMedia);
+  if (overwriteExistingMedia) {
+    photo.id = overwriteExistingMedia.id;
+    await updateMedia(photo);
+  } else {
+    await insertMedia(photo);
+  }
+  if (albumIds?.length) {
+    await addMediaAlbumIds([photo.id], albumIds);
+  }
+};
+
 export const addUploadsAction = async ({
   uploadUrls,
   uploadTitles,
@@ -760,26 +864,47 @@ export const addUploadsAction = async ({
           const preferredFileNameBase = uploadPreferredFileNameBases?.[index];
           streamUpdate('Generating metadata');
 
-          await addUpload({
-            url,
-            title,
-            originalFileName,
-            albumIds,
-            tags,
-            favorite,
-            hidden,
-            excludeFromFeeds,
-            takenAtLocal,
-            takenAtNaiveLocal,
-            uniqueTags,
-            preferredFileNameBase,
-            overwriteMediaId,
-            overwriteTargetUrls,
-            onStreamUpdate: streamUpdate,
-            onFinish: () => {
-              addedUploadUrls.push(url);
-            },
-          });
+          try {
+            await addUpload({
+              url,
+              title,
+              originalFileName,
+              albumIds,
+              tags,
+              favorite,
+              hidden,
+              excludeFromFeeds,
+              takenAtLocal,
+              takenAtNaiveLocal,
+              uniqueTags,
+              preferredFileNameBase,
+              overwriteMediaId,
+              overwriteTargetUrls,
+              onStreamUpdate: streamUpdate,
+              onFinish: () => {
+                addedUploadUrls.push(url);
+              },
+            });
+          } catch (error: any) {
+            streamUpdate('Processing failed; adding failed media');
+            await addFailedVideoUploadFromStorage({
+              url,
+              title,
+              originalFileName,
+              albumIds,
+              hidden,
+              favorite,
+              excludeFromFeeds,
+              takenAtLocal,
+              takenAtNaiveLocal,
+              preferredFileNameBase,
+              overwriteMediaId,
+              overwriteTargetUrls,
+              errorMessage: error?.message || 'Processing failed',
+            });
+            addedUploadUrls.push(url);
+            streamUpdate('Adding to database', 'added');
+          }
         };
       } catch (error: any) {
         // eslint-disable-next-line max-len

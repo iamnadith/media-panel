@@ -171,6 +171,15 @@ export default function AdminUploadsTableRow({
     isClientUpload && !isError && rowStatusText !== 'Queued';
   const shouldShowStatusSpinner =
     !isClientUpload && rowStatusText === 'Processing' && status !== 'added';
+  const hasUploadedClientUrl =
+    isClientUpload &&
+    clientUploads.some(upload =>
+      (upload.id === clientUploadId || upload.previewUrl === url) &&
+      Boolean(upload.uploadedUrl));
+  const canRetryClientUpload =
+    isClientUpload && isError && !hasUploadedClientUrl;
+  const canCancelClientUpload =
+    isClientUpload && status === 'uploading';
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
@@ -340,9 +349,9 @@ export default function AdminUploadsTableRow({
                     size={13}
                     className="ml-1.5 translate-y-[0.5px]"
                   />}
-                {isClientUpload &&
+                {(canRetryClientUpload || canCancelClientUpload) &&
                   <span className="ml-2 inline-flex shrink-0 items-center gap-1">
-                    {isError &&
+                    {canRetryClientUpload &&
                       <button
                         type="button"
                         className={clsx(
@@ -360,23 +369,24 @@ export default function AdminUploadsTableRow({
                           className="shrink-0"
                         />
                       </button>}
-                    <button
-                      type="button"
-                      className={clsx(
-                        'inline-flex size-6 items-center justify-center',
-                        'rounded-full border',
-                        'border-gray-300 dark:border-gray-700',
-                        'text-dim hover:text-main',
-                      )}
-                      onClick={cancelClientUpload}
-                      aria-label="Cancel upload"
-                      title="Cancel upload"
-                    >
-                      <IoCloseSharp
-                        size={16}
-                        className="shrink-0 translate-y-[0.5px]"
-                      />
-                    </button>
+                    {canCancelClientUpload &&
+                      <button
+                        type="button"
+                        className={clsx(
+                          'inline-flex size-6 items-center justify-center',
+                          'rounded-full border',
+                          'border-gray-300 dark:border-gray-700',
+                          'text-dim hover:text-main',
+                        )}
+                        onClick={cancelClientUpload}
+                        aria-label="Cancel upload"
+                        title="Cancel upload"
+                      >
+                        <IoCloseSharp
+                          size={16}
+                          className="shrink-0 translate-y-[0.5px]"
+                        />
+                      </button>}
                   </span>}
               </span>
               : hideManualActions

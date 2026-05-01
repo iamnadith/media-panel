@@ -230,6 +230,20 @@ export default function MediaUploadWithStatus({
         return;
       }
       const message = error?.message || 'Processing failed';
+      if (url) {
+        updateClientUpload(id, {
+          status: 'processing',
+          statusMessage: 'Processing will continue from storage',
+          progress: 1,
+          uploadedUrl: url,
+        });
+        setUploadState?.({
+          uploadError: '',
+        });
+        await new Promise(resolve => window.setTimeout(resolve, 750));
+        removeFinishedClientUpload(id, url);
+        return;
+      }
       updateClientUpload(id, {
         status: 'error',
         statusMessage: message,

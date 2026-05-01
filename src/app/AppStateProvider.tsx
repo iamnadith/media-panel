@@ -51,12 +51,10 @@ const getPersistentClientUploads = (): UploadState['clientUploads'] => {
     const stored = window.localStorage.getItem(CLIENT_UPLOADS_STORAGE_KEY);
     if (!stored) { return []; }
     return (JSON.parse(stored) as UploadState['clientUploads'])
-      .filter(upload => upload.status !== 'error')
+      .filter(upload => upload.status !== 'error' && !upload.uploadedUrl)
       .map(upload => ({
         ...upload,
-        previewUrl: upload.uploadedUrl ?? `client-upload:${upload.id}`,
-        status: upload.uploadedUrl ? 'processing' : upload.status,
-        statusMessage: upload.uploadedUrl ? 'Processing' : upload.statusMessage,
+        previewUrl: `client-upload:${upload.id}`,
       }));
   } catch {
     return [];
@@ -73,6 +71,18 @@ const getPersistentUploadMetadata = (): UploadState['uploadMetadataByUrl'] => {
   } catch {
     return {};
   }
+};
+
+const getInitialUploadState = (): UploadState => {
+  const clientUploads = getPersistentClientUploads();
+  if (clientUploads.length === 0) { return INITIAL_UPLOAD_STATE; }
+  return {
+    ...INITIAL_UPLOAD_STATE,
+    clientUploads,
+    uploadMetadataByUrl: getPersistentUploadMetadata(),
+    isUploading: clientUploads.some(({ status }) =>
+      status === 'queued' || status === 'uploading'),
+  };
 };
 
 export default function AppStateProvider({
@@ -132,7 +142,7 @@ export default function AppStateProvider({
     useState<Date[]>([]);
   // UPLOAD
   const uploadInputRef = useRef<HTMLInputElement>(null);
-  const [uploadState, _setUploadState] = useState(INITIAL_UPLOAD_STATE);
+  const [uploadState, _setUploadState] = useState(getInitialUploadState);
   // DEBUG
   const [isGridHighDensity, setIsGridHighDensity] =
     useState(HIGH_DENSITY_GRID);
@@ -254,23 +264,11 @@ export default function AppStateProvider({
   }, []);
 
   useEffect(() => {
-    const clientUploads = getPersistentClientUploads();
-    if (clientUploads.length === 0) { return; }
-    _setUploadState(prev => ({
-      ...prev,
-      clientUploads,
-      uploadMetadataByUrl: getPersistentUploadMetadata(),
-      isUploading: clientUploads.some(({ status }) =>
-        status === 'queued' || status === 'uploading'),
-    }));
-  }, []);
-
-  useEffect(() => {
     const persistentUploads = uploadState.clientUploads
-      .filter(({ status }) => status !== 'error')
+      .filter(({ status, uploadedUrl }) => status !== 'error' && !uploadedUrl)
       .map(upload => ({
         ...upload,
-        previewUrl: upload.uploadedUrl ?? `client-upload:${upload.id}`,
+        previewUrl: `client-upload:${upload.id}`,
       }));
     if (persistentUploads.length === 0) {
       window.localStorage.removeItem(CLIENT_UPLOADS_STORAGE_KEY);
