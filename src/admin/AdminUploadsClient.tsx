@@ -371,8 +371,7 @@ export default function AdminUploadsClient({
       const upload = urlAddStatusesRef.current.find(({ status, url }) =>
         status !== 'adding' &&
         status !== 'added' &&
-        status !== 'error' &&
-        !isAutoAddProcessingUrl(url));
+        status !== 'error');
       if (!upload) { return; }
       const uploadTitle = titleForUpload(
         upload.url,
