@@ -24,6 +24,8 @@ import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
 import { FaPlus } from 'react-icons/fa6';
+import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
+import { PRESERVE_ORIGINAL_UPLOADS } from '@/app/config';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -47,6 +49,7 @@ export default function AdminNavClient({
   const {
     adminUpdateTimes = [],
     startUpload,
+    uploadInputRef,
     uploadState: { isUploading },
   } = useAppState();
 
@@ -127,6 +130,13 @@ export default function AdminNavClient({
               )}
               icon={<AdminAppInfoIcon />}
               loader={<Spinner className="translate-y-[-0.75px]" />}
+            />
+            <MediaUploadWithStatus
+              inputId="admin-nav-upload-input"
+              inputRef={uploadInputRef}
+              shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
+              showButton={false}
+              showStatusText={false}
             />
           </div>
           {shouldShowBanner &&

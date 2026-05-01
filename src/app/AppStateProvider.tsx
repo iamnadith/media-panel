@@ -238,9 +238,9 @@ export default function AppStateProvider({
   const startUpload = useCallback(() => new Promise<boolean>(resolve => {
     if (uploadInputRef.current) {
       uploadInputRef.current.value = '';
-      uploadInputRef.current.click();
       uploadInputRef.current.oninput = () => resolve(true);
       uploadInputRef.current.oncancel = () => resolve(false);
+      uploadInputRef.current.click();
     } else {
       resolve(false);
     }
