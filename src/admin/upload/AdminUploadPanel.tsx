@@ -1,12 +1,7 @@
 'use client';
 
-import Container from '@/components/Container';
-import LoaderButton from '@/components/primitives/LoaderButton';
-import AppGrid from '@/components/AppGrid';
 import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
 import { useAppState } from '@/app/AppState';
-import clsx from 'clsx/lite';
-import { IoCloseSharp } from 'react-icons/io5';
 
 export default function AdminUploadPanel({
   shouldResize,
@@ -17,43 +12,17 @@ export default function AdminUploadPanel({
 }) {
   const {
     uploadInputRef,
-    uploadState: {
-      isUploading,
-      hideUploadPanel,
-      uploadError,
-    },
-    resetUploadState,
   } = useAppState();
 
   return (
-    <AppGrid
-      className={clsx(
-        ((!isUploading && !uploadError) || hideUploadPanel) && 'hidden',
-      )}
-      contentMain={
-        <Container
-          color="gray"
-          padding="tight"
-          className="p-2! pl-4! text-main!"
-        >
-          <div className="flex w-full items-center gap-2">
-            <MediaUploadWithStatus
-              className="overflow-hidden w-full"
-              inputId="admin-upload-panel"
-              inputRef={uploadInputRef}
-              shouldResize={shouldResize}
-              onLastUpload={onLastUpload}
-              showButton={false}
-            />
-            <LoaderButton 
-              icon={<IoCloseSharp
-                size={18}
-                className="translate-y-[0.5px]"
-              />}
-              onClick={resetUploadState}
-            />
-          </div>
-        </Container>}
+    <MediaUploadWithStatus
+      className="hidden"
+      inputId="admin-upload-panel"
+      inputRef={uploadInputRef}
+      shouldResize={shouldResize}
+      onLastUpload={onLastUpload}
+      showButton={false}
+      showStatusText={false}
     />
   );
 }

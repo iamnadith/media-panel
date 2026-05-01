@@ -122,6 +122,7 @@ export default function MediaUploadWithStatus({
   const uploadMetadataByUrlRef =
     useRef<Record<string, UploadMetadata | undefined>>(uploadMetadataByUrl);
   const clientUploadsRef = useRef(clientUploads);
+  const uploadQueueRef = useRef<Promise<unknown>>(Promise.resolve());
   const [isFinishingNavigation, setIsFinishingNavigation] = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -276,7 +277,6 @@ export default function MediaUploadWithStatus({
     <>
       <div className={clsx(
       'flex items-center gap-4',
-      isUploading && 'cursor-not-allowed',
       className,
     )}>
       <div className={clsx(
@@ -330,6 +330,7 @@ export default function MediaUploadWithStatus({
             mediaType,
             originalFileName,
           }) => {
+            const runQueuedUpload = async () => {
             if (!isClientUploadActive(clientUploadId)) {
               return;
             }
@@ -390,13 +391,15 @@ export default function MediaUploadWithStatus({
                           }
                           : undefined,
                       });
-                      if (decision.action === 'cancel') {
-                        setUploadState?.({ isUploading: false, uploadError: '' });
-                        resetUploadState?.();
+                      if (decision.action === 'cancel' || decision.action === 'skip') {
+                        const upload = clientUploadsRef.current.find(upload =>
+                          upload.id === clientUploadId);
+                        if (upload?.previewUrl.startsWith('blob:')) {
+                          URL.revokeObjectURL(upload.previewUrl);
+                        }
+                        setClientUploads(clientUploadsRef.current.filter(upload =>
+                          upload.id !== clientUploadId));
                         return;
-                      }
-                      if (decision.action === 'skip') {
-                        return; // skip this file, continue loop
                       }
                       if (decision.action === 'overwriteAll') {
                         if (conflictResponse?.existingMediaId) {
@@ -525,6 +528,12 @@ export default function MediaUploadWithStatus({
                   unregisterUploadAbortController(clientUploadId);
                 });
             }
+            };
+            const queuedUpload = uploadQueueRef.current
+              .catch(() => undefined)
+              .then(runQueuedUpload);
+            uploadQueueRef.current = queuedUpload;
+            return queuedUpload;
           }}
           showButton={showButton}
           debug={debug}

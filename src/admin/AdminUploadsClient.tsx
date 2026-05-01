@@ -63,10 +63,6 @@ export default function AdminUploadsClient({
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
   const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
-  const storageUrlSet = useMemo(
-    () => new Set(urls.map(({ url }) => url)),
-    [urls],
-  );
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
     fileName: metadataByUrl[item.url]?.originalFileName ??
@@ -86,7 +82,7 @@ export default function AdminUploadsClient({
     useState<UrlAddStatus[]>(urlsWithDefaults);
   useEffect(() => {
     const completedClientUploads = clientUploads
-      .filter(upload => upload.uploadedUrl && storageUrlSet.has(upload.uploadedUrl));
+      .filter(upload => upload.uploadedUrl);
     const storageItemsAvailableForRestoredRows = urls.slice();
     const completedRestoredClientUploads = clientUploads
       .flatMap(upload => {
@@ -135,16 +131,52 @@ export default function AdminUploadsClient({
       }),
       uploadState.uploadMetadataByUrl ?? {},
     );
-    setUploadState?.({
-      clientUploads: remainingClientUploads,
-      uploadMetadataByUrl: restoredMetadataByUrl,
-      isUploading: remainingClientUploads.some(upload =>
-        upload.status === 'queued' || upload.status === 'uploading'),
-    });
+    const timeout = window.setTimeout(() => {
+      setUrlAddStatuses(current => {
+        const currentUrlSet = new Set(current.map(({ url }) => url));
+        const completedStatuses = completedClientUploads.flatMap(upload => {
+          if (!upload.uploadedUrl || currentUrlSet.has(upload.uploadedUrl)) {
+            return [];
+          }
+          return [{
+            url: upload.uploadedUrl,
+            fileName: upload.fileName,
+            draftTitle: deriveTitleFromFileName(upload.fileName),
+            uploadedAt: new Date(upload.createdAt),
+            status: 'waiting' as const,
+            statusMessage: 'Processing',
+          }];
+        });
+        const restoredStatuses = completedRestoredClientUploads.flatMap(({
+          upload,
+          storageItem,
+        }) => {
+          if (currentUrlSet.has(storageItem.url)) { return []; }
+          return [{
+            ...storageItem,
+            fileName: upload.fileName,
+            draftTitle: deriveTitleFromFileName(upload.fileName),
+            status: 'waiting' as const,
+            statusMessage: 'Processing',
+          }];
+        });
+        return [
+          ...completedStatuses,
+          ...restoredStatuses,
+          ...current,
+        ];
+      });
+      setUploadState?.({
+        clientUploads: remainingClientUploads,
+        uploadMetadataByUrl: restoredMetadataByUrl,
+        isUploading: remainingClientUploads.some(upload =>
+          upload.status === 'queued' || upload.status === 'uploading'),
+      });
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [
     clientUploads,
     setUploadState,
-    storageUrlSet,
     uploadState.uploadMetadataByUrl,
     urls,
   ]);
@@ -191,10 +223,13 @@ export default function AdminUploadsClient({
   );
 
   useEffect(() => {
-    setUrlAddStatuses(current => urlsWithDefaults.map(upload => ({
-      ...upload,
-      ...current.find(({ url }) => url === upload.url),
-    })));
+    const timeout = window.setTimeout(() => {
+      setUrlAddStatuses(current => urlsWithDefaults.map(upload => ({
+        ...upload,
+        ...current.find(({ url }) => url === upload.url),
+      })));
+    }, 0);
+    return () => window.clearTimeout(timeout);
   }, [urlsWithDefaultsSignature]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const uploadUrls = useMemo(() => urlAddStatuses

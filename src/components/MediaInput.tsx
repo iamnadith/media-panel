@@ -67,7 +67,7 @@ export default function MediaInput({
   
   const appText = useAppText();
 
-  const disabled = disabledProp || isUploading;
+  const disabled = Boolean(disabledProp);
 
   return (
     <div className="flex flex-col gap-4 min-w-0">
@@ -85,7 +85,7 @@ export default function MediaInput({
           {showButton &&
             <ProgressButton
               type="button"
-              isLoading={disabled}
+              isLoading={false}
               progress={filesLength > 1
                 ? (fileUploadIndex + 1) / filesLength * 0.95
                 : undefined}

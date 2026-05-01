@@ -47,9 +47,6 @@ export default function AdminUploadsTableRow({
   size,
   tabIndex,
   shouldRedirectAfterAction,
-  isAdding,
-  isDeleting,
-  isComplete,
   hideManualActions,
   isClientUpload: isClientUploadProp,
   setIsDeleting,
@@ -94,7 +91,7 @@ export default function AdminUploadsTableRow({
 
   const isError = status === 'error';
   const isRowLoading =
-    isAdding || isDeleting || isComplete || (Boolean(status) && !isError);
+    Boolean(status) && !isError;
 
   const updateStatus = (updatedStatus: Partial<UrlAddStatus>) => {
     setUrlAddStatuses?.(statuses => statuses.map(status => status.url === url
@@ -160,7 +157,6 @@ export default function AdminUploadsTableRow({
         isAutoAddRow
           ? 'rounded-[3px]'
           : 'rounded-lg overflow-hidden border-medium bg-extra-dim',
-        isAdding && !isComplete && status !== 'adding' && 'opacity-30',
       )}
     >
       <div className={clsx(
@@ -243,7 +239,7 @@ export default function AdminUploadsTableRow({
                 hideLabel
               />}
             {!isClientUpload && <div className="flex items-center gap-2">
-              {isAdding || isComplete || hideManualActions || isProcessing
+              {isRowLoading || hideManualActions || isProcessing
                 ? <>
                   {status === 'added'
                     ? <FaRegCircleCheck size={18} />
@@ -305,7 +301,7 @@ export default function AdminUploadsTableRow({
             'flex gap-2 sm:gap-3 min-w-0',
             isAutoAddRow ? 'text-sm text-dim justify-end' : 'ml-0.5',
           )}>
-            {isAdding || isComplete || isProcessing || isClientUpload
+            {isRowLoading || isProcessing || isClientUpload
               ? <span
                 className="inline-flex min-w-0 items-center"
                 aria-live={isClientUpload ? 'polite' : undefined}
