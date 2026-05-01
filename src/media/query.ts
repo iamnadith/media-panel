@@ -289,7 +289,12 @@ export const insertMedia = (photo: MediaDbInsert) =>
       transcode_error=EXCLUDED.transcode_error,
       aspect_ratio=EXCLUDED.aspect_ratio,
       blur_data=EXCLUDED.blur_data,
-      title=EXCLUDED.title,
+      title=CASE
+        WHEN NULLIF(media.title, '') IS NOT NULL
+          AND media.title !~ '^[0-9]{12}([-_].*)?$'
+          THEN media.title
+        ELSE EXCLUDED.title
+      END,
       caption=EXCLUDED.caption,
       semantic_description=EXCLUDED.semantic_description,
       tags=EXCLUDED.tags,

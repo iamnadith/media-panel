@@ -107,6 +107,8 @@ const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const GENERATED_MEDIA_TITLE_PATTERN = /^\d{12}(?:[-_].*)?$/;
+const uploadProcessingPromises = new Map<string, Promise<void>>();
+let uploadProcessingQueue: Promise<void> = Promise.resolve();
 
 const generateUniqueMediaId = async () => {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -122,6 +124,50 @@ const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
     .replace(/[-_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+
+const isGeneratedMediaTitle = (title?: string | null) =>
+  Boolean(title && GENERATED_MEDIA_TITLE_PATTERN.test(title.trim()));
+
+const normalizeUploadTitle = (title?: string | null) => {
+  const normalized = normalizeTitle(title);
+  return isGeneratedMediaTitle(normalized) ? undefined : normalized;
+};
+
+const titleForMediaProcessing = (
+  existingTitle?: string | null,
+  ...candidateTitles: (string | null | undefined)[]
+) =>
+  normalizeUploadTitle(existingTitle) ??
+  candidateTitles.map(normalizeUploadTitle).find(Boolean);
+
+const runOncePerUpload = async (
+  key: string,
+  task: () => Promise<void>,
+) => {
+  const existing = uploadProcessingPromises.get(key);
+  if (existing) {
+    await existing;
+    return false;
+  }
+
+  const promise = task().finally(() => {
+    uploadProcessingPromises.delete(key);
+  });
+  uploadProcessingPromises.set(key, promise);
+  await promise;
+  return true;
+};
+
+const enqueueUploadProcessing = async (task: () => Promise<void>) => {
+  const queued = uploadProcessingQueue
+    .catch(() => undefined)
+    .then(task);
+  uploadProcessingQueue = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  await queued;
+};
 
 const getPreferredFileNameBaseForExistingMedia = (
   photo: Pick<MediaDbInsert, 'id' | 'url'>,
@@ -384,6 +430,19 @@ const addUpload = async ({
   onFinish?: (url: string) => void
   shouldRevalidateAllKeysAndPaths?: boolean
 }) => {
+  const uploadProcessingKey = decodeURIComponent(url ?? '').split('?')[0];
+
+  const didProcess = await runOncePerUpload(uploadProcessingKey, () =>
+    enqueueUploadProcessing(async () => {
+  if (!overwriteMediaId && !overwriteTargetUrls?.url) {
+    const existingByUploadUrl = await getMediaByStorageUrl(url);
+    if (existingByUploadUrl.length > 0) {
+      onStreamUpdate?.('Already added', 'added');
+      onFinish?.(url);
+      return;
+    }
+  }
+
   const {
     formDataFromExif,
     imageResizedBase64,
@@ -451,15 +510,15 @@ const addUpload = async ({
     const submittedTitleIsGenerated = Boolean(
       submittedTitle &&
       (
-        GENERATED_MEDIA_TITLE_PATTERN.test(submittedTitle) ||
+        isGeneratedMediaTitle(submittedTitle) ||
         submittedTitle === generatedTitleFromUploadFileName
       ),
     );
 
     const title =
-      originalTitleFromFileName ||
-      (submittedTitleIsGenerated ? undefined : submittedTitle) ||
-      formDataFromExif.title;
+      normalizeUploadTitle(originalTitleFromFileName) ||
+      (submittedTitleIsGenerated ? undefined : normalizeUploadTitle(submittedTitle)) ||
+      normalizeUploadTitle(formDataFromExif.title);
     const caption = formDataFromExif.caption;
     const tags = _tags || formDataFromExif.tags;
 
@@ -507,7 +566,7 @@ const addUpload = async ({
       takenAtNaive: formDataFromExif.takenAtNaive || takenAtNaiveLocal,
     };
     const normalizedFormTitle = normalizeTitle(form.title);
-    form.title = normalizedFormTitle ?? form.title;
+    form.title = normalizeUploadTitle(normalizedFormTitle ?? form.title);
 
     onStreamUpdate?.('Transferring to photo storage');
     const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
@@ -567,11 +626,25 @@ const addUpload = async ({
       if (existingMedia) {
         photo.id = existingMedia.id;
         photo.priorityOrder = photo.priorityOrder ?? existingMedia.priorityOrder ?? undefined;
+        photo.title = titleForMediaProcessing(
+          existingMedia.title,
+          originalTitleFromFileName,
+          submittedTitleIsGenerated ? undefined : submittedTitle,
+          photo.title,
+          formDataFromExif.title,
+        );
         if (!photo.tags && existingMedia.tags?.length) {
           photo.tags = existingMedia.tags;
         }
         await updateMedia(photo);
       } else {
+        photo.title = titleForMediaProcessing(
+          undefined,
+          originalTitleFromFileName,
+          submittedTitleIsGenerated ? undefined : submittedTitle,
+          photo.title,
+          formDataFromExif.title,
+        );
         const insertedId = await insertMedia(photo);
         if (insertedId) {
           photo.id = insertedId;
@@ -592,6 +665,12 @@ const addUpload = async ({
       // Re-submit with updated url
       onStreamUpdate?.(subheadFinal, 'added');
     }
+  }
+  }));
+
+  if (!didProcess) {
+    onStreamUpdate?.('Already processed', 'added');
+    onFinish?.(url);
   }
 };
 

@@ -19,8 +19,12 @@ import { readStreamableValue } from '@ai-sdk/rsc';
 import sleep from '@/utility/sleep';
 import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
-import { PATH_ADMIN_MEDIA } from '@/app/path';
 import { UploadState } from './upload';
+import {
+  clearAutoAddProcessingUrl,
+  isAutoAddProcessingUrl,
+  markAutoAddProcessingUrl,
+} from './upload/auto-add';
 
 export type UrlAddStatus = StorageListItem & {
   clientUploadId?: string
@@ -35,9 +39,6 @@ export type UrlAddStatus = StorageListItem & {
 const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 const ACTIVE_UPLOAD_POLL_INTERVAL_MS = 1500;
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
-const AUTO_ADD_PROCESSING_STORAGE_KEY = 'media-panel:auto-add-processing';
-const AUTO_ADD_PROCESSING_TTL_MS = 30 * 60 * 1000;
-
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
     ? fileName
@@ -60,42 +61,6 @@ const titleForUpload = (
 ) =>
   metadataByUrl[url]?.title ??
   deriveTitleFromFileName(metadataByUrl[url]?.originalFileName ?? fallbackFileName);
-
-const readAutoAddProcessingMap = () => {
-  try {
-    const raw = window.localStorage.getItem(AUTO_ADD_PROCESSING_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) as Record<string, number> : {};
-    const now = Date.now();
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([, startedAt]) =>
-        now - startedAt < AUTO_ADD_PROCESSING_TTL_MS),
-    );
-  } catch {
-    return {};
-  }
-};
-
-const writeAutoAddProcessingMap = (map: Record<string, number>) => {
-  window.localStorage.setItem(
-    AUTO_ADD_PROCESSING_STORAGE_KEY,
-    JSON.stringify(map),
-  );
-};
-
-const isAutoAddProcessingUrl = (url: string) =>
-  Boolean(readAutoAddProcessingMap()[url]);
-
-const markAutoAddProcessingUrl = (url: string) => {
-  writeAutoAddProcessingMap({
-    ...readAutoAddProcessingMap(),
-    [url]: Date.now(),
-  });
-};
-
-const clearAutoAddProcessingUrl = (url: string) => {
-  const { [url]: _cleared, ...remaining } = readAutoAddProcessingMap();
-  writeAutoAddProcessingMap(remaining);
-};
 
 const dedupeUploadStatuses = (statuses: UrlAddStatus[]) => {
   const statusRank = {
@@ -497,14 +462,7 @@ export default function AdminUploadsClient({
           delete remainingMetadata[upload.url];
           setUploadState({ uploadMetadataByUrl: remainingMetadata });
         }
-        if (
-          remainingStatuses.length === 0 &&
-          clientUploadsRef.current.length === 0
-        ) {
-          router.push(PATH_ADMIN_MEDIA);
-        } else {
-          router.refresh();
-        }
+        router.refresh();
       } catch (error: any) {
         if (cancelled) { return; }
         clearAutoAddProcessingUrl(upload.url);

@@ -23,8 +23,6 @@ import AdminAppInfoIcon from './AdminAppInfoIcon';
 import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
-import MediaUploadWithStatus from '@/media/MediaUploadWithStatus';
-import { PRESERVE_ORIGINAL_UPLOADS } from '@/app/config';
 import { useAppText } from '@/i18n/state/client';
 import IconAddUpload from '@/components/icons/IconAddUpload';
 
@@ -51,7 +49,6 @@ export default function AdminNavClient({
   const {
     adminUpdateTimes = [],
     startUpload,
-    uploadInputRef,
     uploadState: {
       clientUploads,
       uploadMetadataByUrl,
@@ -144,13 +141,13 @@ export default function AdminNavClient({
               title="Upload media"
               className={clsx(
                 'inline-flex self-center items-center justify-center',
-                'h-6! w-6! rounded-full border',
-                'border-gray-300 dark:border-gray-700',
-                'bg-gray-50 dark:bg-gray-900',
-                'text-main hover:text-main active:text-dim',
+                'h-7! w-7! rounded-full border border-main',
+                'bg-dim hover:bg-medium active:bg-extra-dim',
+                'text-main shadow-sm',
+                'transition-colors',
               )}
             >
-              <IconAddUpload size={18} />
+              <IconAddUpload size={15} />
             </button>
             <LinkWithIconLoader
               href={includeInsights
@@ -164,13 +161,6 @@ export default function AdminNavClient({
               )}
               icon={<AdminAppInfoIcon />}
               loader={<Spinner className="translate-y-[-0.75px]" />}
-            />
-            <MediaUploadWithStatus
-              inputId="admin-nav-upload-input"
-              inputRef={uploadInputRef}
-              shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
-              showButton={false}
-              showStatusText={false}
             />
           </div>
           {shouldShowBanner &&

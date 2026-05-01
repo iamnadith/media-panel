@@ -1,7 +1,6 @@
 'use client';
 
-import { usePathname, useRouter } from 'next/navigation';
-import { PATH_ADMIN_UPLOADS } from '@/app/path';
+import { useRouter } from 'next/navigation';
 import MediaInput from '../components/MediaInput';
 import { clsx } from 'clsx/lite';
 import { useAppState } from '@/app/AppState';
@@ -10,7 +9,6 @@ import {
   useTransition,
   useRef,
   useEffect,
-  useState,
   useCallback,
 } from 'react';
 import Spinner from '@/components/Spinner';
@@ -23,6 +21,17 @@ import {
   unregisterUploadAbortController,
 } from '@/admin/upload/cancel';
 import type { UploadProgressEvent } from '@vercel/blob';
+import { addUploadsAction } from './actions';
+import {
+  generateLocalNaivePostgresString,
+  generateLocalPostgresString,
+} from '@/utility/date';
+import { readStreamableValue } from '@ai-sdk/rsc';
+import {
+  clearAutoAddProcessingUrl,
+  isAutoAddProcessingUrl,
+  markAutoAddProcessingUrl,
+} from '@/admin/upload/auto-add';
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -68,8 +77,6 @@ export default function MediaUploadWithStatus({
 
   const router = useRouter();
 
-  const pathname = usePathname();
-
   useEffect(() => {
     // Hide upload panel while button is shown
     if (showButton) {
@@ -84,7 +91,6 @@ export default function MediaUploadWithStatus({
     useRef<Record<string, UploadMetadata | undefined>>(uploadMetadataByUrl);
   const clientUploadsRef = useRef(clientUploads);
   const uploadQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  const [isFinishingNavigation, setIsFinishingNavigation] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   useEffect(() => {
@@ -130,6 +136,113 @@ export default function MediaUploadWithStatus({
     clientUploadsRef.current.some(upload => upload.id === id),
   []);
 
+  const removeFinishedClientUpload = useCallback((
+    id: string,
+    url: string,
+  ) => {
+    const remainingClientUploads = clientUploadsRef.current.filter(upload =>
+      upload.id !== id);
+    const { [url]: _processed, ...remainingMetadata } =
+      uploadMetadataByUrlRef.current;
+    uploadMetadataByUrlRef.current = remainingMetadata;
+    setClientUploads(remainingClientUploads);
+    setUploadState?.({
+      uploadMetadataByUrl: remainingMetadata,
+      isUploading: remainingClientUploads.some(upload =>
+        upload.status === 'queued' || upload.status === 'uploading'),
+    });
+  }, [setClientUploads, setUploadState]);
+
+  const processUploadedClientMedia = useCallback(async ({
+    id,
+    url,
+    originalFileName,
+  }: {
+    id: string
+    url: string
+    originalFileName: string
+  }) => {
+    if (isAutoAddProcessingUrl(url)) {
+      return;
+    }
+
+    const metadata = uploadMetadataByUrlRef.current[url];
+    const uploadTitle = metadata?.title ?? deriveTitleFromFileName(originalFileName);
+    const uploadOriginalFileName =
+      metadata?.originalFileName ?? originalFileName;
+
+    markAutoAddProcessingUrl(url);
+    updateClientUpload(id, {
+      status: 'processing',
+      statusMessage: 'Processing',
+      progress: 1,
+      uploadedUrl: url,
+    });
+
+    try {
+      const stream = await addUploadsAction({
+        uploadUrls: [url],
+        uploadTitles: [uploadTitle ?? ''],
+        uploadOriginalFileNames: [uploadOriginalFileName],
+        uploadOverwriteMediaIds: [metadata?.overwriteMediaId],
+        uploadOverwriteTargetUrls: [metadata?.overwriteTargetUrls],
+        uploadPreferredFileNameBases: [metadata?.preferredFileNameBase],
+        takenAtLocal: generateLocalPostgresString(),
+        takenAtNaiveLocal: generateLocalNaivePostgresString(),
+        shouldRevalidateAllKeysAndPaths: true,
+      });
+
+      for await (const data of readStreamableValue(stream)) {
+        if (!isClientUploadActive(id)) {
+          return;
+        }
+        if (data?.url === url) {
+          updateClientUpload(id, {
+            status: data.status === 'error' ? 'error' : 'processing',
+            statusMessage: data.statusMessage ?? 'Processing',
+            progress: data.progress ?? 1,
+          });
+        }
+      }
+
+      clearAutoAddProcessingUrl(url);
+      updateClientUpload(id, {
+        status: 'processing',
+        statusMessage: 'Added',
+        progress: 1,
+      });
+      await new Promise(resolve => window.setTimeout(resolve, 250));
+      removeFinishedClientUpload(id, url);
+      router.refresh();
+    } catch (error: any) {
+      clearAutoAddProcessingUrl(url);
+      if (!isClientUploadActive(id)) {
+        return;
+      }
+      const message = error?.message || 'Processing failed';
+      updateClientUpload(id, {
+        status: 'error',
+        statusMessage: message,
+      });
+      setUploadState?.({
+        isUploading: clientUploadsRef.current.some(upload =>
+          upload.id !== id &&
+          (
+            upload.status === 'queued' ||
+            upload.status === 'uploading' ||
+            upload.status === 'processing'
+          )),
+        uploadError: message,
+      });
+    }
+  }, [
+    isClientUploadActive,
+    removeFinishedClientUpload,
+    router,
+    setUploadState,
+    updateClientUpload,
+  ]);
+
   const resetFinishedUploadState = useCallback(() => {
     setUploadState?.({
       isUploading: false,
@@ -141,7 +254,6 @@ export default function MediaUploadWithStatus({
       debugDownload: undefined,
     });
     shouldResetUploadStateAfterPending.current = false;
-    setIsFinishingNavigation(false);
     if (uploadFinishFallbackTimer.current) {
       window.clearTimeout(uploadFinishFallbackTimer.current);
       uploadFinishFallbackTimer.current = undefined;
@@ -168,22 +280,22 @@ export default function MediaUploadWithStatus({
     };
   }, [resetFinishedUploadState]);
 
-  const isFinishing = isFinishingNavigation;
-
-  const finishUploadWithNavigation = useCallback((navigate: () => void) => {
+  const finishUploadWithRefresh = useCallback(() => {
     shouldResetUploadStateAfterPending.current = true;
-    setIsFinishingNavigation(true);
-    startTransition(navigate);
+    startTransition(() => {
+      router.refresh();
+    });
     uploadFinishFallbackTimer.current = window.setTimeout(() => {
       if (shouldResetUploadStateAfterPending.current) {
         resetFinishedUploadState();
       }
     }, 3000);
-  }, [resetFinishedUploadState, startTransition]);
+  }, [resetFinishedUploadState, router, startTransition]);
 
   const uploadStatusText = filesLength > 1
     ? appText.utility.paginate(fileUploadIndex + 1, filesLength)
     : undefined;
+  const isFinishing = isPending && shouldResetUploadStateAfterPending.current;
 
   return (
     <>
@@ -206,9 +318,6 @@ export default function MediaUploadWithStatus({
               uploadError: '',
               hideUploadPanel: showButton,
             });
-            if (pathname !== PATH_ADMIN_UPLOADS) {
-              router.push(PATH_ADMIN_UPLOADS);
-            }
           }}
           onFilesSelected={files => {
             setClientUploads([
@@ -229,10 +338,6 @@ export default function MediaUploadWithStatus({
               filesLength: files.length,
               hideUploadPanel: showButton,
             });
-            if (pathname !== PATH_ADMIN_UPLOADS) {
-              router.push(PATH_ADMIN_UPLOADS);
-            }
-            window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onBlobReady={async ({
             blob,
@@ -318,18 +423,15 @@ export default function MediaUploadWithStatus({
                     uploadedUrl: url,
                   });
                   router.refresh();
+                  await processUploadedClientMedia({
+                    id: clientUploadId,
+                    url,
+                    originalFileName: resolvedOriginalFileName,
+                  });
                   if (isLastBlob) {
                     await onLastUpload?.();
-                    shouldResetUploadStateAfterPending.current = true;
-                    if (pathname === PATH_ADMIN_UPLOADS) {
-                      setUploadState?.({ isUploading: false });
-                      router.refresh();
-                      window.setTimeout(resetFinishedUploadState, 500);
-                    } else {
-                      finishUploadWithNavigation(() => {
-                        router.push(PATH_ADMIN_UPLOADS);
-                      });
-                    }
+                    setUploadState?.({ isUploading: false });
+                    finishUploadWithRefresh();
                   }
                 })
                 .catch(error => {

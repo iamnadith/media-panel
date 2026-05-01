@@ -17,7 +17,13 @@ import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { useAppState } from '@/app/AppState';
 import { abortClientUpload } from './upload/cancel';
 
-function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
+function UploadProgressPercent({
+  progress = 0,
+  className,
+}: {
+  progress?: number
+  className?: string
+}) {
   const [displayProgress, setDisplayProgress] = useState(progress);
 
   useEffect(() => {
@@ -31,47 +37,17 @@ function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
     0,
     Math.min(100, Math.round(displayProgress * 100)),
   );
-  const radius = 8;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset =
-    circumference - (progressPercent / 100) * circumference;
 
   return (
     <span
       className={clsx(
-        'relative inline-flex size-5 shrink-0 items-center justify-center',
-        'text-[9px] tabular-nums text-dim',
+        'inline-flex shrink-0 items-center justify-center',
+        'text-[10px] font-medium tabular-nums text-dim',
+        className,
       )}
       aria-label={`Upload ${progressPercent}%`}
     >
-      <svg
-        className="absolute inset-0 -rotate-90"
-        viewBox="0 0 20 20"
-        aria-hidden="true"
-      >
-        <circle
-          cx="10"
-          cy="10"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity="0.2"
-          strokeWidth="2"
-        />
-        <circle
-          cx="10"
-          cy="10"
-          r={radius}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-          className="transition-[stroke-dashoffset] duration-300 ease-out"
-        />
-      </svg>
-      <span className="relative">{progressPercent}</span>
+      {progressPercent}%
     </span>
   );
 }
@@ -188,10 +164,7 @@ export default function AdminUploadsTableRow({
         ? statusMessage ?? 'Processing'
         : 'Processing';
   const shouldShowStatusSpinner =
-    rowStatusText === 'Processing' && status !== 'added';
-  const shouldShowUploadProgress =
-    isClientUpload && (status === 'uploading' || status === 'waiting');
-  const hasClientPreview = isClientUpload && url.startsWith('blob:');
+    !isClientUpload && rowStatusText === 'Processing' && status !== 'added';
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
@@ -210,27 +183,23 @@ export default function AdminUploadsTableRow({
         'transition-transform',
       )}>
         {isClientUpload
-          ? hasClientPreview
-          ? <img
-            title={fileId}
-            src={url}
-            alt={url}
-            width={50}
-            height={28}
-            className={clsx(
-              'bg-dim object-cover',
-              'w-[50px] h-[28px]',
-              'rounded-[3px] overflow-hidden border-main',
-            )}
-          />
-          : <div
+          ? <div
             className={clsx(
               'flex w-[50px] h-[28px] items-center justify-center',
-              'rounded-[3px] overflow-hidden border-main bg-dim',
-              'text-[9px] uppercase text-dim',
+              'rounded-[3px] overflow-hidden border border-gray-900',
+              'bg-black text-white',
             )}
+            title={fileId}
+            aria-label={`${rowStatusText} ${Math.round((progress ?? 0) * 100)}%`}
           >
-            {extension || 'File'}
+            {isError
+              ? <span className="text-[9px] uppercase text-red-300">
+                Error
+              </span>
+              : <UploadProgressPercent
+                progress={progress}
+                className="text-white"
+              />}
           </div>
           : <PreviewImage
             title={fileId}
@@ -349,9 +318,14 @@ export default function AdminUploadsTableRow({
           )}>
             {isRowLoading || isProcessing || isClientUpload
               ? <span
-                className="inline-flex min-w-0 items-center"
+                className="inline-flex min-w-0 items-center gap-1.5"
                 aria-live={isClientUpload ? 'polite' : undefined}
               >
+                {isClientUpload && !isError &&
+                  <Spinner
+                    size={13}
+                    className="shrink-0 translate-y-[0.5px]"
+                  />}
                 <span className="truncate">
                   {rowStatusText}
                 </span>
@@ -360,10 +334,6 @@ export default function AdminUploadsTableRow({
                     size={13}
                     className="ml-1.5 translate-y-[0.5px]"
                   />}
-                {shouldShowUploadProgress &&
-                  <span className="ml-1.5 inline-flex items-center self-center">
-                    <UploadProgressCircle progress={progress} />
-                  </span>}
                 {isClientUpload &&
                   <button
                     type="button"

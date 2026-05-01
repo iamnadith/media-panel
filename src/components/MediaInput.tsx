@@ -125,11 +125,14 @@ export default function MediaInput({
               onStart?.();
               const { files } = e.currentTarget;
               if (files && files.length > 0) {
-                const selectedFiles = Array.from(files).map((file, index) => ({
-                  id: createClientUploadId(index, file.name),
-                  file,
-                  previewUrl: URL.createObjectURL(file),
-                }));
+                const selectedFiles = Array.from(files).map((file, index) => {
+                  const id = createClientUploadId(index, file.name);
+                  return {
+                    id,
+                    file,
+                    previewUrl: `client-upload:${id}`,
+                  };
+                });
                 onFilesSelected?.(selectedFiles);
                 setUploadState?.({ filesLength: files.length });
                 await new Promise(resolve => window.setTimeout(resolve, 0));

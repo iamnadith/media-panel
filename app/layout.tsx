@@ -10,6 +10,7 @@ import {
   SITE_FEEDS_ENABLED,
   ADMIN_DEBUG_TOOLS_ENABLED,
   PAGE_SCRIPT_URLS,
+  PRESERVE_ORIGINAL_UPLOADS,
 } from '@/app/config';
 import AppStateProvider from '@/app/AppStateProvider';
 import ToasterWithThemes from '@/toast/ToasterWithThemes';
@@ -30,6 +31,7 @@ import { PATH_FEED_JSON, PATH_RSS_XML } from '@/app/path';
 import SelectMediaProvider from '@/admin/select/SelectMediaProvider';
 import AdminBatchEditPanel from '@/admin/select/AdminBatchEditPanel';
 import Script from 'next/script';
+import GlobalMediaUpload from '@/media/GlobalMediaUpload';
 
 import '../tailwind.css';
 
@@ -100,6 +102,13 @@ export default function RootLayout({
               <ThemeProvider attribute="class" defaultTheme={DEFAULT_THEME}>
                 <SwrConfigClient>
                   <SharedHoverProvider>
+                    <GlobalMediaUpload
+                      shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
+                      onLastUpload={async () => {
+                        'use server';
+                        revalidatePath('/admin', 'layout');
+                      }}
+                    />
                     <div className={clsx(
                       'mx-3 mb-3',
                       'lg:mx-6 lg:mb-6',
