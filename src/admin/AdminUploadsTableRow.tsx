@@ -71,6 +71,7 @@ function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
           className="transition-[stroke-dashoffset] duration-300 ease-out"
         />
       </svg>
+      <span className="relative">{progressPercent}</span>
     </span>
   );
 }
@@ -360,7 +361,7 @@ export default function AdminUploadsTableRow({
                     className="ml-1.5 translate-y-[0.5px]"
                   />}
                 {shouldShowUploadProgress &&
-                  <span className="ml-1.5">
+                  <span className="ml-1.5 inline-flex items-center self-center">
                     <UploadProgressCircle progress={progress} />
                   </span>}
                 {isClientUpload &&

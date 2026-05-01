@@ -105,6 +105,7 @@ import { isVirtualStorageVideoId } from './storage/virtual';
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
+const GENERATED_MEDIA_TITLE_PATTERN = /^\d{12}(?:[-_].*)?$/;
 
 const generateUniqueMediaId = async () => {
   for (let attempt = 0; attempt < 30; attempt += 1) {
@@ -199,7 +200,19 @@ export const createMediaAction = async (formData: FormData) =>
       photo.id = await generateUniqueMediaId();
     }
 
-    if (!photo.title && originalTitleFromFileName) {
+    const generatedTitleFromUploadFileName =
+      deriveTitleFromOriginalFileName(
+        getFileNamePartsFromStorageUrl(photo.url).fileName,
+      );
+    const photoTitleIsGenerated = Boolean(
+      photo.title &&
+      (
+        GENERATED_MEDIA_TITLE_PATTERN.test(photo.title) ||
+        photo.title === generatedTitleFromUploadFileName
+      ),
+    );
+
+    if ((!photo.title || photoTitleIsGenerated) && originalTitleFromFileName) {
       photo.title = originalTitleFromFileName;
     }
     const normalizedTitle = normalizeTitle(photo.title);
@@ -429,16 +442,22 @@ const addUpload = async ({
           overwriteTargetFromArgs?.fileNameBase;
     const originalTitleFromFileName =
       deriveTitleFromOriginalFileName(resolvedOriginalFileName);
+    const generatedTitleFromUploadFileName =
+      deriveTitleFromOriginalFileName(
+        getFileNamePartsFromStorageUrl(url).fileName,
+      );
     const submittedTitle = _title?.trim();
-    const submittedTitleIsGeneratedId = Boolean(
+    const submittedTitleIsGenerated = Boolean(
       submittedTitle &&
-      originalTitleFromFileName &&
-      GENERATED_MEDIA_ID_PATTERN.test(submittedTitle),
+      (
+        GENERATED_MEDIA_TITLE_PATTERN.test(submittedTitle) ||
+        submittedTitle === generatedTitleFromUploadFileName
+      ),
     );
 
     const title =
-      (submittedTitleIsGeneratedId ? undefined : submittedTitle) ||
       originalTitleFromFileName ||
+      (submittedTitleIsGenerated ? undefined : submittedTitle) ||
       formDataFromExif.title;
     const caption = formDataFromExif.caption;
     const tags = _tags || formDataFromExif.tags;
