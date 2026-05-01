@@ -5,6 +5,7 @@ import clsx from 'clsx/lite';
 import ResponsiveDate from '@/components/ResponsiveDate';
 import Spinner from '@/components/Spinner';
 import { FaRegCircleCheck } from 'react-icons/fa6';
+import { IoCloseSharp } from 'react-icons/io5';
 import { pathForAdminUploadUrl } from '@/app/path';
 import DeleteUploadButton from './DeleteUploadButton';
 import { Dispatch, SetStateAction, useEffect, useRef } from 'react';
@@ -14,6 +15,7 @@ import EditButton from './EditButton';
 import AddUploadButton from './AddUploadButton';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { useAppState } from '@/app/AppState';
+import { abortClientUpload } from './upload/cancel';
 
 function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
   const progressPercent = Math.max(0, Math.min(100, Math.round(progress * 100)));
@@ -36,6 +38,7 @@ function UploadProgressCircle({ progress = 0 }: { progress?: number }) {
 
 export default function AdminUploadsTableRow({
   url,
+  clientUploadId,
   status,
   statusMessage,
   progress,
@@ -63,7 +66,7 @@ export default function AdminUploadsTableRow({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const {
-    uploadState: { uploadMetadataByUrl },
+    uploadState: { clientUploads, uploadMetadataByUrl },
     setUploadState,
   } = useAppState();
 
@@ -111,11 +114,26 @@ export default function AdminUploadsTableRow({
     }
   };
 
+  const cancelClientUpload = () => {
+    abortClientUpload(clientUploadId);
+    const upload = clientUploads.find(item =>
+      item.id === clientUploadId || item.previewUrl === url);
+    if (upload?.previewUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(upload.previewUrl);
+    }
+    const remainingClientUploads = clientUploads.filter(upload =>
+      upload.id !== clientUploadId && upload.previewUrl !== url);
+    setUploadState?.({
+      clientUploads: remainingClientUploads,
+      isUploading: remainingClientUploads.some(upload =>
+        upload.status === 'queued' || upload.status === 'uploading'),
+    });
+  };
+
   const uploadMetadata = uploadMetadataByUrl?.[url];
   const isAutoAddRow = hideManualActions;
   const isClientUpload = Boolean(isClientUploadProp);
   const isProcessing = status === 'adding' || status === 'waiting';
-  const progressPercent = Math.max(0, Math.min(100, Math.round((progress ?? 0) * 100)));
   const clientUploadStatusText = status === 'uploading'
     ? 'Uploading'
     : statusMessage ?? 'Uploading';
@@ -130,6 +148,7 @@ export default function AdminUploadsTableRow({
     rowStatusText === 'Processing' && status !== 'added';
   const shouldShowUploadProgress =
     isClientUpload && status === 'uploading';
+  const hasClientPreview = isClientUpload && url.startsWith('blob:');
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
@@ -149,6 +168,7 @@ export default function AdminUploadsTableRow({
         'transition-transform',
       )}>
         {isClientUpload
+          ? hasClientPreview
           ? <img
             title={fileId}
             src={url}
@@ -161,6 +181,15 @@ export default function AdminUploadsTableRow({
               'rounded-[3px] overflow-hidden border-main',
             )}
           />
+          : <div
+            className={clsx(
+              'flex w-[50px] h-[28px] items-center justify-center',
+              'rounded-[3px] overflow-hidden border-main bg-dim',
+              'text-[9px] uppercase text-dim',
+            )}
+          >
+            {extension || 'File'}
+          </div>
           : <PreviewImage
             title={fileId}
             src={url}
@@ -293,6 +322,19 @@ export default function AdminUploadsTableRow({
                   <span className="ml-1.5">
                     <UploadProgressCircle progress={progress} />
                   </span>}
+                {isClientUpload &&
+                  <button
+                    type="button"
+                    className={clsx(
+                      'ml-2 inline-flex size-5 shrink-0 items-center justify-center',
+                      'rounded-full text-dim hover:text-main',
+                    )}
+                    onClick={cancelClientUpload}
+                    aria-label="Cancel upload"
+                    title="Cancel upload"
+                  >
+                    <IoCloseSharp size={16} />
+                  </button>}
               </span>
               : hideManualActions
                 ? <span className="truncate">

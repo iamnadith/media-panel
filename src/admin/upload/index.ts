@@ -20,6 +20,7 @@ export type ClientUploadItem = {
   id: string
   fileName: string
   previewUrl: string
+  createdAt: number
   uploadedUrl?: string
   progress: number
   status: ClientUploadStatus

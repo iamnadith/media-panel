@@ -139,6 +139,7 @@ export const uploadFromClientViaPresignedUrl = async (
   extension: string,
   addRandomSuffix?: boolean,
   onUploadProgress?: OnUploadProgressCallback,
+  abortSignal?: AbortSignal,
 ) => {
   const key = addRandomSuffix
     ? `${fileNameBase}-${generateStorageId()}.${extension}`
@@ -189,6 +190,14 @@ export const uploadFromClientViaPresignedUrl = async (
         'Check bucket CORS, network stability, and upload URL expiry.',
       ));
     };
+    xhr.onabort = () => {
+      reject(new DOMException('The upload was canceled.', 'AbortError'));
+    };
+    abortSignal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    if (abortSignal?.aborted) {
+      xhr.abort();
+      return;
+    }
     xhr.send(file);
   });
   if (!uploadResponse.ok) {
@@ -205,6 +214,7 @@ export const uploadFileFromClient = async (
   extension: string,
   options?: {
     addRandomSuffix?: boolean
+    abortSignal?: AbortSignal
     onUploadProgress?: OnUploadProgressCallback
   },
 ) => (
@@ -217,11 +227,15 @@ export const uploadFileFromClient = async (
   extension,
   options?.addRandomSuffix ?? true,
   options?.onUploadProgress,
+  options?.abortSignal,
 )
   : vercelBlobUploadFromClient(
     file,
     `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
-    { onUploadProgress: options?.onUploadProgress },
+    {
+      abortSignal: options?.abortSignal,
+      onUploadProgress: options?.onUploadProgress,
+    },
   );
 
 export const putFile = (

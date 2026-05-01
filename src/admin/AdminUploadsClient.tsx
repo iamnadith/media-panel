@@ -21,6 +21,7 @@ import { useRouter } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 
 export type UrlAddStatus = StorageListItem & {
+  clientUploadId?: string
   status?: 'uploading' | 'waiting' | 'adding' | 'added' | 'error'
   statusMessage?: string
   draftTitle?: string
@@ -43,6 +44,9 @@ const deriveTitleFromFileName = (fileName?: string) =>
 
 const getDisplayFileName = (url: string, fileName?: string) =>
   getFileNamePartsFromStorageUrl(url).fileName || fileName || '';
+
+const getFileExtension = (fileName?: string) =>
+  fileName?.split('.').pop()?.toLowerCase();
 
 export default function AdminUploadsClient({
   urls,
@@ -83,18 +87,71 @@ export default function AdminUploadsClient({
   useEffect(() => {
     const completedClientUploads = clientUploads
       .filter(upload => upload.uploadedUrl && storageUrlSet.has(upload.uploadedUrl));
-    if (completedClientUploads.length === 0) { return; }
+    const storageItemsAvailableForRestoredRows = urls.slice();
+    const completedRestoredClientUploads = clientUploads
+      .flatMap(upload => {
+        if (upload.uploadedUrl || !upload.previewUrl.startsWith('client-upload:')) {
+          return [];
+        }
+        const matchedStorageItem = storageItemsAvailableForRestoredRows.find(
+          (item, index) => {
+          const uploadedAt = item.uploadedAt?.getTime();
+          if (!uploadedAt || uploadedAt < upload.createdAt - 60_000) {
+            return false;
+          }
+          if (getFileExtension(item.fileName) !== getFileExtension(upload.fileName)) {
+            return false;
+          }
+          storageItemsAvailableForRestoredRows.splice(index, 1);
+          return true;
+          },
+        );
+        return matchedStorageItem
+          ? [{ upload, storageItem: matchedStorageItem }]
+          : [];
+      });
+    if (
+      completedClientUploads.length === 0 &&
+      completedRestoredClientUploads.length === 0
+    ) { return; }
 
     completedClientUploads.forEach(upload =>
+      upload.previewUrl.startsWith('blob:') &&
       URL.revokeObjectURL(upload.previewUrl));
+    const completedClientUploadIds = new Set([
+      ...completedClientUploads,
+      ...completedRestoredClientUploads.map(({ upload }) => upload),
+    ].map(({ id }) => id));
+    const remainingClientUploads = clientUploads.filter(upload =>
+      !completedClientUploadIds.has(upload.id));
+    const restoredMetadataByUrl = completedRestoredClientUploads.reduce(
+      (metadata, { upload, storageItem }) => ({
+        ...metadata,
+        [storageItem.url]: {
+          ...metadata[storageItem.url],
+          title: deriveTitleFromFileName(upload.fileName),
+          originalFileName: upload.fileName,
+        },
+      }),
+      uploadState.uploadMetadataByUrl ?? {},
+    );
     setUploadState?.({
-      clientUploads: clientUploads.filter(upload =>
-        !upload.uploadedUrl || !storageUrlSet.has(upload.uploadedUrl)),
+      clientUploads: remainingClientUploads,
+      uploadMetadataByUrl: restoredMetadataByUrl,
+      isUploading: remainingClientUploads.some(upload =>
+        upload.status === 'queued' || upload.status === 'uploading'),
     });
-  }, [clientUploads, setUploadState, storageUrlSet]);
+  }, [
+    clientUploads,
+    setUploadState,
+    storageUrlSet,
+    uploadState.uploadMetadataByUrl,
+    urls,
+  ]);
 
   const clientUploadStatuses = useMemo<UrlAddStatus[]>(
     () => clientUploads.map(upload => ({
+      clientUploadId: upload.id,
       url: upload.previewUrl,
       fileName: upload.fileName,
       status: upload.status === 'uploading'

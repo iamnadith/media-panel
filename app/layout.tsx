@@ -4,7 +4,6 @@ import { clsx } from 'clsx/lite';
 import {
   BASE_URL,
   DEFAULT_THEME,
-  PRESERVE_ORIGINAL_UPLOADS,
   META_DESCRIPTION,
   META_TITLE,
   HTML_LANG,
@@ -22,7 +21,6 @@ import Footer from '@/app/Footer';
 import CommandK from '@/cmdk/CommandK';
 import SwrConfigClient from '@/swr/SwrConfigClient';
 import ShareModals from '@/share/ShareModals';
-import AdminUploadPanel from '@/admin/upload/AdminUploadPanel';
 import { revalidatePath } from 'next/cache';
 import RecipeModal from '@/recipe/RecipeModal';
 import ThemeColors from '@/app/ThemeColors';
@@ -115,14 +113,6 @@ export default function RootLayout({
                           'mb-12',
                           'space-y-5',
                         )}>
-                          <AdminUploadPanel
-                            shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
-                            onLastUpload={async () => {
-                              'use server';
-                              // Update upload count in admin nav
-                              revalidatePath('/admin', 'layout');
-                            }}
-                          />
                           <AdminBatchEditPanel
                             onBatchActionComplete={async () => {
                               'use server';

@@ -96,11 +96,13 @@ export const uploadMediaFromClient = (
     extension = EXTENSION_DEFAULT,
     mediaType = 'photo',
     originalFileName,
+    abortSignal,
     onUploadProgress,
   }: {
     extension?: string
     mediaType?: MediaType
     originalFileName?: string
+    abortSignal?: AbortSignal
     onUploadProgress?: OnUploadProgressCallback
   } = {},
 ) => {
@@ -118,7 +120,7 @@ export const uploadMediaFromClient = (
     file,
     uploadBase,
     extensionToUse,
-    { addRandomSuffix: false, onUploadProgress },
+    { addRandomSuffix: false, abortSignal, onUploadProgress },
   ).then(url => ({
     url,
     mediaType,

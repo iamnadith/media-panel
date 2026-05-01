@@ -21,6 +21,7 @@ export const vercelBlobUploadFromClient = async (
   file: File | Blob,
   fileName: string,
   options?: {
+    abortSignal?: AbortSignal
     onUploadProgress?: OnUploadProgressCallback
   },
 ): Promise<string> =>
@@ -29,6 +30,7 @@ export const vercelBlobUploadFromClient = async (
     file, {
       access: 'public',
       handleUploadUrl: PATH_API_VERCEL_BLOB_UPLOAD,
+      abortSignal: options?.abortSignal,
       onUploadProgress: options?.onUploadProgress,
     },
   )

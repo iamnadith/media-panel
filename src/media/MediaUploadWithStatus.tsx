@@ -24,6 +24,10 @@ import Modal from '@/components/Modal';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import { UploadMetadata } from '@/admin/upload';
+import {
+  registerUploadAbortController,
+  unregisterUploadAbortController,
+} from '@/admin/upload/cancel';
 import { sanitizeStorageFileNameBase } from '@/platforms/storage';
 import type { UploadProgressEvent } from '@vercel/blob';
 
@@ -141,6 +145,10 @@ export default function MediaUploadWithStatus({
       upload.id === id ? { ...upload, ...update } : upload,
     ));
   }, [setClientUploads]);
+
+  const isClientUploadActive = useCallback((id: string) =>
+    clientUploadsRef.current.some(upload => upload.id === id),
+  []);
 
   const resetFinishedUploadState = useCallback(() => {
     setUploadState?.({
@@ -284,7 +292,7 @@ export default function MediaUploadWithStatus({
             setUploadState?.({
               isUploading: true,
               uploadError: '',
-              hideUploadPanel: false,
+              hideUploadPanel: showButton,
             });
             if (pathname !== PATH_ADMIN_UPLOADS) {
               router.push(PATH_ADMIN_UPLOADS);
@@ -297,6 +305,7 @@ export default function MediaUploadWithStatus({
                 id,
                 fileName: file.name,
                 previewUrl,
+                createdAt: Date.now(),
                 progress: 0,
                 status: 'queued' as const,
                 statusMessage: 'Queued',
@@ -306,7 +315,7 @@ export default function MediaUploadWithStatus({
               isUploading: true,
               uploadError: '',
               filesLength: files.length,
-              hideUploadPanel: false,
+              hideUploadPanel: showButton,
             });
             if (pathname !== PATH_ADMIN_UPLOADS) {
               router.push(PATH_ADMIN_UPLOADS);
@@ -321,6 +330,9 @@ export default function MediaUploadWithStatus({
             mediaType,
             originalFileName,
           }) => {
+            if (!isClientUploadActive(clientUploadId)) {
+              return;
+            }
             if (debug) {
               setUploadState?.({
                 isUploading: false,
@@ -334,6 +346,9 @@ export default function MediaUploadWithStatus({
               let resolvedOriginalFileName = originalFileName;
               let resolvedExtension = extension;
               let overwriteMetadataForThisUpload: UploadMetadata | undefined;
+              if (!isClientUploadActive(clientUploadId)) {
+                return;
+              }
               updateClientUpload(clientUploadId, {
                 status: 'uploading',
                 statusMessage: 'Uploading',
@@ -433,7 +448,15 @@ export default function MediaUploadWithStatus({
                   extension: resolvedExtension,
                   mediaType,
                   originalFileName: resolvedOriginalFileName,
+                  abortSignal: (() => {
+                    const controller = new AbortController();
+                    registerUploadAbortController(clientUploadId, controller);
+                    return controller.signal;
+                  })(),
                   onUploadProgress: ({ percentage }: UploadProgressEvent) => {
+                    if (!isClientUploadActive(clientUploadId)) {
+                      return;
+                    }
                     const normalizedProgress = percentage > 1
                       ? percentage / 100
                       : percentage;
@@ -446,6 +469,9 @@ export default function MediaUploadWithStatus({
                 },
               )
                 .then(async ({ url }) => {
+                  if (!isClientUploadActive(clientUploadId)) {
+                    return;
+                  }
                   updateClientUpload(clientUploadId, {
                     progress: 1,
                     status: 'processing',
@@ -482,6 +508,9 @@ export default function MediaUploadWithStatus({
                   }
                 })
                 .catch(error => {
+                  if (!isClientUploadActive(clientUploadId)) {
+                    return;
+                  }
                   console.error(error);
                   updateClientUpload(clientUploadId, {
                     status: 'error',
@@ -491,6 +520,9 @@ export default function MediaUploadWithStatus({
                     isUploading: false,
                     uploadError: error.message,
                   });
+                })
+                .finally(() => {
+                  unregisterUploadAbortController(clientUploadId);
                 });
             }
           }}

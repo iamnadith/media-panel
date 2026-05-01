@@ -559,6 +559,7 @@ const convertUploadToMediaInternal = async ({
     const existingSourceBaseFiles =
       await getStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
     if (existingSourceBaseFiles.some(item => {
+      if (item.url === uploadUrl) { return false; }
       const { fileNameBase } = getFileNamePartsFromStorageUrl(item.url);
       return (
         fileNameBase === baseFromOriginal ||

@@ -42,6 +42,39 @@ import {
 import { warmRedisAction } from './actions';
 import useSupportsHover from '@/utility/useSupportsHover';
 
+const CLIENT_UPLOADS_STORAGE_KEY = 'admin:clientUploads';
+const UPLOAD_METADATA_STORAGE_KEY = 'admin:uploadMetadataByUrl';
+
+const getPersistentClientUploads = (): UploadState['clientUploads'] => {
+  if (typeof window === 'undefined') { return []; }
+  try {
+    const stored = window.localStorage.getItem(CLIENT_UPLOADS_STORAGE_KEY);
+    if (!stored) { return []; }
+    return (JSON.parse(stored) as UploadState['clientUploads'])
+      .filter(upload => upload.status !== 'error')
+      .map(upload => ({
+        ...upload,
+        previewUrl: upload.uploadedUrl ?? `client-upload:${upload.id}`,
+        status: upload.uploadedUrl ? 'processing' : upload.status,
+        statusMessage: upload.uploadedUrl ? 'Processing' : upload.statusMessage,
+      }));
+  } catch {
+    return [];
+  }
+};
+
+const getPersistentUploadMetadata = (): UploadState['uploadMetadataByUrl'] => {
+  if (typeof window === 'undefined') { return {}; }
+  try {
+    const stored = window.localStorage.getItem(UPLOAD_METADATA_STORAGE_KEY);
+    return stored
+      ? JSON.parse(stored) as UploadState['uploadMetadataByUrl']
+      : {};
+  } catch {
+    return {};
+  }
+};
+
 export default function AppStateProvider({
   children,
   areAdminDebugToolsEnabled,
@@ -219,6 +252,47 @@ export default function AppStateProvider({
   const resetUploadState = useCallback(() => {
     _setUploadState(INITIAL_UPLOAD_STATE);
   }, []);
+
+  useEffect(() => {
+    const clientUploads = getPersistentClientUploads();
+    if (clientUploads.length === 0) { return; }
+    _setUploadState(prev => ({
+      ...prev,
+      clientUploads,
+      uploadMetadataByUrl: getPersistentUploadMetadata(),
+      isUploading: clientUploads.some(({ status }) =>
+        status === 'queued' || status === 'uploading'),
+    }));
+  }, []);
+
+  useEffect(() => {
+    const persistentUploads = uploadState.clientUploads
+      .filter(({ status }) => status !== 'error')
+      .map(upload => ({
+        ...upload,
+        previewUrl: upload.uploadedUrl ?? `client-upload:${upload.id}`,
+      }));
+    if (persistentUploads.length === 0) {
+      window.localStorage.removeItem(CLIENT_UPLOADS_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      CLIENT_UPLOADS_STORAGE_KEY,
+      JSON.stringify(persistentUploads),
+    );
+  }, [uploadState.clientUploads]);
+
+  useEffect(() => {
+    const metadata = uploadState.uploadMetadataByUrl;
+    if (Object.keys(metadata).length === 0) {
+      window.localStorage.removeItem(UPLOAD_METADATA_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(
+      UPLOAD_METADATA_STORAGE_KEY,
+      JSON.stringify(metadata),
+    );
+  }, [uploadState.uploadMetadataByUrl]);
 
   return (
     <AppStateContext.Provider
