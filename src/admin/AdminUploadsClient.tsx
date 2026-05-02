@@ -184,16 +184,19 @@ export default function AdminUploadsClient({
           ? [{ upload, storageItem: matchedStorageItem }]
           : [];
       });
+    const currentUrlSet = new Set(urlAddStatusesRef.current.map(({ url }) => url));
+    const hasCompletedClientUploadWork = completedClientUploads.some(upload =>
+      Boolean(upload.uploadedUrl) &&
+      (
+        !currentUrlSet.has(upload.uploadedUrl as string) ||
+        !uploadState.uploadMetadataByUrl?.[upload.uploadedUrl as string]
+      ));
     if (
-      completedClientUploads.length === 0 &&
+      !hasCompletedClientUploadWork &&
       completedRestoredClientUploads.length === 0
     ) { return; }
 
-    completedClientUploads.forEach(upload =>
-      upload.previewUrl.startsWith('blob:') &&
-      URL.revokeObjectURL(upload.previewUrl));
     const completedClientUploadIds = new Set([
-      ...completedClientUploads,
       ...completedRestoredClientUploads.map(({ upload }) => upload),
     ].map(({ id }) => id));
     const restoredMetadataByUrl = [
@@ -329,7 +332,8 @@ export default function AdminUploadsClient({
         const existingRank = existing.status ? statusRank[existing.status] : 0;
         const statusRankValue = status.status ? statusRank[status.status] : 0;
         const shouldPreferStatus =
-          status.isClientUpload ||
+          status.status === 'error' ||
+          (status.isClientUpload && existing.status !== 'error') ||
           statusRankValue > existingRank ||
           (
             statusRankValue === existingRank &&
@@ -480,10 +484,21 @@ export default function AdminUploadsClient({
       urlAddStatusesRef.current = remainingStatuses;
       setUrlAddStatuses(remainingStatuses);
       if (setUploadState) {
-        const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
-        const remainingMetadata = { ...currentMetadata };
-        delete remainingMetadata[upload.url];
-        setUploadState({ uploadMetadataByUrl: remainingMetadata });
+        setUploadState(uploadState => {
+          const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
+          const remainingMetadata = { ...currentMetadata };
+          delete remainingMetadata[upload.url];
+          const remainingClientUploads = uploadState.clientUploads.filter(
+            clientUpload => clientUpload.uploadedUrl !== upload.url,
+          );
+          return {
+            clientUploads: remainingClientUploads,
+            uploadMetadataByUrl: remainingMetadata,
+            isUploading: remainingClientUploads.some(clientUpload =>
+              clientUpload.status === 'queued' ||
+              clientUpload.status === 'uploading'),
+          };
+        });
       }
     };
 

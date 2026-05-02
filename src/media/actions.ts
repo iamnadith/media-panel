@@ -17,6 +17,8 @@ import {
   getMediaByStorageUrl,
   getMediaByFileNameBase,
   getMediaItemsByFileNameBase,
+  consolidateDuplicateMediaRecords,
+  cleanupExactDuplicateMediaRecords,
 } from '@/media/query';
 import { MediaQueryOptions, areOptionsSensitive } from '@/db';
 import {
@@ -79,6 +81,7 @@ import {
   generateLocalPostgresString,
 } from '@/utility/date';
 import { after } from 'next/server';
+import { createHash } from 'crypto';
 import {
   getColorFieldsForImageUrl,
   getColorFieldsForMediaDbInsert,
@@ -123,6 +126,14 @@ const generateUniqueMediaId = async () => {
   throw new Error('Unable to generate a unique media id.');
 };
 
+const generateStableUploadMediaId = (url: string, originalFileName?: string) =>
+  (BigInt(`0x${createHash('sha256')
+    .update(`${decodeURIComponent(url).split('?')[0]}|${originalFileName ?? ''}`)
+    .digest('hex')
+    .slice(0, 16)}`) % BigInt('1000000000000'))
+    .toString()
+    .padStart(12, '0');
+
 const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
   fileName
     ?.replace(/\.[^/.]+$/, '')
@@ -144,6 +155,66 @@ const titleForMediaProcessing = (
 ) =>
   normalizeUploadTitle(existingTitle) ??
   candidateTitles.map(normalizeUploadTitle).find(Boolean);
+
+const isDuplicatePrimaryKeyError = (error: any) =>
+  /duplicate key value.*media_pkey/i.test(error?.message ?? '');
+
+const collectMediaMatches = async ({
+  ids = [],
+  urls = [],
+  fileNameBases = [],
+}: {
+  ids?: (string | undefined)[]
+  urls?: (string | undefined)[]
+  fileNameBases?: (string | undefined)[]
+}) => {
+  const matchingMediaMap = new Map<string, Media>();
+  await Promise.all([
+    ...Array.from(new Set(ids.filter((id): id is string => Boolean(id))))
+      .map(async id => {
+        const media = await getMedia(id, true);
+        if (media) { matchingMediaMap.set(media.id, media); }
+      }),
+    ...Array.from(new Set(urls.filter((url): url is string => Boolean(url))))
+      .map(async url => {
+        const mediaItems = await getMediaByStorageUrl(url);
+        mediaItems.forEach(media => matchingMediaMap.set(media.id, media));
+      }),
+    ...Array.from(new Set(fileNameBases.filter((base): base is string => Boolean(base))))
+      .map(async base => {
+        const mediaItems = await getMediaItemsByFileNameBase(base);
+        mediaItems.forEach(media => matchingMediaMap.set(media.id, media));
+      }),
+  ]);
+  return Array.from(matchingMediaMap.values());
+};
+
+const splitCanonicalMedia = (
+  mediaItems: Media[],
+  preferredIds: (string | undefined)[] = [],
+) => {
+  const preferredIdSet = new Set(
+    preferredIds.filter((id): id is string => Boolean(id)),
+  );
+  const canonical =
+    mediaItems.find(({ id }) => preferredIdSet.has(id)) ??
+    mediaItems[0];
+  return {
+    canonical,
+    duplicates: mediaItems.filter(({ id }) => id !== canonical?.id),
+  };
+};
+
+const deleteDuplicateMediaRecords = async (
+  canonicalId: string,
+  duplicates: Media[],
+) => {
+  if (duplicates.length === 0) { return; }
+  await consolidateDuplicateMediaRecords(
+    canonicalId,
+    duplicates.map(({ id }) => id),
+  );
+};
 
 const runOncePerUpload = async (
   key: string,
@@ -443,6 +514,7 @@ const addUpload = async ({
 
   const processingResult = await runOncePerUpload(uploadProcessingKey, () =>
     enqueueUploadProcessing(async () => {
+  await cleanupExactDuplicateMediaRecords();
   if (!overwriteMediaId && !overwriteTargetUrls?.url) {
     const existingByUploadUrl = await getMediaByStorageUrl(url);
     if (existingByUploadUrl.length > 0) {
@@ -533,8 +605,12 @@ const addUpload = async ({
     const tags = _tags || formDataFromExif.tags;
 
     const uniqueTags = _uniqueTags || await getUniqueTags();
+    const stableUploadMediaId = UNIQUE_MEDIA_NAMES
+      ? generateStableUploadMediaId(url, resolvedOriginalFileName)
+      : undefined;
     const mediaId = overwriteExistingMedia?.id ??
       lockedGeneratedFileNameBase ??
+      stableUploadMediaId ??
       await generateUniqueMediaId();
 
     let aiTitle: string | undefined;
@@ -612,25 +688,37 @@ const addUpload = async ({
       processingError: metadataError,
     });
     if (convertedMedia?.url) {
-      const matchingMediaMap = new Map<string, Media>();
-      if (overwriteExistingMedia) {
-        matchingMediaMap.set(overwriteExistingMedia.id, overwriteExistingMedia);
-      }
-      const photosByUrl = await getMediaByStorageUrl(convertedMedia.url);
-      photosByUrl.forEach(photo => {
-        matchingMediaMap.set(photo.id, photo);
-      });
       const convertedFileNameBase =
         getFileNamePartsFromStorageUrl(convertedMedia.url).fileNameBase;
-      if (convertedFileNameBase) {
-        const photosByFileNameBase =
-          await getMediaItemsByFileNameBase(convertedFileNameBase);
-        photosByFileNameBase.forEach(photo => {
-          matchingMediaMap.set(photo.id, photo);
-        });
-      }
-      const [existingMedia, ...duplicateMedia] =
-        Array.from(matchingMediaMap.values());
+      const matchingMedia = await collectMediaMatches({
+        ids: [
+          overwriteExistingMedia?.id,
+          mediaId,
+          stableUploadMediaId,
+          lockedGeneratedFileNameBase,
+        ],
+        urls: [
+          url,
+          convertedMedia.url,
+          overwriteTargetUrls?.url,
+        ],
+        fileNameBases: [
+          convertedFileNameBase,
+          uploadFileNameBase,
+          derivedBaseFromOriginal,
+          resolvedPreferredFileNameBase,
+          overwriteTargetFromArgs?.fileNameBase,
+        ],
+      });
+      const {
+        canonical: existingMedia,
+        duplicates: duplicateMedia,
+      } = splitCanonicalMedia(matchingMedia, [
+        mediaId,
+        stableUploadMediaId,
+        lockedGeneratedFileNameBase,
+        overwriteExistingMedia?.id,
+      ]);
       const isUpdatingExisting = Boolean(existingMedia);
       const subheadFinal = isUpdatingExisting
         ? 'Updating existing media'
@@ -652,6 +740,7 @@ const addUpload = async ({
         if (!photo.tags && existingMedia.tags?.length) {
           photo.tags = existingMedia.tags;
         }
+        await deleteDuplicateMediaRecords(photo.id, duplicateMedia);
         await updateMedia(photo);
       } else {
         photo.title = titleForMediaProcessing(
@@ -661,19 +750,31 @@ const addUpload = async ({
           photo.title,
           formDataFromExif.title,
         );
-        const insertedId = await insertMedia(photo);
-        if (insertedId) {
-          photo.id = insertedId;
+        try {
+          const insertedId = await insertMedia(photo);
+          if (insertedId) {
+            photo.id = insertedId;
+          }
+        } catch (error: any) {
+          if (!isDuplicatePrimaryKeyError(error)) {
+            throw error;
+          }
+          await updateMedia(photo);
         }
       }
-      if (duplicateMedia.length > 0) {
-        await Promise.all(
-          duplicateMedia.map(({ id }) => deleteMedia(id)),
-        );
+      if (!existingMedia) {
+        const postSaveMatches = await collectMediaMatches({
+          ids: [photo.id, mediaId, stableUploadMediaId],
+          urls: [url, convertedMedia.url],
+          fileNameBases: [uploadFileNameBase, convertedFileNameBase],
+        });
+        const { duplicates } = splitCanonicalMedia(postSaveMatches, [photo.id]);
+        await deleteDuplicateMediaRecords(photo.id, duplicates);
       }
       if (albumIds.length > 0) {
         await addMediaAlbumIds([photo.id], albumIds);
       }
+      await cleanupExactDuplicateMediaRecords();
       if (shouldRevalidateAllKeysAndPaths) {
         after(revalidateAllKeysAndPaths);
       }
@@ -763,24 +864,6 @@ const addFailedVideoUploadFromStorage = async ({
       submittedTitle === generatedTitleFromUploadFileName
     ),
   );
-  const existingByUploadUrl = await getMediaByStorageUrl(url);
-  const existingByFileNameBase = fileNameBase
-    ? await getMediaByFileNameBase(fileNameBase)
-    : undefined;
-  const overwriteExistingMedia = existingByUploadUrl[0] ??
-    (overwriteMediaId
-    ? await getMedia(overwriteMediaId, true)
-    : undefined) ??
-    existingByFileNameBase;
-  const mediaId = overwriteExistingMedia?.id ??
-    overwriteMediaId ??
-    (GENERATED_MEDIA_ID_PATTERN.test(fileNameBase) ? fileNameBase : undefined) ??
-    await generateUniqueMediaId();
-  const overwriteTargetFileName = overwriteExistingMedia?.url
-    ? getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileName
-    : overwriteTargetUrls?.url
-      ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url).fileName
-      : undefined;
   const originalBase = resolvedOriginalFileName
     ? sanitizeStorageFileNameBase(
       resolvedOriginalFileName.replace(/\.[^/.]+$/, ''),
@@ -789,6 +872,37 @@ const addFailedVideoUploadFromStorage = async ({
   const preferredBase = preferredFileNameBase
     ? sanitizeStorageFileNameBase(preferredFileNameBase)
     : undefined;
+  const overwriteTargetFromArgs = overwriteTargetUrls?.url
+    ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
+    : undefined;
+  const stableUploadMediaId = UNIQUE_MEDIA_NAMES
+    ? generateStableUploadMediaId(url, resolvedOriginalFileName)
+    : undefined;
+  const generatedFileNameMediaId = GENERATED_MEDIA_ID_PATTERN.test(fileNameBase)
+    ? fileNameBase
+    : undefined;
+  const initialMatches = await collectMediaMatches({
+    ids: [overwriteMediaId, generatedFileNameMediaId, stableUploadMediaId],
+    urls: [url, overwriteTargetUrls?.url],
+    fileNameBases: [
+      fileNameBase,
+      originalBase,
+      preferredBase,
+      overwriteTargetFromArgs?.fileNameBase,
+    ],
+  });
+  const { canonical: overwriteExistingMedia } = splitCanonicalMedia(
+    initialMatches,
+    [overwriteMediaId, generatedFileNameMediaId, stableUploadMediaId],
+  );
+  const mediaId = overwriteExistingMedia?.id ??
+    overwriteMediaId ??
+    generatedFileNameMediaId ??
+    stableUploadMediaId ??
+    await generateUniqueMediaId();
+  const overwriteTargetFileName = overwriteExistingMedia?.url
+    ? getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileName
+    : overwriteTargetFromArgs?.fileName;
   const destinationFileName = overwriteTargetFileName ?? (
     UNIQUE_MEDIA_NAMES
       ? `${mediaId}.${extension}`
@@ -804,44 +918,79 @@ const addFailedVideoUploadFromStorage = async ({
       finalUrl = url;
     }
   }
+  const finalFileNameBase = getFileNamePartsFromStorageUrl(finalUrl).fileNameBase;
+  const saveMatches = await collectMediaMatches({
+    ids: [
+      overwriteExistingMedia?.id,
+      mediaId,
+      overwriteMediaId,
+      generatedFileNameMediaId,
+      stableUploadMediaId,
+    ],
+    urls: [url, finalUrl, overwriteTargetUrls?.url],
+    fileNameBases: [
+      fileNameBase,
+      finalFileNameBase,
+      originalBase,
+      preferredBase,
+      overwriteTargetFromArgs?.fileNameBase,
+    ],
+  });
+  const {
+    canonical: existingMediaForSave,
+    duplicates: duplicateMediaForSave,
+  } = splitCanonicalMedia(saveMatches, [
+    mediaId,
+    overwriteExistingMedia?.id,
+    overwriteMediaId,
+    generatedFileNameMediaId,
+    stableUploadMediaId,
+  ]);
   const photo: MediaDbInsert = {
     id: mediaId,
     url: finalUrl,
     extension,
     mediaType: 'video',
     title: titleForMediaProcessing(
-      overwriteExistingMedia?.title,
+      existingMediaForSave?.title ?? overwriteExistingMedia?.title,
       originalTitleFromFileName,
       submittedTitleIsGenerated ? undefined : submittedTitle,
       deriveTitleFromOriginalFileName(fileName),
     ),
-    tags: overwriteExistingMedia?.tags,
+    tags: existingMediaForSave?.tags ?? overwriteExistingMedia?.tags,
     posterUrl: undefined,
     previewUrl: undefined,
     transcodeStatus: 'failed',
     transcodeError: finalTransferError
       ? `${errorMessage || 'Processing failed'}; ${finalTransferError}`
       : errorMessage || 'Processing failed',
-    aspectRatio: overwriteExistingMedia?.aspectRatio ?? 16 / 9,
-    hidden: hidden === 'true' || overwriteExistingMedia?.hidden,
+    aspectRatio: existingMediaForSave?.aspectRatio ??
+      overwriteExistingMedia?.aspectRatio ??
+      16 / 9,
+    hidden: hidden === 'true' ||
+      existingMediaForSave?.hidden ||
+      overwriteExistingMedia?.hidden,
     excludeFromFeeds: excludeFromFeeds === 'true' ||
+      existingMediaForSave?.excludeFromFeeds ||
       overwriteExistingMedia?.excludeFromFeeds,
     takenAt: takenAtLocal,
     takenAtNaive: takenAtNaiveLocal,
   };
 
   try {
-    const existingByFinalUrl = finalUrl === url
-      ? existingByUploadUrl[0]
-      : (await getMediaByStorageUrl(finalUrl))[0];
-    if (!overwriteExistingMedia && existingByFinalUrl) {
-      photo.id = existingByFinalUrl.id;
-      await updateMedia(photo);
-    } else if (overwriteExistingMedia) {
-      photo.id = overwriteExistingMedia.id;
+    if (existingMediaForSave) {
+      photo.id = existingMediaForSave.id;
+      await deleteDuplicateMediaRecords(photo.id, duplicateMediaForSave);
       await updateMedia(photo);
     } else {
-      await insertMedia(photo);
+      try {
+        await insertMedia(photo);
+      } catch (error: any) {
+        if (!isDuplicatePrimaryKeyError(error)) {
+          throw error;
+        }
+        await updateMedia(photo);
+      }
     }
   } catch (error: any) {
     const existingByOriginalUrl = (await getMediaByStorageUrl(url))[0];
@@ -859,6 +1008,21 @@ const addFailedVideoUploadFromStorage = async ({
   if (albumIds?.length) {
     await addMediaAlbumIds([photo.id], albumIds);
   }
+  const postSaveMatches = await collectMediaMatches({
+    ids: [photo.id, mediaId, overwriteMediaId, generatedFileNameMediaId, stableUploadMediaId],
+    urls: [url, photo.url, finalUrl, overwriteTargetUrls?.url],
+    fileNameBases: [
+      fileNameBase,
+      finalFileNameBase,
+      getFileNamePartsFromStorageUrl(photo.url).fileNameBase,
+      originalBase,
+      preferredBase,
+      overwriteTargetFromArgs?.fileNameBase,
+    ],
+  });
+  const { duplicates } = splitCanonicalMedia(postSaveMatches, [photo.id]);
+  await deleteDuplicateMediaRecords(photo.id, duplicates);
+  await cleanupExactDuplicateMediaRecords();
 };
 
 export const addFailedUploadAction = async ({
