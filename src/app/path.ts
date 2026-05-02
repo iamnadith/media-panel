@@ -73,6 +73,7 @@ export const PATH_ADMIN_MEDIA_UPDATES  = `${PATH_ADMIN_MEDIA}/updates`;
 export const PATH_ADMIN_PHOTOS          = PATH_ADMIN_MEDIA;
 export const PATH_ADMIN_PHOTOS_UPDATES  = PATH_ADMIN_MEDIA_UPDATES;
 export const PATH_ADMIN_UPLOADS         = `${PATH_ADMIN}/uploads`;
+export const PATH_ADMIN_PROCESSING      = `${PATH_ADMIN}/processing`;
 export const PATH_ADMIN_ALBUMS          = `${PATH_ADMIN}/albums`;
 export const PATH_ADMIN_TAGS            = `${PATH_ADMIN}/tags`;
 export const PATH_ADMIN_RECIPES         = `${PATH_ADMIN}/recipes`;
@@ -105,6 +106,7 @@ export const PATHS_ADMIN = [
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
   PATH_ADMIN_UPLOADS,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_RECIPES,

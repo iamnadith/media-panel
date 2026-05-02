@@ -8,6 +8,7 @@ import {
 import {
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_MEDIA,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -15,11 +16,13 @@ import {
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
+import { countPendingVideoTranscodes } from '@/media/query';
 
 export default async function AdminNav() {
   const [
     countMedia,
     countUploads,
+    countProcessing,
     countAlbums,
     countTags,
     countRecipes,
@@ -34,6 +37,8 @@ export default async function AdminNav() {
         console.error(`Error getting blob upload urls: ${e}`);
         return 0;
       }),
+    countPendingVideoTranscodes()
+      .catch(() => 0),
     getAlbumsWithMeta().then(albums => albums.length)
       .catch(() => 0),
     getUniqueTagsCached().then(tags => tags.length)
@@ -59,6 +64,12 @@ export default async function AdminNav() {
     label: appText.admin.uploadPlural,
     href: PATH_ADMIN_UPLOADS,
     count: countUploads,
+  }); }
+
+  if (countProcessing > 0) { items.push({
+    label: 'Processing',
+    href: PATH_ADMIN_PROCESSING,
+    count: countProcessing,
   }); }
 
   // Albums

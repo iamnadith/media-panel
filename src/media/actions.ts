@@ -64,7 +64,6 @@ import {
   AI_TEXT_AUTO_GENERATED_FIELDS,
   AI_CONTENT_GENERATION_ENABLED,
   BLUR_ENABLED,
-  TRANSCODE_VIDEOS_ON_ADD,
   UNIQUE_MEDIA_NAMES,
 } from '@/app/config';
 import { generateAiImageQueries } from './ai/server';
@@ -329,6 +328,14 @@ const getPreferredFileNameBaseForExistingMedia = (
   );
 };
 
+const mediaTypeFromExtension = (
+  extension?: string | null,
+  fallback: MediaType = 'photo',
+): MediaType =>
+  extension && VIDEO_EXTENSION_SET.has(extension.toLowerCase())
+    ? 'video'
+    : fallback;
+
 const applyConvertedMediaToMedia = (
   photo: MediaDbInsert,
   converted: ConvertUploadToMediaResult,
@@ -578,279 +585,215 @@ const addUpload = async ({
   const processingResult = await runOncePerUpload(uploadProcessingKey, () =>
     enqueueUploadProcessing(() =>
       withUploadProcessingLock(url, originalFileName, async () => {
-  await cleanupExactDuplicateMediaRecords();
-  if (!overwriteMediaId && !overwriteTargetUrls?.url) {
-    const existingProcessedMedia =
-      await findProcessedUploadMedia(url, originalFileName);
-    if (existingProcessedMedia) {
-      onStreamUpdate?.('Already added', 'added');
-      onFinish?.(url);
-      return;
-    }
-  }
-
-  const {
-    formDataFromExif,
-    imageResizedBase64,
-    shouldStripGpsData,
-    fileBytes,
-    error: metadataError,
-  } = await extractImageDataFromBlobPath(url, {
-    includeInitialMediaFields: true,
-    generateBlurData: BLUR_ENABLED,
-    generateResizedImage: AI_CONTENT_GENERATION_ENABLED,
-  });
-
-  if (formDataFromExif) {
-    const uploadFileNameBase =
-      getFileNamePartsFromStorageUrl(url).fileNameBase;
-    const lockedGeneratedFileNameBase =
-      GENERATED_MEDIA_ID_PATTERN.test(uploadFileNameBase)
-        ? uploadFileNameBase
-        : undefined;
-    const extensionLower = formDataFromExif.extension?.toLowerCase();
-    const isVideoUpload = extensionLower
-      ? VIDEO_EXTENSION_SET.has(extensionLower)
-      : false;
-    const resolvedOriginalFileName =
-      originalFileName
-      ?? (typeof formDataFromExif.uploadOriginalFileName === 'string'
-        ? formDataFromExif.uploadOriginalFileName
-        : undefined);
-    const derivedBaseFromOriginal = resolvedOriginalFileName
-      ? sanitizeStorageFileNameBase(
-        resolvedOriginalFileName.replace(/\.[^/.]+$/, ''),
-      )
-      : undefined;
-    const overwriteExistingMedia =
-      (overwriteMediaId
-        ? await getMedia(overwriteMediaId, true)
-        : lockedGeneratedFileNameBase
-          ? await getMedia(lockedGeneratedFileNameBase, true)
-          : undefined) ??
-      (lockedGeneratedFileNameBase
-        ? await getMediaByFileNameBase(lockedGeneratedFileNameBase)
-        : undefined) ??
-      (derivedBaseFromOriginal
-        ? await getMediaByFileNameBase(derivedBaseFromOriginal)
-        : undefined);
-    const overwriteTargetFromArgs =
-      overwriteTargetUrls?.url
-        ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
-        : undefined;
-    const resolvedPreferredFileNameBase = UNIQUE_MEDIA_NAMES
-      ? undefined
-      : overwriteExistingMedia
-        ? (preferredFileNameBase ??
-          derivedBaseFromOriginal ??
-          getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileNameBase)
-        : preferredFileNameBase ??
-          derivedBaseFromOriginal ??
-          overwriteTargetFromArgs?.fileNameBase;
-    const originalTitleFromFileName =
-      deriveTitleFromOriginalFileName(resolvedOriginalFileName);
-    const generatedTitleFromUploadFileName =
-      deriveTitleFromOriginalFileName(
-        getFileNamePartsFromStorageUrl(url).fileName,
-      );
-    const submittedTitle = _title?.trim();
-    const submittedTitleIsGenerated = Boolean(
-      submittedTitle &&
-      (
-        isGeneratedMediaTitle(submittedTitle) ||
-        submittedTitle === generatedTitleFromUploadFileName
-      ),
-    );
-
-    const title =
-      normalizeUploadTitle(originalTitleFromFileName) ||
-      (submittedTitleIsGenerated ? undefined : normalizeUploadTitle(submittedTitle)) ||
-      normalizeUploadTitle(formDataFromExif.title);
-    const caption = formDataFromExif.caption;
-    const tags = _tags || formDataFromExif.tags;
-
-    const uniqueTags = _uniqueTags || await getUniqueTags();
-    const stableUploadMediaId = UNIQUE_MEDIA_NAMES
-      ? generateStableUploadMediaId(url, resolvedOriginalFileName)
-      : undefined;
-    const mediaId = overwriteExistingMedia?.id ??
-      lockedGeneratedFileNameBase ??
-      stableUploadMediaId ??
-      await generateUniqueMediaId();
-
-    let aiTitle: string | undefined;
-    let aiCaption: string | undefined;
-    let aiTags: string | undefined;
-    let semantic: string | undefined;
-
-    if (AI_CONTENT_GENERATION_ENABLED && !isVideoUpload) {
-      onStreamUpdate?.('Generating AI text');
-      const aiGenerated = await generateAiImageQueries({
-        imageBase64: imageResizedBase64,
-        textFieldsToGenerate: getAiTextFieldsToGenerate(
-          AI_TEXT_AUTO_GENERATED_FIELDS,
-          Boolean(title),
-          Boolean(caption),
-          Boolean(tags),
-        ),
-        existingTitle: title,
-        uniqueTags,
-      });
-      aiTitle = aiGenerated.title;
-      aiCaption = aiGenerated.caption;
-      aiTags = aiGenerated.tags;
-      semantic = aiGenerated.semantic;
-    }
-
-    const form: Partial<MediaFormData> = {
-      ...formDataFromExif,
-      id: mediaId,
-      mediaType: isVideoUpload ? 'video' : 'photo',
-      title: title || aiTitle,
-      caption: caption || aiCaption,
-      tags: tags || aiTags,
-      excludeFromFeeds,
-      hidden,
-      favorite,
-      semanticDescription: semantic,
-      takenAt: formDataFromExif.takenAt || takenAtLocal,
-      takenAtNaive: formDataFromExif.takenAtNaive || takenAtNaiveLocal,
-    };
-    const normalizedFormTitle = normalizeTitle(form.title);
-    form.title = normalizeUploadTitle(normalizedFormTitle ?? form.title);
-
-    onStreamUpdate?.(
-      metadataError && isVideoUpload
-        ? 'Metadata failed; transferring to media storage'
-        : 'Transferring to media storage',
-    );
-    const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
-      ? lockedGeneratedFileNameBase ?? mediaId
-      : (overwriteExistingMedia || overwriteTargetUrls)
-        ? (resolvedPreferredFileNameBase ??
-          derivedBaseFromOriginal ??
-          overwriteTargetFromArgs?.fileNameBase)
-        : undefined;
-
-    const convertedMedia = await convertUploadToMedia({
-      uploadUrl: url,
-      fileBytes,
-      shouldStripGpsData,
-      shouldDeleteOrigin: true,
-      originalFileName: resolvedOriginalFileName,
-      mediaType: isVideoUpload ? 'video' : 'photo',
-      // Defer transcode during Add when configured
-      deferTranscode: isVideoUpload ? !TRANSCODE_VIDEOS_ON_ADD : false,
-      overwriteTarget: overwriteExistingMedia
-        ? {
-          url: overwriteExistingMedia.url,
-          posterUrl: overwriteExistingMedia.posterUrl,
-          previewUrl: overwriteExistingMedia.previewUrl,
+        await cleanupExactDuplicateMediaRecords();
+        if (!overwriteMediaId && !overwriteTargetUrls?.url) {
+          const existingProcessedMedia =
+            await findProcessedUploadMedia(url, originalFileName);
+          if (existingProcessedMedia) {
+            onStreamUpdate?.('Already added', 'added');
+            onFinish?.(url);
+            return;
+          }
         }
-        : overwriteTargetUrls,
-      preferredFileNameBase: conversionPreferredFileNameBase,
-      skipVideoProcessing: isVideoUpload && Boolean(metadataError),
-      processingError: metadataError,
-    });
-    if (convertedMedia?.url) {
-      const convertedFileNameBase =
-        getFileNamePartsFromStorageUrl(convertedMedia.url).fileNameBase;
-      const matchingMedia = await collectMediaMatches({
-        ids: [
-          overwriteExistingMedia?.id,
+
+        onStreamUpdate?.('Transferring to media storage');
+
+        const {
+          fileExtension,
+          fileName,
+          fileNameBase: uploadFileNameBase,
+        } = getFileNamePartsFromStorageUrl(url);
+        const extensionFromOriginal = originalFileName
+          ?.split('.')
+          .pop()
+          ?.toLowerCase();
+        const extensionLower =
+          (fileExtension || extensionFromOriginal || '').toLowerCase();
+        const mediaType = mediaTypeFromExtension(extensionLower);
+        const lockedGeneratedFileNameBase =
+          GENERATED_MEDIA_ID_PATTERN.test(uploadFileNameBase)
+            ? uploadFileNameBase
+            : undefined;
+        const derivedBaseFromOriginal = originalFileName
+          ? sanitizeStorageFileNameBase(
+            originalFileName.replace(/\.[^/.]+$/, ''),
+          )
+          : undefined;
+        const overwriteExistingMedia =
+          (overwriteMediaId
+            ? await getMedia(overwriteMediaId, true)
+            : lockedGeneratedFileNameBase
+              ? await getMedia(lockedGeneratedFileNameBase, true)
+              : undefined) ??
+          (lockedGeneratedFileNameBase
+            ? await getMediaByFileNameBase(lockedGeneratedFileNameBase)
+            : undefined) ??
+          (derivedBaseFromOriginal
+            ? await getMediaByFileNameBase(derivedBaseFromOriginal)
+            : undefined);
+        const overwriteTargetFromArgs =
+          overwriteTargetUrls?.url
+            ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
+            : undefined;
+        const resolvedPreferredFileNameBase = UNIQUE_MEDIA_NAMES
+          ? undefined
+          : overwriteExistingMedia
+            ? (preferredFileNameBase ??
+              derivedBaseFromOriginal ??
+              getFileNamePartsFromStorageUrl(overwriteExistingMedia.url)
+                .fileNameBase)
+            : preferredFileNameBase ??
+              derivedBaseFromOriginal ??
+              overwriteTargetFromArgs?.fileNameBase;
+        const stableUploadMediaId = UNIQUE_MEDIA_NAMES
+          ? generateStableUploadMediaId(url, originalFileName)
+          : undefined;
+        const mediaId = overwriteExistingMedia?.id ??
+          lockedGeneratedFileNameBase ??
+          stableUploadMediaId ??
+          await generateUniqueMediaId();
+        const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
+          ? lockedGeneratedFileNameBase ?? mediaId
+          : (overwriteExistingMedia || overwriteTargetUrls)
+            ? (resolvedPreferredFileNameBase ??
+              derivedBaseFromOriginal ??
+              overwriteTargetFromArgs?.fileNameBase)
+            : undefined;
+
+        const convertedMedia = await convertUploadToMedia({
+          uploadUrl: url,
+          shouldDeleteOrigin: true,
+          originalFileName,
+          mediaType,
+          overwriteTarget: overwriteExistingMedia
+            ? {
+              url: overwriteExistingMedia.url,
+              posterUrl: overwriteExistingMedia.posterUrl,
+              previewUrl: overwriteExistingMedia.previewUrl,
+            }
+            : overwriteTargetUrls,
+          preferredFileNameBase: conversionPreferredFileNameBase,
+          registerOnly: true,
+        });
+
+        const convertedFileNameBase =
+          getFileNamePartsFromStorageUrl(convertedMedia.url).fileNameBase;
+        const matchingMedia = await collectMediaMatches({
+          ids: [
+            overwriteExistingMedia?.id,
+            mediaId,
+            stableUploadMediaId,
+            lockedGeneratedFileNameBase,
+          ],
+          urls: [
+            url,
+            convertedMedia.url,
+            overwriteTargetUrls?.url,
+          ],
+          fileNameBases: [
+            convertedFileNameBase,
+            uploadFileNameBase,
+            derivedBaseFromOriginal,
+            resolvedPreferredFileNameBase,
+            overwriteTargetFromArgs?.fileNameBase,
+          ],
+        });
+        const {
+          canonical: existingMedia,
+          duplicates: duplicateMedia,
+        } = splitCanonicalMedia(matchingMedia, [
           mediaId,
           stableUploadMediaId,
           lockedGeneratedFileNameBase,
-        ],
-        urls: [
-          url,
-          convertedMedia.url,
-          overwriteTargetUrls?.url,
-        ],
-        fileNameBases: [
-          convertedFileNameBase,
-          uploadFileNameBase,
-          derivedBaseFromOriginal,
-          resolvedPreferredFileNameBase,
-          overwriteTargetFromArgs?.fileNameBase,
-        ],
-      });
-      const {
-        canonical: existingMedia,
-        duplicates: duplicateMedia,
-      } = splitCanonicalMedia(matchingMedia, [
-        mediaId,
-        stableUploadMediaId,
-        lockedGeneratedFileNameBase,
-        overwriteExistingMedia?.id,
-      ]);
-      const isUpdatingExisting = Boolean(existingMedia);
-      const subheadFinal = isUpdatingExisting
-        ? 'Updating existing media'
-        : 'Adding to database';
-      onStreamUpdate?.(subheadFinal);
-      const photo =
-        await convertFormDataToMediaDbInsertAndLookupRecipeTitle(form);
-      applyConvertedMediaToMedia(photo, convertedMedia);
-      if (existingMedia) {
-        photo.id = existingMedia.id;
-        photo.priorityOrder = photo.priorityOrder ?? existingMedia.priorityOrder ?? undefined;
-        photo.title = titleForMediaProcessing(
-          existingMedia.title,
+          overwriteExistingMedia?.id,
+        ]);
+        const originalTitleFromFileName =
+          deriveTitleFromOriginalFileName(originalFileName);
+        const submittedTitle = _title?.trim();
+        const generatedTitleFromUploadFileName =
+          deriveTitleFromOriginalFileName(fileName);
+        const submittedTitleIsGenerated = Boolean(
+          submittedTitle &&
+          (
+            isGeneratedMediaTitle(submittedTitle) ||
+            submittedTitle === generatedTitleFromUploadFileName
+          ),
+        );
+        const tagList = convertStringToArray(_tags, false) ?? [];
+        const tags = favorite === 'true'
+          ? Array.from(new Set([...tagList, TAG_FAVS]))
+          : tagList;
+        const title = titleForMediaProcessing(
+          existingMedia?.title,
           originalTitleFromFileName,
           submittedTitleIsGenerated ? undefined : submittedTitle,
-          photo.title,
-          formDataFromExif.title,
+          deriveTitleFromOriginalFileName(fileName),
         );
-        if (!photo.tags && existingMedia.tags?.length) {
-          photo.tags = existingMedia.tags;
-        }
-        await deleteDuplicateMediaRecords(photo.id, duplicateMedia);
-        await updateMedia(photo);
-      } else {
-        photo.title = titleForMediaProcessing(
-          undefined,
-          originalTitleFromFileName,
-          submittedTitleIsGenerated ? undefined : submittedTitle,
-          photo.title,
-          formDataFromExif.title,
-        );
-        try {
-          const insertedId = await insertMedia(photo);
-          if (insertedId) {
-            photo.id = insertedId;
-          }
-        } catch (error: any) {
-          if (!isDuplicatePrimaryKeyError(error)) {
-            throw error;
-          }
+        const photo: MediaDbInsert = {
+          id: existingMedia?.id ?? mediaId,
+          url: convertedMedia.url,
+          extension: extensionLower ||
+            getFileNamePartsFromStorageUrl(convertedMedia.url).fileExtension,
+          mediaType: convertedMedia.mediaType,
+          title,
+          tags: tags.length > 0
+            ? tags
+            : existingMedia?.tags ?? overwriteExistingMedia?.tags,
+          posterUrl: undefined,
+          previewUrl: undefined,
+          transcodeStatus: 'pending',
+          transcodeError: 'Processing queued',
+          aspectRatio: existingMedia?.aspectRatio ??
+            overwriteExistingMedia?.aspectRatio ??
+            (convertedMedia.mediaType === 'video' ? 16 / 9 : 1.5),
+          hidden: hidden === 'true' ||
+            existingMedia?.hidden ||
+            overwriteExistingMedia?.hidden,
+          excludeFromFeeds: excludeFromFeeds === 'true' ||
+            existingMedia?.excludeFromFeeds ||
+            overwriteExistingMedia?.excludeFromFeeds,
+          takenAt: existingMedia?.takenAt?.toISOString?.() ?? takenAtLocal,
+          takenAtNaive: existingMedia?.takenAtNaive ?? takenAtNaiveLocal,
+        };
+
+        if (existingMedia) {
+          photo.priorityOrder = existingMedia.priorityOrder ?? undefined;
+          await deleteDuplicateMediaRecords(photo.id, duplicateMedia);
           await updateMedia(photo);
+        } else {
+          try {
+            const insertedId = await insertMedia(photo);
+            if (insertedId) {
+              photo.id = insertedId;
+            }
+          } catch (error: any) {
+            if (!isDuplicatePrimaryKeyError(error)) {
+              throw error;
+            }
+            await updateMedia(photo);
+          }
         }
-      }
-      if (!existingMedia) {
-        const postSaveMatches = await collectMediaMatches({
-          ids: [photo.id, mediaId, stableUploadMediaId],
-          urls: [url, convertedMedia.url],
-          fileNameBases: [uploadFileNameBase, convertedFileNameBase],
-        });
-        const { duplicates } = splitCanonicalMedia(postSaveMatches, [photo.id]);
-        await deleteDuplicateMediaRecords(photo.id, duplicates);
-      }
-      if (albumIds.length > 0) {
-        await addMediaAlbumIds([photo.id], albumIds);
-      }
-      await cleanupExactDuplicateMediaRecords();
-      if (shouldRevalidateAllKeysAndPaths) {
-        after(revalidateAllKeysAndPaths);
-      }
-      onFinish?.(url);
-      // Re-submit with updated url
-      onStreamUpdate?.(subheadFinal, 'added');
-    }
-  } else {
-    throw new Error(metadataError || 'Metadata generation failed');
-  }
-  })));
+        if (!existingMedia) {
+          const postSaveMatches = await collectMediaMatches({
+            ids: [photo.id, mediaId, stableUploadMediaId],
+            urls: [url, convertedMedia.url],
+            fileNameBases: [uploadFileNameBase, convertedFileNameBase],
+          });
+          const { duplicates } = splitCanonicalMedia(postSaveMatches, [
+            photo.id,
+          ]);
+          await deleteDuplicateMediaRecords(photo.id, duplicates);
+        }
+        if (albumIds.length > 0) {
+          await addMediaAlbumIds([photo.id], albumIds);
+        }
+        await cleanupExactDuplicateMediaRecords();
+        if (shouldRevalidateAllKeysAndPaths) {
+          after(revalidateAllKeysAndPaths);
+        }
+        onFinish?.(url);
+        onStreamUpdate?.('Queued for processing', 'added');
+      })));
 
   if (processingResult === 'joined') {
     const existingProcessedMedia =
@@ -863,6 +806,8 @@ const addUpload = async ({
 
     throw new Error('Upload processing is still pending');
   }
+
+  return;
 };
 
 export const addUploadAction = async (args: Parameters<typeof addUpload>[0]) =>
@@ -1175,7 +1120,7 @@ export const addUploadsAction = async ({
   uploadPreferredFileNameBases?: (string | undefined)[]
 }) =>
   runAuthenticatedAdminServerAction(async () => {
-    const PROGRESS_TASK_COUNT = AI_CONTENT_GENERATION_ENABLED ? 5 : 4;
+    const PROGRESS_TASK_COUNT = 3;
 
     const addedUploadUrls: string[] = [];
     let currentUploadUrl = '';
@@ -1194,8 +1139,6 @@ export const addUploadsAction = async ({
         progress: ++progress / PROGRESS_TASK_COUNT,
       });
 
-    const uniqueTags = await getUniqueTags();
-
     const albumIds = albumTitles
       ? await createAlbumsAndGetIds(albumTitles)
       : [];
@@ -1210,7 +1153,7 @@ export const addUploadsAction = async ({
           const overwriteMediaId = uploadOverwriteMediaIds?.[index];
           const overwriteTargetUrls = uploadOverwriteTargetUrls?.[index];
           const preferredFileNameBase = uploadPreferredFileNameBases?.[index];
-          streamUpdate('Generating metadata');
+          streamUpdate('Transferring to media storage');
 
           try {
             await addUpload({
@@ -1224,7 +1167,6 @@ export const addUploadsAction = async ({
               excludeFromFeeds,
               takenAtLocal,
               takenAtNaiveLocal,
-              uniqueTags,
               preferredFileNameBase,
               overwriteMediaId,
               overwriteTargetUrls,
@@ -1644,6 +1586,124 @@ export const getExifDataAction = async (
     }
   });
 
+const processQueuedMedia = async (photo: Media) => {
+  const {
+    formDataFromExif,
+    imageResizedBase64,
+    shouldStripGpsData,
+    fileBytes,
+  } = await extractImageDataFromBlobPath(photo.url, {
+    includeInitialMediaFields: true,
+    generateBlurData: BLUR_ENABLED,
+    generateResizedImage:
+      AI_CONTENT_GENERATION_ENABLED && photo.mediaType !== 'video',
+  });
+
+  if (!formDataFromExif) {
+    throw new Error('Metadata generation failed');
+  }
+
+  const extensionLower = (
+    formDataFromExif.extension ||
+    photo.extension ||
+    getFileNamePartsFromStorageUrl(photo.url).fileExtension
+  )?.toLowerCase();
+  const mediaType = photo.mediaType === 'video'
+    ? 'video'
+    : mediaTypeFromExtension(extensionLower, photo.mediaType);
+  const originalFileNameFromExif = UNIQUE_MEDIA_NAMES
+    ? undefined
+    : typeof formDataFromExif.uploadOriginalFileName === 'string'
+      ? formDataFromExif.uploadOriginalFileName
+      : undefined;
+
+  let aiTitle: string | undefined;
+  let aiCaption: string | undefined;
+  let aiTags: string | undefined;
+  let semantic: string | undefined;
+  if (
+    AI_CONTENT_GENERATION_ENABLED &&
+    mediaType !== 'video' &&
+    imageResizedBase64
+  ) {
+    const uniqueTags = await getUniqueTags();
+    const aiGenerated = await generateAiImageQueries({
+      imageBase64: imageResizedBase64,
+      textFieldsToGenerate: getAiTextFieldsToGenerate(
+        AI_TEXT_AUTO_GENERATED_FIELDS,
+        Boolean(photo.title || formDataFromExif.title),
+        Boolean(photo.caption || formDataFromExif.caption),
+        Boolean(photo.tags?.length || formDataFromExif.tags),
+      ),
+      existingTitle: photo.title || formDataFromExif.title,
+      uniqueTags,
+    });
+    aiTitle = aiGenerated.title;
+    aiCaption = aiGenerated.caption;
+    aiTags = aiGenerated.tags;
+    semantic = aiGenerated.semantic;
+  }
+
+  const convertedMediaResult = await convertUploadToMedia({
+    uploadUrl: photo.url,
+    fileBytes,
+    shouldStripGpsData,
+    shouldDeleteOrigin: false,
+    mediaType,
+    originalFileName: originalFileNameFromExif,
+    deferTranscode: false,
+    overwriteTarget: {
+      url: photo.url,
+      posterUrl: photo.posterUrl,
+      previewUrl: photo.previewUrl,
+    },
+    preferredFileNameBase: getPreferredFileNameBaseForExistingMedia(
+      photo,
+      originalFileNameFromExif,
+    ),
+  });
+
+  const form: Partial<MediaFormData> = {
+    ...formDataFromExif,
+    id: photo.id,
+    url: convertedMediaResult.url,
+    mediaType,
+    title: titleForMediaProcessing(
+      photo.title,
+      formDataFromExif.title,
+      aiTitle,
+    ),
+    caption: photo.caption || formDataFromExif.caption || aiCaption,
+    tags: photo.tags?.length
+      ? photo.tags.join(',')
+      : formDataFromExif.tags || aiTags,
+    semanticDescription:
+      photo.semanticDescription ||
+      formDataFromExif.semanticDescription ||
+      semantic,
+    hidden: photo.hidden ? 'true' : 'false',
+    excludeFromFeeds: photo.excludeFromFeeds ? 'true' : 'false',
+    takenAt:
+      formDataFromExif.takenAt ||
+      photo.takenAt.toISOString(),
+    takenAtNaive:
+      formDataFromExif.takenAtNaive ||
+      photo.takenAtNaive,
+  };
+  const photoFormDbInsert =
+    await convertFormDataToMediaDbInsertAndLookupRecipeTitle(form);
+  photoFormDbInsert.priorityOrder = photo.priorityOrder ?? undefined;
+  applyConvertedMediaToMedia(photoFormDbInsert, convertedMediaResult);
+  if (mediaType === 'video' && convertedMediaResult.transcodeStatus !== 'ready') {
+    photoFormDbInsert.transcodeStatus = 'failed';
+    photoFormDbInsert.transcodeError =
+      convertedMediaResult.transcodeError ||
+      'Processing failed';
+  }
+
+  await updateMedia(photoFormDbInsert);
+};
+
 // Accessed from admin photo table, will:
 // - update EXIF data
 // - anonymize storage url if necessary
@@ -1661,6 +1721,15 @@ export const syncMediaAction = async (
     const photo = await getMedia(photoId ?? '', true);
 
     if (photo) {
+      if (
+        photo.transcodeStatus === 'pending' ||
+        photo.transcodeStatus === 'processing'
+      ) {
+        await processQueuedMedia(photo);
+        revalidateAllKeysAndPaths();
+        return;
+      }
+
       if (isVirtualStorageVideoId(photo.id)) {
         await addUpload({
           url: photo.url,

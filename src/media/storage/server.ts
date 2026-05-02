@@ -19,7 +19,6 @@ import os from 'os';
 import path from 'path';
 import sleep from '@/utility/sleep';
 import {
-  TRANSCODE_VIDEOS_ON_ADD,
   GENERATE_STREAM_DERIVATIVES,
   UNIQUE_MEDIA_NAMES,
 } from '@/app/config';
@@ -124,6 +123,7 @@ const conversionKeyForArgs = ({
   overwriteTarget,
   deferTranscode,
   skipVideoProcessing,
+  registerOnly,
 }: {
   uploadUrl: string
   originalFileName?: string
@@ -135,6 +135,7 @@ const conversionKeyForArgs = ({
   }
   deferTranscode?: boolean
   skipVideoProcessing?: boolean
+  registerOnly?: boolean
 }) => {
   const [normalizedUrl] = decodeURIComponent(uploadUrl ?? '').split('?');
   const { fileName } = getFileNamePartsFromStorageUrl(normalizedUrl);
@@ -146,6 +147,7 @@ const conversionKeyForArgs = ({
     overwriteTarget?.url ?? '',
     deferTranscode ? 'defer' : 'process',
     skipVideoProcessing ? 'transfer-only' : 'full',
+    registerOnly ? 'register-only' : 'convert',
   ].join('::');
 };
 
@@ -200,6 +202,7 @@ type ConvertUploadToMediaArgs = {
   deferTranscode?: boolean
   skipVideoProcessing?: boolean
   processingError?: string
+  registerOnly?: boolean
 };
 
 export type ConvertUploadToMediaResult = VideoMetadata & {
@@ -524,6 +527,7 @@ const convertUploadToMediaInternal = async ({
   deferTranscode,
   skipVideoProcessing,
   processingError,
+  registerOnly,
 }: ConvertUploadToMediaArgs): Promise<ConvertUploadToMediaResult> => {
   const {
     fileExtension,
@@ -695,7 +699,7 @@ const convertUploadToMediaInternal = async ({
   const shouldTransferOnlyVideo =
     mediaType === 'video' && Boolean(skipVideoProcessing);
   const fileBytes = providedFileBytes ??
-    (shouldTransferOnlyVideo
+    (shouldTransferOnlyVideo || registerOnly
       ? undefined
       : await withRetry(async () => {
         const response = await fetch(uploadUrl);
@@ -709,7 +713,7 @@ const convertUploadToMediaInternal = async ({
         label: `download upload ${fileName}`,
       }));
 
-  if (!fileBytes && !shouldTransferOnlyVideo) {
+  if (!fileBytes && !shouldTransferOnlyVideo && !registerOnly) {
     throw new Error(`Unable to retrieve bytes for upload ${uploadUrl}`);
   }
 
@@ -744,6 +748,24 @@ const convertUploadToMediaInternal = async ({
     shouldDeleteOrigin || shouldMoveUniqueStorageObject
       ? moveFile(uploadUrl, fileName)
       : copyFile(uploadUrl, fileName);
+
+  if (registerOnly) {
+    const url = isUploadAlreadyAtDestination
+      ? uploadUrl
+      : await withRetry(
+        transferUploadToDestination,
+        { label: `transfer media upload ${fileName}` },
+      );
+    assertUniqueDestination(url);
+    await renameExistingSidecars();
+    await cleanupStalePrefixes();
+    return {
+      url,
+      mediaType,
+      transcodeStatus: 'pending',
+      transcodeError: 'Processing queued',
+    };
+  }
 
   if (mediaType === 'photo') {
     let destinationUrl: string;

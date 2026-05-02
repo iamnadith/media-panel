@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
       : '';
     const { rowCount } = await query(
       `UPDATE media SET transcode_status='pending', updated_at=now()
-       WHERE media_type='video' AND transcode_status='failed' ${condition}`,
+       WHERE transcode_status='failed' ${condition}`,
     );
     const remaining = await countPendingVideoTranscodes();
     return NextResponse.json({ updated: rowCount || 0, remaining });

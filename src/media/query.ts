@@ -825,10 +825,7 @@ export const countPendingVideoTranscodes = async () =>
     `
       SELECT COUNT(*)::text AS count
       FROM media
-      WHERE media_type='video'
-        AND (
-          poster_url IS NULL OR preview_url IS NULL OR transcode_status IS NULL OR transcode_status IN ('pending','processing')
-        )
+      WHERE transcode_status='pending'
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countPendingVideoTranscodes');
 
@@ -838,17 +835,7 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
       WITH cte AS (
         SELECT id
         FROM media
-        WHERE media_type='video'
-          AND (
-            poster_url IS NULL OR
-            preview_url IS NULL OR
-            transcode_status IS NULL OR
-            transcode_status IN ('pending') OR
-            (
-              transcode_status='failed' AND
-              (poster_url IS NULL OR preview_url IS NULL)
-            )
-          )
+        WHERE transcode_status='pending'
         ORDER BY created_at DESC
         LIMIT $1
       )
@@ -859,6 +846,28 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
     `,
     [limit],
   ).then(({ rows }) => rows.map(r => r.id)), 'claimPendingVideoTranscodes');
+
+export const getPendingMediaProcessing = async (limit = 50) =>
+  safelyQuery(
+    () => query<MediaDb>(
+      `
+        SELECT *
+        FROM media
+        WHERE transcode_status IN ('pending','processing','failed')
+        ORDER BY
+          CASE transcode_status
+            WHEN 'processing' THEN 0
+            WHEN 'pending' THEN 1
+            ELSE 2
+          END,
+          created_at DESC
+        LIMIT $1
+      `,
+      [limit],
+    )
+      .then(({ rows }) => rows.map(parseMediaFromDb)),
+    'getPendingMediaProcessing',
+  );
 
 export const markTranscodeFailed = async (photoId: string) =>
   safelyQuery(async () => query(
@@ -872,8 +881,7 @@ export const retryStaleProcessing = async (minutes: number) =>
       WITH updated AS (
         UPDATE media
         SET transcode_status='failed', updated_at=now()
-        WHERE media_type='video'
-          AND transcode_status='processing'
+        WHERE transcode_status='processing'
           AND updated_at < (now() - ($1 || ' minutes')::interval)
         RETURNING 1
       )

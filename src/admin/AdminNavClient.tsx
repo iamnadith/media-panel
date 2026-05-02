@@ -10,6 +10,7 @@ import {
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -104,6 +105,7 @@ export default function AdminNavClient({
     const liveCountsByHref = new Map<string, number | undefined>([
       [PATH_ADMIN_MEDIA, photosCountTotal ?? mediaCounts?.total],
       [PATH_ADMIN_UPLOADS, Math.max(uploadsCount ?? 0, uploadCountFromClient)],
+      [PATH_ADMIN_PROCESSING, undefined],
       [PATH_ADMIN_ALBUMS, albumsCount],
       [PATH_ADMIN_TAGS, tagsCount],
       [PATH_ADMIN_RECIPES, recipesCount],

@@ -1,6 +1,6 @@
 'use client';
 
-import { Media, isVideoMedia, titleForMedia } from '@/media';
+import { Media, titleForMedia } from '@/media';
 import AdminTable from './AdminTable';
 import { Fragment } from 'react';
 import MediaSmall from '@/media/MediaSmall';
@@ -22,7 +22,6 @@ import MediaColors from '@/media/color/MediaColors';
 import SyncColorButton from '@/media/color/SyncColorButton';
 
 const getMediaStatusLabel = (photo: Media) =>
-  isVideoMedia(photo) &&
   photo.transcodeStatus &&
   photo.transcodeStatus !== 'ready'
     ? photo.transcodeStatus

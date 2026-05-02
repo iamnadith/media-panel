@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const limitParam = url.searchParams.get('limit');
   const raw = parseInt(limitParam || '1', 10);
-  const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 3) : 1;
+  const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 1) : 1;
 
   try {
     const claimedIds = limit > 0 ? await claimPendingVideoTranscodes(limit) : [];
