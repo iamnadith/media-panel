@@ -297,11 +297,52 @@ export default function AdminUploadsClient({
     [clientUploads],
   );
   const visibleUploadStatuses = useMemo(
-    () => [
-      ...clientUploadStatuses,
-      ...urlAddStatuses,
-    ],
-    [clientUploadStatuses, urlAddStatuses],
+    () => {
+      const byKey = new Map<string, UrlAddStatus>();
+      const statusRank = {
+        adding: 6,
+        uploading: 5,
+        waiting: 4,
+        error: 3,
+        added: 2,
+      } satisfies Record<NonNullable<UrlAddStatus['status']>, number>;
+      const uploadedUrlByClientId = new Map(
+        clientUploads
+          .filter(upload => upload.uploadedUrl)
+          .map(upload => [upload.id, upload.uploadedUrl as string]),
+      );
+      const keyForStatus = (status: UrlAddStatus) =>
+        status.clientUploadId
+          ? uploadedUrlByClientId.get(status.clientUploadId) ?? status.url
+          : status.url;
+
+      for (const status of [
+        ...clientUploadStatuses,
+        ...urlAddStatuses,
+      ]) {
+        const key = keyForStatus(status);
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, status);
+          continue;
+        }
+        const existingRank = existing.status ? statusRank[existing.status] : 0;
+        const statusRankValue = status.status ? statusRank[status.status] : 0;
+        const shouldPreferStatus =
+          status.isClientUpload ||
+          statusRankValue > existingRank ||
+          (
+            statusRankValue === existingRank &&
+            !existing.isClientUpload
+          );
+        byKey.set(key, shouldPreferStatus
+          ? { ...existing, ...status }
+          : { ...status, ...existing });
+      }
+
+      return Array.from(byKey.values());
+    },
+    [clientUploads, clientUploadStatuses, urlAddStatuses],
   );
 
   useEffect(() => {
