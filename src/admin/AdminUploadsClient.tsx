@@ -10,20 +10,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Tags } from '@/tag';
 import AdminUploadsTable from './AdminUploadsTable';
 import { Albums } from '@/album';
-import { addUploadsAction } from '@/media/actions';
-import {
-  generateLocalNaivePostgresString,
-  generateLocalPostgresString,
-} from '@/utility/date';
-import { readStreamableValue } from '@ai-sdk/rsc';
 import sleep from '@/utility/sleep';
 import { useAppState } from '@/app/AppState';
 import { UploadState } from './upload';
 import {
-  clearAutoAddProcessingUrl,
   isAutoAddProcessingUrl,
-  markAutoAddProcessingUrl,
 } from './upload/auto-add';
+import { processUploadToMedia } from './upload/process';
 
 export type UrlAddStatus = StorageListItem & {
   clientUploadId?: string
@@ -387,46 +380,28 @@ export default function AdminUploadsClient({
         upload.fileName;
 
       setIsAdding(true);
-      markAutoAddProcessingUrl(upload.url);
       setUrlAddStatuses(current => current.map(status =>
         status.url === upload.url
           ? {
             ...status,
             status: 'adding',
-            statusMessage: 'Processing',
+            statusMessage: 'Generating metadata',
             draftTitle: uploadTitle,
             fileName: uploadOriginalFileName,
           }
           : status,
       ));
 
-      try {
-        const stream = await addUploadsAction({
-          uploadUrls: [upload.url],
-          uploadTitles: [uploadTitle],
-          uploadOriginalFileNames: [uploadOriginalFileName],
-          uploadOverwriteMediaIds: [metadataByUrl[upload.url]?.overwriteMediaId],
-          uploadOverwriteTargetUrls: [
-            metadataByUrl[upload.url]?.overwriteTargetUrls,
-          ],
-          uploadPreferredFileNameBases: [
-            metadataByUrl[upload.url]?.preferredFileNameBase,
-          ],
-          takenAtLocal: generateLocalPostgresString(),
-          takenAtNaiveLocal: generateLocalNaivePostgresString(),
-          shouldRevalidateAllKeysAndPaths: true,
-        });
-
-        let processingFailed = false;
-        let processingError = '';
-        for await (const data of readStreamableValue(stream)) {
+      const result = await processUploadToMedia({
+        url: upload.url,
+        title: uploadTitle,
+        originalFileName: uploadOriginalFileName,
+        metadata: metadataByUrl[upload.url],
+        isCancelled: () => cancelled,
+        onUpdate: data => {
           if (cancelled) { return; }
-          if (data?.url === upload.url && data.status === 'error') {
-            processingFailed = true;
-            processingError = data.statusMessage ?? 'Processing failed';
-          }
           setUrlAddStatuses(current => current.map(status =>
-            status.url === data?.url
+            status.url === upload.url
               ? {
                 ...status,
                 draftTitle: uploadTitle,
@@ -437,70 +412,53 @@ export default function AdminUploadsClient({
               }
               : status,
           ));
-        }
+        },
+      });
 
-        if (cancelled) { return; }
-        clearAutoAddProcessingUrl(upload.url);
-        if (processingFailed) {
-          setIsAdding(false);
-          setUrlAddStatuses(current => current.map(status =>
-            status.url === upload.url
-              ? {
-                ...status,
-                draftTitle: uploadTitle,
-                fileName: uploadOriginalFileName,
-                status: 'error',
-                statusMessage: processingError,
-                progress: 1,
-              }
-              : {
-                ...status,
-                status: status.status === 'adding' ? 'waiting' : status.status,
-              }
-          ));
-          return;
-        }
+      if (cancelled) { return; }
+      if (result.status === 'error') {
+        setIsAdding(false);
         setUrlAddStatuses(current => current.map(status =>
           status.url === upload.url
             ? {
               ...status,
               draftTitle: uploadTitle,
               fileName: uploadOriginalFileName,
-              status: 'added',
-              statusMessage: 'Added',
-              progress: 1,
-            }
-            : status,
-        ));
-        await sleep(250);
-        setIsAdding(false);
-        const remainingStatuses = urlAddStatusesRef.current
-          .filter(({ url }) => url !== upload.url);
-        urlAddStatusesRef.current = remainingStatuses;
-        setUrlAddStatuses(remainingStatuses);
-        if (setUploadState) {
-          const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
-          const remainingMetadata = { ...currentMetadata };
-          delete remainingMetadata[upload.url];
-          setUploadState({ uploadMetadataByUrl: remainingMetadata });
-        }
-      } catch (error: any) {
-        if (cancelled) { return; }
-        clearAutoAddProcessingUrl(upload.url);
-        const message = error?.message || 'Processing failed';
-        setIsAdding(false);
-        setUrlAddStatuses(current => current.map(status =>
-          status.url === upload.url
-            ? {
-              ...status,
               status: 'error',
-              statusMessage: message,
+              statusMessage: result.statusMessage,
+              progress: 1,
             }
             : {
               ...status,
               status: status.status === 'adding' ? 'waiting' : status.status,
             }
         ));
+        return;
+      }
+
+      setUrlAddStatuses(current => current.map(status =>
+        status.url === upload.url
+          ? {
+            ...status,
+            draftTitle: uploadTitle,
+            fileName: uploadOriginalFileName,
+            status: 'added',
+            statusMessage: 'Added',
+            progress: 1,
+          }
+          : status,
+      ));
+      await sleep(250);
+      setIsAdding(false);
+      const remainingStatuses = urlAddStatusesRef.current
+        .filter(({ url }) => url !== upload.url);
+      urlAddStatusesRef.current = remainingStatuses;
+      setUrlAddStatuses(remainingStatuses);
+      if (setUploadState) {
+        const currentMetadata = uploadState.uploadMetadataByUrl ?? {};
+        const remainingMetadata = { ...currentMetadata };
+        delete remainingMetadata[upload.url];
+        setUploadState({ uploadMetadataByUrl: remainingMetadata });
       }
     };
 

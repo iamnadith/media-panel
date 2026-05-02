@@ -42,6 +42,41 @@ import {
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
 const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 60 * 60 * 1000;
+const CLIENT_UPLOAD_REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
+
+const createTimeoutSignal = (
+  timeoutMs: number,
+  message: string,
+  abortSignal?: AbortSignal,
+) => {
+  const controller = new AbortController();
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const cleanup = () => {
+    if (timeout) {
+      clearTimeout(timeout);
+      timeout = undefined;
+    }
+    abortSignal?.removeEventListener('abort', abortFromParent);
+  };
+  const abortFromParent = () => {
+    controller.abort(abortSignal?.reason);
+    cleanup();
+  };
+
+  timeout = setTimeout(() => {
+    controller.abort(new DOMException(message, 'TimeoutError'));
+    cleanup();
+  }, timeoutMs);
+  abortSignal?.addEventListener('abort', abortFromParent, { once: true });
+  if (abortSignal?.aborted) {
+    abortFromParent();
+  }
+
+  return {
+    signal: controller.signal,
+    cleanup,
+  };
+};
 
 export type StorageListItem = {
   url: string
@@ -151,7 +186,15 @@ export const uploadFromClientViaPresignedUrl = async (
     ? `${fileNameBase}-${generateStorageId()}.${extension}`
     : `${fileNameBase}.${extension}`;
 
-  const presignResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`);
+  const presignTimeout = createTimeoutSignal(
+    CLIENT_UPLOAD_REQUEST_TIMEOUT_MS,
+    'Timed out creating upload URL. Retry the upload.',
+    abortSignal,
+  );
+  const presignResponse = await fetch(
+    `${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`,
+    { signal: presignTimeout.signal },
+  ).finally(presignTimeout.cleanup);
   if (!presignResponse.ok) {
     let errorMessage = 'Unable to create presigned upload URL.';
     try {
@@ -255,26 +298,37 @@ export const uploadFileFromClient = async (
     abortSignal?: AbortSignal
     onUploadProgress?: OnUploadProgressCallback
   },
-) => (
-  CURRENT_STORAGE === 'cloudflare-r2' ||
-  CURRENT_STORAGE === 'aws-s3' ||
-  CURRENT_STORAGE === 'minio'
-) ? uploadFromClientViaPresignedUrl(
-  file,
-  fileNameBase,
-  extension,
-  options?.addRandomSuffix ?? true,
-  options?.onUploadProgress,
-  options?.abortSignal,
-)
-  : vercelBlobUploadFromClient(
-    file,
-    `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
-    {
-      abortSignal: options?.abortSignal,
-      onUploadProgress: options?.onUploadProgress,
-    },
+) => {
+  const uploadTimeout = createTimeoutSignal(
+    CLIENT_UPLOAD_REQUEST_TIMEOUT_MS,
+    'Upload timed out before storage returned a response. Retry the upload.',
+    options?.abortSignal,
   );
+  try {
+    return await ((
+      CURRENT_STORAGE === 'cloudflare-r2' ||
+      CURRENT_STORAGE === 'aws-s3' ||
+      CURRENT_STORAGE === 'minio'
+    ) ? uploadFromClientViaPresignedUrl(
+      file,
+      fileNameBase,
+      extension,
+      options?.addRandomSuffix ?? true,
+      options?.onUploadProgress,
+      uploadTimeout.signal,
+    )
+      : vercelBlobUploadFromClient(
+        file,
+        `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
+        {
+          abortSignal: uploadTimeout.signal,
+          onUploadProgress: options?.onUploadProgress,
+        },
+      ));
+  } finally {
+    uploadTimeout.cleanup();
+  }
+};
 
 export const putFile = (
   file: Buffer,

@@ -21,16 +21,7 @@ import {
   unregisterUploadRetryHandler,
 } from '@/admin/upload/cancel';
 import type { UploadProgressEvent } from '@vercel/blob';
-import { addUploadsAction } from './actions';
-import {
-  generateLocalNaivePostgresString,
-  generateLocalPostgresString,
-} from '@/utility/date';
-import { readStreamableValue } from '@ai-sdk/rsc';
-import {
-  clearAutoAddProcessingUrl,
-  markAutoAddProcessingUrl,
-} from '@/admin/upload/auto-add';
+import { processUploadToMedia } from '@/admin/upload/process';
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -174,7 +165,6 @@ export default function MediaUploadWithStatus({
     const uploadOriginalFileName =
       metadata?.originalFileName ?? originalFileName;
 
-    markAutoAddProcessingUrl(url);
     updateClientUpload(id, {
       status: 'processing',
       statusMessage: 'Processing',
@@ -182,82 +172,47 @@ export default function MediaUploadWithStatus({
       uploadedUrl: url,
     });
 
-    try {
-      let processingFailed = false;
-      let processingError = '';
-      const stream = await addUploadsAction({
-        uploadUrls: [url],
-        uploadTitles: [uploadTitle ?? ''],
-        uploadOriginalFileNames: [uploadOriginalFileName],
-        uploadOverwriteMediaIds: [metadata?.overwriteMediaId],
-        uploadOverwriteTargetUrls: [metadata?.overwriteTargetUrls],
-        uploadPreferredFileNameBases: [metadata?.preferredFileNameBase],
-        takenAtLocal: generateLocalPostgresString(),
-        takenAtNaiveLocal: generateLocalNaivePostgresString(),
-        shouldRevalidateAllKeysAndPaths: true,
-      });
-
-      for await (const data of readStreamableValue(stream)) {
+    const result = await processUploadToMedia({
+      url,
+      title: uploadTitle ?? '',
+      originalFileName: uploadOriginalFileName,
+      metadata,
+      isCancelled: () => !isClientUploadActive(id),
+      onUpdate: data => {
         if (!isClientUploadActive(id)) {
           return;
         }
-        if (data?.url === url) {
-          if (data.status === 'error') {
-            processingFailed = true;
-            processingError = data.statusMessage ?? 'Processing failed';
-            updateClientUpload(id, {
-              status: 'error',
-              statusMessage: processingError,
-              progress: data.progress ?? 1,
-            });
-            continue;
-          }
-          if (data.status === 'added') {
-            updateClientUpload(id, {
-              status: 'processing',
-              statusMessage: data.statusMessage ?? 'Added',
-              progress: 1,
-            });
-            continue;
-          }
+        if (data.status === 'error') {
           updateClientUpload(id, {
-            status: 'processing',
-            statusMessage: data.statusMessage ?? 'Processing',
+            status: 'error',
+            statusMessage: data.statusMessage ?? 'Processing failed',
             progress: data.progress ?? 1,
           });
+          return;
         }
-      }
-
-      clearAutoAddProcessingUrl(url);
-      if (processingFailed) {
-        setUploadState?.({
-          isUploading: clientUploadsRef.current.some(upload =>
-            upload.id !== id &&
-            (
-              upload.status === 'queued' ||
-              upload.status === 'uploading' ||
-              upload.status === 'processing'
-            )),
-          uploadError: processingError,
+        if (data.status === 'added') {
+          updateClientUpload(id, {
+            status: 'processing',
+            statusMessage: data.statusMessage ?? 'Added',
+            progress: 1,
+          });
+          return;
+        }
+        updateClientUpload(id, {
+          status: 'processing',
+          statusMessage: data.statusMessage ?? 'Processing',
+          progress: data.progress ?? 1,
         });
-        return;
-      }
-      updateClientUpload(id, {
-        status: 'processing',
-        statusMessage: 'Added',
-        progress: 1,
-      });
-      await new Promise(resolve => window.setTimeout(resolve, 250));
-      removeFinishedClientUpload(id, url);
-    } catch (error: any) {
-      clearAutoAddProcessingUrl(url);
-      if (!isClientUploadActive(id)) {
-        return;
-      }
-      const message = error?.message || 'Processing failed';
+      },
+    });
+
+    if (!isClientUploadActive(id)) {
+      return;
+    }
+    if (result.status === 'error') {
       updateClientUpload(id, {
         status: 'error',
-        statusMessage: message,
+        statusMessage: result.statusMessage,
       });
       setUploadState?.({
         isUploading: clientUploadsRef.current.some(upload =>
@@ -267,9 +222,18 @@ export default function MediaUploadWithStatus({
             upload.status === 'uploading' ||
             upload.status === 'processing'
           )),
-        uploadError: message,
+        uploadError: result.statusMessage,
       });
+      return;
     }
+
+    updateClientUpload(id, {
+      status: 'processing',
+      statusMessage: 'Added',
+      progress: 1,
+    });
+    await new Promise(resolve => window.setTimeout(resolve, 250));
+    removeFinishedClientUpload(id, url);
   }, [
     isClientUploadActive,
     removeFinishedClientUpload,

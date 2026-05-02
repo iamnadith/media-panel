@@ -704,6 +704,8 @@ const convertUploadToMediaInternal = async ({
         }
         return response.arrayBuffer();
       }, {
+        attempts: 8,
+        delayMs: 1000,
         label: `download upload ${fileName}`,
       }));
 

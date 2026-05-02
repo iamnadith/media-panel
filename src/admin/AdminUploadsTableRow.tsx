@@ -164,22 +164,29 @@ export default function AdminUploadsTableRow({
     ? 'Added'
     : isClientUpload
       ? clientUploadStatusText
-      : status === 'adding'
+      : status === 'adding' || status === 'waiting'
         ? statusMessage ?? 'Processing'
         : 'Processing';
   const shouldShowClientStatusSpinner =
     isClientUpload && !isError && rowStatusText !== 'Queued';
   const shouldShowStatusSpinner =
-    !isClientUpload && rowStatusText === 'Processing' && status !== 'added';
+    !isClientUpload && !isError && isProcessing;
   const hasUploadedClientUrl =
     isClientUpload &&
     clientUploads.some(upload =>
       (upload.id === clientUploadId || upload.previewUrl === url) &&
       Boolean(upload.uploadedUrl));
+  const clientUpload = clientUploads.find(upload =>
+    upload.id === clientUploadId || upload.previewUrl === url);
   const canRetryClientUpload =
     isClientUpload && isError && !hasUploadedClientUrl;
   const canCancelClientUpload =
-    isClientUpload && status === 'uploading';
+    isClientUpload &&
+    !hasUploadedClientUrl &&
+    (
+      status === 'uploading' ||
+      clientUpload?.status === 'queued'
+    );
   const PreviewImage = isAutoAddRow ? ImageSmall : ImageMedium;
 
   return (
