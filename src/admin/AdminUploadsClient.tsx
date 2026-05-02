@@ -154,7 +154,8 @@ export default function AdminUploadsClient({
     urlAddStatusesRef.current = urlAddStatuses;
   }, [urlAddStatuses]);
   useEffect(() => {
-    const completedClientUploads: typeof clientUploads = [];
+    const completedClientUploads = clientUploads.filter(upload =>
+      Boolean(upload.uploadedUrl));
     const storageItemsAvailableForRestoredRows = urls.slice();
     const completedRestoredClientUploads = clientUploads
       .flatMap(upload => {
@@ -228,7 +229,7 @@ export default function AdminUploadsClient({
             draftTitle: deriveTitleFromFileName(upload.fileName),
             uploadedAt: new Date(upload.createdAt),
             status: 'waiting' as const,
-            statusMessage: 'Processing',
+            statusMessage: 'Waiting',
           }];
         });
         const restoredStatuses = completedRestoredClientUploads.flatMap(({
@@ -241,7 +242,7 @@ export default function AdminUploadsClient({
             originalFileName: upload.fileName,
             draftTitle: deriveTitleFromFileName(upload.fileName),
             status: 'waiting' as const,
-            statusMessage: 'Processing',
+            statusMessage: 'Waiting',
           }];
         });
         return dedupeUploadStatuses([

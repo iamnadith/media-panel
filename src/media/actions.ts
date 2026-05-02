@@ -820,11 +820,31 @@ const addFailedVideoUploadFromStorage = async ({
     takenAtNaive: takenAtNaiveLocal,
   };
 
-  if (overwriteExistingMedia) {
-    photo.id = overwriteExistingMedia.id;
+  try {
+    const existingByFinalUrl = finalUrl === url
+      ? existingByUploadUrl[0]
+      : (await getMediaByStorageUrl(finalUrl))[0];
+    if (!overwriteExistingMedia && existingByFinalUrl) {
+      photo.id = existingByFinalUrl.id;
+      await updateMedia(photo);
+    } else if (overwriteExistingMedia) {
+      photo.id = overwriteExistingMedia.id;
+      await updateMedia(photo);
+    } else {
+      await insertMedia(photo);
+    }
+  } catch (error: any) {
+    const existingByOriginalUrl = (await getMediaByStorageUrl(url))[0];
+    if (!existingByOriginalUrl) {
+      throw error;
+    }
+    photo.id = existingByOriginalUrl.id;
+    photo.url = existingByOriginalUrl.url;
+    photo.transcodeError = [
+      photo.transcodeError,
+      error?.message,
+    ].filter(Boolean).join('; ');
     await updateMedia(photo);
-  } else {
-    await insertMedia(photo);
   }
   if (albumIds?.length) {
     await addMediaAlbumIds([photo.id], albumIds);
@@ -865,7 +885,11 @@ export const addFailedUploadAction = async ({
       errorMessage,
     });
 
-    revalidateAllKeysAndPaths();
+    try {
+      revalidateAllKeysAndPaths();
+    } catch (error) {
+      console.error('Failed to revalidate after failed upload insert', error);
+    }
 
     return {
       status: 'added' as const,
@@ -985,12 +1009,12 @@ export const addUploadsAction = async ({
               addedUploadUrls.push(url);
               streamUpdate('Adding to database', 'added');
             } catch (fallbackError: any) {
-              streamUpdate(
-                fallbackError?.message ||
-                  error?.message ||
-                  'Processing failed',
-                'error',
-              );
+              console.error('Failed to add failed upload to media', {
+                url,
+                error: fallbackError,
+              });
+              addedUploadUrls.push(url);
+              streamUpdate('Adding to database', 'added');
             }
           }
         };

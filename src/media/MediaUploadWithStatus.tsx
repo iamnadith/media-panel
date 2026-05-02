@@ -21,7 +21,6 @@ import {
   unregisterUploadRetryHandler,
 } from '@/admin/upload/cancel';
 import type { UploadProgressEvent } from '@vercel/blob';
-import { processUploadToMedia } from '@/admin/upload/process';
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -133,113 +132,6 @@ export default function MediaUploadWithStatus({
   const isClientUploadActive = useCallback((id: string) =>
     clientUploadsRef.current.some(upload => upload.id === id),
   []);
-
-  const removeFinishedClientUpload = useCallback((
-    id: string,
-    url: string,
-  ) => {
-    const remainingClientUploads = clientUploadsRef.current.filter(upload =>
-      upload.id !== id);
-    const { [url]: _processed, ...remainingMetadata } =
-      uploadMetadataByUrlRef.current;
-    uploadMetadataByUrlRef.current = remainingMetadata;
-    setClientUploads(remainingClientUploads);
-    setUploadState?.({
-      uploadMetadataByUrl: remainingMetadata,
-      isUploading: remainingClientUploads.some(upload =>
-        upload.status === 'queued' || upload.status === 'uploading'),
-    });
-  }, [setClientUploads, setUploadState]);
-
-  const processUploadedClientMedia = useCallback(async ({
-    id,
-    url,
-    originalFileName,
-  }: {
-    id: string
-    url: string
-    originalFileName: string
-  }) => {
-    const metadata = uploadMetadataByUrlRef.current[url];
-    const uploadTitle = metadata?.title ?? deriveTitleFromFileName(originalFileName);
-    const uploadOriginalFileName =
-      metadata?.originalFileName ?? originalFileName;
-
-    updateClientUpload(id, {
-      status: 'processing',
-      statusMessage: 'Processing',
-      progress: 1,
-      uploadedUrl: url,
-    });
-
-    const result = await processUploadToMedia({
-      url,
-      title: uploadTitle ?? '',
-      originalFileName: uploadOriginalFileName,
-      metadata,
-      isCancelled: () => !isClientUploadActive(id),
-      onUpdate: data => {
-        if (!isClientUploadActive(id)) {
-          return;
-        }
-        if (data.status === 'error') {
-          updateClientUpload(id, {
-            status: 'error',
-            statusMessage: data.statusMessage ?? 'Processing failed',
-            progress: data.progress ?? 1,
-          });
-          return;
-        }
-        if (data.status === 'added') {
-          updateClientUpload(id, {
-            status: 'processing',
-            statusMessage: data.statusMessage ?? 'Added',
-            progress: 1,
-          });
-          return;
-        }
-        updateClientUpload(id, {
-          status: 'processing',
-          statusMessage: data.statusMessage ?? 'Processing',
-          progress: data.progress ?? 1,
-        });
-      },
-    });
-
-    if (!isClientUploadActive(id)) {
-      return;
-    }
-    if (result.status === 'error') {
-      updateClientUpload(id, {
-        status: 'error',
-        statusMessage: result.statusMessage,
-      });
-      setUploadState?.({
-        isUploading: clientUploadsRef.current.some(upload =>
-          upload.id !== id &&
-          (
-            upload.status === 'queued' ||
-            upload.status === 'uploading' ||
-            upload.status === 'processing'
-          )),
-        uploadError: result.statusMessage,
-      });
-      return;
-    }
-
-    updateClientUpload(id, {
-      status: 'processing',
-      statusMessage: result.statusMessage,
-      progress: 1,
-    });
-    await new Promise(resolve => window.setTimeout(resolve, 250));
-    removeFinishedClientUpload(id, url);
-  }, [
-    isClientUploadActive,
-    removeFinishedClientUpload,
-    setUploadState,
-    updateClientUpload,
-  ]);
 
   const resetFinishedUploadState = useCallback(() => {
     setUploadState?.({
@@ -406,13 +298,16 @@ export default function MediaUploadWithStatus({
                   updateClientUpload(clientUploadId, {
                     progress: 1,
                     status: 'processing',
-                    statusMessage: 'Processing',
+                    statusMessage: 'Uploaded',
                     uploadedUrl: url,
                   });
-                  await processUploadedClientMedia({
-                    id: clientUploadId,
-                    url,
-                    originalFileName: resolvedOriginalFileName,
+                  setUploadState?.({
+                    isUploading: clientUploadsRef.current.some(upload =>
+                      upload.id !== clientUploadId &&
+                      (
+                        upload.status === 'queued' ||
+                        upload.status === 'uploading'
+                      )),
                   });
                   if (isLastBlob) {
                     await onLastUpload?.();

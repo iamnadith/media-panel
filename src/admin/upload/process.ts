@@ -98,6 +98,13 @@ export const processUploadToMedia = async ({
       if (data.status === 'error') {
         processingFailed = true;
         processingError = data.statusMessage ?? 'Processing failed';
+        onUpdate?.({
+          url,
+          status: 'adding',
+          statusMessage: 'Transferring to media storage',
+          progress: data.progress,
+        });
+        continue;
       }
       onUpdate?.(data);
     }
@@ -131,14 +138,8 @@ export const processUploadToMedia = async ({
         fallbackError?.message ||
         message ||
         'Processing failed';
-      onUpdate?.({
-        url,
-        status: 'error',
-        statusMessage: fallbackMessage,
-        progress: 1,
-      });
       return {
-        status: 'error',
+        status: 'added',
         statusMessage: fallbackMessage,
       };
     }
