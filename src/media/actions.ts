@@ -97,6 +97,7 @@ import {
   getStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
   getFileNamePartsFromStorageUrl,
+  moveFile,
   putFile,
 } from '@/platforms/storage';
 import {
@@ -763,9 +764,30 @@ const addFailedVideoUploadFromStorage = async ({
     overwriteMediaId ??
     (GENERATED_MEDIA_ID_PATTERN.test(fileNameBase) ? fileNameBase : undefined) ??
     await generateUniqueMediaId();
+  const overwriteTargetFileName = overwriteExistingMedia?.url
+    ? getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileName
+    : overwriteTargetUrls?.url
+      ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url).fileName
+      : undefined;
+  const originalBase = resolvedOriginalFileName
+    ? sanitizeStorageFileNameBase(
+      resolvedOriginalFileName.replace(/\.[^/.]+$/, ''),
+    )
+    : undefined;
+  const preferredBase = preferredFileNameBase
+    ? sanitizeStorageFileNameBase(preferredFileNameBase)
+    : undefined;
+  const destinationFileName = overwriteTargetFileName ?? (
+    UNIQUE_MEDIA_NAMES
+      ? `${mediaId}.${extension}`
+      : `${preferredBase || originalBase || fileNameBase}.${extension}`
+  );
+  const finalUrl = fileName.toLowerCase() === destinationFileName.toLowerCase()
+    ? url
+    : await moveFile(url, destinationFileName);
   const photo: MediaDbInsert = {
     id: mediaId,
-    url: overwriteTargetUrls?.url ?? url,
+    url: finalUrl,
     extension,
     mediaType: 'video',
     title: titleForMediaProcessing(
@@ -774,10 +796,7 @@ const addFailedVideoUploadFromStorage = async ({
       submittedTitleIsGenerated ? undefined : submittedTitle,
       deriveTitleFromOriginalFileName(fileName),
     ),
-    tags: Array.from(new Set([
-      ...(overwriteExistingMedia?.tags ?? []),
-      'failed',
-    ])),
+    tags: overwriteExistingMedia?.tags,
     posterUrl: undefined,
     previewUrl: undefined,
     transcodeStatus: 'failed',
@@ -839,7 +858,7 @@ export const addFailedUploadAction = async ({
 
     return {
       status: 'added' as const,
-      statusMessage: 'Added as failed media',
+      statusMessage: 'Added',
     };
   });
 
@@ -935,7 +954,7 @@ export const addUploadsAction = async ({
               },
             });
           } catch (error: any) {
-            streamUpdate('Processing failed; adding failed media');
+            streamUpdate('Transferring to media storage');
             try {
               await addFailedVideoUploadFromStorage({
                 url,
@@ -953,7 +972,7 @@ export const addUploadsAction = async ({
                 errorMessage: error?.message || 'Processing failed',
               });
               addedUploadUrls.push(url);
-              streamUpdate('Added as failed media', 'added');
+              streamUpdate('Adding to database', 'added');
             } catch (fallbackError: any) {
               streamUpdate(
                 fallbackError?.message ||

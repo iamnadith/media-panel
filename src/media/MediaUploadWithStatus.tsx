@@ -229,7 +229,7 @@ export default function MediaUploadWithStatus({
 
     updateClientUpload(id, {
       status: 'processing',
-      statusMessage: 'Added',
+      statusMessage: result.statusMessage,
       progress: 1,
     });
     await new Promise(resolve => window.setTimeout(resolve, 250));

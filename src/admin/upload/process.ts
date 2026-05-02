@@ -52,6 +52,12 @@ export const processUploadToMedia = async ({
       overwriteTargetUrls: metadata?.overwriteTargetUrls,
       errorMessage,
     });
+    onUpdate?.({
+      url,
+      status: 'adding',
+      statusMessage: 'Adding to database',
+      progress: 1,
+    });
 
     return {
       status: result.status,
@@ -100,7 +106,7 @@ export const processUploadToMedia = async ({
       onUpdate?.({
         url,
         status: 'adding',
-        statusMessage: 'Processing failed; adding failed media',
+        statusMessage: 'Transferring to media storage',
         progress: 1,
       });
       return await addFailedMedia(processingError || 'Processing failed');
@@ -116,7 +122,7 @@ export const processUploadToMedia = async ({
       onUpdate?.({
         url,
         status: 'adding',
-        statusMessage: 'Processing failed; adding failed media',
+        statusMessage: 'Transferring to media storage',
         progress: 1,
       });
       return await addFailedMedia(message);

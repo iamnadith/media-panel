@@ -46,7 +46,8 @@ export default function MediaSmall({
   const [hasPosterFailed, setHasPosterFailed] = useState(false);
   const statusLabel = isVideo &&
     photo.transcodeStatus &&
-    photo.transcodeStatus !== 'ready'
+    photo.transcodeStatus !== 'ready' &&
+    photo.transcodeStatus !== 'failed'
     ? photo.transcodeStatus
     : undefined;
 
@@ -112,9 +113,7 @@ export default function MediaSmall({
               'absolute left-1 top-1',
               'rounded-sm px-1 py-0.5',
               'text-[8px] font-medium uppercase leading-none',
-              statusLabel === 'failed'
-                ? 'bg-red-600 text-white'
-                : 'bg-black/70 text-white',
+              'bg-black/70 text-white',
             )}>
               {statusLabel}
             </span>}

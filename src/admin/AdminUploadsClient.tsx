@@ -443,7 +443,7 @@ export default function AdminUploadsClient({
             draftTitle: uploadTitle,
             fileName: uploadOriginalFileName,
             status: 'added',
-            statusMessage: 'Added',
+            statusMessage: result.statusMessage,
             progress: 1,
           }
           : status,

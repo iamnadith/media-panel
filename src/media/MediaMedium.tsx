@@ -51,7 +51,8 @@ export default function MediaMedium({
   const previewSrc = getMediaPreviewUrl(photo);
   const statusLabel = isVideoMedia(photo) &&
     photo.transcodeStatus &&
-    photo.transcodeStatus !== 'ready'
+    photo.transcodeStatus !== 'ready' &&
+    photo.transcodeStatus !== 'failed'
     ? photo.transcodeStatus
     : undefined;
 
@@ -175,9 +176,7 @@ export default function MediaMedium({
                   'absolute left-1.5 top-1.5 z-10',
                   'rounded-sm px-1.5 py-1',
                   'text-[10px] font-medium uppercase leading-none',
-                  statusLabel === 'failed'
-                    ? 'bg-red-600 text-white'
-                    : 'bg-black/70 text-white',
+                  'bg-black/70 text-white',
                 )}>
                   {statusLabel}
                 </span>}
