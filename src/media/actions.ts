@@ -677,6 +677,8 @@ const addUpload = async ({
       // Re-submit with updated url
       onStreamUpdate?.(subheadFinal, 'added');
     }
+  } else {
+    throw new Error(metadataError || 'Metadata generation failed');
   }
   }));
 
@@ -782,9 +784,16 @@ const addFailedVideoUploadFromStorage = async ({
       ? `${mediaId}.${extension}`
       : `${preferredBase || originalBase || fileNameBase}.${extension}`
   );
-  const finalUrl = fileName.toLowerCase() === destinationFileName.toLowerCase()
-    ? url
-    : await moveFile(url, destinationFileName);
+  let finalUrl = url;
+  let finalTransferError: string | undefined;
+  if (fileName.toLowerCase() !== destinationFileName.toLowerCase()) {
+    try {
+      finalUrl = await moveFile(url, destinationFileName);
+    } catch (error: any) {
+      finalTransferError = error?.message || 'Media storage transfer failed';
+      finalUrl = url;
+    }
+  }
   const photo: MediaDbInsert = {
     id: mediaId,
     url: finalUrl,
@@ -800,7 +809,9 @@ const addFailedVideoUploadFromStorage = async ({
     posterUrl: undefined,
     previewUrl: undefined,
     transcodeStatus: 'failed',
-    transcodeError: errorMessage || 'Processing failed',
+    transcodeError: finalTransferError
+      ? `${errorMessage || 'Processing failed'}; ${finalTransferError}`
+      : errorMessage || 'Processing failed',
     aspectRatio: overwriteExistingMedia?.aspectRatio ?? 16 / 9,
     hidden: hidden === 'true' || overwriteExistingMedia?.hidden,
     excludeFromFeeds: excludeFromFeeds === 'true' ||
