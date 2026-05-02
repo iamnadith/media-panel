@@ -1,4 +1,10 @@
-import { descriptionForMedia, Media } from '@/media';
+import {
+  descriptionForMedia,
+  getMediaPlaybackUrl,
+  getMediaPosterUrl,
+  getMediaPreviewUrl,
+  Media,
+} from '@/media';
 
 const PHOTO: Partial<Media> = {
   takenAt: new Date('2025-01-01 12:00:00'),
@@ -31,5 +37,39 @@ describe('Should generate photo description', () => {
   it('with date', () => {
     expect(descriptionForMedia(PHOTO as Media))
       .toBe('01 JAN 2025 12:00PM');
+  });
+});
+
+describe('Should generate video URLs', () => {
+  const VIDEO: Partial<Media> = {
+    id: 'video-id',
+    mediaType: 'video',
+    url: 'https://example.com/media/source.mp4',
+    extension: 'mp4',
+    takenAt: new Date('2025-01-01 12:00:00'),
+    updatedAt: new Date('2025-01-01 12:00:00'),
+    createdAt: new Date('2025-01-01 12:00:00'),
+    takenAtNaive: '2025-01-01 12:00:00',
+    takenAtNaiveFormatted: '01 JAN 2025 12:00PM',
+    aspectRatio: 16 / 9,
+    tags: [],
+  };
+
+  it('uses generated sidecar URLs for videos that have not failed', () => {
+    const video = { ...VIDEO, transcodeStatus: 'pending' } as Media;
+
+    expect(getMediaPosterUrl(video))
+      .toBe('https://example.com/media/source-poster.jpg');
+    expect(getMediaPreviewUrl(video))
+      .toBe('https://example.com/media/source-preview.mp4');
+  });
+
+  it('uses original video URL as playback fallback when transcode fails', () => {
+    const video = { ...VIDEO, transcodeStatus: 'failed' } as Media;
+
+    expect(getMediaPosterUrl(video)).toBeUndefined();
+    expect(getMediaPreviewUrl(video)).toBeUndefined();
+    expect(getMediaPlaybackUrl(video))
+      .toBe('https://example.com/media/source.mp4');
   });
 });

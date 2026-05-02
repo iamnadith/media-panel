@@ -3,6 +3,7 @@ import {
   altTextForMedia,
   doesMediaNeedBlurCompatibility,
   getMediaPosterUrl,
+  getMediaPlaybackUrl,
   getMediaPreviewUrl,
   getMediaAspectRatio,
   isVideoMedia,
@@ -39,7 +40,7 @@ export default function MediaSmall({
   const isVideo = isVideoMedia(photo);
   const posterSrc = getMediaPosterUrl(photo);
   const videoSrc = isVideo
-    ? (getMediaPreviewUrl(photo) ?? photo.url)
+    ? (getMediaPreviewUrl(photo) ?? getMediaPlaybackUrl(photo))
     : undefined;
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [hasVideoFailed, setHasVideoFailed] = useState(false);

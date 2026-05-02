@@ -515,12 +515,23 @@ const replaceMediaFileBase = (
 
 export const getMediaPosterUrl = (photo: Media): string | undefined =>
   isVideoMedia(photo)
-    ? photo.posterUrl || replaceMediaFileBase(photo.url, 'poster', 'jpg')
+    ? photo.posterUrl ||
+      (photo.transcodeStatus === 'failed'
+        ? undefined
+        : replaceMediaFileBase(photo.url, 'poster', 'jpg'))
     : undefined;
 
 export const getMediaPreviewUrl = (photo: Media): string | undefined =>
   isVideoMedia(photo)
-    ? photo.previewUrl || replaceMediaFileBase(photo.url, 'preview', 'mp4')
+    ? photo.previewUrl ||
+      (photo.transcodeStatus === 'failed'
+        ? undefined
+        : replaceMediaFileBase(photo.url, 'preview', 'mp4'))
+    : undefined;
+
+export const getMediaPlaybackUrl = (photo: Media): string | undefined =>
+  isVideoMedia(photo)
+    ? photo.previewUrl || photo.url
     : undefined;
 
 export const getMediaThumbnailUrl = (photo: Media): string =>
@@ -537,4 +548,3 @@ export const getMediaAspectRatio = (photo: Media) =>
 
 export const doesMediaNeedBlurCompatibility = (photo: Media) =>
   isBefore(photo.updatedAt, new Date('2024-05-07'));
-

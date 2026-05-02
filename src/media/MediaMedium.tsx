@@ -7,6 +7,7 @@ import {
   getMediaPosterUrl,
   getMediaPreviewUrl,
   getMediaAspectRatio,
+  getMediaPlaybackUrl,
   isVideoMedia,
 } from '.';
 import { MediaSetCategory } from '../category';
@@ -49,6 +50,7 @@ export default function MediaMedium({
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
+  const videoSrc = previewSrc ?? getMediaPlaybackUrl(photo);
   const statusLabel = isVideoMedia(photo) &&
     photo.transcodeStatus &&
     photo.transcodeStatus !== 'ready' &&
@@ -135,7 +137,7 @@ export default function MediaMedium({
                 />
                 : <div className="absolute inset-0 bg-black" />}
               {/* Overlay video fades in once ready */}
-              {previewSrc && !hasVideoFailed && (
+              {videoSrc && !hasVideoFailed && (
                 <video
                   ref={videoRef}
                   className={clsx(
@@ -151,7 +153,7 @@ export default function MediaMedium({
                   loop
                   autoPlay
                   preload="metadata"
-                  src={previewSrc}
+                  src={videoSrc}
                   onLoadedData={() => {
                     setVideoReadyMediaId(photo.id);
                   }}

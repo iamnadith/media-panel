@@ -6,6 +6,7 @@ import {
   doesMediaNeedBlurCompatibility,
   getMediaPosterUrl,
   getMediaAspectRatio,
+  getMediaPlaybackUrl,
   getMediaPreviewUrl,
   isVideoMedia,
   shouldShowCameraDataForMedia,
@@ -288,9 +289,10 @@ export default function MediaLarge({
   const mediaAspectRatio = getMediaAspectRatio(photo);
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
+  const fallbackPlaybackSrc = getMediaPlaybackUrl(photo);
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
-    : (hasPreviewFailed ? '' : (previewSrc || ''));
+    : (hasPreviewFailed ? '' : (previewSrc || fallbackPlaybackSrc || ''));
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const shouldShowPosterFallback =
     !isFullVideoPlaying && hasPreviewFailed && posterSrc && !hasPosterFailed;
@@ -1646,4 +1648,3 @@ function VideoZoomOverlay({
     document.body,
   );
 }
-
