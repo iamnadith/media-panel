@@ -30,6 +30,23 @@ export const query = async <T extends QueryResultRow = any>(
   return response;
 };
 
+export const withPostgresAdvisoryLock = async <T>(
+  lockA: number,
+  lockB: number,
+  callback: () => Promise<T>,
+) => {
+  const client = await pool.connect();
+  try {
+    await client.query('SELECT pg_advisory_lock($1, $2)', [lockA, lockB]);
+    return await callback();
+  } finally {
+    await client
+      .query('SELECT pg_advisory_unlock($1, $2)', [lockA, lockB])
+      .catch(() => undefined);
+    client.release();
+  }
+};
+
 export const sql = <T extends QueryResultRow>(
   strings: TemplateStringsArray,
   ...values: Primitive[]

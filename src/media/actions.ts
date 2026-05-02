@@ -110,6 +110,7 @@ import {
 } from '@/subtitle/query';
 import { storeUploadedSubtitles } from './storage/server';
 import { isVirtualStorageVideoId } from './storage/virtual';
+import { withPostgresAdvisoryLock } from '@/platforms/postgres';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -133,6 +134,38 @@ const generateStableUploadMediaId = (url: string, originalFileName?: string) =>
     .slice(0, 16)}`) % BigInt('1000000000000'))
     .toString()
     .padStart(12, '0');
+
+const getUploadProcessingIdentity = (
+  url: string,
+  originalFileName?: string,
+) => {
+  const decodedUrl = decodeURIComponent(url ?? '').split('?')[0];
+  const { fileNameBase } = getFileNamePartsFromStorageUrl(decodedUrl);
+  if (GENERATED_MEDIA_ID_PATTERN.test(fileNameBase)) {
+    return fileNameBase;
+  }
+  return UNIQUE_MEDIA_NAMES
+    ? generateStableUploadMediaId(url, originalFileName)
+    : decodedUrl;
+};
+
+const getAdvisoryLockParts = (key: string) => {
+  const hash = createHash('sha256').update(key).digest();
+  return [
+    hash.readInt32BE(0),
+    hash.readInt32BE(4),
+  ] as const;
+};
+
+const withUploadProcessingLock = <T>(
+  url: string,
+  originalFileName: string | undefined,
+  callback: () => Promise<T>,
+) => {
+  const lockKey = getUploadProcessingIdentity(url, originalFileName);
+  const [lockA, lockB] = getAdvisoryLockParts(lockKey);
+  return withPostgresAdvisoryLock(lockA, lockB, callback);
+};
 
 const deriveTitleFromOriginalFileName = (fileName?: string | null) =>
   fileName
@@ -510,10 +543,11 @@ const addUpload = async ({
   onFinish?: (url: string) => void
   shouldRevalidateAllKeysAndPaths?: boolean
 }) => {
-  const uploadProcessingKey = decodeURIComponent(url ?? '').split('?')[0];
+  const uploadProcessingKey = getUploadProcessingIdentity(url, originalFileName);
 
   const processingResult = await runOncePerUpload(uploadProcessingKey, () =>
-    enqueueUploadProcessing(async () => {
+    enqueueUploadProcessing(() =>
+      withUploadProcessingLock(url, originalFileName, async () => {
   await cleanupExactDuplicateMediaRecords();
   if (!overwriteMediaId && !overwriteTargetUrls?.url) {
     const existingByUploadUrl = await getMediaByStorageUrl(url);
@@ -785,7 +819,7 @@ const addUpload = async ({
   } else {
     throw new Error(metadataError || 'Metadata generation failed');
   }
-  }));
+  })));
 
   if (processingResult === 'joined') {
     const existingByUploadUrl = await getMediaByStorageUrl(url);
@@ -1047,17 +1081,18 @@ export const addFailedUploadAction = async ({
   errorMessage?: string
 }) =>
   runAuthenticatedAdminServerAction(async () => {
-    await addFailedVideoUploadFromStorage({
-      url,
-      title,
-      originalFileName,
-      takenAtLocal: generateLocalPostgresString(),
-      takenAtNaiveLocal: generateLocalNaivePostgresString(),
-      preferredFileNameBase,
-      overwriteMediaId,
-      overwriteTargetUrls,
-      errorMessage,
-    });
+    await withUploadProcessingLock(url, originalFileName, () =>
+      addFailedVideoUploadFromStorage({
+        url,
+        title,
+        originalFileName,
+        takenAtLocal: generateLocalPostgresString(),
+        takenAtNaiveLocal: generateLocalNaivePostgresString(),
+        preferredFileNameBase,
+        overwriteMediaId,
+        overwriteTargetUrls,
+        errorMessage,
+      }));
 
     try {
       revalidateAllKeysAndPaths();
@@ -1165,21 +1200,22 @@ export const addUploadsAction = async ({
           } catch (error: any) {
             streamUpdate('Transferring to media storage');
             try {
-              await addFailedVideoUploadFromStorage({
-                url,
-                title,
-                originalFileName,
-                albumIds,
-                hidden,
-                favorite,
-                excludeFromFeeds,
-                takenAtLocal,
-                takenAtNaiveLocal,
-                preferredFileNameBase,
-                overwriteMediaId,
-                overwriteTargetUrls,
-                errorMessage: error?.message || 'Processing failed',
-              });
+              await withUploadProcessingLock(url, originalFileName, () =>
+                addFailedVideoUploadFromStorage({
+                  url,
+                  title,
+                  originalFileName,
+                  albumIds,
+                  hidden,
+                  favorite,
+                  excludeFromFeeds,
+                  takenAtLocal,
+                  takenAtNaiveLocal,
+                  preferredFileNameBase,
+                  overwriteMediaId,
+                  overwriteTargetUrls,
+                  errorMessage: error?.message || 'Processing failed',
+                }));
               addedUploadUrls.push(url);
               streamUpdate('Adding to database', 'added');
             } catch (fallbackError: any) {
