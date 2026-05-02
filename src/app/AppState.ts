@@ -59,7 +59,11 @@ export type AppStateContextType = {
   startUpload?: () => Promise<boolean>
   uploadInputRef?: RefObject<HTMLInputElement | null>
   uploadState: UploadState
-  setUploadState?: (uploadState: Partial<UploadState>) => void
+  setUploadState?: (
+    uploadState:
+      Partial<UploadState> |
+      ((uploadState: UploadState) => Partial<UploadState>)
+  ) => void
   resetUploadState?: () => void
   // DEBUG
   areAdminDebugToolsEnabled?: boolean

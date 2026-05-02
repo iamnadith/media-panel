@@ -13,7 +13,7 @@ import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
-import { UploadMetadata } from '@/admin/upload';
+import { ClientUploadItem, UploadMetadata } from '@/admin/upload';
 import {
   registerUploadAbortController,
   registerUploadRetryHandler,
@@ -86,29 +86,38 @@ export default function MediaUploadWithStatus({
     clientUploadsRef.current = clientUploads;
   }, [clientUploads]);
 
-  const setClientUploads = useCallback((clientUploadsUpdated: typeof clientUploads) => {
-    clientUploadsRef.current = clientUploadsUpdated;
-    setUploadState?.({ clientUploads: clientUploadsUpdated });
+  const setClientUploads = useCallback((
+    clientUploadsUpdated:
+      ClientUploadItem[] |
+      ((clientUploads: ClientUploadItem[]) => ClientUploadItem[]),
+  ) => {
+    setUploadState?.(uploadState => {
+      const updatedClientUploads = typeof clientUploadsUpdated === 'function'
+        ? clientUploadsUpdated(uploadState.clientUploads)
+        : clientUploadsUpdated;
+      clientUploadsRef.current = updatedClientUploads;
+      return { clientUploads: updatedClientUploads };
+    });
   }, [setUploadState]);
 
   const updateClientUpload = useCallback((
     id: string,
     update: Partial<(typeof clientUploads)[number]>,
   ) => {
-    setClientUploads(clientUploadsRef.current.map(upload =>
-      upload.id === id
-        ? {
-          ...upload,
-          ...update,
-          ...typeof update.progress === 'number' && {
-            progress:
-              upload.status === 'uploading' || update.status === 'uploading'
-                ? Math.max(upload.progress, update.progress)
-                : update.progress,
-          },
-        }
-        : upload,
-    ));
+    setClientUploads(currentClientUploads =>
+      currentClientUploads.map(upload =>
+        upload.id === id
+          ? {
+            ...upload,
+            ...update,
+            ...typeof update.progress === 'number' && {
+              progress:
+                upload.status === 'uploading' || update.status === 'uploading'
+                  ? Math.max(upload.progress, update.progress)
+                  : update.progress,
+            },
+          }
+          : upload));
   }, [setClientUploads]);
 
   const startUploadProgressTicker = useCallback((id: string) => {
@@ -191,8 +200,8 @@ export default function MediaUploadWithStatus({
             });
           }}
           onFilesSelected={files => {
-            setClientUploads([
-              ...clientUploadsRef.current,
+            setClientUploads(currentClientUploads => [
+              ...currentClientUploads,
               ...files.map(({ id, file, previewUrl }) => ({
                 id,
                 fileName: file.name,
@@ -278,22 +287,22 @@ export default function MediaUploadWithStatus({
                 },
               )
                 .then(async ({ url }) => {
-                  if (!isClientUploadActive(clientUploadId)) {
-                    return;
-                  }
                   unregisterUploadRetryHandler(clientUploadId);
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
-                  uploadMetadataByUrlRef.current = {
-                    ...uploadMetadataByUrlRef.current,
-                    [url]: {
-                      title: deriveTitleFromFileName(resolvedOriginalFileName),
-                      originalFileName: resolvedOriginalFileName,
-                    },
-                  };
-                  setUploadState?.({
-                    uploadMetadataByUrl: uploadMetadataByUrlRef.current,
+                  setUploadState?.(uploadState => {
+                    const updatedUploadMetadataByUrl = {
+                      ...uploadState.uploadMetadataByUrl,
+                      [url]: {
+                        title: deriveTitleFromFileName(resolvedOriginalFileName),
+                        originalFileName: resolvedOriginalFileName,
+                      },
+                    };
+                    uploadMetadataByUrlRef.current = updatedUploadMetadataByUrl;
+                    return {
+                      uploadMetadataByUrl: updatedUploadMetadataByUrl,
+                    };
                   });
                   updateClientUpload(clientUploadId, {
                     progress: 1,
@@ -301,31 +310,33 @@ export default function MediaUploadWithStatus({
                     statusMessage: 'Uploaded',
                     uploadedUrl: url,
                   });
-                  setUploadState?.({
-                    isUploading: clientUploadsRef.current.some(upload =>
+                  setUploadState?.(uploadState => ({
+                    isUploading: uploadState.clientUploads.some(upload =>
                       upload.id !== clientUploadId &&
                       (
                         upload.status === 'queued' ||
                         upload.status === 'uploading'
                       )),
-                  });
+                  }));
                   if (isLastBlob) {
                     await onLastUpload?.();
                   }
                 })
                 .catch(error => {
-                  if (!isClientUploadActive(clientUploadId)) {
-                    return;
-                  }
                   console.error(error);
                   updateClientUpload(clientUploadId, {
                     status: 'error',
                     statusMessage: error.message,
                   });
-                  setUploadState?.({
-                    isUploading: false,
+                  setUploadState?.(uploadState => ({
+                    isUploading: uploadState.clientUploads.some(upload =>
+                      upload.id !== clientUploadId &&
+                      (
+                        upload.status === 'queued' ||
+                        upload.status === 'uploading'
+                      )),
                     uploadError: error.message,
-                  });
+                  }));
                 })
                 .finally(() => {
                   stopUploadProgressTicker?.();

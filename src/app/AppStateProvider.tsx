@@ -229,9 +229,10 @@ export default function AppStateProvider({
     }
   }, [userEmail]);
 
-  const registerAdminUpdate = useCallback(() =>
-    setAdminUpdateTimes(updates => [...updates, new Date()])
-  , []);
+  const registerAdminUpdate = useCallback(() => {
+    setAdminUpdateTimes(updates => [...updates, new Date()]);
+    void refreshAdminData();
+  }, [refreshAdminData]);
 
   const clearAuthStateAndRedirectIfNecessary = useCallback(() => {
     setUserEmail(undefined);
@@ -256,8 +257,17 @@ export default function AppStateProvider({
     }
   })
   , []);
-  const setUploadState = useCallback((uploadState: Partial<UploadState>) => {
-    _setUploadState(prev => ({ ...prev, ...uploadState }));
+  const setUploadState = useCallback((
+    uploadState:
+      Partial<UploadState> |
+      ((uploadState: UploadState) => Partial<UploadState>),
+  ) => {
+    _setUploadState(prev => ({
+      ...prev,
+      ...(typeof uploadState === 'function'
+        ? uploadState(prev)
+        : uploadState),
+    }));
   }, []);
   const resetUploadState = useCallback(() => {
     _setUploadState(INITIAL_UPLOAD_STATE);

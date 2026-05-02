@@ -7,7 +7,11 @@ import Spinner from '@/components/Spinner';
 import {
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
+  PATH_ADMIN_ALBUMS,
+  PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
+  PATH_ADMIN_RECIPES,
+  PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
   checkPathPrefix,
   isPathAdminInfo,
@@ -48,6 +52,13 @@ export default function AdminNavClient({
   const {
     adminUpdateTimes = [],
     startUpload,
+    photosCountTotal,
+    mediaCounts,
+    uploadsCount,
+    albumsCount,
+    tagsCount,
+    recipesCount,
+    refreshAdminData,
     uploadState: {
       clientUploads,
       uploadMetadataByUrl,
@@ -70,14 +81,43 @@ export default function AdminNavClient({
     return () => clearInterval(interval);
   }, [updateTimes]);
 
+  useEffect(() => {
+    void refreshAdminData?.();
+    const interval = window.setInterval(() => {
+      void refreshAdminData?.();
+    }, 10_000);
+    return () => window.clearInterval(interval);
+  }, [refreshAdminData]);
+
   const shouldShowBanner =
     hasRecentUpdates &&
     isPathTopLevelAdmin(pathname) &&
     pathname !== PATH_ADMIN_MEDIA_UPDATES;
-  const uploadCountFromClient =
-    clientUploads.length + Object.keys(uploadMetadataByUrl).length;
+  const uploadCountFromClient = useMemo(() => {
+    const uploadKeys = new Set<string>();
+    clientUploads.forEach(upload =>
+      uploadKeys.add(upload.uploadedUrl ?? upload.id));
+    Object.keys(uploadMetadataByUrl).forEach(url => uploadKeys.add(url));
+    return uploadKeys.size;
+  }, [clientUploads, uploadMetadataByUrl]);
   const navItems = useMemo(() => {
-    const hasUploadsLink = items.some(({ href }) =>
+    const liveCountsByHref = new Map<string, number | undefined>([
+      [PATH_ADMIN_MEDIA, photosCountTotal ?? mediaCounts?.total],
+      [PATH_ADMIN_UPLOADS, Math.max(uploadsCount ?? 0, uploadCountFromClient)],
+      [PATH_ADMIN_ALBUMS, albumsCount],
+      [PATH_ADMIN_TAGS, tagsCount],
+      [PATH_ADMIN_RECIPES, recipesCount],
+    ]);
+    const itemsWithLiveCounts = items
+      .map(item => ({
+        ...item,
+        count: liveCountsByHref.get(item.href) ?? item.count,
+      }))
+      .filter(({ href, count }) =>
+        href !== PATH_ADMIN_UPLOADS ||
+        count > 0 ||
+        checkPathPrefix(pathname, PATH_ADMIN_UPLOADS));
+    const hasUploadsLink = itemsWithLiveCounts.some(({ href }) =>
       href === PATH_ADMIN_UPLOADS);
     if (
       hasUploadsLink ||
@@ -86,7 +126,7 @@ export default function AdminNavClient({
         !checkPathPrefix(pathname, PATH_ADMIN_UPLOADS)
       )
     ) {
-      return items;
+      return itemsWithLiveCounts;
     }
     const uploadsItem = {
       label: appText.admin.uploadPlural,
@@ -94,15 +134,21 @@ export default function AdminNavClient({
       count: uploadCountFromClient,
     };
     return [
-      ...items.slice(0, 1),
+      ...itemsWithLiveCounts.slice(0, 1),
       uploadsItem,
-      ...items.slice(1),
+      ...itemsWithLiveCounts.slice(1),
     ];
   }, [
+    albumsCount,
     appText.admin.uploadPlural,
     items,
+    mediaCounts?.total,
     pathname,
+    photosCountTotal,
+    recipesCount,
+    tagsCount,
     uploadCountFromClient,
+    uploadsCount,
   ]);
 
   return (
