@@ -1,4 +1,7 @@
-import { addUploadsAction } from '@/media/actions';
+import {
+  addFailedUploadAction,
+  addUploadsAction,
+} from '@/media/actions';
 import {
   generateLocalNaivePostgresString,
   generateLocalPostgresString,
@@ -39,6 +42,22 @@ export const processUploadToMedia = async ({
 }): Promise<UploadProcessingResult> => {
   let processingFailed = false;
   let processingError = '';
+  const addFailedMedia = async (errorMessage: string) => {
+    const result = await addFailedUploadAction({
+      url,
+      title,
+      originalFileName,
+      preferredFileNameBase: metadata?.preferredFileNameBase,
+      overwriteMediaId: metadata?.overwriteMediaId,
+      overwriteTargetUrls: metadata?.overwriteTargetUrls,
+      errorMessage,
+    });
+
+    return {
+      status: result.status,
+      statusMessage: result.statusMessage,
+    } satisfies UploadProcessingResult;
+  };
 
   markAutoAddProcessingUrl(url);
   onUpdate?.({
@@ -89,10 +108,31 @@ export const processUploadToMedia = async ({
       statusMessage: 'Added',
     };
   } catch (error: any) {
-    return {
-      status: 'error',
-      statusMessage: error?.message || 'Processing failed',
-    };
+    const message = error?.message || 'Processing failed';
+    try {
+      onUpdate?.({
+        url,
+        status: 'adding',
+        statusMessage: 'Processing failed; adding failed media',
+        progress: 1,
+      });
+      return await addFailedMedia(message);
+    } catch (fallbackError: any) {
+      const fallbackMessage =
+        fallbackError?.message ||
+        message ||
+        'Processing failed';
+      onUpdate?.({
+        url,
+        status: 'error',
+        statusMessage: fallbackMessage,
+        progress: 1,
+      });
+      return {
+        status: 'error',
+        statusMessage: fallbackMessage,
+      };
+    }
   } finally {
     clearAutoAddProcessingUrl(url);
   }

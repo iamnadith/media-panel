@@ -74,6 +74,10 @@ import {
 import { UrlAddStatus } from '@/admin/AdminUploadsClient';
 import { convertStringToArray } from '@/utility/string';
 import { generateMediaNanoid } from '@/utility/nanoid';
+import {
+  generateLocalNaivePostgresString,
+  generateLocalPostgresString,
+} from '@/utility/date';
 import { after } from 'next/server';
 import {
   getColorFieldsForImageUrl,
@@ -774,6 +778,7 @@ const addFailedVideoUploadFromStorage = async ({
       originalTitleFromFileName,
       submittedTitleIsGenerated ? undefined : submittedTitle,
     ),
+    tags: 'failed',
     hidden,
     favorite,
     excludeFromFeeds,
@@ -793,6 +798,48 @@ const addFailedVideoUploadFromStorage = async ({
     await addMediaAlbumIds([photo.id], albumIds);
   }
 };
+
+export const addFailedUploadAction = async ({
+  url,
+  title,
+  originalFileName,
+  preferredFileNameBase,
+  overwriteMediaId,
+  overwriteTargetUrls,
+  errorMessage,
+}: {
+  url: string
+  title?: string
+  originalFileName?: string
+  preferredFileNameBase?: string
+  overwriteMediaId?: string
+  overwriteTargetUrls?: {
+    url: string
+    posterUrl?: string
+    previewUrl?: string
+  }
+  errorMessage?: string
+}) =>
+  runAuthenticatedAdminServerAction(async () => {
+    await addFailedVideoUploadFromStorage({
+      url,
+      title,
+      originalFileName,
+      takenAtLocal: generateLocalPostgresString(),
+      takenAtNaiveLocal: generateLocalNaivePostgresString(),
+      preferredFileNameBase,
+      overwriteMediaId,
+      overwriteTargetUrls,
+      errorMessage,
+    });
+
+    revalidateAllKeysAndPaths();
+
+    return {
+      status: 'added' as const,
+      statusMessage: 'Added as failed media',
+    };
+  });
 
 export const addUploadsAction = async ({
   uploadUrls,
