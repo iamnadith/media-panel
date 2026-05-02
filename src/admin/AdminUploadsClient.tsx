@@ -159,7 +159,12 @@ export default function AdminUploadsClient({
     const storageItemsAvailableForRestoredRows = urls.slice();
     const completedRestoredClientUploads = clientUploads
       .flatMap(upload => {
-        if (upload.uploadedUrl || !upload.previewUrl.startsWith('client-upload:')) {
+        if (
+          upload.uploadedUrl ||
+          upload.status === 'queued' ||
+          upload.status === 'uploading' ||
+          !upload.previewUrl.startsWith('client-upload:')
+        ) {
           return [];
         }
         const matchedStorageItem = storageItemsAvailableForRestoredRows.find(
@@ -291,21 +296,12 @@ export default function AdminUploadsClient({
     })),
     [clientUploads],
   );
-  const clientUploadUrlSet = useMemo(
-    () => new Set(clientUploads.map(({ uploadedUrl }) => uploadedUrl)
-      .filter(Boolean)),
-    [clientUploads],
-  );
-  const visibleUrlAddStatuses = useMemo(
-    () => urlAddStatuses.filter(({ url }) => !clientUploadUrlSet.has(url)),
-    [clientUploadUrlSet, urlAddStatuses],
-  );
   const visibleUploadStatuses = useMemo(
     () => [
       ...clientUploadStatuses,
-      ...visibleUrlAddStatuses,
+      ...urlAddStatuses,
     ],
-    [clientUploadStatuses, visibleUrlAddStatuses],
+    [clientUploadStatuses, urlAddStatuses],
   );
 
   useEffect(() => {
@@ -341,22 +337,9 @@ export default function AdminUploadsClient({
   const [isDeleting, setIsDeleting] = useState(false);
   const autoAddStatusText = useMemo(() => {
     if (!autoAdd || urlAddStatuses.length === 0) { return undefined; }
-    const addedCount = urlAddStatuses.filter(({ status }) => status === 'added')
-      .length;
     const errorCount = urlAddStatuses.filter(({ status }) => status === 'error')
       .length;
-    const activeStatus = urlAddStatuses.find(({ status }) =>
-      status === 'adding') ?? urlAddStatuses.find(({ status }) =>
-      status === 'waiting');
-    if (!activeStatus) {
-      return errorCount > 0 ? `${errorCount} failed` : undefined;
-    }
-    const parts = [
-      `Processing ${addedCount}/${urlAddStatuses.length}`,
-      errorCount > 0 ? `${errorCount} failed` : undefined,
-      activeStatus?.statusMessage,
-    ].filter(Boolean);
-    return parts.join(' - ');
+    return errorCount > 0 ? `${errorCount} failed` : undefined;
   }, [autoAdd, urlAddStatuses]);
   useEffect(() => {
     if (!autoAdd || isAdding || uploadUrls.length === 0) { return; }

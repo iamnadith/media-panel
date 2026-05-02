@@ -792,12 +792,11 @@ const convertUploadToMediaInternal = async ({
   await cleanupStalePrefixes();
 
   if (shouldTransferOnlyVideo) {
-    const existingSidecars = await getVideoSidecarUrls(fileNameBase);
     return {
       url,
       mediaType,
-      posterUrl: existingSidecars.posterUrl,
-      previewUrl: existingSidecars.previewUrl,
+      posterUrl: undefined,
+      previewUrl: undefined,
       transcodeStatus: 'failed',
       transcodeError:
         processingError ||
@@ -968,8 +967,8 @@ const convertUploadToMediaInternal = async ({
   return {
     url,
     mediaType,
-    posterUrl,
-    previewUrl,
+    posterUrl: transcodeStatus === 'failed' ? undefined : posterUrl,
+    previewUrl: transcodeStatus === 'failed' ? undefined : previewUrl,
     transcodeStatus,
     transcodeError,
     ...metadata,

@@ -59,6 +59,9 @@ export const getStorageUploadUrls = async () => {
       photo.posterUrl,
       photo.previewUrl,
     ].filter(Boolean).forEach(url => knownStorageUrls.add(url as string));
+    if (photo.transcodeStatus === 'failed') {
+      continue;
+    }
     const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
     if (fileNameBase) {
       knownFileNameBases.add(fileNameBase);

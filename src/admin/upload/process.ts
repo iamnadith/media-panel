@@ -138,8 +138,14 @@ export const processUploadToMedia = async ({
         fallbackError?.message ||
         message ||
         'Processing failed';
+      onUpdate?.({
+        url,
+        status: 'error',
+        statusMessage: fallbackMessage,
+        progress: 1,
+      });
       return {
-        status: 'added',
+        status: 'error',
         statusMessage: fallbackMessage,
       };
     }

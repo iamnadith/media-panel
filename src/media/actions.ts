@@ -152,7 +152,7 @@ const runOncePerUpload = async (
   const existing = uploadProcessingPromises.get(key);
   if (existing) {
     await existing;
-    return false;
+    return 'joined' as const;
   }
 
   const promise = task().finally(() => {
@@ -160,7 +160,7 @@ const runOncePerUpload = async (
   });
   uploadProcessingPromises.set(key, promise);
   await promise;
-  return true;
+  return 'processed' as const;
 };
 
 const enqueueUploadProcessing = async (task: () => Promise<void>) => {
@@ -213,6 +213,10 @@ const applyConvertedMediaToMedia = (
   photo.mediaHeight = converted.mediaHeight;
   photo.transcodeStatus = converted.transcodeStatus;
   photo.transcodeError = converted.transcodeError;
+  if (converted.mediaType === 'video' && converted.transcodeStatus === 'failed') {
+    photo.posterUrl = undefined;
+    photo.previewUrl = undefined;
+  }
   if (converted.mediaType === 'photo') {
     photo.transcodeStatus = undefined;
     photo.transcodeError = undefined;
@@ -437,7 +441,7 @@ const addUpload = async ({
 }) => {
   const uploadProcessingKey = decodeURIComponent(url ?? '').split('?')[0];
 
-  const didProcess = await runOncePerUpload(uploadProcessingKey, () =>
+  const processingResult = await runOncePerUpload(uploadProcessingKey, () =>
     enqueueUploadProcessing(async () => {
   if (!overwriteMediaId && !overwriteTargetUrls?.url) {
     const existingByUploadUrl = await getMediaByStorageUrl(url);
@@ -682,9 +686,15 @@ const addUpload = async ({
   }
   }));
 
-  if (!didProcess) {
-    onStreamUpdate?.('Already processed', 'added');
-    onFinish?.(url);
+  if (processingResult === 'joined') {
+    const existingByUploadUrl = await getMediaByStorageUrl(url);
+    if (existingByUploadUrl.length > 0) {
+      onStreamUpdate?.('Already added', 'added');
+      onFinish?.(url);
+      return;
+    }
+
+    throw new Error('Upload processing is still pending');
   }
 };
 
@@ -1013,8 +1023,11 @@ export const addUploadsAction = async ({
                 url,
                 error: fallbackError,
               });
-              addedUploadUrls.push(url);
-              streamUpdate('Adding to database', 'added');
+              streamUpdate(
+                fallbackError?.message ||
+                  'Failed to add failed upload to media database',
+                'error',
+              );
             }
           }
         };

@@ -34,6 +34,18 @@ const IMAGE_WIDTH_BLUR = 200;
 const IMAGE_WIDTH_DEFAULT = 200;
 const IMAGE_QUALITY_DEFAULT = 80;
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'];
+const VIDEO_INLINE_METADATA_MAX_BYTES = 250 * 1024 * 1024;
+
+const getRemoteContentLength = async (url: string) =>
+  fetch(url, {
+    method: 'HEAD',
+    cache: 'no-store',
+  })
+    .then(response => {
+      const contentLength = response.headers.get('content-length');
+      return contentLength ? Number(contentLength) : undefined;
+    })
+    .catch(() => undefined);
 
 export const extractImageDataFromBlobPath = async (
   blobPath: string, {
@@ -88,7 +100,19 @@ export const extractImageDataFromBlobPath = async (
   let shouldStripGpsData = false;
   let error: string | undefined;
 
-  const fileBytes = blobPath
+  const videoContentLength = isVideo
+    ? await getRemoteContentLength(url)
+    : undefined;
+  const shouldSkipVideoInlineMetadata =
+    isVideo &&
+    typeof videoContentLength === 'number' &&
+    videoContentLength > VIDEO_INLINE_METADATA_MAX_BYTES;
+
+  if (shouldSkipVideoInlineMetadata) {
+    error = 'Video is too large for inline metadata generation';
+  }
+
+  const fileBytes = blobPath && !shouldSkipVideoInlineMetadata
     ? await fetch(url, { cache: 'no-store' }).then(res => res.arrayBuffer())
       .catch(e => {
         error = `Error fetching image from ${url}: "${e.message}"`;
