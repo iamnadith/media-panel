@@ -847,18 +847,17 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
     [limit],
   ).then(({ rows }) => rows.map(r => r.id)), 'claimPendingVideoTranscodes');
 
-export const getPendingMediaProcessing = async (limit = 50) =>
+export const getPendingMediaProcessing = async (limit = 1000) =>
   safelyQuery(
     () => query<MediaDb>(
       `
         SELECT *
         FROM media
-        WHERE transcode_status IN ('pending','processing','failed')
+        WHERE transcode_status IN ('pending','processing')
         ORDER BY
           CASE transcode_status
             WHEN 'processing' THEN 0
             WHEN 'pending' THEN 1
-            ELSE 2
           END,
           created_at DESC
         LIMIT $1

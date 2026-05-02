@@ -9,7 +9,7 @@ export const maxDuration = 60;
 
 export default async function AdminProcessingPage() {
   const [photos, remaining] = await Promise.all([
-    getPendingMediaProcessing(50).catch(() => []),
+    getPendingMediaProcessing().catch(() => []),
     countPendingVideoTranscodes().catch(() => 0),
   ]);
 

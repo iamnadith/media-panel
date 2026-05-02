@@ -103,6 +103,14 @@ export default function AdminBatchUploadActions({
           `Adding ${addedUploadCount.current + 1} of ${uploadUrls.length}`,
         );
         setUrlAddStatuses(current => {
+          if (data?.status === 'added' && data.url) {
+            const didRemove = current.some(status => status.url === data.url);
+            if (didRemove) {
+              addedUploadCount.current += 1;
+            }
+            return current.filter(status => status.url !== data.url);
+          }
+
           const update = current.map(status =>
             status.url === data?.url
               ? {
@@ -121,9 +129,25 @@ export default function AdminBatchUploadActions({
         });
         if (data?.status === 'added' && setUploadState) {
           const metadata = uploadState.uploadMetadataByUrl ?? {};
+          const remainingClientUploads = uploadState.clientUploads.filter(
+            clientUpload => clientUpload.uploadedUrl !== data.url,
+          );
           if (metadata[data.url]) {
             const { [data.url]: _removed, ...remaining } = metadata;
-            setUploadState({ uploadMetadataByUrl: remaining });
+            setUploadState({
+              clientUploads: remainingClientUploads,
+              uploadMetadataByUrl: remaining,
+              isUploading: remainingClientUploads.some(clientUpload =>
+                clientUpload.status === 'queued' ||
+                clientUpload.status === 'uploading'),
+            });
+          } else {
+            setUploadState({
+              clientUploads: remainingClientUploads,
+              isUploading: remainingClientUploads.some(clientUpload =>
+                clientUpload.status === 'queued' ||
+                clientUpload.status === 'uploading'),
+            });
           }
         }
         setAddingProgress((current = 0) => {

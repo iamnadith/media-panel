@@ -1,5 +1,4 @@
 import {
-  addFailedUploadAction,
   addUploadsAction,
 } from '@/media/actions';
 import {
@@ -42,34 +41,12 @@ export const processUploadToMedia = async ({
 }): Promise<UploadProcessingResult> => {
   let processingFailed = false;
   let processingError = '';
-  const addFailedMedia = async (errorMessage: string) => {
-    const result = await addFailedUploadAction({
-      url,
-      title,
-      originalFileName,
-      preferredFileNameBase: metadata?.preferredFileNameBase,
-      overwriteMediaId: metadata?.overwriteMediaId,
-      overwriteTargetUrls: metadata?.overwriteTargetUrls,
-      errorMessage,
-    });
-    onUpdate?.({
-      url,
-      status: 'adding',
-      statusMessage: 'Adding to database',
-      progress: 1,
-    });
-
-    return {
-      status: result.status,
-      statusMessage: result.statusMessage,
-    } satisfies UploadProcessingResult;
-  };
 
   markAutoAddProcessingUrl(url);
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Generating metadata',
+    statusMessage: 'Registering media',
     progress: 0,
   });
 
@@ -97,11 +74,11 @@ export const processUploadToMedia = async ({
 
       if (data.status === 'error') {
         processingFailed = true;
-        processingError = data.statusMessage ?? 'Processing failed';
+        processingError = data.statusMessage ?? 'Registration failed';
         onUpdate?.({
           url,
-          status: 'adding',
-          statusMessage: 'Transferring to media storage',
+          status: 'error',
+          statusMessage: processingError,
           progress: data.progress,
         });
         continue;
@@ -110,45 +87,28 @@ export const processUploadToMedia = async ({
     }
 
     if (processingFailed) {
-      onUpdate?.({
-        url,
-        status: 'adding',
-        statusMessage: 'Transferring to media storage',
-        progress: 1,
-      });
-      return await addFailedMedia(processingError || 'Processing failed');
+      return {
+        status: 'error',
+        statusMessage: processingError || 'Registration failed',
+      };
     }
 
     return {
       status: 'added',
-      statusMessage: 'Added',
+      statusMessage: 'Queued for processing',
     };
   } catch (error: any) {
-    const message = error?.message || 'Processing failed';
-    try {
-      onUpdate?.({
-        url,
-        status: 'adding',
-        statusMessage: 'Transferring to media storage',
-        progress: 1,
-      });
-      return await addFailedMedia(message);
-    } catch (fallbackError: any) {
-      const fallbackMessage =
-        fallbackError?.message ||
-        message ||
-        'Processing failed';
-      onUpdate?.({
-        url,
-        status: 'error',
-        statusMessage: fallbackMessage,
-        progress: 1,
-      });
-      return {
-        status: 'error',
-        statusMessage: fallbackMessage,
-      };
-    }
+    const message = error?.message || 'Registration failed';
+    onUpdate?.({
+      url,
+      status: 'error',
+      statusMessage: message,
+      progress: 1,
+    });
+    return {
+      status: 'error',
+      statusMessage: message,
+    };
   } finally {
     clearAutoAddProcessingUrl(url);
   }

@@ -42,8 +42,14 @@ export default function AdminProcessingClient({
   const [remaining, setRemaining] = useState(remainingInitial);
   const [processed, setProcessed] = useState(0);
   const [error, setError] = useState('');
+  const [queuedPhotos, setQueuedPhotos] = useState(photos);
   const timerRef = useRef<number | undefined>(undefined);
   const tickRef = useRef<() => void>(() => undefined);
+  const displayedPhotos = isRunning && queuedPhotos[0]
+    ? queuedPhotos.map((photo, index) => index === 0
+      ? { ...photo, transcodeStatus: 'processing' as const }
+      : photo)
+    : queuedPhotos;
 
   const stopTimer = () => {
     if (timerRef.current) {
@@ -65,6 +71,9 @@ export default function AdminProcessingClient({
     if (typeof response.remaining === 'number') {
       setRemaining(response.remaining);
     }
+    if (response.claimed || response.processed) {
+      setQueuedPhotos(current => current.slice(1));
+    }
     router.refresh();
 
     if (response.remaining && response.remaining > 0) {
@@ -77,6 +86,10 @@ export default function AdminProcessingClient({
   useEffect(() => {
     tickRef.current = tick;
   }, [tick]);
+
+  useEffect(() => {
+    setQueuedPhotos(photos);
+  }, [photos]);
 
   useEffect(() => {
     if (!isRunning) {
@@ -128,8 +141,10 @@ export default function AdminProcessingClient({
           </div>
         </Note>
         <AdminMediaTable
-          photos={photos}
-          photoIdsSyncing={isRunning && photos[0] ? [photos[0].id] : []}
+          photos={displayedPhotos}
+          photoIdsSyncing={isRunning && displayedPhotos[0]
+            ? [displayedPhotos[0].id]
+            : []}
           hasAiTextGeneration={hasAiTextGeneration}
           canEdit={false}
           canDelete={false}

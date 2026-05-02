@@ -1176,37 +1176,10 @@ export const addUploadsAction = async ({
               },
             });
           } catch (error: any) {
-            streamUpdate('Transferring to media storage');
-            try {
-              await withUploadProcessingLock(url, originalFileName, () =>
-                addFailedVideoUploadFromStorage({
-                  url,
-                  title,
-                  originalFileName,
-                  albumIds,
-                  hidden,
-                  favorite,
-                  excludeFromFeeds,
-                  takenAtLocal,
-                  takenAtNaiveLocal,
-                  preferredFileNameBase,
-                  overwriteMediaId,
-                  overwriteTargetUrls,
-                  errorMessage: error?.message || 'Processing failed',
-                }));
-              addedUploadUrls.push(url);
-              streamUpdate('Adding to database', 'added');
-            } catch (fallbackError: any) {
-              console.error('Failed to add failed upload to media', {
-                url,
-                error: fallbackError,
-              });
-              streamUpdate(
-                fallbackError?.message ||
-                  'Failed to add failed upload to media database',
-                'error',
-              );
-            }
+            streamUpdate(
+              error?.message || 'Failed to register upload',
+              'error',
+            );
           }
         };
       } catch (error: any) {
@@ -1694,7 +1667,10 @@ const processQueuedMedia = async (photo: Media) => {
     await convertFormDataToMediaDbInsertAndLookupRecipeTitle(form);
   photoFormDbInsert.priorityOrder = photo.priorityOrder ?? undefined;
   applyConvertedMediaToMedia(photoFormDbInsert, convertedMediaResult);
-  if (mediaType === 'video' && convertedMediaResult.transcodeStatus !== 'ready') {
+  if (convertedMediaResult.transcodeStatus === 'ready') {
+    photoFormDbInsert.transcodeStatus = 'ready';
+    photoFormDbInsert.transcodeError = undefined;
+  } else {
     photoFormDbInsert.transcodeStatus = 'failed';
     photoFormDbInsert.transcodeError =
       convertedMediaResult.transcodeError ||
