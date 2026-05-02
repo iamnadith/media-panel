@@ -97,10 +97,13 @@ export const processUploadToMedia = async ({
     }
 
     if (processingFailed) {
-      return {
-        status: 'error',
-        statusMessage: processingError || 'Processing failed',
-      };
+      onUpdate?.({
+        url,
+        status: 'adding',
+        statusMessage: 'Processing failed; adding failed media',
+        progress: 1,
+      });
+      return await addFailedMedia(processingError || 'Processing failed');
     }
 
     return {

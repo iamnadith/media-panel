@@ -727,12 +727,15 @@ const addFailedVideoUploadFromStorage = async ({
   }
   errorMessage?: string
 }) => {
-  const { fileExtension } = getFileNamePartsFromStorageUrl(url);
-  if (!VIDEO_EXTENSION_SET.has(fileExtension?.toLowerCase() ?? '')) {
+  const {
+    fileExtension,
+    fileName,
+    fileNameBase,
+  } = getFileNamePartsFromStorageUrl(url);
+  const extension = fileExtension?.toLowerCase() ?? '';
+  if (!VIDEO_EXTENSION_SET.has(extension)) {
     throw new Error(errorMessage || 'Processing failed');
   }
-  const existingByUploadUrl = await getMediaByStorageUrl(url);
-  if (existingByUploadUrl.length > 0) { return; }
 
   const resolvedOriginalFileName = originalFileName;
   const originalTitleFromFileName =
@@ -747,47 +750,46 @@ const addFailedVideoUploadFromStorage = async ({
       submittedTitle === generatedTitleFromUploadFileName
     ),
   );
-  const mediaId = overwriteMediaId ?? await generateUniqueMediaId();
-  const overwriteExistingMedia = overwriteMediaId
-    ? await getMedia(overwriteMediaId, true)
+  const existingByUploadUrl = await getMediaByStorageUrl(url);
+  const existingByFileNameBase = fileNameBase
+    ? await getMediaByFileNameBase(fileNameBase)
     : undefined;
-  const convertedMedia = await convertUploadToMedia({
-    uploadUrl: url,
-    shouldDeleteOrigin: true,
-    originalFileName: resolvedOriginalFileName,
-    mediaType: 'video',
-    deferTranscode: true,
-    overwriteTarget: overwriteExistingMedia
-      ? {
-        url: overwriteExistingMedia.url,
-        posterUrl: overwriteExistingMedia.posterUrl,
-        previewUrl: overwriteExistingMedia.previewUrl,
-      }
-      : overwriteTargetUrls,
-    preferredFileNameBase,
-    skipVideoProcessing: true,
-    processingError: errorMessage,
-  });
-  const form: Partial<MediaFormData> = {
+  const overwriteExistingMedia = existingByUploadUrl[0] ??
+    (overwriteMediaId
+    ? await getMedia(overwriteMediaId, true)
+    : undefined) ??
+    existingByFileNameBase;
+  const mediaId = overwriteExistingMedia?.id ??
+    overwriteMediaId ??
+    (GENERATED_MEDIA_ID_PATTERN.test(fileNameBase) ? fileNameBase : undefined) ??
+    await generateUniqueMediaId();
+  const photo: MediaDbInsert = {
     id: mediaId,
+    url: overwriteTargetUrls?.url ?? url,
+    extension,
     mediaType: 'video',
-    extension: fileExtension,
-    url,
     title: titleForMediaProcessing(
       overwriteExistingMedia?.title,
       originalTitleFromFileName,
       submittedTitleIsGenerated ? undefined : submittedTitle,
+      deriveTitleFromOriginalFileName(fileName),
     ),
-    tags: 'failed',
-    hidden,
-    favorite,
-    excludeFromFeeds,
+    tags: Array.from(new Set([
+      ...(overwriteExistingMedia?.tags ?? []),
+      'failed',
+    ])),
+    posterUrl: undefined,
+    previewUrl: undefined,
+    transcodeStatus: 'failed',
+    transcodeError: errorMessage || 'Processing failed',
+    aspectRatio: overwriteExistingMedia?.aspectRatio ?? 16 / 9,
+    hidden: hidden === 'true' || overwriteExistingMedia?.hidden,
+    excludeFromFeeds: excludeFromFeeds === 'true' ||
+      overwriteExistingMedia?.excludeFromFeeds,
     takenAt: takenAtLocal,
     takenAtNaive: takenAtNaiveLocal,
   };
-  const photo =
-    await convertFormDataToMediaDbInsertAndLookupRecipeTitle(form);
-  applyConvertedMediaToMedia(photo, convertedMedia);
+
   if (overwriteExistingMedia) {
     photo.id = overwriteExistingMedia.id;
     await updateMedia(photo);
