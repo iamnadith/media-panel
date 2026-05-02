@@ -222,6 +222,36 @@ const collectMediaMatches = async ({
   return Array.from(matchingMediaMap.values());
 };
 
+const findProcessedUploadMedia = async (
+  url: string,
+  originalFileName?: string,
+) => {
+  const { fileNameBase } = getFileNamePartsFromStorageUrl(url);
+  const generatedFileNameMediaId = GENERATED_MEDIA_ID_PATTERN.test(fileNameBase)
+    ? fileNameBase
+    : undefined;
+  const stableUploadMediaId = UNIQUE_MEDIA_NAMES
+    ? generateStableUploadMediaId(url, originalFileName)
+    : undefined;
+  const originalBase = originalFileName
+    ? sanitizeStorageFileNameBase(originalFileName.replace(/\.[^/.]+$/, ''))
+    : undefined;
+  const matches = await collectMediaMatches({
+    ids: [generatedFileNameMediaId, stableUploadMediaId],
+    urls: [url],
+    fileNameBases: [
+      generatedFileNameMediaId,
+      stableUploadMediaId,
+      originalBase,
+    ],
+  });
+  const { canonical } = splitCanonicalMedia(matches, [
+    generatedFileNameMediaId,
+    stableUploadMediaId,
+  ]);
+  return canonical;
+};
+
 const splitCanonicalMedia = (
   mediaItems: Media[],
   preferredIds: (string | undefined)[] = [],
@@ -550,8 +580,9 @@ const addUpload = async ({
       withUploadProcessingLock(url, originalFileName, async () => {
   await cleanupExactDuplicateMediaRecords();
   if (!overwriteMediaId && !overwriteTargetUrls?.url) {
-    const existingByUploadUrl = await getMediaByStorageUrl(url);
-    if (existingByUploadUrl.length > 0) {
+    const existingProcessedMedia =
+      await findProcessedUploadMedia(url, originalFileName);
+    if (existingProcessedMedia) {
       onStreamUpdate?.('Already added', 'added');
       onFinish?.(url);
       return;
@@ -822,8 +853,9 @@ const addUpload = async ({
   })));
 
   if (processingResult === 'joined') {
-    const existingByUploadUrl = await getMediaByStorageUrl(url);
-    if (existingByUploadUrl.length > 0) {
+    const existingProcessedMedia =
+      await findProcessedUploadMedia(url, originalFileName);
+    if (existingProcessedMedia) {
       onStreamUpdate?.('Already added', 'added');
       onFinish?.(url);
       return;
@@ -952,7 +984,7 @@ const addFailedVideoUploadFromStorage = async ({
       finalUrl = url;
     }
   }
-  const finalFileNameBase = getFileNamePartsFromStorageUrl(finalUrl).fileNameBase;
+  let finalFileNameBase = getFileNamePartsFromStorageUrl(finalUrl).fileNameBase;
   const saveMatches = await collectMediaMatches({
     ids: [
       overwriteExistingMedia?.id,
@@ -980,6 +1012,10 @@ const addFailedVideoUploadFromStorage = async ({
     generatedFileNameMediaId,
     stableUploadMediaId,
   ]);
+  if (finalTransferError && existingMediaForSave?.url) {
+    finalUrl = existingMediaForSave.url;
+    finalFileNameBase = getFileNamePartsFromStorageUrl(finalUrl).fileNameBase;
+  }
   const photo: MediaDbInsert = {
     id: mediaId,
     url: finalUrl,
