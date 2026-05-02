@@ -887,23 +887,32 @@ export const addUploadsAction = async ({
             });
           } catch (error: any) {
             streamUpdate('Processing failed; adding failed media');
-            await addFailedVideoUploadFromStorage({
-              url,
-              title,
-              originalFileName,
-              albumIds,
-              hidden,
-              favorite,
-              excludeFromFeeds,
-              takenAtLocal,
-              takenAtNaiveLocal,
-              preferredFileNameBase,
-              overwriteMediaId,
-              overwriteTargetUrls,
-              errorMessage: error?.message || 'Processing failed',
-            });
-            addedUploadUrls.push(url);
-            streamUpdate('Adding to database', 'added');
+            try {
+              await addFailedVideoUploadFromStorage({
+                url,
+                title,
+                originalFileName,
+                albumIds,
+                hidden,
+                favorite,
+                excludeFromFeeds,
+                takenAtLocal,
+                takenAtNaiveLocal,
+                preferredFileNameBase,
+                overwriteMediaId,
+                overwriteTargetUrls,
+                errorMessage: error?.message || 'Processing failed',
+              });
+              addedUploadUrls.push(url);
+              streamUpdate('Added as failed media', 'added');
+            } catch (fallbackError: any) {
+              streamUpdate(
+                fallbackError?.message ||
+                  error?.message ||
+                  'Processing failed',
+                'error',
+              );
+            }
           }
         };
       } catch (error: any) {

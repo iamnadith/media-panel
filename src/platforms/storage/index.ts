@@ -41,6 +41,8 @@ import {
 } from './minio';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
+const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 60 * 60 * 1000;
+
 export type StorageListItem = {
   url: string
   fileName: string
@@ -168,12 +170,44 @@ export const uploadFromClientViaPresignedUrl = async (
 
   const uploadResponse = await new Promise<Response>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
+    let settled = false;
+    let stallTimer: number | undefined;
+    const clearStallTimer = () => {
+      if (stallTimer) {
+        window.clearTimeout(stallTimer);
+        stallTimer = undefined;
+      }
+    };
+    const rejectOnce = (error: Error | DOMException) => {
+      if (settled) { return; }
+      settled = true;
+      clearStallTimer();
+      reject(error);
+    };
+    const resolveOnce = (response: Response) => {
+      if (settled) { return; }
+      settled = true;
+      clearStallTimer();
+      resolve(response);
+    };
+    const resetStallTimer = () => {
+      clearStallTimer();
+      stallTimer = window.setTimeout(() => {
+        rejectOnce(new Error(
+          'Upload stalled before storage returned a response. Retry the upload.',
+        ));
+        xhr.abort();
+      }, CLIENT_UPLOAD_STALL_TIMEOUT_MS);
+    };
+
     xhr.open('PUT', url);
     xhr.responseType = 'text';
     for (const [key, value] of Object.entries(headers)) {
       xhr.setRequestHeader(key, value);
     }
+    resetStallTimer();
     xhr.upload.onprogress = event => {
+      resetStallTimer();
       if (event.lengthComputable) {
         onUploadProgress?.({
           loaded: event.loaded,
@@ -183,19 +217,19 @@ export const uploadFromClientViaPresignedUrl = async (
       }
     };
     xhr.onload = () => {
-      resolve(new Response(xhr.responseText, {
+      resolveOnce(new Response(xhr.responseText, {
         status: xhr.status,
         statusText: xhr.statusText,
       }));
     };
     xhr.onerror = () => {
-      reject(new Error(
+      rejectOnce(new Error(
         'Upload failed before storage returned a response. ' +
         'Check bucket CORS, network stability, and upload URL expiry.',
       ));
     };
     xhr.onabort = () => {
-      reject(new DOMException('The upload was canceled.', 'AbortError'));
+      rejectOnce(new DOMException('The upload was canceled.', 'AbortError'));
     };
     abortSignal?.addEventListener('abort', () => xhr.abort(), { once: true });
     if (abortSignal?.aborted) {

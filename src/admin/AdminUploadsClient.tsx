@@ -353,7 +353,10 @@ export default function AdminUploadsClient({
       .length;
     const activeStatus = urlAddStatuses.find(({ status }) =>
       status === 'adding') ?? urlAddStatuses.find(({ status }) =>
-      status === 'waiting') ?? urlAddStatuses[0];
+      status === 'waiting');
+    if (!activeStatus) {
+      return errorCount > 0 ? `${errorCount} failed` : undefined;
+    }
     const parts = [
       `Processing ${addedCount}/${urlAddStatuses.length}`,
       errorCount > 0 ? `${errorCount} failed` : undefined,
@@ -414,8 +417,14 @@ export default function AdminUploadsClient({
           shouldRevalidateAllKeysAndPaths: true,
         });
 
+        let processingFailed = false;
+        let processingError = '';
         for await (const data of readStreamableValue(stream)) {
           if (cancelled) { return; }
+          if (data?.url === upload.url && data.status === 'error') {
+            processingFailed = true;
+            processingError = data.statusMessage ?? 'Processing failed';
+          }
           setUrlAddStatuses(current => current.map(status =>
             status.url === data?.url
               ? {
@@ -432,6 +441,25 @@ export default function AdminUploadsClient({
 
         if (cancelled) { return; }
         clearAutoAddProcessingUrl(upload.url);
+        if (processingFailed) {
+          setIsAdding(false);
+          setUrlAddStatuses(current => current.map(status =>
+            status.url === upload.url
+              ? {
+                ...status,
+                draftTitle: uploadTitle,
+                fileName: uploadOriginalFileName,
+                status: 'error',
+                statusMessage: processingError,
+                progress: 1,
+              }
+              : {
+                ...status,
+                status: status.status === 'adding' ? 'waiting' : status.status,
+              }
+          ));
+          return;
+        }
         setUrlAddStatuses(current => current.map(status =>
           status.url === upload.url
             ? {

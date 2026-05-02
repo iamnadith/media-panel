@@ -21,7 +21,7 @@ import {
   minioPutObjectCommandForKey,
 } from '@/platforms/storage/minio';
 
-const PRESIGNED_URL_TTL_SECONDS = 60 * 30;
+const PRESIGNED_URL_TTL_SECONDS = 60 * 60 * 4;
 export const runtime = 'nodejs';
 
 const createSignedUrlForKey = (key: string) => {

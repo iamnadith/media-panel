@@ -183,6 +183,8 @@ export default function MediaUploadWithStatus({
     });
 
     try {
+      let processingFailed = false;
+      let processingError = '';
       const stream = await addUploadsAction({
         uploadUrls: [url],
         uploadTitles: [uploadTitle ?? ''],
@@ -200,6 +202,16 @@ export default function MediaUploadWithStatus({
           return;
         }
         if (data?.url === url) {
+          if (data.status === 'error') {
+            processingFailed = true;
+            processingError = data.statusMessage ?? 'Processing failed';
+            updateClientUpload(id, {
+              status: 'error',
+              statusMessage: processingError,
+              progress: data.progress ?? 1,
+            });
+            continue;
+          }
           if (data.status === 'added') {
             updateClientUpload(id, {
               status: 'processing',
@@ -209,7 +221,7 @@ export default function MediaUploadWithStatus({
             continue;
           }
           updateClientUpload(id, {
-            status: data.status === 'error' ? 'error' : 'processing',
+            status: 'processing',
             statusMessage: data.statusMessage ?? 'Processing',
             progress: data.progress ?? 1,
           });
@@ -217,6 +229,19 @@ export default function MediaUploadWithStatus({
       }
 
       clearAutoAddProcessingUrl(url);
+      if (processingFailed) {
+        setUploadState?.({
+          isUploading: clientUploadsRef.current.some(upload =>
+            upload.id !== id &&
+            (
+              upload.status === 'queued' ||
+              upload.status === 'uploading' ||
+              upload.status === 'processing'
+            )),
+          uploadError: processingError,
+        });
+        return;
+      }
       updateClientUpload(id, {
         status: 'processing',
         statusMessage: 'Added',
@@ -230,13 +255,6 @@ export default function MediaUploadWithStatus({
         return;
       }
       const message = error?.message || 'Processing failed';
-      if (url) {
-        setUploadState?.({
-          uploadError: '',
-        });
-        removeFinishedClientUpload(id, url);
-        return;
-      }
       updateClientUpload(id, {
         status: 'error',
         statusMessage: message,
