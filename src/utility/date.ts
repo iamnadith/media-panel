@@ -82,11 +82,15 @@ export const formatDate = ({
 export const formatDateFromPostgresString = (
   date: string,
   length?: Length,
-) =>
-  formatDate({
-    date: parse(date, DATE_FORMAT_POSTGRES, new Date()),
+) => {
+  const parsed = /T.+Z$/i.test(date)
+    ? new Date(date)
+    : parse(date, DATE_FORMAT_POSTGRES, new Date());
+  return formatDate({
+    date: !isNaN(parsed.getTime()) ? parsed : new Date(),
     length,
   });
+};
 
 export const formatDateForPostgres = (date: Date) =>
   date.toISOString().replace(

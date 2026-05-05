@@ -45,6 +45,23 @@ import {
 } from '@/media/storage/virtual';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 
+const parseMediaRowsSafely = (
+  rows: MediaDb[],
+  source: string,
+) =>
+  rows.flatMap(row => {
+    try {
+      return [parseMediaFromDb(row)];
+    } catch (error: any) {
+      console.error(`Failed to parse media row from ${source}`, {
+        id: (row as Partial<MediaDb>)?.id,
+        url: (row as Partial<MediaDb>)?.url,
+        error: error?.message || error,
+      });
+      return [];
+    }
+  });
+
 const optionsSupportVirtualStorageVideos = (_options: MediaQueryOptions = {}) =>
   false;
 
@@ -724,7 +741,7 @@ const getMediaList = async (options: MediaQueryOptions = {}) =>
 
     const dbMedia = await query(sql.join(' '), values)
       .then(({ rows }) =>
-        dedupeMediaByStorageKey(rows.map(parseMediaFromDb)));
+        dedupeMediaByStorageKey(parseMediaRowsSafely(rows as MediaDb[], 'getMedia')));
 
     if (!shouldMergeVirtualVideos) {
       return dbMedia;
@@ -808,15 +825,15 @@ export const getMediaNearId = async (
         ORDER BY twi.row_number
       `,
       [...wheresValues, photoId, beforeCount, afterCount],
-    )
-      .then(({ rows }) => {
-        const photo = rows.find(({ id }) => id === photoId);
-        const indexNumber = photo ? parseInt(photo.row_number) : undefined;
-        return {
-          photos: rows.map(parseMediaFromDb),
-          indexNumber,
-        };
-      });
+      )
+        .then(({ rows }) => {
+          const photo = rows.find(({ id }) => id === photoId);
+          const indexNumber = photo ? parseInt(photo.row_number) : undefined;
+          return {
+          photos: parseMediaRowsSafely(rows as MediaDb[], 'getMediaNearId'),
+            indexNumber,
+          };
+        });
   }, `getMediaNearId: ${photoId}`);
 
 // Background transcode helpers
@@ -874,7 +891,7 @@ export const getPendingMediaProcessing = async (limit = 1000) =>
       `,
       [limit],
     )
-      .then(({ rows }) => rows.map(parseMediaFromDb)),
+      .then(({ rows }) => parseMediaRowsSafely(rows as MediaDb[], 'getPendingMediaProcessing')),
     'getPendingMediaProcessing',
   );
 
@@ -1008,20 +1025,20 @@ const getMediaItem = async (
   includeHidden?: boolean,
 ): Promise<Media | undefined> =>
   safelyQuery(async () => {
-    const virtualMedia = await getVirtualStorageVideoMedia(id);
-    if (virtualMedia) {
-      return includeHidden || !virtualMedia.hidden ? virtualMedia : undefined;
-    }
+      const virtualMedia = await getVirtualStorageVideoMedia(id);
+      if (virtualMedia) {
+        return includeHidden || !virtualMedia.hidden ? virtualMedia : undefined;
+      }
 
     // Check for photo id forwarding and convert short ids to uuids
     const photoId = translateMediaId(id);
-    return (includeHidden
-      ? sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} LIMIT 1`
-      // eslint-disable-next-line max-len
-      : sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} AND hidden IS NOT TRUE LIMIT 1`)
-      .then(({ rows }) => rows.map(parseMediaFromDb))
-      .then(photos => photos.length > 0 ? photos[0] : undefined);
-  }, 'getMediaItem');
+      return (includeHidden
+        ? sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} LIMIT 1`
+        // eslint-disable-next-line max-len
+        : sql<MediaDb>`SELECT * FROM media WHERE id=${photoId} AND hidden IS NOT TRUE LIMIT 1`)
+        .then(({ rows }) => parseMediaRowsSafely(rows, 'getMediaItem'))
+        .then(photos => photos.length > 0 ? photos[0] : undefined);
+    }, 'getMediaItem');
 
 export function getMedia(id: string, includeHidden?: boolean): Promise<Media | undefined>;
 export function getMedia(options?: MediaQueryOptions): Promise<Media[]>;
@@ -1037,7 +1054,7 @@ export function getMedia(
 export const getMediaByStorageUrl = async (url: string) =>
   safelyQuery(
     () => sql<MediaDb>`SELECT * FROM media WHERE url=${url} ORDER BY created_at ASC`
-      .then(({ rows }) => rows.map(parseMediaFromDb)),
+      .then(({ rows }) => parseMediaRowsSafely(rows, 'getMediaByStorageUrl')),
     'getMediaByStorageUrl',
   );
 
@@ -1055,7 +1072,7 @@ export const getMediaByFileNameBase = async (fileNameBase: string) =>
         url ILIKE ${`%/${fileNameBase}-%`}
       ORDER BY updated_at DESC
       LIMIT 1
-    `.then(({ rows }) => rows.map(parseMediaFromDb))
+    `.then(({ rows }) => parseMediaRowsSafely(rows, 'getMediaByFileNameBase'))
       .then(photos => photos.length > 0 ? photos[0] : undefined),
     'getMediaByFileNameBase',
   );
@@ -1068,7 +1085,7 @@ export const getMediaItemsByFileNameBase = async (fileNameBase: string) =>
         url ILIKE ${`%/${fileNameBase}.%`} OR
         url ILIKE ${`%/${fileNameBase}-%`}
       ORDER BY created_at ASC, updated_at ASC
-    `.then(({ rows }) => rows.map(parseMediaFromDb)),
+    `.then(({ rows }) => parseMediaRowsSafely(rows, 'getMediaItemsByFileNameBase')),
     'getMediaItemsByFileNameBase',
   );
 
@@ -1119,7 +1136,7 @@ export const getMediaInNeedOfUpdate = () =>
     `,
     outdatedWhereValues,
     )
-      .then(({ rows }) => rows.map(parseMediaFromDb)),
+      .then(({ rows }) => parseMediaRowsSafely(rows as MediaDb[], 'getMediaInNeedOfUpdate')),
     'getMediaInNeedOfUpdate',
   );
 

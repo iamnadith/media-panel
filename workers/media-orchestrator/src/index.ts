@@ -94,6 +94,12 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const toNaivePostgresString = (value: string) =>
+  value.replace(
+    /(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?Z?$/,
+    '$1 $2',
+  );
+
 const getFileParts = (key: string) => {
   const normalized = key.split('?')[0] || '';
   const fileName = normalized.split('/').pop() || normalized;
@@ -448,7 +454,7 @@ const scanAndRegister = async (env: Env) => {
           : undefined,
         aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
         takenAt: uploadedAt,
-        takenAtNaive: uploadedAt,
+        takenAtNaive: toNaivePostgresString(uploadedAt),
       });
       knownUrls.add(objectUrl);
       knownBases.add(fileNameBase.toLowerCase());
