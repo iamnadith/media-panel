@@ -57,6 +57,24 @@ export default function AdminProcessingClient({
 }) {
   const { uploadState } = useAppState();
   const { clientUploads } = uploadState;
+  const knownMediaKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const photo of photos) {
+      const urls = [
+        photo.url,
+        photo.posterUrl,
+        photo.previewUrl,
+      ].filter(Boolean) as string[];
+      for (const url of urls) {
+        keys.add(url);
+        const { fileNameBase } = getFileNamePartsFromStorageUrl(url);
+        if (fileNameBase) {
+          keys.add(`base:${fileNameBase.toLowerCase()}`);
+        }
+      }
+    }
+    return keys;
+  }, [photos]);
   const metadataByUrl = useMemo(
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],
@@ -86,6 +104,16 @@ export default function AdminProcessingClient({
   }, [clientUploads, detectedUploads, metadataByUrl]);
   const [queuedPhotos, setQueuedPhotos] = useState(photos);
   const detectedStatuses = useMemo(() => allDetectedUploads.map(upload => {
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(upload.url);
+    const uploadBaseKey = fileNameBase
+      ? `base:${fileNameBase.toLowerCase()}`
+      : undefined;
+    if (
+      knownMediaKeys.has(upload.url) ||
+      (uploadBaseKey && knownMediaKeys.has(uploadBaseKey))
+    ) {
+      return undefined;
+    }
     const matchingClientUpload = clientUploads.find(clientUpload =>
       clientUpload.uploadedUrl === upload.url);
     const baseStatus = createDetectedUploadStatus(upload, metadataByUrl);
@@ -102,7 +130,12 @@ export default function AdminProcessingClient({
       progress: matchingClientUpload.progress,
       clientUploadId: matchingClientUpload.id,
     } satisfies UrlAddStatus;
-  }), [allDetectedUploads, clientUploads, metadataByUrl]);
+  }).filter(Boolean) as UrlAddStatus[], [
+    allDetectedUploads,
+    clientUploads,
+    knownMediaKeys,
+    metadataByUrl,
+  ]);
   const displayedPhotos = queuedPhotos;
 
   useEffect(() => {
