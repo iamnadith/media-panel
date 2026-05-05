@@ -564,7 +564,7 @@ export default function AdminUploadsClient({
       }} />}
       {visibleUploadStatuses.length > 0
         ? <AdminUploadsTable {...{
-          hideManualActions: autoAdd,
+          hideManualActions: true,
           isAdding,
           urlAddStatuses: visibleUploadStatuses,
           setUrlAddStatuses,

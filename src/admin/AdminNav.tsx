@@ -16,12 +16,11 @@ import {
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
-import { countPendingVideoTranscodes } from '@/media/query';
+import { countMediaProcessing } from '@/media/query';
 
 export default async function AdminNav() {
   const [
     countMedia,
-    countUploads,
     countProcessing,
     countAlbums,
     countTags,
@@ -31,14 +30,13 @@ export default async function AdminNav() {
     getMediaMetaCached({ hidden: 'include' })
       .then(({ count }) => count)
       .catch(() => 0),
-    getStorageUploadUrlsNoStore()
-      .then(urls => urls.length)
-      .catch(e => {
-        console.error(`Error getting blob upload urls: ${e}`);
-        return 0;
-      }),
-    countPendingVideoTranscodes()
-      .catch(() => 0),
+    Promise.all([
+      countMediaProcessing().catch(() => 0),
+      getStorageUploadUrlsNoStore()
+        .then(urls => urls.length)
+        .catch(() => 0),
+    ]).then(([mediaProcessingCount, detectedUploadCount]) =>
+      mediaProcessingCount + detectedUploadCount),
     getAlbumsWithMeta().then(albums => albums.length)
       .catch(() => 0),
     getUniqueTagsCached().then(tags => tags.length)
@@ -60,12 +58,6 @@ export default async function AdminNav() {
   }];
 
   // Uploads
-  if (countUploads > 0) { items.push({
-    label: appText.admin.uploadPlural,
-    href: PATH_ADMIN_UPLOADS,
-    count: countUploads,
-  }); }
-
   if (countProcessing > 0) { items.push({
     label: 'Processing',
     href: PATH_ADMIN_PROCESSING,

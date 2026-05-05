@@ -55,7 +55,7 @@ export default function AdminNavClient({
     startUpload,
     photosCountTotal,
     mediaCounts,
-    uploadsCount,
+    processingCount,
     albumsCount,
     tagsCount,
     recipesCount,
@@ -94,18 +94,33 @@ export default function AdminNavClient({
     hasRecentUpdates &&
     isPathTopLevelAdmin(pathname) &&
     pathname !== PATH_ADMIN_MEDIA_UPDATES;
-  const uploadCountFromClient = useMemo(() => {
+  const activeUploadCountFromClient = useMemo(() => {
     const uploadKeys = new Set<string>();
-    clientUploads.forEach(upload =>
-      uploadKeys.add(upload.uploadedUrl ?? upload.id));
-    Object.keys(uploadMetadataByUrl).forEach(url => uploadKeys.add(url));
+    clientUploads
+      .filter(upload =>
+        upload.status === 'queued' ||
+        upload.status === 'uploading' ||
+        upload.status === 'finished' ||
+        upload.status === 'error')
+      .forEach(upload => uploadKeys.add(upload.id));
     return uploadKeys.size;
+  }, [clientUploads]);
+  const processingCountFromClient = useMemo(() => {
+    const processingKeys = new Set<string>();
+    clientUploads
+      .filter(upload => upload.status === 'processing' && upload.uploadedUrl)
+      .forEach(upload => processingKeys.add(upload.uploadedUrl as string));
+    Object.keys(uploadMetadataByUrl).forEach(url => processingKeys.add(url));
+    return processingKeys.size;
   }, [clientUploads, uploadMetadataByUrl]);
   const navItems = useMemo(() => {
     const liveCountsByHref = new Map<string, number | undefined>([
       [PATH_ADMIN_MEDIA, photosCountTotal ?? mediaCounts?.total],
-      [PATH_ADMIN_UPLOADS, Math.max(uploadsCount ?? 0, uploadCountFromClient)],
-      [PATH_ADMIN_PROCESSING, undefined],
+      [PATH_ADMIN_UPLOADS, activeUploadCountFromClient],
+      [
+        PATH_ADMIN_PROCESSING,
+        Math.max(processingCount ?? 0, processingCountFromClient),
+      ],
       [PATH_ADMIN_ALBUMS, albumsCount],
       [PATH_ADMIN_TAGS, tagsCount],
       [PATH_ADMIN_RECIPES, recipesCount],
@@ -119,38 +134,58 @@ export default function AdminNavClient({
         href !== PATH_ADMIN_UPLOADS ||
         count > 0 ||
         checkPathPrefix(pathname, PATH_ADMIN_UPLOADS));
-    const hasUploadsLink = itemsWithLiveCounts.some(({ href }) =>
+    const processingCountLive =
+      liveCountsByHref.get(PATH_ADMIN_PROCESSING) ?? 0;
+    const hasProcessingLink = itemsWithLiveCounts.some(({ href }) =>
+      href === PATH_ADMIN_PROCESSING);
+    const itemsWithProcessing = hasProcessingLink ||
+      (
+        processingCountLive === 0 &&
+        !checkPathPrefix(pathname, PATH_ADMIN_PROCESSING)
+      )
+      ? itemsWithLiveCounts
+      : [
+        ...itemsWithLiveCounts.slice(0, 1),
+        {
+          label: 'Processing',
+          href: PATH_ADMIN_PROCESSING,
+          count: processingCountLive,
+        },
+        ...itemsWithLiveCounts.slice(1),
+      ];
+    const hasUploadsLink = itemsWithProcessing.some(({ href }) =>
       href === PATH_ADMIN_UPLOADS);
     if (
       hasUploadsLink ||
       (
-        uploadCountFromClient === 0 &&
+        activeUploadCountFromClient === 0 &&
         !checkPathPrefix(pathname, PATH_ADMIN_UPLOADS)
       )
     ) {
-      return itemsWithLiveCounts;
+      return itemsWithProcessing;
     }
     const uploadsItem = {
       label: appText.admin.uploadPlural,
       href: PATH_ADMIN_UPLOADS,
-      count: uploadCountFromClient,
+      count: activeUploadCountFromClient,
     };
     return [
-      ...itemsWithLiveCounts.slice(0, 1),
+      ...itemsWithProcessing.slice(0, 1),
       uploadsItem,
-      ...itemsWithLiveCounts.slice(1),
+      ...itemsWithProcessing.slice(1),
     ];
   }, [
+    activeUploadCountFromClient,
     albumsCount,
     appText.admin.uploadPlural,
     items,
     mediaCounts?.total,
     pathname,
     photosCountTotal,
+    processingCount,
+    processingCountFromClient,
     recipesCount,
     tagsCount,
-    uploadCountFromClient,
-    uploadsCount,
   ]);
 
   return (

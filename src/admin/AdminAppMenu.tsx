@@ -6,6 +6,7 @@ import {
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -45,8 +46,11 @@ export default function AdminAppMenu({
   const {
     photosCountTotal = 0,
     photosCountNeedSync = 0,
-    mediaCounts,
-    uploadsCount = 0,
+    processingCount = 0,
+    uploadState: {
+      clientUploads,
+      uploadMetadataByUrl,
+    },
     albumsCount = 0,
     tagsCount = 0,
     recipesCount = 0,
@@ -65,19 +69,48 @@ export default function AdminAppMenu({
   const isAltPressed = useIsKeyBeingPressed('alt');
 
   const showAppInsightsLink = photosCountTotal > 0 && !isAltPressed;
+  const activeUploadCount = useMemo(() => clientUploads.filter(upload =>
+    upload.status === 'queued' ||
+    upload.status === 'uploading' ||
+    upload.status === 'finished' ||
+    upload.status === 'error').length,
+  [clientUploads]);
+  const processingCountFromClient = useMemo(() => {
+    const processingKeys = new Set<string>();
+    clientUploads
+      .filter(upload => upload.status === 'processing' && upload.uploadedUrl)
+      .forEach(upload => processingKeys.add(upload.uploadedUrl as string));
+    Object.keys(uploadMetadataByUrl).forEach(url => processingKeys.add(url));
+    return processingKeys.size;
+  }, [clientUploads, uploadMetadataByUrl]);
+  const processingCountLive = Math.max(
+    processingCount,
+    processingCountFromClient,
+  );
 
   const sectionMain: MoreMenuSection = useMemo(() => {
     const items: ComponentProps<typeof MoreMenuItem>[] = [];
 
-    if (uploadsCount) {
+    if (activeUploadCount) {
       items.push({
         label: appText.admin.uploadPlural,
-        annotation: `${uploadsCount}`,
+        annotation: `${activeUploadCount}`,
         icon: <IconFolder
           size={15}
           className="translate-x-[0.5px] translate-y-[0.5px]"
         />,
         href: PATH_ADMIN_UPLOADS,
+      });
+    }
+    if (processingCountLive) {
+      items.push({
+        label: 'Processing',
+        annotation: `${processingCountLive}`,
+        icon: <IconBroom
+          size={18}
+          className="translate-y-[-0.5px]"
+        />,
+        href: PATH_ADMIN_PROCESSING,
       });
     }
     if (photosCountNeedSync) {
@@ -184,18 +217,19 @@ export default function AdminAppMenu({
     return { items };
   }, [
     appText,
+    activeUploadCount,
     isSelectingMedia,
     startSelectingMedia,
     stopSelectingMedia,
     photosCountNeedSync,
     photosCountTotal,
+    processingCountLive,
     recipesCount,
     setIsOpen,
     setIsTranscodeOpen,
     showAppInsightsLink,
     albumsCount,
     tagsCount,
-    uploadsCount,
   ]);
 
   const sectionSignOut: MoreMenuSection = useMemo(() => ({

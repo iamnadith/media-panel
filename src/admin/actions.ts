@@ -14,6 +14,7 @@ import {
   getUniqueTags,
   getUniqueRecipes,
   getMediaInNeedOfUpdateCount,
+  countMediaProcessing,
 } from '@/media/query';
 import {
   getGitHubMetaForCurrentApp,
@@ -31,6 +32,7 @@ export const getAdminDataAction = async () =>
       photosCountNeedSync,
       codeMeta,
       uploadsCount,
+      processingCount,
       albumsCount,
       tagsCount,
       recipesCount,
@@ -50,6 +52,13 @@ export const getAdminDataAction = async () =>
           console.error(`Error getting blob upload urls: ${e}`);
           return 0;
         }),
+      Promise.all([
+        countMediaProcessing().catch(() => 0),
+        getStorageUploadUrlsNoStore()
+          .then(urls => urls.length)
+          .catch(() => 0),
+      ]).then(([mediaProcessingCount, detectedUploadCount]) =>
+        mediaProcessingCount + detectedUploadCount),
       getAlbumsWithMeta()
         .then(albums => albums.length)
         .catch(() => 0),
@@ -86,6 +95,7 @@ export const getAdminDataAction = async () =>
         total: mediaTypeCounts.total,
       },
       uploadsCount,
+      processingCount,
       albumsCount,
       tagsCount,
       recipesCount,
