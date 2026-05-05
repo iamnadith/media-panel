@@ -878,6 +878,25 @@ export const getPendingMediaProcessing = async (limit = 1000) =>
     'getPendingMediaProcessing',
   );
 
+export const getAllMediaStorageReferences = async () =>
+  safelyQuery(
+    () => query<{
+      url: string
+      poster_url: string | null
+      preview_url: string | null
+    }>(
+      `
+        SELECT url, poster_url, preview_url
+        FROM media
+      `,
+    ).then(({ rows }) => rows.map(row => ({
+      url: row.url,
+      posterUrl: row.poster_url,
+      previewUrl: row.preview_url,
+    }))),
+    'getAllMediaStorageReferences',
+  );
+
 export const markTranscodeFailed = async (photoId: string) =>
   safelyQuery(async () => query(
     `UPDATE media SET transcode_status='failed', updated_at=now() WHERE id=$1`,

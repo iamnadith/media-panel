@@ -1,4 +1,4 @@
-import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
+import { getUnregisteredStorageUploads } from './processing/server';
 import {
   getMediaMetaCached,
   getMediaMostRecentUpdateCached,
@@ -32,7 +32,7 @@ export default async function AdminNav() {
       .catch(() => 0),
     Promise.all([
       countMediaProcessing().catch(() => 0),
-      getStorageUploadUrlsNoStore()
+      getUnregisteredStorageUploads()
         .then(urls => urls.length)
         .catch(() => 0),
     ]).then(([mediaProcessingCount, detectedUploadCount]) =>

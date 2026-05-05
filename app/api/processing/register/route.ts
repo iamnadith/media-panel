@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAutomationApiAuthorized } from '@/auth/api';
-import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
+import { getUnregisteredStorageUploads } from '@/admin/processing/server';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { registerUploadForAutomation } from '@/media/actions';
 import {
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest) {
     : 1;
 
   try {
-    const detectedUploads = await getStorageUploadUrlsNoStore();
+    const detectedUploads = await getUnregisteredStorageUploads();
     const batch = detectedUploads.slice(0, limit);
 
     let processed = 0;

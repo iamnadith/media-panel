@@ -7,7 +7,7 @@ import { testDatabaseConnection } from '@/platforms/postgres';
 import { testStorageConnection } from '@/platforms/storage';
 import { testGooglePlacesConnection } from '@/platforms/google-places';
 import { APP_CONFIGURATION } from '@/app/config';
-import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
+import { getUnregisteredStorageUploads } from './processing/server';
 import {
   getMediaMeta,
   getMediaTypeCounts,
@@ -46,7 +46,7 @@ export const getAdminDataAction = async () =>
         .catch(() => 0),
       getMediaInNeedOfUpdateCount(),
       getGitHubMetaForCurrentApp(),
-      getStorageUploadUrlsNoStore()
+      getUnregisteredStorageUploads()
         .then(urls => urls.length)
         .catch(e => {
           console.error(`Error getting blob upload urls: ${e}`);
@@ -54,7 +54,7 @@ export const getAdminDataAction = async () =>
         }),
       Promise.all([
         countMediaProcessing().catch(() => 0),
-        getStorageUploadUrlsNoStore()
+        getUnregisteredStorageUploads()
           .then(urls => urls.length)
           .catch(() => 0),
       ]).then(([mediaProcessingCount, detectedUploadCount]) =>

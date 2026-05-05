@@ -5,37 +5,50 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef } from 'react';
 
 type RunResponse = {
-  processed?: number
-  claimed?: number
+  triggered?: boolean
   remaining?: number
   error?: string
 };
 
 const callWorker = (): Promise<RunResponse> =>
-  fetch('/api/transcode/run?limit=1', { cache: 'no-store' })
+  fetch('/api/processing/trigger', {
+    method: 'POST',
+    cache: 'no-store',
+  })
     .then(res => res.json())
     .catch(() => ({ error: 'Network error' }));
 
-const ACTIVE_DELAY_MS = 350;
+const ACTIVE_DELAY_MS = 1500;
 const WAITING_FOR_REGISTRATION_DELAY_MS = 500;
-const IDLE_POLL_DELAY_MS = 3000;
-const ERROR_RETRY_DELAY_MS = 5000;
+const IDLE_POLL_DELAY_MS = 10000;
+const ERROR_RETRY_DELAY_MS = 8000;
 
 export default function AdminProcessingRunner() {
   const router = useRouter();
-  const { uploadState } = useAppState();
+  const { uploadState, processingCount, refreshAdminData } = useAppState();
   const clientUploads = uploadState.clientUploads;
+  const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
   const hasRegisteringUploads = useMemo(
     () => clientUploads.some(upload => upload.uploadedUrl && upload.status !== 'error'),
     [clientUploads],
   );
+  const hasPendingClientWork = useMemo(() =>
+    hasRegisteringUploads ||
+    Object.keys(metadataByUrl).length > 0 ||
+    (processingCount ?? 0) > 0
+  , [hasRegisteringUploads, metadataByUrl, processingCount]);
   const hasRegisteringUploadsRef = useRef(hasRegisteringUploads);
+  const hasPendingClientWorkRef = useRef(hasPendingClientWork);
   const timerRef = useRef<number | undefined>(undefined);
   const isWorkerRunningRef = useRef(false);
 
   useEffect(() => {
     hasRegisteringUploadsRef.current = hasRegisteringUploads;
   }, [hasRegisteringUploads]);
+
+  useEffect(() => {
+    hasPendingClientWorkRef.current = hasPendingClientWork;
+  }, [hasPendingClientWork]);
 
   useEffect(() => {
     const clearScheduledTick = () => {
@@ -69,11 +82,12 @@ export default function AdminProcessingRunner() {
           return;
         }
 
-        if ((response.claimed ?? 0) > 0 || (response.processed ?? 0) > 0) {
+        if (response.triggered) {
+          void refreshAdminData?.();
           router.refresh();
         }
 
-        if ((response.remaining ?? 0) > 0 || (response.claimed ?? 0) > 0) {
+        if (hasPendingClientWorkRef.current || (response.remaining ?? 0) > 0) {
           scheduleTick(ACTIVE_DELAY_MS);
           return;
         }
@@ -86,7 +100,7 @@ export default function AdminProcessingRunner() {
 
     void tick();
     return clearScheduledTick;
-  }, [router]);
+  }, [refreshAdminData, router]);
 
   return null;
 }

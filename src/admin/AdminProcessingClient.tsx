@@ -57,21 +57,27 @@ const createDetectedUploadStatus = (
 export default function AdminProcessingClient({
   photos,
   detectedUploads,
+  knownMediaReferences,
   hasAiTextGeneration,
 }: {
   photos: Media[]
   detectedUploads: StorageListResponse
+  knownMediaReferences: {
+    url: string
+    posterUrl: string | null
+    previewUrl: string | null
+  }[]
   hasAiTextGeneration: boolean
 }) {
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
   const knownMediaKeys = useMemo(() => {
     const keys = new Set<string>();
-    for (const photo of photos) {
+    for (const reference of knownMediaReferences) {
       const urls = [
-        photo.url,
-        photo.posterUrl,
-        photo.previewUrl,
+        reference.url,
+        reference.posterUrl,
+        reference.previewUrl,
       ].filter(Boolean) as string[];
       for (const url of urls) {
         keys.add(url);
@@ -82,7 +88,7 @@ export default function AdminProcessingClient({
       }
     }
     return keys;
-  }, [photos]);
+  }, [knownMediaReferences]);
   const metadataByUrl = useMemo(
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],

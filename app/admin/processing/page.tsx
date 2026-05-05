@@ -1,20 +1,25 @@
 import AdminProcessingClient from '@/admin/AdminProcessingClient';
+import { getUnregisteredStorageUploads } from '@/admin/processing/server';
 import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
-import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
-import { getPendingMediaProcessing } from '@/media/query';
+import {
+  getAllMediaStorageReferences,
+  getPendingMediaProcessing,
+} from '@/media/query';
 
 export const maxDuration = 60;
 
 export default async function AdminProcessingPage() {
-  const [photos, detectedUploads] = await Promise.all([
+  const [photos, detectedUploads, knownMediaReferences] = await Promise.all([
     getPendingMediaProcessing().catch(() => []),
-    getStorageUploadUrlsNoStore().catch(() => []),
+    getUnregisteredStorageUploads().catch(() => []),
+    getAllMediaStorageReferences().catch(() => []),
   ]);
 
   return (
     <AdminProcessingClient
       photos={photos}
       detectedUploads={detectedUploads}
+      knownMediaReferences={knownMediaReferences}
       hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
     />
   );
