@@ -880,10 +880,10 @@ export const addUploadAction = async (args: Parameters<typeof addUpload>[0]) =>
     }),
   );
 
-export const registerUploadForAutomation = (
+export const registerUploadForAutomation = async (
   args: Parameters<typeof addUpload>[0],
 ) =>
-  addUpload({
+  await addUpload({
     ...args,
     shouldRevalidateAllKeysAndPaths:
       args.shouldRevalidateAllKeysAndPaths ?? true,
