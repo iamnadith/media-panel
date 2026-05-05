@@ -118,7 +118,6 @@ const enqueueConversion = <T>(task: () => Promise<T>) => {
 
 const conversionKeyForArgs = ({
   uploadUrl,
-  originalFileName,
   mediaType,
   overwriteTarget,
   deferTranscode,
@@ -142,7 +141,6 @@ const conversionKeyForArgs = ({
   return [
     normalizedUrl,
     fileName,
-    originalFileName?.trim().toLowerCase() ?? '',
     mediaType ?? '',
     overwriteTarget?.url ?? '',
     deferTranscode ? 'defer' : 'process',

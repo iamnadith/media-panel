@@ -126,9 +126,9 @@ const generateUniqueMediaId = async () => {
   throw new Error('Unable to generate a unique media id.');
 };
 
-const generateStableUploadMediaId = (url: string, originalFileName?: string) =>
+const generateStableUploadMediaId = (url: string) =>
   (BigInt(`0x${createHash('sha256')
-    .update(`${decodeURIComponent(url).split('?')[0]}|${originalFileName ?? ''}`)
+    .update(decodeURIComponent(url).split('?')[0])
     .digest('hex')
     .slice(0, 16)}`) % BigInt('1000000000000'))
     .toString()
@@ -136,16 +136,14 @@ const generateStableUploadMediaId = (url: string, originalFileName?: string) =>
 
 const getUploadProcessingIdentity = (
   url: string,
-  originalFileName?: string,
+  _originalFileName?: string,
 ) => {
   const decodedUrl = decodeURIComponent(url ?? '').split('?')[0];
   const { fileNameBase } = getFileNamePartsFromStorageUrl(decodedUrl);
   if (GENERATED_MEDIA_ID_PATTERN.test(fileNameBase)) {
     return fileNameBase;
   }
-  return UNIQUE_MEDIA_NAMES
-    ? generateStableUploadMediaId(url, originalFileName)
-    : decodedUrl;
+  return decodedUrl;
 };
 
 const getAdvisoryLockParts = (key: string) => {
@@ -188,9 +186,6 @@ const titleForMediaProcessing = (
   normalizeUploadTitle(existingTitle) ??
   candidateTitles.map(normalizeUploadTitle).find(Boolean);
 
-const isDuplicatePrimaryKeyError = (error: any) =>
-  /duplicate key value.*media_pkey/i.test(error?.message ?? '');
-
 const collectMediaMatches = async ({
   ids = [],
   urls = [],
@@ -230,7 +225,7 @@ const findProcessedUploadMedia = async (
     ? fileNameBase
     : undefined;
   const stableUploadMediaId = UNIQUE_MEDIA_NAMES
-    ? generateStableUploadMediaId(url, originalFileName)
+    ? generateStableUploadMediaId(url)
     : undefined;
   const originalBase = originalFileName
     ? sanitizeStorageFileNameBase(originalFileName.replace(/\.[^/.]+$/, ''))
@@ -276,6 +271,56 @@ const deleteDuplicateMediaRecords = async (
     canonicalId,
     duplicates.map(({ id }) => id),
   );
+};
+
+const saveMediaRecord = async (
+  photo: MediaDbInsert,
+  preferredIds: (string | undefined)[] = [],
+  extraMatches?: {
+    urls?: (string | undefined)[]
+    fileNameBases?: (string | undefined)[]
+    ids?: (string | undefined)[]
+  },
+) => {
+  const urlOwner = (await getMediaByStorageUrl(photo.url))[0];
+  const fileNameBase = getFileNamePartsFromStorageUrl(photo.url).fileNameBase;
+  const initialMatches = await collectMediaMatches({
+    ids: [photo.id, urlOwner?.id, ...(extraMatches?.ids ?? [])],
+    urls: [photo.url, ...(extraMatches?.urls ?? [])],
+    fileNameBases: [fileNameBase, ...(extraMatches?.fileNameBases ?? [])],
+  });
+  const {
+    canonical: existingMedia,
+    duplicates: duplicateMedia,
+  } = splitCanonicalMedia(initialMatches, [
+    urlOwner?.id,
+    ...preferredIds,
+    photo.id,
+  ]);
+
+  if (existingMedia) {
+    photo.id = existingMedia.id;
+    await deleteDuplicateMediaRecords(photo.id, duplicateMedia);
+    await updateMedia(photo);
+    return photo.id;
+  }
+
+  const insertedId = await insertMedia(photo);
+  if (insertedId) {
+    photo.id = insertedId;
+  }
+
+  const postSaveMatches = await collectMediaMatches({
+    ids: [photo.id, ...(extraMatches?.ids ?? [])],
+    urls: [photo.url, ...(extraMatches?.urls ?? [])],
+    fileNameBases: [fileNameBase, ...(extraMatches?.fileNameBases ?? [])],
+  });
+  const { duplicates } = splitCanonicalMedia(postSaveMatches, [
+    photo.id,
+    ...preferredIds,
+  ]);
+  await deleteDuplicateMediaRecords(photo.id, duplicates);
+  return photo.id;
 };
 
 const runOncePerUpload = async (
@@ -432,7 +477,7 @@ export const createMediaAction = async (formData: FormData) =>
     
     if (convertedMedia?.url) {
       applyConvertedMediaToMedia(photo, convertedMedia);
-      await insertMedia(photo);
+      await saveMediaRecord(photo, [photo.id]);
       await addAlbumTitlesToMedia(albumTitles, photo.id, false);
       await propagateRecipeTitleIfNecessary(formData, photo);
       revalidateAllKeysAndPaths();
@@ -646,7 +691,7 @@ const addUpload = async ({
               derivedBaseFromOriginal ??
               overwriteTargetFromArgs?.fileNameBase;
         const stableUploadMediaId = UNIQUE_MEDIA_NAMES
-          ? generateStableUploadMediaId(url, originalFileName)
+          ? generateStableUploadMediaId(url)
           : undefined;
         const mediaId = overwriteExistingMedia?.id ??
           lockedGeneratedFileNameBase ??
@@ -762,30 +807,36 @@ const addUpload = async ({
         if (existingMedia) {
           photo.priorityOrder = existingMedia.priorityOrder ?? undefined;
           await deleteDuplicateMediaRecords(photo.id, duplicateMedia);
-          await updateMedia(photo);
-        } else {
-          try {
-            const insertedId = await insertMedia(photo);
-            if (insertedId) {
-              photo.id = insertedId;
-            }
-          } catch (error: any) {
-            if (!isDuplicatePrimaryKeyError(error)) {
-              throw error;
-            }
-            await updateMedia(photo);
-          }
-        }
-        if (!existingMedia) {
-          const postSaveMatches = await collectMediaMatches({
-            ids: [photo.id, mediaId, stableUploadMediaId],
-            urls: [url, convertedMedia.url],
-            fileNameBases: [uploadFileNameBase, convertedFileNameBase],
+          await saveMediaRecord(photo, [
+            existingMedia.id,
+            mediaId,
+            stableUploadMediaId,
+          ], {
+            urls: [url, convertedMedia.url, overwriteTargetUrls?.url],
+            fileNameBases: [
+              convertedFileNameBase,
+              uploadFileNameBase,
+              derivedBaseFromOriginal,
+              resolvedPreferredFileNameBase,
+              overwriteTargetFromArgs?.fileNameBase,
+            ],
           });
-          const { duplicates } = splitCanonicalMedia(postSaveMatches, [
-            photo.id,
-          ]);
-          await deleteDuplicateMediaRecords(photo.id, duplicates);
+        } else {
+          await saveMediaRecord(photo, [
+            mediaId,
+            stableUploadMediaId,
+            lockedGeneratedFileNameBase,
+          ], {
+            ids: [overwriteExistingMedia?.id],
+            urls: [url, convertedMedia.url, overwriteTargetUrls?.url],
+            fileNameBases: [
+              convertedFileNameBase,
+              uploadFileNameBase,
+              derivedBaseFromOriginal,
+              resolvedPreferredFileNameBase,
+              overwriteTargetFromArgs?.fileNameBase,
+            ],
+          });
         }
         if (albumIds.length > 0) {
           await addMediaAlbumIds([photo.id], albumIds);
@@ -890,7 +941,7 @@ const addFailedVideoUploadFromStorage = async ({
     ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
     : undefined;
   const stableUploadMediaId = UNIQUE_MEDIA_NAMES
-    ? generateStableUploadMediaId(url, resolvedOriginalFileName)
+    ? generateStableUploadMediaId(url)
     : undefined;
   const generatedFileNameMediaId = GENERATED_MEDIA_ID_PATTERN.test(fileNameBase)
     ? fileNameBase
@@ -1000,16 +1051,39 @@ const addFailedVideoUploadFromStorage = async ({
     if (existingMediaForSave) {
       photo.id = existingMediaForSave.id;
       await deleteDuplicateMediaRecords(photo.id, duplicateMediaForSave);
-      await updateMedia(photo);
+      await saveMediaRecord(photo, [
+        existingMediaForSave.id,
+        mediaId,
+        overwriteMediaId,
+        generatedFileNameMediaId,
+        stableUploadMediaId,
+      ], {
+        urls: [url, photo.url, finalUrl, overwriteTargetUrls?.url],
+        fileNameBases: [
+          fileNameBase,
+          finalFileNameBase,
+          getFileNamePartsFromStorageUrl(photo.url).fileNameBase,
+          originalBase,
+          preferredBase,
+          overwriteTargetFromArgs?.fileNameBase,
+        ],
+      });
     } else {
-      try {
-        await insertMedia(photo);
-      } catch (error: any) {
-        if (!isDuplicatePrimaryKeyError(error)) {
-          throw error;
-        }
-        await updateMedia(photo);
-      }
+      await saveMediaRecord(photo, [
+        mediaId,
+        overwriteMediaId,
+        generatedFileNameMediaId,
+        stableUploadMediaId,
+      ], {
+        urls: [url, finalUrl, overwriteTargetUrls?.url],
+        fileNameBases: [
+          fileNameBase,
+          finalFileNameBase,
+          originalBase,
+          preferredBase,
+          overwriteTargetFromArgs?.fileNameBase,
+        ],
+      });
     }
   } catch (error: any) {
     const existingByOriginalUrl = (await getMediaByStorageUrl(url))[0];
@@ -1022,7 +1096,12 @@ const addFailedVideoUploadFromStorage = async ({
       photo.transcodeError,
       error?.message,
     ].filter(Boolean).join('; ');
-    await updateMedia(photo);
+    await saveMediaRecord(photo, [photo.id], {
+      urls: [url],
+      fileNameBases: [
+        getFileNamePartsFromStorageUrl(photo.url).fileNameBase,
+      ],
+    });
   }
   if (albumIds?.length) {
     await addMediaAlbumIds([photo.id], albumIds);

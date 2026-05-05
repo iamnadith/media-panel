@@ -509,7 +509,7 @@ export const cleanupExactDuplicateMediaRecords = () =>
         ADD CONSTRAINT media_url_unique UNIQUE (url);
       END IF;
     EXCEPTION
-      WHEN duplicate_object THEN
+      WHEN duplicate_object OR duplicate_table THEN
         NULL;
     END $$;
   `), 'cleanupExactDuplicateMediaRecords');
