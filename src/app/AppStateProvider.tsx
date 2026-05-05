@@ -51,7 +51,6 @@ const getPersistentClientUploads = (): UploadState['clientUploads'] => {
     const stored = window.localStorage.getItem(CLIENT_UPLOADS_STORAGE_KEY);
     if (!stored) { return []; }
     return (JSON.parse(stored) as UploadState['clientUploads'])
-      .filter(upload => upload.status !== 'error')
       .map(upload => ({
         ...upload,
         previewUrl: upload.uploadedUrl
@@ -283,7 +282,6 @@ export default function AppStateProvider({
 
   useEffect(() => {
     const persistentUploads = uploadState.clientUploads
-      .filter(({ status }) => status !== 'error')
       .map(upload => ({
         ...upload,
         previewUrl: upload.uploadedUrl

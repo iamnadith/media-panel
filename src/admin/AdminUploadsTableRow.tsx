@@ -152,6 +152,24 @@ export default function AdminUploadsTableRow({
   const retryUpload = () => {
     retryClientUpload(clientUploadId);
   };
+  const retryDetectedUpload = () => {
+    updateStatus({
+      status: 'waiting',
+      statusMessage: 'Detected',
+      progress: 0,
+    });
+    setUploadState?.(currentUploadState => ({
+      clientUploads: currentUploadState.clientUploads.map(clientUpload =>
+        clientUpload.uploadedUrl === url
+          ? {
+            ...clientUpload,
+            status: 'processing',
+            statusMessage: 'Detected',
+            progress: 1,
+          }
+          : clientUpload),
+    }));
+  };
 
   const uploadMetadata = uploadMetadataByUrl?.[url];
   const isAutoAddRow = hideManualActions;
@@ -398,6 +416,26 @@ export default function AdminUploadsTableRow({
                           className="shrink-0 translate-y-[0.5px]"
                         />
                       </button>}
+                  </span>}
+                {isAutoAddRow && isError &&
+                  <span className="ml-2 inline-flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      className={clsx(
+                        'inline-flex size-6 items-center justify-center',
+                        'rounded-full border',
+                        'border-gray-300 dark:border-gray-700',
+                        'text-dim hover:text-main',
+                      )}
+                      onClick={retryDetectedUpload}
+                      aria-label="Retry registration"
+                      title="Retry registration"
+                    >
+                      <FiRotateCcw
+                        size={13}
+                        className="shrink-0"
+                      />
+                    </button>
                   </span>}
               </span>
               : hideManualActions

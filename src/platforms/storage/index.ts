@@ -366,7 +366,7 @@ export const copyFile = (
       );
     case 'aws-s3':
       return awsS3Copy(
-        originUrl,
+        fileName,
         destinationFileName,
         false,
       );
@@ -398,13 +398,61 @@ export const deleteFilesWithPrefix = async (prefix: string) => {
   return Promise.all(urls.map(({ url }) => deleteFile(url)));
 };
 
+const getExistingStorageUrlForFileName = async (
+  storageType: StorageType,
+  destinationFileName: string,
+) => {
+  const { fileNameBase } = getFileNamePartsFromStorageUrl(destinationFileName);
+  const existing = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const target = existing.find(item =>
+    item.fileName.toLowerCase() === destinationFileName.toLowerCase() &&
+    storageTypeFromUrl(item.url) === storageType,
+  );
+  return target?.url;
+};
+
+const copyFileViaDownload = async (
+  originUrl: string,
+  destinationFileName: string,
+) => {
+  const response = await fetch(originUrl);
+  if (!response.ok) {
+    throw new Error(`Failed to download storage object (${response.status})`);
+  }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return putFile(bytes, destinationFileName);
+};
+
 export const moveFile = async (
   originUrl: string,
   destinationFileName: string,
 ) => {
-  const url = await copyFile(originUrl, destinationFileName);
+  const storageType = storageTypeFromUrl(originUrl);
+  let url: string;
+  try {
+    url = await copyFile(originUrl, destinationFileName);
+  } catch (error: any) {
+    const existingUrl = await getExistingStorageUrlForFileName(
+      storageType,
+      destinationFileName,
+    );
+    if (existingUrl) {
+      url = existingUrl;
+    } else {
+      url = await copyFileViaDownload(originUrl, destinationFileName);
+    }
+    console.warn(
+      `Storage copy fallback used for ${destinationFileName}: ${error?.message ?? error}`,
+    );
+  }
   // If successful, delete original file
-  if (url) { await deleteFile(originUrl); }
+  if (url) {
+    await deleteFile(originUrl).catch(error => {
+      console.warn(
+        `Storage source cleanup failed for ${originUrl}: ${error?.message ?? error}`,
+      );
+    });
+  }
   return url;
 };
 

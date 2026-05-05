@@ -50,14 +50,15 @@ export const awsS3Copy = async (
   fileNameDestination: string,
   addRandomSuffix?: boolean,
 ) => {
-  const name = fileNameSource.split('.')[0];
-  const extension = fileNameSource.split('.')[1];
+  const sourceKey = fileNameSource.replace(/^\/+/, '');
+  const name = sourceKey.split('.')[0];
+  const extension = sourceKey.split('.')[1];
   const Key = addRandomSuffix
     ? `${name}-${generateStorageId()}.${extension}`
     : fileNameDestination;
   return awsS3Client().send(new CopyObjectCommand({
     Bucket: AWS_S3_BUCKET,
-    CopySource: fileNameSource,
+    CopySource: `${AWS_S3_BUCKET}/${sourceKey}`,
     Key,
     ACL: 'public-read',
   }))

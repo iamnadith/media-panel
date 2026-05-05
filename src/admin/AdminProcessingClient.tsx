@@ -35,6 +35,15 @@ const callWorker = (): Promise<RunResponse> =>
     .then(res => res.json())
     .catch(() => ({ error: 'Network error' }));
 
+const retryFailedMediaProcessing = (): Promise<{
+  updated?: number
+  remaining?: number
+  error?: string
+}> =>
+  fetch('/api/transcode/retry-failed?minutes=0', { cache: 'no-store' })
+    .then(res => res.json())
+    .catch(() => ({ error: 'Network error' }));
+
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
     ? fileName
@@ -117,6 +126,7 @@ export default function AdminProcessingClient({
   const [remaining, setRemaining] = useState(remainingInitial);
   const [processed, setProcessed] = useState(0);
   const [error, setError] = useState('');
+  const [isRetryingFailed, setIsRetryingFailed] = useState(false);
   const [registered, setRegistered] = useState(0);
   const [registrationKick, setRegistrationKick] = useState(0);
   const [registrationError, setRegistrationError] = useState('');
@@ -132,15 +142,7 @@ export default function AdminProcessingClient({
   const detectedStatusesRef = useRef<UrlAddStatus[]>(detectedStatuses);
   const metadataByUrlRef = useRef(metadataByUrl);
   const remainingRef = useRef(remaining);
-  const firstProcessablePhotoIndex = queuedPhotos.findIndex(photo =>
-    photo.transcodeStatus === 'pending' ||
-    photo.transcodeStatus === 'processing',
-  );
-  const displayedPhotos = isRunning && firstProcessablePhotoIndex >= 0
-    ? queuedPhotos.map((photo, index) => index === firstProcessablePhotoIndex
-      ? { ...photo, transcodeStatus: 'processing' as const }
-      : photo)
-    : queuedPhotos;
+  const displayedPhotos = queuedPhotos;
 
   const stopTimer = () => {
     if (timerRef.current) {
@@ -252,6 +254,16 @@ export default function AdminProcessingClient({
           }
           : status,
       ));
+      setUploadState?.(currentUploadState => ({
+        clientUploads: currentUploadState.clientUploads.map(clientUpload =>
+          clientUpload.uploadedUrl === upload.url
+            ? {
+              ...clientUpload,
+              status: 'processing',
+              statusMessage: 'Registering media',
+            }
+            : clientUpload),
+      }));
 
       const result = await processUploadToMedia({
         url: upload.url,
@@ -290,6 +302,16 @@ export default function AdminProcessingClient({
             }
             : status,
         ));
+        setUploadState?.(currentUploadState => ({
+          clientUploads: currentUploadState.clientUploads.map(clientUpload =>
+            clientUpload.uploadedUrl === upload.url
+              ? {
+                ...clientUpload,
+                status: 'error',
+                statusMessage: result.statusMessage,
+              }
+              : clientUpload),
+        }));
       } else {
         setRegistered(count => count + 1);
         setDetectedStatuses(current => current.map(status =>
@@ -363,6 +385,23 @@ export default function AdminProcessingClient({
     };
   }, [isRunning, tick]);
 
+  const retryFailed = useCallback(async () => {
+    setIsRetryingFailed(true);
+    const response = await retryFailedMediaProcessing();
+    if (response.error) {
+      setError(response.error);
+      setIsRetryingFailed(false);
+      return;
+    }
+    setError('');
+    if (typeof response.remaining === 'number') {
+      setRemaining(response.remaining);
+    }
+    setIsRetryingFailed(false);
+    setIsRunning(true);
+    router.refresh();
+  }, [router]);
+
   const activeDetectedCount = detectedStatuses
     .filter(({ status }) => status !== 'added').length;
   const failedPhotos = displayedPhotos
@@ -391,6 +430,13 @@ export default function AdminProcessingClient({
           disabled={!isRunning}
         >
           Stop
+        </LoaderButton>
+        <LoaderButton
+          onClick={retryFailed}
+          isLoading={isRetryingFailed}
+          disabled={failedPhotos === 0}
+        >
+          Retry Failed
         </LoaderButton>
       </div>}
     >
@@ -437,9 +483,7 @@ export default function AdminProcessingClient({
           </div>}
         <AdminMediaTable
           photos={displayedPhotos}
-          photoIdsSyncing={isRunning && firstProcessablePhotoIndex >= 0
-            ? [displayedPhotos[firstProcessablePhotoIndex].id]
-            : []}
+          photoIdsSyncing={[]}
           hasAiTextGeneration={hasAiTextGeneration}
           canEdit={false}
           canDelete={false}
