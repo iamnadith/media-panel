@@ -41,6 +41,7 @@ export default function AdminMediaTable({
   updateMode,
   debugColorData,
   showStatusLabel = true,
+  showThumbnailStatusOverlay = true,
 }: {
   photos: Media[],
   onLastMediaVisible?: () => void
@@ -56,6 +57,7 @@ export default function AdminMediaTable({
   updateMode?: boolean
   debugColorData?: boolean
   showStatusLabel?: boolean
+  showThumbnailStatusOverlay?: boolean
 }) {
   const { invalidateSwr } = useAppState();
 
@@ -75,6 +77,7 @@ export default function AdminMediaTable({
               ? onLastMediaVisible
               : undefined}
             className={opacityForMediaId(photo.id)}
+            showStatusOverlay={showThumbnailStatusOverlay}
           />
           <div className={clsx(
             'flex flex-col lg:flex-row min-w-0 gap-x-3',

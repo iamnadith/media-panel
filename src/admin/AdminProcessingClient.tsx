@@ -6,38 +6,14 @@ import { Media } from '@/media';
 import AdminChildPage from '@/components/AdminChildPage';
 import AdminMediaTable from './AdminMediaTable';
 import AdminUploadsTable from './AdminUploadsTable';
-import ErrorNote from '@/components/ErrorNote';
 import {
   StorageListResponse,
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 import { UrlAddStatus } from './AdminUploadsClient';
-import { processUploadToMedia } from './upload/process';
 import { useAppState } from '@/app/AppState';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 import { LuScanLine } from 'react-icons/lu';
-
-type RunResponse = {
-  processed?: number
-  claimed?: number
-  remaining?: number
-  error?: string
-};
-
-const callWorker = (): Promise<RunResponse> =>
-  fetch('/api/transcode/run?limit=1', { cache: 'no-store' })
-    .then(res => res.json())
-    .catch(() => ({ error: 'Network error' }));
-
-const retryFailedMediaProcessing = (): Promise<{
-  updated?: number
-  remaining?: number
-  error?: string
-}> =>
-  fetch('/api/transcode/retry-failed?minutes=0', { cache: 'no-store' })
-    .then(res => res.json())
-    .catch(() => ({ error: 'Network error' }));
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -72,17 +48,14 @@ const createDetectedUploadStatus = (
 
 export default function AdminProcessingClient({
   photos,
-  remainingInitial,
   detectedUploads,
   hasAiTextGeneration,
 }: {
   photos: Media[]
-  remainingInitial: number
   detectedUploads: StorageListResponse
   hasAiTextGeneration: boolean
 }) {
-  const router = useRouter();
-  const { uploadState, setUploadState } = useAppState();
+  const { uploadState } = useAppState();
   const { clientUploads } = uploadState;
   const metadataByUrl = useMemo(
     () => uploadState.uploadMetadataByUrl ?? {},
@@ -111,306 +84,52 @@ export default function AdminProcessingClient({
     }
     return Array.from(detectedByUrl.values());
   }, [clientUploads, detectedUploads, metadataByUrl]);
-  const allDetectedUploadsSignature = useMemo(
-    () => allDetectedUploads.map(({ url }) => url).join('|'),
-    [allDetectedUploads],
-  );
-  const [isRunning, setIsRunning] =
-    useState(remainingInitial > 0 || allDetectedUploads.length > 0);
-  const [remaining, setRemaining] = useState(remainingInitial);
-  const [processed, setProcessed] = useState(0);
-  const [error, setError] = useState('');
-  const [isRetryingFailed, setIsRetryingFailed] = useState(false);
-  const [registered, setRegistered] = useState(0);
-  const [registrationKick, setRegistrationKick] = useState(0);
-  const [registrationError, setRegistrationError] = useState('');
   const [queuedPhotos, setQueuedPhotos] = useState(photos);
-  const [detectedStatuses, setDetectedStatuses] = useState<UrlAddStatus[]>(
-    () => allDetectedUploads.map(upload =>
-      createDetectedUploadStatus(upload, metadataByUrl)),
-  );
-  const timerRef = useRef<number | undefined>(undefined);
-  const tickRef = useRef<() => void>(() => undefined);
-  const registrationTimerRef = useRef<number | undefined>(undefined);
-  const isRegisteringRef = useRef(false);
-  const detectedStatusesRef = useRef<UrlAddStatus[]>(detectedStatuses);
-  const metadataByUrlRef = useRef(metadataByUrl);
-  const remainingRef = useRef(remaining);
+  const detectedStatuses = useMemo(() => allDetectedUploads.map(upload => {
+    const matchingClientUpload = clientUploads.find(clientUpload =>
+      clientUpload.uploadedUrl === upload.url);
+    const baseStatus = createDetectedUploadStatus(upload, metadataByUrl);
+    if (!matchingClientUpload) { return baseStatus; }
+    return {
+      ...baseStatus,
+      status: matchingClientUpload.status === 'error'
+        ? 'error'
+        : matchingClientUpload.statusMessage === 'Registering media'
+          ? 'adding'
+          : 'waiting',
+      statusMessage: matchingClientUpload.statusMessage ??
+        baseStatus.statusMessage,
+      progress: matchingClientUpload.progress,
+      clientUploadId: matchingClientUpload.id,
+    } satisfies UrlAddStatus;
+  }), [allDetectedUploads, clientUploads, metadataByUrl]);
   const displayedPhotos = queuedPhotos;
-
-  const stopTimer = () => {
-    if (timerRef.current) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = undefined;
-    }
-  };
-  const stopRegistrationTimer = () => {
-    if (registrationTimerRef.current) {
-      window.clearTimeout(registrationTimerRef.current);
-      registrationTimerRef.current = undefined;
-    }
-  };
-
-  const tick = useCallback(async () => {
-    if (detectedStatusesRef.current.some(({ status }) =>
-      status === 'waiting' || status === 'adding')) {
-      timerRef.current = window.setTimeout(() => tickRef.current(), 500);
-      return;
-    }
-
-    const response = await callWorker();
-    if (response.error) {
-      setError(response.error);
-      setIsRunning(false);
-      return;
-    }
-
-    setError('');
-    setProcessed(count => count + (response.processed || 0));
-    if (typeof response.remaining === 'number') {
-      setRemaining(response.remaining);
-    }
-    if (response.claimed || response.processed) {
-      setQueuedPhotos(current => current.slice(1));
-    }
-    router.refresh();
-
-    if (response.remaining && response.remaining > 0) {
-      timerRef.current = window.setTimeout(() => tickRef.current(), 350);
-    } else {
-      setIsRunning(false);
-    }
-  }, [router]);
-
-  useEffect(() => {
-    tickRef.current = tick;
-  }, [tick]);
 
   useEffect(() => {
     setQueuedPhotos(photos);
   }, [photos]);
 
-  useEffect(() => {
-    setRemaining(remainingInitial);
-  }, [remainingInitial]);
-
-  useEffect(() => {
-    detectedStatusesRef.current = detectedStatuses;
-  }, [detectedStatuses]);
-
-  useEffect(() => {
-    metadataByUrlRef.current = metadataByUrl;
-  }, [metadataByUrl]);
-
-  useEffect(() => {
-    remainingRef.current = remaining;
-  }, [remaining]);
-
-  useEffect(() => {
-    setDetectedStatuses(current => {
-      const currentByUrl = new Map(current.map(status => [status.url, status]));
-      return allDetectedUploads.map(upload => ({
-        ...createDetectedUploadStatus(upload, metadataByUrl),
-        ...currentByUrl.get(upload.url),
-      }));
-    });
-  // Refresh detected files only when the detected URL set changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allDetectedUploadsSignature]);
-
-  useEffect(() => {
-    if (!isRunning || isRegisteringRef.current) { return; }
-    const upload = detectedStatusesRef.current.find(({ status }) =>
-      status === 'waiting');
-    if (!upload) { return; }
-
-    let cancelled = false;
-    isRegisteringRef.current = true;
-
-    const runRegistration = async () => {
-      const uploadTitle = upload.draftTitle ||
-        deriveTitleFromFileName(upload.originalFileName || upload.fileName);
-      const currentMetadataByUrl = metadataByUrlRef.current;
-      const uploadOriginalFileName =
-        currentMetadataByUrl[upload.url]?.originalFileName ??
-        upload.originalFileName ??
-        upload.fileName;
-
-      setRegistrationError('');
-      setDetectedStatuses(current => current.map(status =>
-        status.url === upload.url
-          ? {
-            ...status,
-            status: 'adding',
-            statusMessage: 'Registering media',
-            draftTitle: uploadTitle,
-            fileName: uploadOriginalFileName,
-          }
-          : status,
-      ));
-      setUploadState?.(currentUploadState => ({
-        clientUploads: currentUploadState.clientUploads.map(clientUpload =>
-          clientUpload.uploadedUrl === upload.url
-            ? {
-              ...clientUpload,
-              status: 'processing',
-              statusMessage: 'Registering media',
-            }
-            : clientUpload),
-      }));
-
-      const result = await processUploadToMedia({
-        url: upload.url,
-        title: uploadTitle,
-        originalFileName: uploadOriginalFileName,
-        metadata: currentMetadataByUrl[upload.url],
-        isCancelled: () => cancelled,
-        onUpdate: data => {
-          if (cancelled) { return; }
-          setDetectedStatuses(current => current.map(status =>
-            status.url === upload.url
-              ? {
-                ...status,
-                draftTitle: uploadTitle,
-                fileName: uploadOriginalFileName,
-                status: data.status,
-                statusMessage: data.statusMessage,
-                progress: data.progress,
-              }
-              : status,
-          ));
-        },
-      });
-
-      if (cancelled) { return; }
-
-      if (result.status === 'error') {
-        setRegistrationError(result.statusMessage);
-        setDetectedStatuses(current => current.map(status =>
-          status.url === upload.url
-            ? {
-              ...status,
-              status: 'error',
-              statusMessage: result.statusMessage,
-              progress: 1,
-            }
-            : status,
-        ));
-        setUploadState?.(currentUploadState => ({
-          clientUploads: currentUploadState.clientUploads.map(clientUpload =>
-            clientUpload.uploadedUrl === upload.url
-              ? {
-                ...clientUpload,
-                status: 'error',
-                statusMessage: result.statusMessage,
-              }
-              : clientUpload),
-        }));
-      } else {
-        setRegistered(count => count + 1);
-        setDetectedStatuses(current => current.map(status =>
-          status.url === upload.url
-            ? {
-              ...status,
-              status: 'added',
-              statusMessage: 'Registered',
-              progress: 1,
-            }
-            : status,
-        ));
-        window.setTimeout(() => {
-          setDetectedStatuses(current =>
-            current.filter(status => status.url !== upload.url));
-          setUploadState?.(currentUploadState => {
-            const updatedMetadata = {
-              ...(currentUploadState.uploadMetadataByUrl ?? {}),
-            };
-            delete updatedMetadata[upload.url];
-            const updatedClientUploads =
-              currentUploadState.clientUploads.filter(clientUpload =>
-                clientUpload.uploadedUrl !== upload.url);
-            return {
-              clientUploads: updatedClientUploads,
-              uploadMetadataByUrl: updatedMetadata,
-            };
-          });
-        }, 2000);
-        router.refresh();
-      }
-
-      isRegisteringRef.current = false;
-      setRegistrationKick(count => count + 1);
-      registrationTimerRef.current = window.setTimeout(() => {
-        if (isRunning) {
-          const hasRegistrationWork = detectedStatusesRef.current.some(
-            ({ status }) => status === 'waiting',
-          );
-          if (!hasRegistrationWork && remainingRef.current > 0) {
-            tickRef.current();
-          }
-        }
-      }, 500);
-    };
-
-    void runRegistration();
-
-    return () => {
-      cancelled = true;
-      stopRegistrationTimer();
-    };
-  }, [
-    isRunning,
-    registrationKick,
-    router,
-    setUploadState,
-  ]);
-
-  useEffect(() => {
-    if (!isRunning) {
-      stopTimer();
-      stopRegistrationTimer();
-      return;
-    }
-
-    tick();
-    return () => {
-      stopTimer();
-      stopRegistrationTimer();
-    };
-  }, [isRunning, tick]);
-
-  const activeDetectedCount = detectedStatuses
-    .filter(({ status }) => status !== 'added').length;
   const registeringStatuses = detectedStatuses.filter(({ status }) =>
     status === 'waiting' || status === 'adding' || status === 'error');
   const hasRegisteringStatuses = registeringStatuses.length > 0;
 
   return (
     <AdminChildPage>
-      <div className="space-y-6">
-        {error && <ErrorNote>
-          <span className="font-bold">Processing failed:</span> {error}
-        </ErrorNote>}
-        {registrationError && <ErrorNote>
-          <span className="font-bold">Registration failed:</span>
-          {' '}
-          {registrationError}
-        </ErrorNote>}
+      <div className="space-y-4">
         {hasRegisteringStatuses &&
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div className="flex items-center gap-2 text-sm font-bold">
               <LuScanLine size={16} />
               Registering files
             </div>
             <AdminUploadsTable
               hideManualActions
-              isAdding={isRunning}
+              isAdding={false}
               urlAddStatuses={registeringStatuses}
-              setUrlAddStatuses={setDetectedStatuses}
               isDeleting={false}
             />
           </div>}
-        {hasRegisteringStatuses && <div className="border-t border-medium" />}
+        {hasRegisteringStatuses && <div className="border-t border-medium my-1" />}
         <AdminMediaTable
           photos={displayedPhotos}
           photoIdsSyncing={[]}
@@ -420,7 +139,8 @@ export default function AdminProcessingClient({
           dateType="createdAt"
           shouldScrollIntoViewOnExternalSync
           updateMode
-          showStatusLabel={false}
+          showStatusLabel
+          showThumbnailStatusOverlay={false}
         />
       </div>
     </AdminChildPage>

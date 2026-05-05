@@ -98,10 +98,17 @@ export default function AdminNavClient({
     const uploadKeys = new Set<string>();
     clientUploads
       .filter(upload =>
-        upload.status === 'queued' ||
-        upload.status === 'uploading' ||
-        upload.status === 'finished' ||
-        upload.status === 'error')
+        (
+          upload.status === 'queued' ||
+          upload.status === 'uploading'
+        ) ||
+        (
+          !upload.uploadedUrl &&
+          (
+            upload.status === 'finished' ||
+            upload.status === 'error'
+          )
+        ))
       .forEach(upload => uploadKeys.add(upload.id));
     return uploadKeys.size;
   }, [clientUploads]);

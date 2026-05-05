@@ -74,7 +74,7 @@ export const getOptimizedUrlsFromMediaUrl = (url: string) => {
 };
 
 export const isUploadPathnameValid = (pathname?: string) =>
-  pathname?.match(/^[a-z0-9][a-z0-9._-]*\.[a-z0-9]{1,8}$/i);
+  pathname?.match(/^[a-z0-9][a-z0-9._@-]*\.[a-z0-9]{1,8}$/i);
 
 export const generateRandomFileNameForMedia = (_mediaType: MediaType) =>
   generateMediaStorageId();

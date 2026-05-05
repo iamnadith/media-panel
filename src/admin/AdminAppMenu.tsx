@@ -70,10 +70,17 @@ export default function AdminAppMenu({
 
   const showAppInsightsLink = photosCountTotal > 0 && !isAltPressed;
   const activeUploadCount = useMemo(() => clientUploads.filter(upload =>
-    upload.status === 'queued' ||
-    upload.status === 'uploading' ||
-    upload.status === 'finished' ||
-    upload.status === 'error').length,
+    (
+      upload.status === 'queued' ||
+      upload.status === 'uploading'
+    ) ||
+    (
+      !upload.uploadedUrl &&
+      (
+        upload.status === 'finished' ||
+        upload.status === 'error'
+      )
+    )).length,
   [clientUploads]);
   const processingCountFromClient = useMemo(() => {
     const processingKeys = new Set<string>();

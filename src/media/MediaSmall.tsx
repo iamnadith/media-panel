@@ -25,6 +25,7 @@ export default function MediaSmall({
   className,
   prefetch = SHOULD_PREFETCH_ALL_LINKS,
   onVisible,
+  showStatusOverlay = true,
   ...categories
 }: {
   photo: Media
@@ -32,6 +33,7 @@ export default function MediaSmall({
   className?: string
   prefetch?: boolean
   onVisible?: () => void
+  showStatusOverlay?: boolean
 } & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
 
@@ -109,7 +111,7 @@ export default function MediaSmall({
           )}>
             <LuPlay size={16} className="drop-shadow" />
           </span>
-          {statusLabel &&
+          {showStatusOverlay && statusLabel &&
             <span className={clsx(
               'absolute left-1 top-1',
               'rounded-sm px-1 py-0.5',
