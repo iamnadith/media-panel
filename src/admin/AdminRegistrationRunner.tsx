@@ -14,6 +14,13 @@ const deriveTitleFromFileName = (fileName?: string) =>
       .trim()
     : '';
 
+const REGISTRATION_PENDING_STATUS_MESSAGES = new Set([
+  'Detected',
+  'Registering media',
+  'Queued for processing',
+  'Already added',
+]);
+
 export default function AdminRegistrationRunner() {
   const { uploadState, setUploadState } = useAppState();
   const clientUploads = uploadState.clientUploads;
@@ -34,7 +41,9 @@ export default function AdminRegistrationRunner() {
     const nextUpload = clientUploads.find(upload =>
       upload.uploadedUrl &&
       upload.status === 'processing' &&
-      upload.statusMessage === 'Detected' &&
+      REGISTRATION_PENDING_STATUS_MESSAGES.has(
+        upload.statusMessage ?? 'Detected',
+      ) &&
       metadataByUrl[upload.uploadedUrl] &&
       !isAutoAddProcessingUrl(upload.uploadedUrl),
     );
