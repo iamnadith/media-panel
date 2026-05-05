@@ -8,6 +8,22 @@ import {
   getOptimizedMediaUrl,
 } from '@/media/storage';
 
+const canRenderRemoteImage = async (url?: string) => {
+  if (!url) { return false; }
+  try {
+    const response = await fetch(url);
+    if (!response.ok) { return false; }
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    if (!contentType.startsWith('image/')) { return false; }
+    const imageBuffer = Buffer.from(await response.arrayBuffer());
+    const sharp = (await import('sharp')).default;
+    const metadata = await sharp(imageBuffer).metadata();
+    return Boolean(metadata.width && metadata.height);
+  } catch {
+    return false;
+  }
+};
+
 export default async function ImageMediaGrid({
   photos,
   width,
@@ -52,12 +68,41 @@ export default async function ImageMediaGrid({
     (rows - 1) * gap / rows;
 
   const doOptimizedFilesExist = await doAllMediaHaveOptimizedFiles(photos);
-
-  const renderMedia = (photo: Media, width: number, height: number) => {
+  const photosToRender = photos.slice(0, count);
+  const renderableMedia = await Promise.all(photosToRender.map(async photo => {
     const isVideo = isVideoMedia(photo);
-    const posterSrc = getMediaPosterUrl(photo);
+    if (isVideo) {
+      const posterSrc = getMediaPosterUrl(photo);
+      return {
+        photo,
+        src: await canRenderRemoteImage(posterSrc) ? posterSrc : undefined,
+      };
+    }
+    return {
+      photo,
+      src: getOptimizedMediaUrl({
+        imageUrl: photo.url,
+        size: nextImageWidth,
+        addBypassSecret: IS_PREVIEW,
+        compatibilityMode: !doOptimizedFilesExist,
+      }),
+    };
+  }));
 
-    if (isVideo && !posterSrc) {
+  const renderMedia = (
+    {
+      photo,
+      src,
+    }: {
+      photo: Media
+      src?: string
+    },
+    width: number,
+    height: number,
+  ) => {
+    const isVideo = isVideoMedia(photo);
+
+    if (isVideo && !src) {
       return (
         <div
           key={photo.id}
@@ -92,14 +137,7 @@ export default async function ImageMediaGrid({
         }}
       >
         <img {...{
-          src: isVideo
-            ? posterSrc
-            : getOptimizedMediaUrl({
-              imageUrl: photo.url,
-              size: nextImageWidth,
-              addBypassSecret: IS_PREVIEW,
-              compatibilityMode: !doOptimizedFilesExist,
-            }),
+          src,
           style: {
             ...imageStyle,
             width: '100%',
@@ -131,7 +169,7 @@ export default async function ImageMediaGrid({
             width: cellWidth,
             height: cellHeight * 2,
           }}>
-            {renderMedia(photos[0], cellWidth, cellHeight * 2)}
+            {renderMedia(renderableMedia[0], cellWidth, cellHeight * 2)}
           </div>
           {/* Small images (R) */}
           <div style={{
@@ -140,13 +178,13 @@ export default async function ImageMediaGrid({
             width: cellWidth,
             height: cellHeight,
           }}>
-            {photos.slice(1).map(photo =>
-              renderMedia(photo, cellWidth, cellHeight),
+            {renderableMedia.slice(1).map(item =>
+              renderMedia(item, cellWidth, cellHeight),
             )}
           </div>
         </>
-        : photos.slice(0, count).map(photo =>
-          renderMedia(photo, cellWidth, cellHeight),
+        : renderableMedia.map(item =>
+          renderMedia(item, cellWidth, cellHeight),
         )}
     </div>
   );
