@@ -262,6 +262,13 @@ export const BLUR_ENABLED =
 export const OPENAI_SECRET_KEY = process.env.OPENAI_SECRET_KEY;
 export const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL;
 
+export const PROCESSING_ORCHESTRATOR_BASE_URL =
+  process.env.PROCESSING_ORCHESTRATOR_BASE_URL;
+export const PROCESSING_ORCHESTRATOR_SECRET =
+  process.env.PROCESSING_ORCHESTRATOR_SECRET;
+export const PROCESSING_ORCHESTRATOR_ENABLED =
+  process.env.NEXT_PUBLIC_PROCESSING_ORCHESTRATOR_ENABLED === '1';
+
 // Video processing
 // If '1', generate poster/preview during the initial Add step.
 // Defaults to disabled to keep Vercel serverless actions fast and reliable.

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth/server';
+import { isAutomationApiAuthorized } from '@/auth/api';
 import { retryStaleProcessing, countPendingVideoTranscodes } from '@/media/query';
 
 export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
+  if (!await isAutomationApiAuthorized(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

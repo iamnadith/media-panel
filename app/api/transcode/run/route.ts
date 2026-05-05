@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth/server';
+import { isAutomationApiAuthorized } from '@/auth/api';
 import { countPendingVideoTranscodes, claimPendingVideoTranscodes, markTranscodeFailed } from '@/media/query';
-import { syncMediaAction } from '@/media/actions';
+import { syncMediaForAutomation } from '@/media/actions';
 
 export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
+  if (!await isAutomationApiAuthorized(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -22,7 +21,7 @@ export async function GET(req: NextRequest) {
     if (claimedIds.length > 0) {
       for (const id of claimedIds) {
         try {
-          await syncMediaAction(id, { isBatch: true });
+          await syncMediaForAutomation(id, { isBatch: true });
           processed += 1;
         } catch (error) {
           // Mark failed so it can be retried later

@@ -1,0 +1,568 @@
+import { neon } from '@neondatabase/serverless';
+
+type ScheduledController = {
+  cron: string
+  scheduledTime: number
+};
+
+type ExecutionContext = {
+  waitUntil: (promise: Promise<unknown>) => void
+};
+
+type R2ObjectLike = {
+  key: string
+  uploaded?: Date
+};
+
+type R2ListResultLike = {
+  objects: R2ObjectLike[]
+  truncated?: boolean
+  cursor?: string
+};
+
+type R2PutOptionsLike = {
+  httpMetadata?: {
+    contentType?: string
+  }
+};
+
+type R2BucketLike = {
+  list: (options?: { cursor?: string }) => Promise<R2ListResultLike>
+  put: (
+    key: string,
+    value: ReadableStream | ArrayBuffer | ArrayBufferView | string,
+    options?: R2PutOptionsLike,
+  ) => Promise<void>
+};
+
+type MediaRow = {
+  id: string
+  url: string
+  extension: string
+  poster_url: string | null
+  preview_url: string | null
+  transcode_status: string | null
+};
+
+type ClaimJobRow = {
+  id: string
+  url: string
+  extension: string
+};
+
+export interface Env {
+  POSTGRES_URL: string
+  R2_PUBLIC_BASE_URL: string
+  ORCHESTRATOR_SHARED_SECRET?: string
+  PROCESSOR_SHARED_SECRET?: string
+  REGISTER_BATCH_SIZE?: string
+  MAX_REGISTER_PASSES?: string
+  STALE_PROCESSING_MINUTES?: string
+  MEDIA_BUCKET: R2BucketLike
+}
+
+const MEDIA_EXTENSIONS = new Set([
+  'jpg',
+  'jpeg',
+  'png',
+  'mp4',
+  'mov',
+  'webm',
+  'mkv',
+]);
+const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
+const GENERATED_MEDIA_SUFFIX_REGEX =
+  /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
+
+const getNumber = (
+  value: string | undefined,
+  fallback: number,
+  { min = 0, max = Number.MAX_SAFE_INTEGER } = {},
+) => {
+  const parsed = parseInt(value || '', 10);
+  if (!Number.isFinite(parsed)) { return fallback; }
+  return Math.min(Math.max(parsed, min), max);
+};
+
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+    },
+  });
+
+const isAuthorized = (
+  request: Request,
+  secret: string | undefined,
+) => {
+  if (!secret) { return true; }
+  const authorization = request.headers.get('authorization') || '';
+  const [scheme, token] = authorization.split(/\s+/, 2);
+  return scheme?.toLowerCase() === 'bearer' && token === secret;
+};
+
+const deriveTitleFromFileName = (fileName?: string) =>
+  fileName
+    ?.replace(/\.[^/.]+$/, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const getFileParts = (key: string) => {
+  const normalized = key.split('?')[0] || '';
+  const fileName = normalized.split('/').pop() || normalized;
+  const lastDot = fileName.lastIndexOf('.');
+  const fileNameBase = lastDot >= 0
+    ? fileName.slice(0, lastDot)
+    : fileName;
+  const extension = lastDot >= 0
+    ? fileName.slice(lastDot + 1).toLowerCase()
+    : '';
+  return {
+    fileName,
+    fileNameBase,
+    extension,
+  };
+};
+
+const urlForKey = (env: Env, key: string) =>
+  `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${key}`;
+
+const sqlForEnv = (env: Env) => neon(env.POSTGRES_URL);
+
+const stableMediaIdForUrl = async (url: string) => {
+  const hashBuffer = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(decodeURIComponent(url).split('?')[0]),
+  );
+  const hashHex = Array.from(new Uint8Array(hashBuffer))
+    .map(byte => byte.toString(16).padStart(2, '0'))
+    .join('');
+  return (
+    BigInt(`0x${hashHex.slice(0, 16)}`) % BigInt('1000000000000')
+  ).toString().padStart(12, '0');
+};
+
+const listAllObjects = async (bucket: R2BucketLike) => {
+  const objects: R2ObjectLike[] = [];
+  let cursor: string | undefined;
+  let truncated = true;
+
+  while (truncated) {
+    const page = await bucket.list(cursor ? { cursor } : undefined);
+    objects.push(...page.objects);
+    truncated = Boolean(page.truncated);
+    cursor = page.cursor;
+  }
+
+  return objects;
+};
+
+const getMediaRows = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  return (await sql`
+    SELECT id, url, extension, poster_url, preview_url, transcode_status
+    FROM media
+  `) as unknown as MediaRow[];
+};
+
+const countPendingVideos = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  const rows = (await sql`
+    SELECT COUNT(*)::int AS count
+    FROM media
+    WHERE transcode_status='pending'
+  `) as unknown as { count: number }[];
+  return rows[0]?.count ?? 0;
+};
+
+const retryStaleProcessing = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  const minutes = getNumber(env.STALE_PROCESSING_MINUTES, 15, {
+    min: 1,
+    max: 24 * 60,
+  });
+  await sql`
+    UPDATE media
+    SET
+      transcode_status='pending',
+      transcode_error='Retrying stale processing job',
+      updated_at=now()
+    WHERE transcode_status='processing'
+      AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
+  `;
+};
+
+const upsertMediaRow = async (
+  env: Env,
+  {
+    id,
+    url,
+    extension,
+    mediaType,
+    title,
+    transcodeStatus,
+    transcodeError,
+    aspectRatio,
+    takenAt,
+    takenAtNaive,
+  }: {
+    id: string
+    url: string
+    extension: string
+    mediaType: 'photo' | 'video'
+    title?: string
+    transcodeStatus?: string
+    transcodeError?: string
+    aspectRatio?: number
+    takenAt: string
+    takenAtNaive: string
+  },
+) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    INSERT INTO media (
+      id,
+      url,
+      extension,
+      media_type,
+      title,
+      tags,
+      transcode_status,
+      transcode_error,
+      aspect_ratio,
+      exclude_from_feeds,
+      hidden,
+      taken_at,
+      taken_at_naive
+    ) VALUES (
+      ${id},
+      ${url},
+      ${extension},
+      ${mediaType},
+      ${title},
+      ${[]},
+      ${transcodeStatus ?? null},
+      ${transcodeError ?? null},
+      ${aspectRatio ?? (mediaType === 'video' ? 16 / 9 : 1.5)},
+      ${false},
+      ${false},
+      ${takenAt},
+      ${takenAtNaive}
+    )
+    ON CONFLICT (url) DO UPDATE SET
+      extension=EXCLUDED.extension,
+      media_type=EXCLUDED.media_type,
+      title=COALESCE(NULLIF(media.title, ''), EXCLUDED.title),
+      transcode_status=EXCLUDED.transcode_status,
+      transcode_error=EXCLUDED.transcode_error,
+      aspect_ratio=EXCLUDED.aspect_ratio,
+      updated_at=now()
+  `;
+};
+
+const scanAndRegister = async (env: Env) => {
+  await retryStaleProcessing(env);
+
+  const registerBatchSize = getNumber(env.REGISTER_BATCH_SIZE, 5, {
+    min: 1,
+    max: 20,
+  });
+  const maxRegisterPasses = getNumber(env.MAX_REGISTER_PASSES, 3, {
+    min: 1,
+    max: 20,
+  });
+
+  let registered = 0;
+  let registrationRemaining = 0;
+  let passes = 0;
+
+  for (let pass = 0; pass < maxRegisterPasses; pass += 1) {
+    const [objects, rows] = await Promise.all([
+      listAllObjects(env.MEDIA_BUCKET),
+      getMediaRows(env),
+    ]);
+
+    const knownUrls = new Set<string>();
+    const knownBases = new Set<string>();
+    rows.forEach(row => {
+      knownUrls.add(row.url);
+      if (row.poster_url) { knownUrls.add(row.poster_url); }
+      if (row.preview_url) { knownUrls.add(row.preview_url); }
+      const base = getFileParts(row.url).fileNameBase;
+      if (base) { knownBases.add(base.toLowerCase()); }
+    });
+
+    const pending = objects.filter(object => {
+      const { fileNameBase, extension } = getFileParts(object.key);
+      if (!MEDIA_EXTENSIONS.has(extension)) { return false; }
+      if (GENERATED_MEDIA_SUFFIX_REGEX.test(fileNameBase)) { return false; }
+      const objectUrl = urlForKey(env, object.key);
+      if (knownUrls.has(objectUrl)) { return false; }
+      if (knownBases.has(fileNameBase.toLowerCase())) { return false; }
+      return true;
+    });
+
+    registrationRemaining = pending.length;
+    passes += 1;
+    if (pending.length === 0) { break; }
+
+    const batch = pending.slice(0, registerBatchSize);
+    for (const object of batch) {
+      const { fileName, fileNameBase, extension } = getFileParts(object.key);
+      const objectUrl = urlForKey(env, object.key);
+      const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
+      const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
+      await upsertMediaRow(env, {
+        id: await stableMediaIdForUrl(objectUrl),
+        url: objectUrl,
+        extension,
+        mediaType,
+        title: deriveTitleFromFileName(fileName),
+        transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
+        transcodeError: mediaType === 'video'
+          ? 'Queued for background processing'
+          : undefined,
+        aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
+        takenAt: uploadedAt,
+        takenAtNaive: uploadedAt,
+      });
+      knownUrls.add(objectUrl);
+      knownBases.add(fileNameBase.toLowerCase());
+      registered += 1;
+    }
+
+    registrationRemaining = Math.max(pending.length - batch.length, 0);
+    if (batch.length === 0) { break; }
+  }
+
+  return {
+    registered,
+    registrationPasses: passes,
+    registrationRemaining,
+    pendingVideos: await countPendingVideos(env),
+  };
+};
+
+const claimVideoJobs = async (env: Env, limit: number) => {
+  const sql = sqlForEnv(env);
+  const rows = (await sql`
+    WITH cte AS (
+      SELECT id
+      FROM media
+      WHERE transcode_status='pending'
+        AND media_type='video'
+      ORDER BY created_at DESC
+      LIMIT ${limit}
+    )
+    UPDATE media p
+    SET transcode_status='processing', updated_at=now()
+    WHERE p.id IN (SELECT id FROM cte)
+    RETURNING p.id, p.url, p.extension
+  `) as unknown as ClaimJobRow[];
+
+  return rows.map(row => ({
+    photoId: row.id,
+    sourceUrl: row.url,
+    fileNameBase: getFileParts(row.url).fileNameBase,
+    extension: row.extension,
+  }));
+};
+
+const completeVideoJob = async (
+  env: Env,
+  formData: FormData,
+) => {
+  const photoId = formData.get('photoId')?.toString().trim();
+  const fileNameBase = formData.get('fileNameBase')?.toString().trim();
+  if (!photoId || !fileNameBase) {
+    return json(400, { error: 'photoId and fileNameBase are required' });
+  }
+
+  const metadataRaw = formData.get('metadata')?.toString();
+  const metadata = metadataRaw
+    ? JSON.parse(metadataRaw) as {
+      durationSeconds?: number
+      frameRate?: number
+      mediaWidth?: number
+      mediaHeight?: number
+    }
+    : {};
+  const poster = formData.get('poster');
+  const preview = formData.get('preview');
+
+  let posterUrl: string | undefined;
+  let previewUrl: string | undefined;
+
+  if (poster instanceof File) {
+    const key = `${fileNameBase}-poster.jpg`;
+    await env.MEDIA_BUCKET.put(
+      key,
+      poster.stream(),
+      { httpMetadata: { contentType: poster.type || 'image/jpeg' } },
+    );
+    posterUrl = urlForKey(env, key);
+  }
+
+  if (preview instanceof File) {
+    const extension = getFileParts(preview.name).extension || 'mp4';
+    const key = `${fileNameBase}-preview.${extension}`;
+    await env.MEDIA_BUCKET.put(
+      key,
+      preview.stream(),
+      { httpMetadata: { contentType: preview.type || 'video/mp4' } },
+    );
+    previewUrl = urlForKey(env, key);
+  }
+
+  const sql = sqlForEnv(env);
+  await sql`
+    UPDATE media
+    SET
+      poster_url=${posterUrl ?? null},
+      preview_url=${previewUrl ?? null},
+      duration_seconds=${metadata.durationSeconds ?? null},
+      frame_rate=${metadata.frameRate ?? null},
+      media_width=${metadata.mediaWidth ?? null},
+      media_height=${metadata.mediaHeight ?? null},
+      aspect_ratio=${(
+        metadata.mediaWidth &&
+        metadata.mediaHeight
+      ) ? metadata.mediaWidth / metadata.mediaHeight : 16 / 9},
+      transcode_status='ready',
+      transcode_error=NULL,
+      updated_at=now()
+    WHERE id=${photoId}
+  `;
+
+  return json(200, {
+    success: true,
+    posterUrl,
+    previewUrl,
+  });
+};
+
+const failVideoJob = async (
+  env: Env,
+  body: { photoId?: string, transcodeError?: string },
+) => {
+  const photoId = body.photoId?.trim();
+  if (!photoId) {
+    return json(400, { error: 'photoId is required' });
+  }
+
+  const sql = sqlForEnv(env);
+  await sql`
+    UPDATE media
+    SET
+      transcode_status='failed',
+      transcode_error=${body.transcodeError || 'Background processing failed'},
+      updated_at=now()
+    WHERE id=${photoId}
+  `;
+
+  return json(200, { success: true });
+};
+
+const status = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  const rows = (await sql`
+    SELECT transcode_status, COUNT(*)::int AS count
+    FROM media
+    WHERE transcode_status IN ('pending', 'processing', 'failed')
+    GROUP BY transcode_status
+  `) as unknown as {
+    transcode_status: string | null
+    count: number
+  }[];
+  return rows.reduce<Record<string, number>>((acc, row) => {
+    acc[row.transcode_status || 'unknown'] = row.count;
+    return acc;
+  }, {});
+};
+
+export default {
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ) {
+    ctx.waitUntil(scanAndRegister(env));
+  },
+
+  async fetch(request: Request, env: Env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === '/health') {
+      return json(200, { ok: true });
+    }
+
+    if (url.pathname === '/status') {
+      if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      return json(200, await status(env));
+    }
+
+    if (url.pathname === '/run' || url.pathname === '/scan') {
+      if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      try {
+        return json(200, await scanAndRegister(env));
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Scan failed' });
+      }
+    }
+
+    if (url.pathname === '/jobs/claim') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      const rawLimit = parseInt(url.searchParams.get('limit') || '1', 10);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(rawLimit, 1), 3)
+        : 1;
+      try {
+        const jobs = await claimVideoJobs(env, limit);
+        return json(200, {
+          claimed: jobs.length,
+          pendingVideos: await countPendingVideos(env),
+          jobs,
+        });
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Claim failed' });
+      }
+    }
+
+    if (url.pathname === '/jobs/complete' && request.method === 'POST') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      try {
+        const formData = await request.formData();
+        return await completeVideoJob(env, formData);
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Complete failed' });
+      }
+    }
+
+    if (url.pathname === '/jobs/fail' && request.method === 'POST') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      try {
+        const body = await request.json().catch(() => ({})) as {
+          photoId?: string
+          transcodeError?: string
+        };
+        return await failVideoJob(env, body);
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Fail failed' });
+      }
+    }
+
+    return json(404, { error: 'Not found' });
+  },
+};

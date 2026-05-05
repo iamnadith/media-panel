@@ -1,16 +1,9 @@
 import {
-  addUploadsAction,
-} from '@/media/actions';
-import {
-  generateLocalNaivePostgresString,
-  generateLocalPostgresString,
-} from '@/utility/date';
-import { readStreamableValue } from '@ai-sdk/rsc';
-import {
   clearAutoAddProcessingUrl,
   markAutoAddProcessingUrl,
 } from './auto-add';
 import type { UploadMetadata } from '.';
+import { PROCESSING_ORCHESTRATOR_ENABLED } from '@/app/config';
 
 export type UploadProcessingUpdate = {
   url?: string
@@ -39,6 +32,58 @@ export const processUploadToMedia = async ({
   isCancelled?: () => boolean
   onUpdate?: (update: UploadProcessingUpdate) => void
 }): Promise<UploadProcessingResult> => {
+  if (PROCESSING_ORCHESTRATOR_ENABLED) {
+    markAutoAddProcessingUrl(url);
+    onUpdate?.({
+      url,
+      status: 'adding',
+      statusMessage: 'Queued for background registration',
+      progress: 0,
+    });
+
+    try {
+      const response = await fetch('/api/processing/trigger', {
+        method: 'POST',
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error || 'Unable to trigger background processing');
+      }
+      onUpdate?.({
+        url,
+        status: 'added',
+        statusMessage: 'Queued for background processing',
+        progress: 1,
+      });
+      return {
+        status: 'added',
+        statusMessage: 'Queued for background processing',
+      };
+    } catch (error: any) {
+      const message = error?.message || 'Unable to trigger background processing';
+      onUpdate?.({
+        url,
+        status: 'error',
+        statusMessage: message,
+        progress: 1,
+      });
+      return {
+        status: 'error',
+        statusMessage: message,
+      };
+    } finally {
+      clearAutoAddProcessingUrl(url);
+    }
+  }
+
+  const {
+    addUploadsAction,
+  } = await import('@/media/actions');
+  const {
+    generateLocalNaivePostgresString,
+    generateLocalPostgresString,
+  } = await import('@/utility/date');
+  const { readStreamableValue } = await import('@ai-sdk/rsc');
   let processingFailed = false;
   let processingError = '';
 
