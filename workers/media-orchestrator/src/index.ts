@@ -14,27 +14,6 @@ type R2ObjectLike = {
   uploaded?: Date
 };
 
-type R2ListResultLike = {
-  objects: R2ObjectLike[]
-  truncated?: boolean
-  cursor?: string
-};
-
-type R2PutOptionsLike = {
-  httpMetadata?: {
-    contentType?: string
-  }
-};
-
-type R2BucketLike = {
-  list: (options?: { cursor?: string }) => Promise<R2ListResultLike>
-  put: (
-    key: string,
-    value: ReadableStream | ArrayBuffer | ArrayBufferView | string,
-    options?: R2PutOptionsLike,
-  ) => Promise<void>
-};
-
 type MediaRow = {
   id: string
   url: string
@@ -53,12 +32,15 @@ type ClaimJobRow = {
 export interface Env {
   POSTGRES_URL: string
   R2_PUBLIC_BASE_URL: string
+  R2_ACCOUNT_ID: string
+  R2_BUCKET: string
+  R2_ACCESS_KEY_ID: string
+  R2_SECRET_ACCESS_KEY: string
   ORCHESTRATOR_SHARED_SECRET?: string
   PROCESSOR_SHARED_SECRET?: string
   REGISTER_BATCH_SIZE?: string
   MAX_REGISTER_PASSES?: string
   STALE_PROCESSING_MINUTES?: string
-  MEDIA_BUCKET: R2BucketLike
 }
 
 const MEDIA_EXTENSIONS = new Set([
@@ -73,6 +55,11 @@ const MEDIA_EXTENSIONS = new Set([
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
+
+const R2_SERVICE = 's3';
+const R2_REGION = 'auto';
+const R2_ALGORITHM = 'AWS4-HMAC-SHA256';
+const encoder = new TextEncoder();
 
 const getNumber = (
   value: string | undefined,
@@ -134,7 +121,7 @@ const sqlForEnv = (env: Env) => neon(env.POSTGRES_URL);
 const stableMediaIdForUrl = async (url: string) => {
   const hashBuffer = await crypto.subtle.digest(
     'SHA-256',
-    new TextEncoder().encode(decodeURIComponent(url).split('?')[0]),
+    encoder.encode(decodeURIComponent(url).split('?')[0]),
   );
   const hashHex = Array.from(new Uint8Array(hashBuffer))
     .map(byte => byte.toString(16).padStart(2, '0'))
@@ -144,19 +131,254 @@ const stableMediaIdForUrl = async (url: string) => {
   ).toString().padStart(12, '0');
 };
 
-const listAllObjects = async (bucket: R2BucketLike) => {
-  const objects: R2ObjectLike[] = [];
-  let cursor: string | undefined;
-  let truncated = true;
+const toHex = (bytes: Uint8Array) =>
+  Array.from(bytes)
+    .map(byte => byte.toString(16).padStart(2, '0'))
+    .join('');
 
-  while (truncated) {
-    const page = await bucket.list(cursor ? { cursor } : undefined);
-    objects.push(...page.objects);
-    truncated = Boolean(page.truncated);
-    cursor = page.cursor;
+const toArrayBuffer = (bytes: Uint8Array) =>
+  bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+
+const sha256Hex = async (input: string | Uint8Array | ArrayBuffer) => {
+  const bytes =
+    typeof input === 'string'
+      ? encoder.encode(input)
+      : input instanceof ArrayBuffer
+        ? new Uint8Array(input)
+        : input;
+  return toHex(
+    new Uint8Array(
+      await crypto.subtle.digest('SHA-256', toArrayBuffer(bytes)),
+    ),
+  );
+};
+
+const hmacSha256 = async (
+  key: string | Uint8Array,
+  message: string,
+) => {
+  const keyBytes = typeof key === 'string' ? encoder.encode(key) : key;
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(keyBytes),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return new Uint8Array(
+    await crypto.subtle.sign(
+      'HMAC',
+      cryptoKey,
+      toArrayBuffer(encoder.encode(message)),
+    ),
+  );
+};
+
+const amzDateNow = () => {
+  const iso = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+  return {
+    amzDate: iso,
+    dateStamp: iso.slice(0, 8),
+  };
+};
+
+const encodeR2PathSegment = (value: string) =>
+  encodeURIComponent(value).replace(/[!'()*]/g, ch =>
+    `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+
+const canonicalUriForKey = (key = '') =>
+  `/${key.split('/').map(encodeR2PathSegment).join('/')}`;
+
+const canonicalQueryString = (params: URLSearchParams) =>
+  Array.from(params.entries())
+    .sort(([aKey, aVal], [bKey, bVal]) =>
+      aKey === bKey ? aVal.localeCompare(bVal) : aKey.localeCompare(bKey))
+    .map(([key, value]) =>
+      `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
+
+const r2Host = (env: Env) => `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
+
+const authorizeR2Request = async (
+  env: Env,
+  method: string,
+  key: string,
+  query: URLSearchParams,
+  bodyHash: string,
+  extraHeaders: Record<string, string> = {},
+) => {
+  const { amzDate, dateStamp } = amzDateNow();
+  const host = r2Host(env);
+  const canonicalHeadersObject: Record<string, string> = {
+    host,
+    'x-amz-content-sha256': bodyHash,
+    'x-amz-date': amzDate,
+    ...Object.fromEntries(
+      Object.entries(extraHeaders).map(([header, value]) => [
+        header.toLowerCase(),
+        value.trim(),
+      ]),
+    ),
+  };
+  const sortedHeaderKeys = Object.keys(canonicalHeadersObject).sort();
+  const canonicalHeaders = sortedHeaderKeys
+    .map(header => `${header}:${canonicalHeadersObject[header]}\n`)
+    .join('');
+  const signedHeaders = sortedHeaderKeys.join(';');
+  const credentialScope =
+    `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`;
+  const canonicalRequest = [
+    method.toUpperCase(),
+    canonicalUriForKey(key),
+    canonicalQueryString(query),
+    canonicalHeaders,
+    signedHeaders,
+    bodyHash,
+  ].join('\n');
+  const stringToSign = [
+    R2_ALGORITHM,
+    amzDate,
+    credentialScope,
+    await sha256Hex(canonicalRequest),
+  ].join('\n');
+
+  const kDate = await hmacSha256(`AWS4${env.R2_SECRET_ACCESS_KEY}`, dateStamp);
+  const kRegion = await hmacSha256(kDate, R2_REGION);
+  const kService = await hmacSha256(kRegion, R2_SERVICE);
+  const kSigning = await hmacSha256(kService, 'aws4_request');
+  const signature = toHex(await hmacSha256(kSigning, stringToSign));
+
+  return {
+    host,
+    headers: {
+      ...extraHeaders,
+      Authorization: [
+        `${R2_ALGORITHM} Credential=${env.R2_ACCESS_KEY_ID}/${credentialScope}`,
+        `SignedHeaders=${signedHeaders}`,
+        `Signature=${signature}`,
+      ].join(', '),
+      'x-amz-content-sha256': bodyHash,
+      'x-amz-date': amzDate,
+    },
+  };
+};
+
+const decodeXmlEntities = (value: string) =>
+  value
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, '\'')
+    .replace(/&amp;/g, '&');
+
+const r2Request = async (
+  env: Env,
+  method: string,
+  key = '',
+  {
+    query = new URLSearchParams(),
+    body,
+    headers = {},
+  }: {
+    query?: URLSearchParams
+    body?: BodyInit | null
+    headers?: Record<string, string>
+  } = {},
+) => {
+  const bodyHash = body == null
+    ? await sha256Hex('')
+    : body instanceof ArrayBuffer
+      ? await sha256Hex(body)
+      : body instanceof Uint8Array
+        ? await sha256Hex(body)
+        : await sha256Hex(await new Response(body).arrayBuffer());
+  const { host, headers: signedHeaders } = await authorizeR2Request(
+    env,
+    method,
+    key,
+    query,
+    bodyHash,
+    headers,
+  );
+  const queryString = canonicalQueryString(query);
+  const url =
+    `https://${host}/${env.R2_BUCKET}${canonicalUriForKey(key)}` +
+    (queryString ? `?${queryString}` : '');
+  const response = await fetch(url, {
+    method,
+    headers: signedHeaders,
+    body,
+  });
+  if (!response.ok) {
+    throw new Error(
+      `R2 request failed (${response.status} ${response.statusText})`,
+    );
+  }
+  return response;
+};
+
+const listAllObjects = async (env: Env) => {
+  const objects: R2ObjectLike[] = [];
+  let continuationToken: string | undefined;
+
+  while (true) {
+    const query = new URLSearchParams({
+      'list-type': '2',
+      'max-keys': '1000',
+    });
+    if (continuationToken) {
+      query.set('continuation-token', continuationToken);
+    }
+
+    const response = await r2Request(env, 'GET', '', { query });
+    const xml = await response.text();
+
+    const contents = Array.from(
+      xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g),
+    );
+    contents.forEach(match => {
+      const content = match[1] || '';
+      const keyMatch = content.match(/<Key>([\s\S]*?)<\/Key>/);
+      if (!keyMatch?.[1]) { return; }
+      const lastModifiedMatch =
+        content.match(/<LastModified>([\s\S]*?)<\/LastModified>/);
+      objects.push({
+        key: decodeXmlEntities(keyMatch[1]),
+        uploaded: lastModifiedMatch?.[1]
+          ? new Date(lastModifiedMatch[1])
+          : undefined,
+      });
+    });
+
+    const isTruncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+    const nextTokenMatch =
+      xml.match(/<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/);
+    continuationToken = nextTokenMatch?.[1]
+      ? decodeXmlEntities(nextTokenMatch[1])
+      : undefined;
+    if (!isTruncated || !continuationToken) {
+      break;
+    }
   }
 
   return objects;
+};
+
+const putObject = async (
+  env: Env,
+  key: string,
+  value: ArrayBuffer,
+  contentType: string,
+) => {
+  await r2Request(env, 'PUT', key, {
+    body: value,
+    headers: {
+      'content-type': contentType,
+    },
+  });
 };
 
 const getMediaRows = async (env: Env) => {
@@ -280,7 +502,7 @@ const scanAndRegister = async (env: Env) => {
 
   for (let pass = 0; pass < maxRegisterPasses; pass += 1) {
     const [objects, rows] = await Promise.all([
-      listAllObjects(env.MEDIA_BUCKET),
+      listAllObjects(env),
       getMediaRows(env),
     ]);
 
@@ -397,10 +619,11 @@ const completeVideoJob = async (
 
   if (poster instanceof File) {
     const key = `${fileNameBase}-poster.jpg`;
-    await env.MEDIA_BUCKET.put(
+    await putObject(
+      env,
       key,
-      poster.stream(),
-      { httpMetadata: { contentType: poster.type || 'image/jpeg' } },
+      await poster.arrayBuffer(),
+      poster.type || 'image/jpeg',
     );
     posterUrl = urlForKey(env, key);
   }
@@ -408,10 +631,11 @@ const completeVideoJob = async (
   if (preview instanceof File) {
     const extension = getFileParts(preview.name).extension || 'mp4';
     const key = `${fileNameBase}-preview.${extension}`;
-    await env.MEDIA_BUCKET.put(
+    await putObject(
+      env,
       key,
-      preview.stream(),
-      { httpMetadata: { contentType: preview.type || 'video/mp4' } },
+      await preview.arrayBuffer(),
+      preview.type || 'video/mp4',
     );
     previewUrl = urlForKey(env, key);
   }

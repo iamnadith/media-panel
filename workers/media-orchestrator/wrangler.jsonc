@@ -2,12 +2,6 @@
   "name": "media-orchestrator",
   "main": "src/index.ts",
   "compatibility_date": "2026-05-05",
-  "r2_buckets": [
-    {
-      "binding": "MEDIA_BUCKET",
-      "bucket_name": "media"
-    }
-  ],
   "triggers": {
     "crons": [
       "*/2 * * * *"
