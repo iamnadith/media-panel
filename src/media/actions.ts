@@ -19,6 +19,7 @@ import {
   getMediaItemsByFileNameBase,
   consolidateDuplicateMediaRecords,
   cleanupExactDuplicateMediaRecords,
+  markTranscodeFailed,
 } from '@/media/query';
 import { MediaQueryOptions, areOptionsSensitive } from '@/db';
 import {
@@ -110,6 +111,7 @@ import {
 import { storeUploadedSubtitles } from './storage/server';
 import { isVirtualStorageVideoId } from './storage/virtual';
 import { withPostgresAdvisoryLock } from '@/platforms/postgres';
+import { query } from '@/platforms/postgres';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -840,6 +842,9 @@ const addUpload = async ({
         }
         if (albumIds.length > 0) {
           await addMediaAlbumIds([photo.id], albumIds);
+        }
+        if (photo.mediaType === 'video') {
+          after(() => kickOffQueuedVideoProcessing(photo.id));
         }
         await cleanupExactDuplicateMediaRecords();
         if (shouldRevalidateAllKeysAndPaths) {
@@ -1763,6 +1768,51 @@ const processQueuedMedia = async (photo: Media) => {
   await updateMedia(photoFormDbInsert);
 };
 
+const shouldForceVideoProcessingOnSync = async (photo: Media) => {
+  const extensionLower =
+    photo.extension?.toLowerCase() ||
+    getFileNamePartsFromStorageUrl(photo.url).fileExtension?.toLowerCase();
+  const isVideo = photo.mediaType === 'video' ||
+    (extensionLower ? VIDEO_EXTENSION_SET.has(extensionLower) : false);
+
+  if (!isVideo) { return false; }
+
+  if (
+    photo.transcodeStatus === 'pending' ||
+    photo.transcodeStatus === 'processing' ||
+    photo.transcodeStatus === 'failed'
+  ) {
+    return true;
+  }
+
+  return shouldBackfillMediaStorage(photo);
+};
+
+const kickOffQueuedVideoProcessing = async (photoId: string) => {
+  const claimed = await query<{ id: string }>(
+    `
+      UPDATE media
+      SET transcode_status='processing', updated_at=now()
+      WHERE id=$1
+        AND transcode_status='pending'
+      RETURNING id
+    `,
+    [photoId],
+  ).then(({ rows }) => rows[0]?.id);
+
+  if (!claimed) { return; }
+
+  try {
+    const photo = await getMedia(photoId, true);
+    if (!photo) { return; }
+    await processQueuedMedia(photo);
+    revalidateAllKeysAndPaths();
+  } catch (error) {
+    await markTranscodeFailed(photoId).catch(() => undefined);
+    console.error(`Failed to process queued video ${photoId}`, error);
+  }
+};
+
 // Accessed from admin photo table, will:
 // - update EXIF data
 // - anonymize storage url if necessary
@@ -1780,10 +1830,7 @@ export const syncMediaAction = async (
     const photo = await getMedia(photoId ?? '', true);
 
     if (photo) {
-      if (
-        photo.transcodeStatus === 'pending' ||
-        photo.transcodeStatus === 'processing'
-      ) {
+      if (await shouldForceVideoProcessingOnSync(photo)) {
         await processQueuedMedia(photo);
         revalidateAllKeysAndPaths();
         return;

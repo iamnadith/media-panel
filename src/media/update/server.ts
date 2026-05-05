@@ -31,6 +31,16 @@ export const shouldBackfillMediaStorage = async (
   if (isVideo && photo.mediaType !== 'video') {
     return true;
   }
+  if (
+    isVideo &&
+    (
+      photo.durationSeconds == null ||
+      photo.mediaWidth == null ||
+      photo.mediaHeight == null
+    )
+  ) {
+    return true;
+  }
 
   return !await doesMediaUrlHaveOptimizedFiles(
     photo.url,
