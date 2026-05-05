@@ -17,7 +17,7 @@ export type UploadProcessingResult = {
   statusMessage: string
 };
 
-export const processUploadToMedia = async ({
+const registerUploadLocally = async ({
   url,
   title,
   originalFileName,
@@ -32,50 +32,6 @@ export const processUploadToMedia = async ({
   isCancelled?: () => boolean
   onUpdate?: (update: UploadProcessingUpdate) => void
 }): Promise<UploadProcessingResult> => {
-  if (PROCESSING_ORCHESTRATOR_ENABLED) {
-    markAutoAddProcessingUrl(url);
-    onUpdate?.({
-      url,
-      status: 'adding',
-      statusMessage: 'Queued for background registration',
-      progress: 0,
-    });
-
-    try {
-      const response = await fetch('/api/processing/trigger', {
-        method: 'POST',
-      });
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({})) as { error?: string };
-        throw new Error(data.error || 'Unable to trigger background processing');
-      }
-      onUpdate?.({
-        url,
-        status: 'added',
-        statusMessage: 'Queued for background processing',
-        progress: 1,
-      });
-      return {
-        status: 'added',
-        statusMessage: 'Queued for background processing',
-      };
-    } catch (error: any) {
-      const message = error?.message || 'Unable to trigger background processing';
-      onUpdate?.({
-        url,
-        status: 'error',
-        statusMessage: message,
-        progress: 1,
-      });
-      return {
-        status: 'error',
-        statusMessage: message,
-      };
-    } finally {
-      clearAutoAddProcessingUrl(url);
-    }
-  }
-
   const {
     addUploadsAction,
   } = await import('@/media/actions');
@@ -157,4 +113,84 @@ export const processUploadToMedia = async ({
   } finally {
     clearAutoAddProcessingUrl(url);
   }
+};
+
+export const processUploadToMedia = async ({
+  url,
+  title,
+  originalFileName,
+  metadata,
+  isCancelled,
+  onUpdate,
+}: {
+  url: string
+  title: string
+  originalFileName?: string
+  metadata?: UploadMetadata
+  isCancelled?: () => boolean
+  onUpdate?: (update: UploadProcessingUpdate) => void
+}): Promise<UploadProcessingResult> => {
+  if (PROCESSING_ORCHESTRATOR_ENABLED) {
+    markAutoAddProcessingUrl(url);
+    onUpdate?.({
+      url,
+      status: 'adding',
+      statusMessage: 'Queued for background registration',
+      progress: 0,
+    });
+
+    try {
+      const response = await fetch('/api/processing/trigger', {
+        method: 'POST',
+      });
+      const data = await response.json().catch(() => ({})) as {
+        error?: string
+        triggered?: boolean
+      };
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to trigger background processing');
+      }
+      if (!data.triggered) {
+        throw new Error('Background processor is unavailable');
+      }
+      onUpdate?.({
+        url,
+        status: 'added',
+        statusMessage: 'Queued for background processing',
+        progress: 1,
+      });
+      return {
+        status: 'added',
+        statusMessage: 'Queued for background processing',
+      };
+    } catch (error: any) {
+      const message =
+        error?.message || 'Unable to trigger background processing';
+      onUpdate?.({
+        url,
+        status: 'waiting',
+        statusMessage: `${message}. Falling back to direct registration`,
+        progress: 0,
+      });
+      return registerUploadLocally({
+        url,
+        title,
+        originalFileName,
+        metadata,
+        isCancelled,
+        onUpdate,
+      });
+    } finally {
+      clearAutoAddProcessingUrl(url);
+    }
+  }
+
+  return registerUploadLocally({
+    url,
+    title,
+    originalFileName,
+    metadata,
+    isCancelled,
+    onUpdate,
+  });
 };

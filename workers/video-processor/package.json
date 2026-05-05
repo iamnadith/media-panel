@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx src/index.ts",
-    "start": "node --enable-source-maps dist/index.js",
+    "dev": "node --env-file=.env --import tsx src/index.ts",
+    "start": "node --env-file=.env --enable-source-maps dist/index.js",
     "build": "tsc -p tsconfig.json"
   },
   "dependencies": {

@@ -33,8 +33,12 @@ type VideoMetadata = {
   mediaHeight?: number
 };
 
-if (ffmpegStatic && existsSync(ffmpegStatic)) {
-  ffmpeg.setFfmpegPath(ffmpegStatic);
+const ffmpegPath = typeof ffmpegStatic === 'string'
+  ? ffmpegStatic
+  : null;
+
+if (ffmpegPath && existsSync(ffmpegPath)) {
+  ffmpeg.setFfmpegPath(ffmpegPath);
 }
 const ffprobePath = typeof ffprobeStatic === 'string'
   ? ffprobeStatic
@@ -46,6 +50,28 @@ if (ffprobePath && existsSync(ffprobePath)) {
 const sleep = (ms: number) =>
   new Promise(resolve => setTimeout(resolve, ms));
 
+const normalizeBaseUrl = (value: string) => {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    throw new Error('Missing ORCHESTRATOR_BASE_URL in video processor env');
+  }
+
+  try {
+    const url = new URL(trimmed);
+    url.pathname = url.pathname.replace(/\/+$/, '');
+    url.search = '';
+    url.hash = '';
+    return url.toString().replace(/\/+$/, '');
+  } catch {
+    throw new Error(
+      `Invalid ORCHESTRATOR_BASE_URL: "${trimmed}". ` +
+      'Expected a full URL like https://your-worker.workers.dev',
+    );
+  }
+};
+
+const ORCHESTRATOR_BASE_URL_NORMALIZED = normalizeBaseUrl(ORCHESTRATOR_BASE_URL);
+
 const toArrayBuffer = (buffer: Buffer) =>
   buffer.buffer.slice(
     buffer.byteOffset,
@@ -56,8 +82,7 @@ const orchestratorRequest = async (
   pathname: string,
   init?: RequestInit,
 ) => {
-  const baseUrl = ORCHESTRATOR_BASE_URL.replace(/\/+$/, '');
-  const response = await fetch(`${baseUrl}${pathname}`, {
+  const response = await fetch(`${ORCHESTRATOR_BASE_URL_NORMALIZED}${pathname}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${PROCESSOR_SHARED_SECRET}`,

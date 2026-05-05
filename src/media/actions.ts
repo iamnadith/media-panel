@@ -846,7 +846,10 @@ const addUpload = async ({
           await addMediaAlbumIds([photo.id], albumIds);
         }
         if (photo.mediaType === 'video' && hasProcessingOrchestrator()) {
-          after(() => triggerProcessingOrchestrator().catch(() => false));
+          after(() => triggerProcessingOrchestrator().catch(error => {
+            console.error('Failed to trigger processing orchestrator', error);
+            return false;
+          }));
         }
         await cleanupExactDuplicateMediaRecords();
         if (shouldRevalidateAllKeysAndPaths) {
@@ -1935,7 +1938,10 @@ export const syncMediaAction = async (
       queuedPhoto.transcodeStatus = 'pending';
       queuedPhoto.transcodeError = 'Queued for background processing';
       await updateMedia(queuedPhoto);
-      after(() => triggerProcessingOrchestrator().catch(() => false));
+      after(() => triggerProcessingOrchestrator().catch(error => {
+        console.error('Failed to trigger processing orchestrator', error);
+        return false;
+      }));
       revalidateAllKeysAndPaths();
       return;
     }

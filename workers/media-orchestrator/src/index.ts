@@ -1,4 +1,5 @@
 import { neon } from '@neondatabase/serverless';
+import { AwsClient } from 'aws4fetch';
 
 type ScheduledController = {
   cron: string
@@ -56,9 +57,6 @@ const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
 
-const R2_SERVICE = 's3';
-const R2_REGION = 'auto';
-const R2_ALGORITHM = 'AWS4-HMAC-SHA256';
 const encoder = new TextEncoder();
 
 const getNumber = (
@@ -131,17 +129,6 @@ const stableMediaIdForUrl = async (url: string) => {
   ).toString().padStart(12, '0');
 };
 
-const toHex = (bytes: Uint8Array) =>
-  Array.from(bytes)
-    .map(byte => byte.toString(16).padStart(2, '0'))
-    .join('');
-
-const toArrayBuffer = (bytes: Uint8Array) =>
-  bytes.buffer.slice(
-    bytes.byteOffset,
-    bytes.byteOffset + bytes.byteLength,
-  ) as ArrayBuffer;
-
 const sha256Hex = async (input: string | Uint8Array | ArrayBuffer) => {
   const bytes =
     typeof input === 'string'
@@ -149,40 +136,16 @@ const sha256Hex = async (input: string | Uint8Array | ArrayBuffer) => {
       : input instanceof ArrayBuffer
         ? new Uint8Array(input)
         : input;
-  return toHex(
-    new Uint8Array(
-      await crypto.subtle.digest('SHA-256', toArrayBuffer(bytes)),
-    ),
+  const hash = await crypto.subtle.digest(
+    'SHA-256',
+    bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ) as ArrayBuffer,
   );
-};
-
-const hmacSha256 = async (
-  key: string | Uint8Array,
-  message: string,
-) => {
-  const keyBytes = typeof key === 'string' ? encoder.encode(key) : key;
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    toArrayBuffer(keyBytes),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  return new Uint8Array(
-    await crypto.subtle.sign(
-      'HMAC',
-      cryptoKey,
-      toArrayBuffer(encoder.encode(message)),
-    ),
-  );
-};
-
-const amzDateNow = () => {
-  const iso = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
-  return {
-    amzDate: iso,
-    dateStamp: iso.slice(0, 8),
-  };
+  return Array.from(new Uint8Array(hash))
+    .map(byte => byte.toString(16).padStart(2, '0'))
+    .join('');
 };
 
 const encodeR2PathSegment = (value: string) =>
@@ -192,79 +155,15 @@ const encodeR2PathSegment = (value: string) =>
 const canonicalUriForKey = (key = '') =>
   `/${key.split('/').map(encodeR2PathSegment).join('/')}`;
 
-const canonicalQueryString = (params: URLSearchParams) =>
-  Array.from(params.entries())
-    .sort(([aKey, aVal], [bKey, bVal]) =>
-      aKey === bKey ? aVal.localeCompare(bVal) : aKey.localeCompare(bKey))
-    .map(([key, value]) =>
-      `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-    .join('&');
-
 const r2Host = (env: Env) => `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
 
-const authorizeR2Request = async (
-  env: Env,
-  method: string,
-  key: string,
-  query: URLSearchParams,
-  bodyHash: string,
-  extraHeaders: Record<string, string> = {},
-) => {
-  const { amzDate, dateStamp } = amzDateNow();
-  const host = r2Host(env);
-  const canonicalHeadersObject: Record<string, string> = {
-    host,
-    'x-amz-content-sha256': bodyHash,
-    'x-amz-date': amzDate,
-    ...Object.fromEntries(
-      Object.entries(extraHeaders).map(([header, value]) => [
-        header.toLowerCase(),
-        value.trim(),
-      ]),
-    ),
-  };
-  const sortedHeaderKeys = Object.keys(canonicalHeadersObject).sort();
-  const canonicalHeaders = sortedHeaderKeys
-    .map(header => `${header}:${canonicalHeadersObject[header]}\n`)
-    .join('');
-  const signedHeaders = sortedHeaderKeys.join(';');
-  const credentialScope =
-    `${dateStamp}/${R2_REGION}/${R2_SERVICE}/aws4_request`;
-  const canonicalRequest = [
-    method.toUpperCase(),
-    canonicalUriForKey(key),
-    canonicalQueryString(query),
-    canonicalHeaders,
-    signedHeaders,
-    bodyHash,
-  ].join('\n');
-  const stringToSign = [
-    R2_ALGORITHM,
-    amzDate,
-    credentialScope,
-    await sha256Hex(canonicalRequest),
-  ].join('\n');
-
-  const kDate = await hmacSha256(`AWS4${env.R2_SECRET_ACCESS_KEY}`, dateStamp);
-  const kRegion = await hmacSha256(kDate, R2_REGION);
-  const kService = await hmacSha256(kRegion, R2_SERVICE);
-  const kSigning = await hmacSha256(kService, 'aws4_request');
-  const signature = toHex(await hmacSha256(kSigning, stringToSign));
-
-  return {
-    host,
-    headers: {
-      ...extraHeaders,
-      Authorization: [
-        `${R2_ALGORITHM} Credential=${env.R2_ACCESS_KEY_ID}/${credentialScope}`,
-        `SignedHeaders=${signedHeaders}`,
-        `Signature=${signature}`,
-      ].join(', '),
-      'x-amz-content-sha256': bodyHash,
-      'x-amz-date': amzDate,
-    },
-  };
-};
+const getR2Client = (env: Env) =>
+  new AwsClient({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    service: 's3',
+    region: 'auto',
+  });
 
 const decodeXmlEntities = (value: string) =>
   value
@@ -288,33 +187,34 @@ const r2Request = async (
     headers?: Record<string, string>
   } = {},
 ) => {
-  const bodyHash = body == null
-    ? await sha256Hex('')
-    : body instanceof ArrayBuffer
-      ? await sha256Hex(body)
-      : body instanceof Uint8Array
-        ? await sha256Hex(body)
-        : await sha256Hex(await new Response(body).arrayBuffer());
-  const { host, headers: signedHeaders } = await authorizeR2Request(
-    env,
-    method,
-    key,
-    query,
-    bodyHash,
-    headers,
-  );
-  const queryString = canonicalQueryString(query);
+  const host = r2Host(env);
+  const queryString = query.toString();
   const url =
     `https://${host}/${env.R2_BUCKET}${canonicalUriForKey(key)}` +
     (queryString ? `?${queryString}` : '');
-  const response = await fetch(url, {
+  const requestHeaders = new Headers(headers);
+  if (!requestHeaders.has('x-amz-content-sha256')) {
+    requestHeaders.set(
+      'x-amz-content-sha256',
+      body == null
+        ? await sha256Hex('')
+        : body instanceof ArrayBuffer
+          ? await sha256Hex(body)
+          : body instanceof Uint8Array
+            ? await sha256Hex(body)
+            : await sha256Hex(await new Response(body).arrayBuffer()),
+    );
+  }
+  const response = await getR2Client(env).fetch(url, {
     method,
-    headers: signedHeaders,
+    headers: requestHeaders,
     body,
   });
   if (!response.ok) {
+    const errorText = await response.text().catch(() => '');
     throw new Error(
-      `R2 request failed (${response.status} ${response.statusText})`,
+      `R2 request failed (${response.status} ${response.statusText})` +
+      (errorText ? `: ${errorText}` : ''),
     );
   }
   return response;
@@ -336,7 +236,7 @@ const listAllObjects = async (env: Env) => {
     const response = await r2Request(env, 'GET', '', { query });
     const xml = await response.text();
 
-    const contents = Array.from(
+    const contents = Array.from<RegExpMatchArray>(
       xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g),
     );
     contents.forEach(match => {

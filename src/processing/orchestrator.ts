@@ -18,7 +18,13 @@ export const triggerProcessingOrchestrator = async () => {
     headers: {
       Authorization: `Bearer ${PROCESSING_ORCHESTRATOR_SECRET}`,
     },
-  }).catch(() => undefined);
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(
+      text || `Processing orchestrator failed (${response.status})`,
+    );
+  }
 
-  return Boolean(response?.ok);
+  return true;
 };

@@ -12,11 +12,17 @@ export async function POST(_req: NextRequest) {
 
   try {
     const triggered = await triggerProcessingOrchestrator();
+    if (!triggered) {
+      return NextResponse.json(
+        { error: 'Processing orchestrator is not configured' },
+        { status: 503 },
+      );
+    }
     return NextResponse.json({ triggered });
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Processing trigger failed' },
-      { status: 500 },
+      { status: 502 },
     );
   }
 }
