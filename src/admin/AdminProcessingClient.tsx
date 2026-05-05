@@ -14,6 +14,7 @@ import { UrlAddStatus } from './AdminUploadsClient';
 import { useAppState } from '@/app/AppState';
 import { useEffect, useMemo, useState } from 'react';
 import { LuScanLine } from 'react-icons/lu';
+import { isAutoAddProcessingUrl } from './upload/auto-add';
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -23,6 +24,13 @@ const deriveTitleFromFileName = (fileName?: string) =>
       .replace(/\s+/g, ' ')
       .trim()
     : '';
+
+const REGISTRATION_PENDING_STATUS_MESSAGES = new Set([
+  'Detected',
+  'Registering media',
+  'Queued for processing',
+  'Already added',
+]);
 
 const createDetectedUploadStatus = (
   upload: StorageListResponse[number],
@@ -55,7 +63,7 @@ export default function AdminProcessingClient({
   detectedUploads: StorageListResponse
   hasAiTextGeneration: boolean
 }) {
-  const { uploadState } = useAppState();
+  const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
   const knownMediaKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -79,6 +87,10 @@ export default function AdminProcessingClient({
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],
   );
+  const detectedUploadUrlSet = useMemo(
+    () => new Set(detectedUploads.map(({ url }) => url)),
+    [detectedUploads],
+  );
   const allDetectedUploads = useMemo(() => {
     const detectedByUrl = new Map<string, StorageListResponse[number]>();
     for (const upload of detectedUploads) {
@@ -92,16 +104,8 @@ export default function AdminProcessingClient({
         uploadedAt: new Date(upload.createdAt),
       });
     }
-    for (const [url, metadata] of Object.entries(metadataByUrl)) {
-      if (!url || detectedByUrl.has(url)) { continue; }
-      const { fileName } = getFileNamePartsFromStorageUrl(url);
-      detectedByUrl.set(url, {
-        url,
-        fileName: metadata?.originalFileName ?? fileName,
-      });
-    }
     return Array.from(detectedByUrl.values());
-  }, [clientUploads, detectedUploads, metadataByUrl]);
+  }, [clientUploads, detectedUploads]);
   const [queuedPhotos, setQueuedPhotos] = useState(photos);
   const detectedStatuses = useMemo(() => allDetectedUploads.map(upload => {
     const { fileNameBase } = getFileNamePartsFromStorageUrl(upload.url);
@@ -141,6 +145,79 @@ export default function AdminProcessingClient({
   useEffect(() => {
     setQueuedPhotos(photos);
   }, [photos]);
+
+  useEffect(() => {
+    const activeClientUploadUrls = new Set(
+      clientUploads
+        .map(upload => upload.uploadedUrl)
+        .filter((url): url is string => Boolean(url)),
+    );
+    const staleClientUploadIds = new Set(
+      clientUploads
+        .filter(upload => {
+          const uploadedUrl = upload.uploadedUrl;
+          if (!uploadedUrl) { return false; }
+          const { fileNameBase } = getFileNamePartsFromStorageUrl(uploadedUrl);
+          const baseKey = fileNameBase
+            ? `base:${fileNameBase.toLowerCase()}`
+            : undefined;
+          const matchesMedia =
+            knownMediaKeys.has(uploadedUrl) ||
+            (baseKey ? knownMediaKeys.has(baseKey) : false);
+          if (matchesMedia) { return true; }
+          if (detectedUploadUrlSet.has(uploadedUrl)) { return false; }
+          return (
+            upload.status === 'processing' &&
+            REGISTRATION_PENDING_STATUS_MESSAGES.has(
+              upload.statusMessage ?? 'Detected',
+            ) &&
+            !isAutoAddProcessingUrl(uploadedUrl)
+          );
+        })
+        .map(upload => upload.id),
+    );
+    const staleMetadataUrls = Object.keys(metadataByUrl).filter(url => {
+      if (activeClientUploadUrls.has(url)) { return false; }
+      const { fileNameBase } = getFileNamePartsFromStorageUrl(url);
+      const baseKey = fileNameBase
+        ? `base:${fileNameBase.toLowerCase()}`
+        : undefined;
+      if (
+        knownMediaKeys.has(url) ||
+        (baseKey ? knownMediaKeys.has(baseKey) : false)
+      ) {
+        return true;
+      }
+      return !detectedUploadUrlSet.has(url) && !isAutoAddProcessingUrl(url);
+    });
+
+    if (staleClientUploadIds.size === 0 && staleMetadataUrls.length === 0) {
+      return;
+    }
+
+    setUploadState?.(currentState => {
+      const nextClientUploads = currentState.clientUploads.filter(upload =>
+        !staleClientUploadIds.has(upload.id));
+      const nextMetadata = {
+        ...(currentState.uploadMetadataByUrl ?? {}),
+      };
+      staleMetadataUrls.forEach(url => {
+        delete nextMetadata[url];
+      });
+      return {
+        clientUploads: nextClientUploads,
+        uploadMetadataByUrl: nextMetadata,
+        isUploading: nextClientUploads.some(upload =>
+          upload.status === 'queued' || upload.status === 'uploading'),
+      };
+    });
+  }, [
+    clientUploads,
+    detectedUploadUrlSet,
+    knownMediaKeys,
+    metadataByUrl,
+    setUploadState,
+  ]);
 
   const registeringStatuses = detectedStatuses.filter(({ status }) =>
     status === 'waiting' || status === 'adding' || status === 'error');
