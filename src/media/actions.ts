@@ -698,10 +698,13 @@ const addUpload = async ({
             overwriteTargetFromArgs?.fileNameBase,
           ],
         });
+        const existingMediaWithConvertedUrl = matchingMedia.find(media =>
+          media.url === convertedMedia.url);
         const {
           canonical: existingMedia,
           duplicates: duplicateMedia,
         } = splitCanonicalMedia(matchingMedia, [
+          existingMediaWithConvertedUrl?.id,
           mediaId,
           stableUploadMediaId,
           lockedGeneratedFileNameBase,
@@ -951,6 +954,7 @@ const addFailedVideoUploadFromStorage = async ({
     canonical: existingMediaForSave,
     duplicates: duplicateMediaForSave,
   } = splitCanonicalMedia(saveMatches, [
+    saveMatches.find(media => media.url === finalUrl)?.id,
     mediaId,
     overwriteExistingMedia?.id,
     overwriteMediaId,
