@@ -19,30 +19,14 @@ import os from 'os';
 import path from 'path';
 import sleep from '@/utility/sleep';
 import {
-  CLOUDFLARE_STREAM_DELETE_AFTER_PROCESSING,
   GENERATE_STREAM_DERIVATIVES,
-  HAS_CLOUDFLARE_STREAM,
   UNIQUE_MEDIA_NAMES,
 } from '@/app/config';
-import {
-  createStreamClip,
-  createStreamDownloads,
-  createStreamVideoFromUrl,
-  deleteStreamVideo,
-  getStreamDownloads,
-  getStreamThumbnailUrl,
-  getStreamVideoDetails,
-  isCloudflareStreamConfigured,
-  type StreamVideoDetails,
-} from '@/platforms/cloudflare-stream';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
 const PREVIEW_MAX_WIDTH = 720;
-const STREAM_READY_TIMEOUT_MS = 5 * 60 * 1000;
-const STREAM_DOWNLOAD_TIMEOUT_MS = 3 * 60 * 1000;
-const STREAM_POLL_DELAY_MS = 2_000;
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 
 type FfmpegModule = typeof import('fluent-ffmpeg');
@@ -462,190 +446,6 @@ const getVideoSidecarUrls = async (fileNameBase: string) => {
   };
 };
 
-const toStreamMetadata = (
-  details?: StreamVideoDetails,
-): VideoMetadata => ({
-  durationSeconds:
-    typeof details?.duration === 'number' && Number.isFinite(details.duration)
-      ? details.duration
-      : undefined,
-  mediaWidth: details?.input?.width,
-  mediaHeight: details?.input?.height,
-});
-
-const waitForStreamVideoReady = async (
-  uid: string,
-  timeoutMs = STREAM_READY_TIMEOUT_MS,
-) => {
-  const startedAt = Date.now();
-  let latest = await getStreamVideoDetails(uid);
-
-  while (!latest.readyToStream) {
-    const state = latest.status?.state?.toLowerCase();
-    if (state === 'error') {
-      throw new Error(
-        latest.status?.errorReasonText ||
-        latest.status?.errorReasonCode ||
-        'Cloudflare Stream processing failed',
-      );
-    }
-    if (Date.now() - startedAt >= timeoutMs) {
-      throw new Error('Cloudflare Stream processing timed out');
-    }
-    await sleep(STREAM_POLL_DELAY_MS);
-    latest = await getStreamVideoDetails(uid);
-  }
-
-  return latest;
-};
-
-const waitForStreamDownloadUrl = async (
-  uid: string,
-  timeoutMs = STREAM_DOWNLOAD_TIMEOUT_MS,
-) => {
-  const startedAt = Date.now();
-  let downloads = await createStreamDownloads(uid).catch(() => undefined);
-  let currentUrl = downloads?.default?.url;
-  let currentStatus = downloads?.default?.status;
-
-  while (!currentUrl || currentStatus !== 'ready') {
-    if (currentStatus === 'error') {
-      throw new Error('Cloudflare Stream preview download failed');
-    }
-    if (Date.now() - startedAt >= timeoutMs) {
-      throw new Error('Cloudflare Stream preview download timed out');
-    }
-    await sleep(STREAM_POLL_DELAY_MS);
-    downloads = await getStreamDownloads(uid);
-    currentUrl = downloads.default?.url;
-    currentStatus = downloads.default?.status;
-  }
-
-  return currentUrl;
-};
-
-const fetchBuffer = async (
-  url: string,
-  label: string,
-) =>
-  withRetry(async () => {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch ${label} (${response.status})`);
-    }
-    return Buffer.from(await response.arrayBuffer());
-  }, {
-    attempts: 5,
-    delayMs: 1_000,
-    label,
-  });
-
-const processVideoWithCloudflareStream = async ({
-  sourceUrl,
-  fileNameBase,
-}: {
-  sourceUrl: string
-  fileNameBase: string
-}): Promise<ConvertUploadToMediaResult> => {
-  let sourceUid: string | undefined;
-  let previewUid: string | undefined;
-
-  try {
-    const sourceVideo = await withRetry(
-      () => createStreamVideoFromUrl({
-        url: sourceUrl,
-        name: `${fileNameBase}.mp4`,
-        creator: 'media-panel',
-        meta: {
-          sourceUrl,
-          fileNameBase,
-          role: 'source',
-        },
-      }),
-      { attempts: 3, delayMs: 1_000, label: `copy source video to Stream ${fileNameBase}` },
-    );
-    sourceUid = sourceVideo.uid;
-
-    const readySource = await waitForStreamVideoReady(sourceUid);
-    const metadata = toStreamMetadata(readySource);
-    const {
-      midpoint,
-      previewSeek,
-      previewDuration,
-    } = getPreviewWindow(metadata.durationSeconds);
-
-    let posterUrl: string | undefined;
-    if (readySource.thumbnail) {
-      const posterBuffer = await fetchBuffer(
-        getStreamThumbnailUrl(readySource.thumbnail, {
-          timeSeconds: midpoint,
-          width: PREVIEW_MAX_WIDTH,
-          fit: 'clip',
-        }),
-        `Stream poster ${fileNameBase}`,
-      );
-      posterUrl = await withRetry(
-        () => putFile(posterBuffer, `${fileNameBase}-poster.jpg`),
-        { label: `store Stream poster ${fileNameBase}` },
-      );
-    }
-
-    const clipStartSeconds = Math.max(0, previewSeek);
-    const clipEndSeconds = Math.max(
-      clipStartSeconds + 1,
-      clipStartSeconds + previewDuration,
-    );
-    const previewClip = await withRetry(
-      () => createStreamClip({
-        clippedFromVideoUID: sourceUid as string,
-        startTimeSeconds: clipStartSeconds,
-        endTimeSeconds: clipEndSeconds,
-        name: `${fileNameBase}-preview.mp4`,
-        meta: {
-          sourceUrl,
-          fileNameBase,
-          role: 'preview',
-        },
-      }),
-      { attempts: 3, delayMs: 1_000, label: `create Stream preview clip ${fileNameBase}` },
-    );
-    previewUid = previewClip.uid;
-    await waitForStreamVideoReady(previewUid);
-
-    const previewDownloadUrl = await waitForStreamDownloadUrl(previewUid);
-    const previewBuffer = await fetchBuffer(
-      previewDownloadUrl,
-      `Stream preview download ${fileNameBase}`,
-    );
-    const previewUrl = await withRetry(
-      () => putFile(previewBuffer, `${fileNameBase}-preview.mp4`),
-      { label: `store Stream preview ${fileNameBase}` },
-    );
-
-    return {
-      url: sourceUrl,
-      mediaType: 'video',
-      posterUrl,
-      previewUrl,
-      transcodeStatus: posterUrl && previewUrl ? 'ready' : 'failed',
-      transcodeError:
-        posterUrl && previewUrl
-          ? undefined
-          : 'Cloudflare Stream derivative generation failed',
-      ...metadata,
-    };
-  } finally {
-    if (CLOUDFLARE_STREAM_DELETE_AFTER_PROCESSING) {
-      if (previewUid) {
-        await deleteStreamVideo(previewUid).catch(() => undefined);
-      }
-      if (sourceUid) {
-        await deleteStreamVideo(sourceUid).catch(() => undefined);
-      }
-    }
-  }
-};
-
 // Convert arbitrary subtitle uploads to WebVTT and store
 export const storeUploadedSubtitles = async ({
   fileNameBase,
@@ -912,14 +712,10 @@ const convertUploadToMediaInternal = async ({
 
   const shouldTransferOnlyVideo =
     mediaType === 'video' && Boolean(skipVideoProcessing);
-  const shouldUseCloudflareStream =
-    mediaType === 'video' &&
-    HAS_CLOUDFLARE_STREAM &&
-    isCloudflareStreamConfigured();
   const shouldFetchBytesFromHost =
     mediaType === 'photo' ||
     Boolean(shouldStripGpsData) ||
-    (!shouldUseCloudflareStream && !shouldTransferOnlyVideo);
+    !shouldTransferOnlyVideo;
   const fileBytes = providedFileBytes ??
     (registerOnly || !shouldFetchBytesFromHost
       ? undefined
@@ -1046,37 +842,6 @@ const convertUploadToMediaInternal = async ({
         processingError ||
         'Video metadata generation failed; manual sync required',
     };
-  }
-
-  if (shouldUseCloudflareStream) {
-    try {
-      const streamResult = await processVideoWithCloudflareStream({
-        sourceUrl: url,
-        fileNameBase,
-      });
-      return streamResult;
-    } catch (error: any) {
-      const existingSidecars = await getVideoSidecarUrls(fileNameBase);
-      const transcodeError = error?.message || 'Cloudflare Stream processing failed';
-      if (existingSidecars.posterUrl && existingSidecars.previewUrl) {
-        return {
-          url,
-          mediaType,
-          posterUrl: existingSidecars.posterUrl,
-          previewUrl: existingSidecars.previewUrl,
-          transcodeStatus: 'ready',
-          transcodeError: undefined,
-        };
-      }
-      return {
-        url,
-        mediaType,
-        posterUrl: undefined,
-        previewUrl: undefined,
-        transcodeStatus: 'failed',
-        transcodeError,
-      };
-    }
   }
 
   const videoTooling = await getVideoTooling();
