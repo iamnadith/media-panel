@@ -80,12 +80,40 @@ export default function AdminProcessingClient({
   const appText = useAppText();
   const router = useRouter();
   const { uploadState, setUploadState } = useAppState();
+  const { clientUploads } = uploadState;
   const metadataByUrl = useMemo(
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],
   );
+  const allDetectedUploads = useMemo(() => {
+    const detectedByUrl = new Map<string, StorageListResponse[number]>();
+    for (const upload of detectedUploads) {
+      detectedByUrl.set(upload.url, upload);
+    }
+    for (const upload of clientUploads) {
+      if (!upload.uploadedUrl) { continue; }
+      detectedByUrl.set(upload.uploadedUrl, {
+        url: upload.uploadedUrl,
+        fileName: upload.fileName,
+        uploadedAt: new Date(upload.createdAt),
+      });
+    }
+    for (const [url, metadata] of Object.entries(metadataByUrl)) {
+      if (!url || detectedByUrl.has(url)) { continue; }
+      const { fileName } = getFileNamePartsFromStorageUrl(url);
+      detectedByUrl.set(url, {
+        url,
+        fileName: metadata?.originalFileName ?? fileName,
+      });
+    }
+    return Array.from(detectedByUrl.values());
+  }, [clientUploads, detectedUploads, metadataByUrl]);
+  const allDetectedUploadsSignature = useMemo(
+    () => allDetectedUploads.map(({ url }) => url).join('|'),
+    [allDetectedUploads],
+  );
   const [isRunning, setIsRunning] =
-    useState(remainingInitial > 0 || detectedUploads.length > 0);
+    useState(remainingInitial > 0 || allDetectedUploads.length > 0);
   const [remaining, setRemaining] = useState(remainingInitial);
   const [processed, setProcessed] = useState(0);
   const [error, setError] = useState('');
@@ -94,7 +122,7 @@ export default function AdminProcessingClient({
   const [registrationError, setRegistrationError] = useState('');
   const [queuedPhotos, setQueuedPhotos] = useState(photos);
   const [detectedStatuses, setDetectedStatuses] = useState<UrlAddStatus[]>(
-    () => detectedUploads.map(upload =>
+    () => allDetectedUploads.map(upload =>
       createDetectedUploadStatus(upload, metadataByUrl)),
   );
   const timerRef = useRef<number | undefined>(undefined);
@@ -185,14 +213,14 @@ export default function AdminProcessingClient({
   useEffect(() => {
     setDetectedStatuses(current => {
       const currentByUrl = new Map(current.map(status => [status.url, status]));
-      return detectedUploads.map(upload => ({
+      return allDetectedUploads.map(upload => ({
         ...createDetectedUploadStatus(upload, metadataByUrl),
         ...currentByUrl.get(upload.url),
       }));
     });
-  // Refresh server-detected files only when the server list changes.
+  // Refresh detected files only when the detected URL set changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detectedUploads.map(({ url }) => url).join('|')]);
+  }, [allDetectedUploadsSignature]);
 
   useEffect(() => {
     if (!isRunning || isRegisteringRef.current) { return; }
@@ -282,7 +310,13 @@ export default function AdminProcessingClient({
               ...(currentUploadState.uploadMetadataByUrl ?? {}),
             };
             delete updatedMetadata[upload.url];
-            return { uploadMetadataByUrl: updatedMetadata };
+            const updatedClientUploads =
+              currentUploadState.clientUploads.filter(clientUpload =>
+                clientUpload.uploadedUrl !== upload.url);
+            return {
+              clientUploads: updatedClientUploads,
+              uploadMetadataByUrl: updatedMetadata,
+            };
           });
         }, 2000);
         router.refresh();

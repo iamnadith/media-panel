@@ -306,14 +306,20 @@ export default function MediaUploadWithStatus({
                   });
                   updateClientUpload(clientUploadId, {
                     progress: 1,
-                    status: 'processing',
+                    status: 'finished',
                     statusMessage: 'Finished',
                     uploadedUrl: url,
                   });
                   window.setTimeout(() => {
                     setClientUploads(currentClientUploads =>
-                      currentClientUploads.filter(upload =>
-                        upload.id !== clientUploadId));
+                      currentClientUploads.map(upload =>
+                        upload.id === clientUploadId
+                          ? {
+                            ...upload,
+                            status: 'processing',
+                            statusMessage: 'Detected',
+                          }
+                          : upload));
                   }, 2500);
                   setUploadState?.(uploadState => ({
                     isUploading: uploadState.clientUploads.some(upload =>

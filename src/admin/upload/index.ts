@@ -13,6 +13,7 @@ export type UploadMetadata = {
 export type ClientUploadStatus =
   'queued' |
   'uploading' |
+  'finished' |
   'processing' |
   'error';
 

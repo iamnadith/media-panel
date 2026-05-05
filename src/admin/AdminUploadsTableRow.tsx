@@ -161,14 +161,18 @@ export default function AdminUploadsTableRow({
     ? 'Uploading'
     : statusMessage ?? 'Uploading';
   const rowStatusText = status === 'added'
-    ? 'Added'
+    ? statusMessage ?? 'Added'
     : isClientUpload
       ? clientUploadStatusText
       : status === 'adding' || status === 'waiting'
         ? statusMessage ?? 'Processing'
         : 'Processing';
   const shouldShowClientStatusSpinner =
-    isClientUpload && !isError && rowStatusText !== 'Queued';
+    isClientUpload &&
+    !isError &&
+    rowStatusText !== 'Queued' &&
+    rowStatusText !== 'Added' &&
+    rowStatusText !== 'Finished';
   const shouldShowStatusSpinner =
     !isClientUpload && !isError && isProcessing;
   const hasUploadedClientUrl =

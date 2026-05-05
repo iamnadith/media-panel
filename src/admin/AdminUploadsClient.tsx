@@ -284,14 +284,18 @@ export default function AdminUploadsClient({
         ? 'uploading'
         : upload.status === 'queued' || upload.status === 'processing'
           ? 'waiting'
+          : upload.status === 'finished'
+            ? 'added'
           : 'error',
       statusMessage: upload.statusMessage ??
         (upload.status === 'uploading'
           ? 'Uploading'
           : upload.status === 'queued'
             ? 'Queued'
-          : upload.status === 'processing'
+          : upload.status === 'finished'
             ? 'Finished'
+          : upload.status === 'processing'
+            ? 'Detected'
             : 'Upload failed'),
       draftTitle: deriveTitleFromFileName(upload.fileName),
       progress: upload.progress,
@@ -344,7 +348,14 @@ export default function AdminUploadsClient({
           : { ...status, ...existing });
       }
 
-      return Array.from(byKey.values());
+      return Array.from(byKey.values()).filter(status =>
+        status.isClientUpload &&
+        (
+          status.status === 'uploading' ||
+          status.status === 'added' ||
+          status.statusMessage === 'Queued' ||
+          status.status === 'error'
+        ));
     },
     [clientUploads, clientUploadStatuses, urlAddStatuses],
   );
@@ -555,9 +566,7 @@ export default function AdminUploadsClient({
         ? <AdminUploadsTable {...{
           hideManualActions: autoAdd,
           isAdding,
-          urlAddStatuses: autoAdd
-            ? visibleUploadStatuses
-            : urlAddStatuses,
+          urlAddStatuses: visibleUploadStatuses,
           setUrlAddStatuses,
           isDeleting,
           setIsDeleting,
