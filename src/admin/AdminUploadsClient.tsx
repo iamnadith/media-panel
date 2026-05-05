@@ -291,7 +291,7 @@ export default function AdminUploadsClient({
           : upload.status === 'queued'
             ? 'Queued'
           : upload.status === 'processing'
-            ? 'Processing'
+            ? 'Finished'
             : 'Upload failed'),
       draftTitle: deriveTitleFromFileName(upload.fileName),
       progress: upload.progress,

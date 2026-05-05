@@ -853,11 +853,12 @@ export const getPendingMediaProcessing = async (limit = 1000) =>
       `
         SELECT *
         FROM media
-        WHERE transcode_status IN ('pending','processing')
+        WHERE transcode_status IN ('pending','processing','failed')
         ORDER BY
           CASE transcode_status
             WHEN 'processing' THEN 0
             WHEN 'pending' THEN 1
+            WHEN 'failed' THEN 2
           END,
           created_at DESC
         LIMIT $1
