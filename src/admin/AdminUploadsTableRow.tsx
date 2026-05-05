@@ -152,6 +152,34 @@ export default function AdminUploadsTableRow({
   const retryUpload = () => {
     retryClientUpload(clientUploadId);
   };
+  const removeClientUpload = () => {
+    abortClientUpload(clientUploadId);
+    const upload = clientUploads.find(item =>
+      item.id === clientUploadId || item.previewUrl === url);
+    if (upload?.previewUrl?.startsWith('blob:')) {
+      URL.revokeObjectURL(upload.previewUrl);
+    }
+    setUploadState?.(currentUploadState => {
+      const remainingClientUploads = currentUploadState.clientUploads.filter(
+        uploadItem =>
+          uploadItem.id !== clientUploadId &&
+          uploadItem.previewUrl !== url &&
+          uploadItem.uploadedUrl !== url,
+      );
+      const updatedMetadata = {
+        ...(currentUploadState.uploadMetadataByUrl ?? {}),
+      };
+      delete updatedMetadata[url];
+      return {
+        clientUploads: remainingClientUploads,
+        uploadMetadataByUrl: updatedMetadata,
+        isUploading: remainingClientUploads.some(uploadItem =>
+          uploadItem.status === 'queued' || uploadItem.status === 'uploading'),
+      };
+    });
+    setUrlAddStatuses?.(statuses =>
+      statuses.filter(statusItem => statusItem.url !== url));
+  };
   const retryDetectedUpload = () => {
     updateStatus({
       status: 'waiting',
@@ -200,8 +228,9 @@ export default function AdminUploadsTableRow({
       Boolean(upload.uploadedUrl));
   const clientUpload = clientUploads.find(upload =>
     upload.id === clientUploadId || upload.previewUrl === url);
-  const canRetryClientUpload =
-    isClientUpload && isError && !hasUploadedClientUrl;
+  const canRetryClientUpload = false;
+  const canRemoveFailedClientUpload = isClientUpload && isError;
+  const canRetryDetectedUpload = isError && hasUploadedClientUrl;
   const canCancelClientUpload =
     isClientUpload &&
     !hasUploadedClientUrl &&
@@ -300,7 +329,7 @@ export default function AdminUploadsTableRow({
             {!isClientUpload && <div className="flex items-center gap-2">
               {isRowLoading || hideManualActions || isProcessing
                 ? <>
-                  {status === 'added'
+                  {!isAutoAddRow && status === 'added'
                     ? <FaRegCircleCheck size={18} />
                     : undefined}
                 </>
@@ -378,7 +407,14 @@ export default function AdminUploadsTableRow({
                     size={13}
                     className="ml-1.5 translate-y-[0.5px]"
                   />}
-                {(canRetryClientUpload || canCancelClientUpload) &&
+                {isAutoAddRow && status === 'added' &&
+                  <FaRegCircleCheck
+                    size={14}
+                    className="shrink-0"
+                  />}
+                {(canRetryClientUpload ||
+                  canCancelClientUpload ||
+                  canRemoveFailedClientUpload) &&
                   <span className="ml-2 inline-flex shrink-0 items-center gap-1">
                     {canRetryClientUpload &&
                       <button
@@ -396,6 +432,24 @@ export default function AdminUploadsTableRow({
                         <FiRotateCcw
                           size={13}
                           className="shrink-0"
+                        />
+                      </button>}
+                    {canRemoveFailedClientUpload &&
+                      <button
+                        type="button"
+                        className={clsx(
+                          'inline-flex size-6 items-center justify-center',
+                          'rounded-full border',
+                          'border-gray-300 dark:border-gray-700',
+                          'text-dim hover:text-main',
+                        )}
+                        onClick={removeClientUpload}
+                        aria-label="Remove failed upload"
+                        title="Remove failed upload"
+                      >
+                        <IoCloseSharp
+                          size={16}
+                          className="shrink-0 translate-y-[0.5px]"
                         />
                       </button>}
                     {canCancelClientUpload &&
@@ -417,7 +471,7 @@ export default function AdminUploadsTableRow({
                         />
                       </button>}
                   </span>}
-                {isAutoAddRow && isError &&
+                {isAutoAddRow && canRetryDetectedUpload &&
                   <span className="ml-2 inline-flex shrink-0 items-center gap-1">
                     <button
                       type="button"

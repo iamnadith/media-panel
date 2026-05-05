@@ -7,10 +7,6 @@ import AdminChildPage from '@/components/AdminChildPage';
 import AdminMediaTable from './AdminMediaTable';
 import AdminUploadsTable from './AdminUploadsTable';
 import ErrorNote from '@/components/ErrorNote';
-import LoaderButton from '@/components/primitives/LoaderButton';
-import Note from '@/components/Note';
-import ResponsiveText from '@/components/primitives/ResponsiveText';
-import { PATH_ADMIN_MEDIA } from '@/app/path';
 import {
   StorageListResponse,
   getFileNamePartsFromStorageUrl,
@@ -18,10 +14,9 @@ import {
 import { UrlAddStatus } from './AdminUploadsClient';
 import { processUploadToMedia } from './upload/process';
 import { useAppState } from '@/app/AppState';
-import { useAppText } from '@/i18n/state/client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LuListChecks, LuScanLine } from 'react-icons/lu';
+import { LuScanLine } from 'react-icons/lu';
 
 type RunResponse = {
   processed?: number
@@ -86,7 +81,6 @@ export default function AdminProcessingClient({
   detectedUploads: StorageListResponse
   hasAiTextGeneration: boolean
 }) {
-  const appText = useAppText();
   const router = useRouter();
   const { uploadState, setUploadState } = useAppState();
   const { clientUploads } = uploadState;
@@ -385,61 +379,14 @@ export default function AdminProcessingClient({
     };
   }, [isRunning, tick]);
 
-  const retryFailed = useCallback(async () => {
-    setIsRetryingFailed(true);
-    const response = await retryFailedMediaProcessing();
-    if (response.error) {
-      setError(response.error);
-      setIsRetryingFailed(false);
-      return;
-    }
-    setError('');
-    if (typeof response.remaining === 'number') {
-      setRemaining(response.remaining);
-    }
-    setIsRetryingFailed(false);
-    setIsRunning(true);
-    router.refresh();
-  }, [router]);
-
   const activeDetectedCount = detectedStatuses
     .filter(({ status }) => status !== 'added').length;
-  const failedPhotos = displayedPhotos
-    .filter(photo => photo.transcodeStatus === 'failed').length;
+  const registeringStatuses = detectedStatuses.filter(({ status }) =>
+    status === 'waiting' || status === 'adding' || status === 'error');
+  const hasRegisteringStatuses = registeringStatuses.length > 0;
 
   return (
-    <AdminChildPage
-      backLabel={appText.photo.photoPlural}
-      backPath={PATH_ADMIN_MEDIA}
-      breadcrumb={<ResponsiveText shortText="Processing">
-        Processing ({remaining + activeDetectedCount})
-      </ResponsiveText>}
-      accessory={<div className="flex gap-2">
-        <LoaderButton
-          primary
-          onClick={() => setIsRunning(true)}
-          disabled={
-            isRunning ||
-            (remaining === 0 && activeDetectedCount === 0)
-          }
-        >
-          Start
-        </LoaderButton>
-        <LoaderButton
-          onClick={() => setIsRunning(false)}
-          disabled={!isRunning}
-        >
-          Stop
-        </LoaderButton>
-        <LoaderButton
-          onClick={retryFailed}
-          isLoading={isRetryingFailed}
-          disabled={failedPhotos === 0}
-        >
-          Retry Failed
-        </LoaderButton>
-      </div>}
-    >
+    <AdminChildPage>
       <div className="space-y-6">
         {error && <ErrorNote>
           <span className="font-bold">Processing failed:</span> {error}
@@ -449,38 +396,21 @@ export default function AdminProcessingClient({
           {' '}
           {registrationError}
         </ErrorNote>}
-        <Note color="blue" icon={<LuListChecks size={18} />}>
-          <div className="space-y-1.5">
-            <div className="font-bold">
-              {isRunning
-                ? 'Processing queue is running'
-                : 'Processing queue is paused'}
-            </div>
-            <div>
-              Detected: {activeDetectedCount}.
-              {' '}
-              Registered this session: {registered}.
-              {' '}
-              Pending: {remaining}. Processed this session: {processed}.
-              {' '}
-              Failed: {failedPhotos}.
-            </div>
-          </div>
-        </Note>
-        {detectedStatuses.length > 0 &&
+        {hasRegisteringStatuses &&
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-sm font-bold">
               <LuScanLine size={16} />
-              Detected uploads and registration queue
+              Registering files
             </div>
             <AdminUploadsTable
               hideManualActions
               isAdding={isRunning}
-              urlAddStatuses={detectedStatuses}
+              urlAddStatuses={registeringStatuses}
               setUrlAddStatuses={setDetectedStatuses}
               isDeleting={false}
             />
           </div>}
+        {hasRegisteringStatuses && <div className="border-t border-medium" />}
         <AdminMediaTable
           photos={displayedPhotos}
           photoIdsSyncing={[]}
@@ -490,6 +420,7 @@ export default function AdminProcessingClient({
           dateType="createdAt"
           shouldScrollIntoViewOnExternalSync
           updateMode
+          showStatusLabel={false}
         />
       </div>
     </AdminChildPage>

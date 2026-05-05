@@ -41,8 +41,8 @@ import {
 } from './minio';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
-const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 60 * 60 * 1000;
-const CLIENT_UPLOAD_REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
+const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 30 * 1000;
+const CLIENT_UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
 
 const createTimeoutSignal = (
   timeoutMs: number,
@@ -244,6 +244,7 @@ export const uploadFromClientViaPresignedUrl = async (
     };
 
     xhr.open('PUT', url);
+    xhr.timeout = CLIENT_UPLOAD_REQUEST_TIMEOUT_MS;
     xhr.responseType = 'text';
     for (const [key, value] of Object.entries(headers)) {
       xhr.setRequestHeader(key, value);
@@ -269,6 +270,11 @@ export const uploadFromClientViaPresignedUrl = async (
       rejectOnce(new Error(
         'Upload failed before storage returned a response. ' +
         'Check bucket CORS, network stability, and upload URL expiry.',
+      ));
+    };
+    xhr.ontimeout = () => {
+      rejectOnce(new Error(
+        'Upload timed out before storage returned a response. Retry the upload.',
       ));
     };
     xhr.onabort = () => {

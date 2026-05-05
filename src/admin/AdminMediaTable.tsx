@@ -40,6 +40,7 @@ export default function AdminMediaTable({
   shouldScrollIntoViewOnExternalSync,
   updateMode,
   debugColorData,
+  showStatusLabel = true,
 }: {
   photos: Media[],
   onLastMediaVisible?: () => void
@@ -54,6 +55,7 @@ export default function AdminMediaTable({
   // Only sync color data where possible
   updateMode?: boolean
   debugColorData?: boolean
+  showStatusLabel?: boolean
 }) {
   const { invalidateSwr } = useAppState();
 
@@ -116,7 +118,7 @@ export default function AdminMediaTable({
                 )}>
                   {photo.priorityOrder}
                 </span>}
-              {statusLabel &&
+              {showStatusLabel && statusLabel &&
                 <span className={clsx(
                   'px-[5px] py-[3px] sm:ml-[3px]',
                   'text-xs leading-none uppercase',

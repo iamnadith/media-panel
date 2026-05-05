@@ -45,12 +45,18 @@ import useSupportsHover from '@/utility/useSupportsHover';
 const CLIENT_UPLOADS_STORAGE_KEY = 'admin:clientUploads';
 const UPLOAD_METADATA_STORAGE_KEY = 'admin:uploadMetadataByUrl';
 
+const shouldPersistClientUpload = (
+  upload: UploadState['clientUploads'][number],
+) =>
+  upload.status !== 'error' || Boolean(upload.uploadedUrl);
+
 const getPersistentClientUploads = (): UploadState['clientUploads'] => {
   if (typeof window === 'undefined') { return []; }
   try {
     const stored = window.localStorage.getItem(CLIENT_UPLOADS_STORAGE_KEY);
     if (!stored) { return []; }
     return (JSON.parse(stored) as UploadState['clientUploads'])
+      .filter(shouldPersistClientUpload)
       .map(upload => ({
         ...upload,
         previewUrl: upload.uploadedUrl
@@ -282,6 +288,7 @@ export default function AppStateProvider({
 
   useEffect(() => {
     const persistentUploads = uploadState.clientUploads
+      .filter(shouldPersistClientUpload)
       .map(upload => ({
         ...upload,
         previewUrl: upload.uploadedUrl

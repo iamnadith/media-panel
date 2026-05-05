@@ -9,7 +9,6 @@ import useScrollIntoView from '@/utility/useScrollIntoView';
 import { Media } from '@/media';
 import { syncMediaConfirmText } from './confirm';
 import { isMediaOnlyMissingColorData } from '@/media/update';
-import IconBroom from '@/components/icons/IconBroom';
 
 export default function MediaSyncButton({
   photo,
@@ -56,11 +55,9 @@ export default function MediaSyncButton({
           'scroll-mt-32',
           className,
         )}
-        icon={updateMode
-          ? <IconBroom size={18} />
-          : <IconGrSync
-            className="translate-y-[0.5px] translate-x-[0.5px]"
-          />}
+        icon={<IconGrSync
+          className="translate-y-[0.5px] translate-x-[0.5px]"
+        />}
         onClick={() => {
           if (
             !shouldConfirm ||
