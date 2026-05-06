@@ -358,33 +358,14 @@ const enqueueUploadProcessing = async (task: () => Promise<void>) => {
 
 const getPreferredFileNameBaseForExistingMedia = (
   photo: Pick<MediaDbInsert, 'id' | 'url'>,
-  originalFileName?: string,
+  _originalFileName?: string,
 ) => {
   const existingFileNameBase =
     getFileNamePartsFromStorageUrl(photo.url).fileNameBase;
   if (GENERATED_MEDIA_ID_PATTERN.test(existingFileNameBase)) {
     return existingFileNameBase;
   }
-
-  if (UNIQUE_MEDIA_NAMES) {
-    return photo.id;
-  }
-
-  return sanitizeStorageFileNameBase(
-    (originalFileName?.replace(/\.[^/.]+$/, '') ||
-      existingFileNameBase ||
-      ''),
-  );
-};
-
-const getPreferredFileNameBaseForMediaTitle = (
-  title?: string | null,
-) => {
-  const normalizedTitle = normalizeTitle(title);
-  if (!normalizedTitle || UNIQUE_MEDIA_NAMES) {
-    return undefined;
-  }
-  return sanitizeStorageFileNameBase(normalizedTitle);
+  return photo.id;
 };
 
 const mediaTypeFromExtension = (
@@ -486,7 +467,7 @@ export const createMediaAction = async (formData: FormData) =>
       shouldStripGpsData,
       originalFileName: originalFileNameFromForm,
       mediaType: mediaTypeForUpload,
-      preferredFileNameBase: UNIQUE_MEDIA_NAMES ? photo.id : undefined,
+      preferredFileNameBase: photo.id,
     });
     
     if (convertedMedia?.url) {
@@ -694,16 +675,8 @@ const addUpload = async ({
           overwriteTargetUrls?.url
             ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
             : undefined;
-        const resolvedPreferredFileNameBase = UNIQUE_MEDIA_NAMES
-          ? undefined
-          : overwriteExistingMedia
-            ? (preferredFileNameBase ??
-              derivedBaseFromOriginal ??
-              getFileNamePartsFromStorageUrl(overwriteExistingMedia.url)
-                .fileNameBase)
-            : preferredFileNameBase ??
-              derivedBaseFromOriginal ??
-              overwriteTargetFromArgs?.fileNameBase;
+        const resolvedPreferredFileNameBase = overwriteExistingMedia?.id ??
+          preferredFileNameBase;
         const stableUploadMediaId = UNIQUE_MEDIA_NAMES
           ? generateStableUploadMediaId(url)
           : undefined;
@@ -711,13 +684,10 @@ const addUpload = async ({
           lockedGeneratedFileNameBase ??
           stableUploadMediaId ??
           await generateUniqueMediaId();
-        const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
-          ? lockedGeneratedFileNameBase ?? mediaId
-          : (overwriteExistingMedia || overwriteTargetUrls)
-            ? (resolvedPreferredFileNameBase ??
-              derivedBaseFromOriginal ??
-              overwriteTargetFromArgs?.fileNameBase)
-            : undefined;
+        const conversionPreferredFileNameBase =
+          overwriteExistingMedia?.id ??
+          lockedGeneratedFileNameBase ??
+          mediaId;
 
         const convertedMedia = await convertUploadToMedia({
           uploadUrl: url,
@@ -997,11 +967,8 @@ const addFailedVideoUploadFromStorage = async ({
   const overwriteTargetFileName = overwriteExistingMedia?.url
     ? getFileNamePartsFromStorageUrl(overwriteExistingMedia.url).fileName
     : overwriteTargetFromArgs?.fileName;
-  const destinationFileName = overwriteTargetFileName ?? (
-    UNIQUE_MEDIA_NAMES
-      ? `${mediaId}.${extension}`
-      : `${preferredBase || originalBase || fileNameBase}.${extension}`
-  );
+  const destinationFileName = overwriteTargetFileName ??
+    `${preferredBase || mediaId}.${extension}`;
   let finalUrl = url;
   let finalTransferError: string | undefined;
   if (fileName.toLowerCase() !== destinationFileName.toLowerCase()) {
@@ -1327,19 +1294,10 @@ export const updateMediaAction = async (formData: FormData) =>
     const albumTitles = getAlbumTitlesFromFormData(formData);
     await addAlbumTitlesToMedia(albumTitles, photo.id);
 
-    const existingTitle = normalizeTitle(existingPhoto.title);
-    const hasTitleChange = existingTitle !== photo.title;
     const currentFileNameBase =
       getFileNamePartsFromStorageUrl(existingPhoto.url).fileNameBase;
-    const preferredFileNameBaseForRename =
-      hasTitleChange && photo.mediaType === 'photo'
-        ? getPreferredFileNameBaseForMediaTitle(photo.title)
-        : undefined;
     const shouldRenamePhotoStorage =
-      Boolean(
-        preferredFileNameBaseForRename &&
-        preferredFileNameBaseForRename !== currentFileNameBase,
-      );
+      currentFileNameBase !== existingPhoto.id;
 
     let urlToDelete: string | undefined;
     if (
@@ -1352,9 +1310,8 @@ export const updateMediaAction = async (formData: FormData) =>
         ? 'video'
         : photo.mediaType;
       const preferredFileNameBaseForBackfill =
-        preferredFileNameBaseForRename ??
         getPreferredFileNameBaseForExistingMedia(
-          photo,
+          existingPhoto,
           originalFileNameFromForm,
         );
       const convertedMedia = await convertUploadToMedia({

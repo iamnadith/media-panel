@@ -520,9 +520,7 @@ const isGeneratedMediaBase = (base?: string) =>
   Boolean(base && GENERATED_MEDIA_ID_PATTERN.test(base));
 
 const shouldReuseMediaBase = (base?: string) =>
-  UNIQUE_MEDIA_NAMES
-    ? isGeneratedMediaBase(base)
-    : Boolean(base);
+  Boolean(base);
 
 const buildMediaBaseWithId = (sourceBase?: string) => {
   if (UNIQUE_MEDIA_NAMES) { return generateMediaStorageId(); }
