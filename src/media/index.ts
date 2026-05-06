@@ -560,11 +560,10 @@ export const getDisplayTranscodeStatus = (photo: Media) => {
   if (
     photo.posterUrl ||
     photo.previewUrl ||
-    (
-      photo.mediaWidth &&
-      photo.mediaHeight &&
-      (photo.durationSeconds || photo.frameRate)
-    )
+    photo.mediaWidth ||
+    photo.mediaHeight ||
+    photo.durationSeconds ||
+    photo.frameRate
   ) {
     return undefined;
   }

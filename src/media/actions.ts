@@ -377,6 +377,16 @@ const getPreferredFileNameBaseForExistingMedia = (
   );
 };
 
+const getPreferredFileNameBaseForMediaTitle = (
+  title?: string | null,
+) => {
+  const normalizedTitle = normalizeTitle(title);
+  if (!normalizedTitle || UNIQUE_MEDIA_NAMES) {
+    return undefined;
+  }
+  return sanitizeStorageFileNameBase(normalizedTitle);
+};
+
 const mediaTypeFromExtension = (
   extension?: string | null,
   fallback: MediaType = 'photo',
@@ -1306,21 +1316,43 @@ export const updateMediaAction = async (formData: FormData) =>
         : formData.get('uploadOriginalFileName')?.toString();
     const photo =
       await convertFormDataToMediaDbInsertAndLookupRecipeTitle(formData);
+    const existingPhoto = await getMedia(photo.id, true);
+    if (!existingPhoto) {
+      throw new Error('Media not found');
+    }
 
     const normalizedUpdatedTitle = normalizeTitle(photo.title);
     photo.title = normalizedUpdatedTitle ?? photo.title ?? undefined;
 
     const albumTitles = getAlbumTitlesFromFormData(formData);
     await addAlbumTitlesToMedia(albumTitles, photo.id);
-   
+
+    const existingTitle = normalizeTitle(existingPhoto.title);
+    const hasTitleChange = existingTitle !== photo.title;
+    const currentFileNameBase =
+      getFileNamePartsFromStorageUrl(existingPhoto.url).fileNameBase;
+    const preferredFileNameBaseForRename =
+      hasTitleChange && photo.mediaType === 'photo'
+        ? getPreferredFileNameBaseForMediaTitle(photo.title)
+        : undefined;
+    const shouldRenamePhotoStorage =
+      Boolean(
+        preferredFileNameBaseForRename &&
+        preferredFileNameBaseForRename !== currentFileNameBase,
+      );
+
     let urlToDelete: string | undefined;
-    if (await shouldBackfillMediaStorage(photo)) {
+    if (
+      shouldRenamePhotoStorage ||
+      await shouldBackfillMediaStorage(photo)
+    ) {
       const extensionLower = photo.extension?.toLowerCase();
       const mediaTypeForBackfill = extensionLower &&
         VIDEO_EXTENSION_SET.has(extensionLower)
         ? 'video'
         : photo.mediaType;
       const preferredFileNameBaseForBackfill =
+        preferredFileNameBaseForRename ??
         getPreferredFileNameBaseForExistingMedia(
           photo,
           originalFileNameFromForm,

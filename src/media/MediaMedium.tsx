@@ -51,12 +51,6 @@ export default function MediaMedium({
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
   const videoSrc = previewSrc ?? getMediaPlaybackUrl(photo);
-  const statusLabel = isVideoMedia(photo) &&
-    photo.transcodeStatus &&
-    photo.transcodeStatus !== 'ready' &&
-    photo.transcodeStatus !== 'failed'
-    ? photo.transcodeStatus
-    : undefined;
 
   useVisibility({
     ref,
@@ -172,16 +166,6 @@ export default function MediaMedium({
                   'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
                 )}
               />
-              {/* Removed top-left video label */}
-              {statusLabel &&
-                <span className={clsx(
-                  'absolute left-1.5 top-1.5 z-10',
-                  'rounded-sm px-1.5 py-1',
-                  'text-[10px] font-medium uppercase leading-none',
-                  'bg-black/70 text-white',
-                )}>
-                  {statusLabel}
-                </span>}
             </div>
             : <ImageMedium
               src={photo.url}

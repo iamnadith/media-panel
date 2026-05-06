@@ -594,11 +594,20 @@ const convertUploadToMediaInternal = async ({
       throw new Error(`Duplicate media file already exists: ${baseFromOriginal}.${extension}`);
     }
   }
-  let fileNameBase = shouldReuseMediaBase(overwriteTargetFile?.fileNameBase)
-    ? overwriteTargetFile!.fileNameBase
-    : shouldReuseMediaBase(preferredFileNameBase)
-      ? preferredFileNameBase!
+  let fileNameBase = shouldReuseMediaBase(preferredFileNameBase)
+    ? preferredFileNameBase!
+    : shouldReuseMediaBase(overwriteTargetFile?.fileNameBase)
+      ? overwriteTargetFile!.fileNameBase
       : buildMediaBaseWithId(sourceFileNameBase);
+  const shouldPreferExplicitPreferredBase =
+    Boolean(
+      preferredFileNameBase &&
+      shouldReuseMediaBase(preferredFileNameBase) &&
+      preferredFileNameBase !== overwriteTargetFile?.fileNameBase,
+    );
+  if (shouldPreferExplicitPreferredBase) {
+    fileNameBase = preferredFileNameBase!;
+  }
   const resolveUniqueDestination = async (
     base: string,
     ext: string,
@@ -651,6 +660,7 @@ const convertUploadToMediaInternal = async ({
     fileNameBase = preferredFileNameBase;
     fileName = `${fileNameBase}.${extension}`;
   } else if (
+    !shouldPreferExplicitPreferredBase &&
     overwriteTargetFile?.fileName &&
     shouldReuseMediaBase(overwriteTargetFile.fileNameBase)
   ) {
