@@ -4,6 +4,7 @@ import {
   Media,
   altTextForMedia,
   doesMediaNeedBlurCompatibility,
+  getDisplayTranscodeStatus,
   getMediaPosterUrl,
   getMediaAspectRatio,
   getMediaPlaybackUrl,
@@ -290,6 +291,7 @@ export default function MediaLarge({
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
   const fallbackPlaybackSrc = getMediaPlaybackUrl(photo);
+  const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
     : (hasPreviewFailed ? '' : (previewSrc || fallbackPlaybackSrc || ''));
@@ -678,7 +680,7 @@ export default function MediaLarge({
       photo.durationSeconds ||
       (photo.mediaWidth && photo.mediaHeight) ||
       photo.frameRate ||
-      (photo.transcodeStatus && photo.transcodeStatus !== 'ready')
+      displayTranscodeStatus
     );
   const videoDurationText = formatVideoDuration(photo.durationSeconds);
   const videoFrameRateText = photo.frameRate
@@ -1174,9 +1176,9 @@ export default function MediaLarge({
                       <li>
                         Frame Rate · {videoFrameRateText} fps
                       </li>}
-                    {photo.transcodeStatus && photo.transcodeStatus !== 'ready' &&
+                    {displayTranscodeStatus &&
                       <li>
-                        Status · {photo.transcodeStatus}
+                        Status · {displayTranscodeStatus}
                         {photo.transcodeError &&
                           <Tooltip content={photo.transcodeError} sideOffset={4}>
                             <span className="ml-1 text-error underline decoration-dotted cursor-help">

@@ -1,6 +1,6 @@
 'use client';
 
-import { Media, titleForMedia } from '@/media';
+import { Media, getDisplayTranscodeStatus, titleForMedia } from '@/media';
 import AdminTable from './AdminTable';
 import { Fragment } from 'react';
 import MediaSmall from '@/media/MediaSmall';
@@ -22,10 +22,7 @@ import MediaColors from '@/media/color/MediaColors';
 import SyncColorButton from '@/media/color/SyncColorButton';
 
 const getMediaStatusLabel = (photo: Media) =>
-  photo.transcodeStatus &&
-  photo.transcodeStatus !== 'ready'
-    ? photo.transcodeStatus
-    : undefined;
+  getDisplayTranscodeStatus(photo);
 
 export default function AdminMediaTable({
   photos,
@@ -41,7 +38,6 @@ export default function AdminMediaTable({
   updateMode,
   debugColorData,
   showStatusLabel = true,
-  showThumbnailStatusOverlay = true,
 }: {
   photos: Media[],
   onLastMediaVisible?: () => void
@@ -57,7 +53,6 @@ export default function AdminMediaTable({
   updateMode?: boolean
   debugColorData?: boolean
   showStatusLabel?: boolean
-  showThumbnailStatusOverlay?: boolean
 }) {
   const { invalidateSwr } = useAppState();
 
@@ -77,7 +72,7 @@ export default function AdminMediaTable({
               ? onLastMediaVisible
               : undefined}
             className={opacityForMediaId(photo.id)}
-            showStatusOverlay={showThumbnailStatusOverlay}
+            thumbnailAspectRatio={16 / 9}
           />
           <div className={clsx(
             'flex flex-col lg:flex-row min-w-0 gap-x-3',

@@ -546,5 +546,31 @@ export const getMediaAspectRatio = (photo: Media) =>
       ? photo.aspectRatio || 16 / 9
       : photo.aspectRatio || DEFAULT_ASPECT_RATIO;
 
+export const getDisplayTranscodeStatus = (photo: Media) => {
+  if (!isVideoMedia(photo)) { return undefined; }
+  if (!photo.transcodeStatus || photo.transcodeStatus === 'ready') {
+    return undefined;
+  }
+  if (photo.transcodeStatus === 'failed') {
+    return photo.transcodeStatus;
+  }
+
+  // Some processed videos still retain a stale pending/processing status.
+  // Once derived assets or processed metadata exist, treat them as ready in UI.
+  if (
+    photo.posterUrl ||
+    photo.previewUrl ||
+    (
+      photo.mediaWidth &&
+      photo.mediaHeight &&
+      (photo.durationSeconds || photo.frameRate)
+    )
+  ) {
+    return undefined;
+  }
+
+  return photo.transcodeStatus;
+};
+
 export const doesMediaNeedBlurCompatibility = (photo: Media) =>
   isBefore(photo.updatedAt, new Date('2024-05-07'));

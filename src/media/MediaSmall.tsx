@@ -10,6 +10,7 @@ import {
 } from '.';
 import { MediaSetCategory } from '../category';
 import ImageSmall from '@/components/image/ImageSmall';
+import ImageWithFallback from '@/components/image/ImageWithFallback';
 import { IMAGE_WIDTH_SMALL } from '@/components/image';
 import Link from 'next/link';
 import { clsx } from 'clsx/lite';
@@ -25,7 +26,7 @@ export default function MediaSmall({
   className,
   prefetch = SHOULD_PREFETCH_ALL_LINKS,
   onVisible,
-  showStatusOverlay = true,
+  thumbnailAspectRatio,
   ...categories
 }: {
   photo: Media
@@ -33,7 +34,7 @@ export default function MediaSmall({
   className?: string
   prefetch?: boolean
   onVisible?: () => void
-  showStatusOverlay?: boolean
+  thumbnailAspectRatio?: number
 } & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
 
@@ -47,12 +48,7 @@ export default function MediaSmall({
   const [isVideoReady, setIsVideoReady] = useState(false);
   const [hasVideoFailed, setHasVideoFailed] = useState(false);
   const [hasPosterFailed, setHasPosterFailed] = useState(false);
-  const statusLabel = isVideo &&
-    photo.transcodeStatus &&
-    photo.transcodeStatus !== 'ready' &&
-    photo.transcodeStatus !== 'failed'
-    ? photo.transcodeStatus
-    : undefined;
+  const aspectRatio = thumbnailAspectRatio ?? getMediaAspectRatio(photo);
 
   return (
     <Link
@@ -75,7 +71,7 @@ export default function MediaSmall({
             'bg-black flex items-center justify-center',
           )}
           style={{
-            aspectRatio: getMediaAspectRatio(photo),
+            aspectRatio,
             width: IMAGE_WIDTH_SMALL,
           }}
         >
@@ -111,23 +107,35 @@ export default function MediaSmall({
           )}>
             <LuPlay size={16} className="drop-shadow" />
           </span>
-          {showStatusOverlay && statusLabel &&
-            <span className={clsx(
-              'absolute left-1 top-1',
-              'rounded-sm px-1 py-0.5',
-              'text-[8px] font-medium uppercase leading-none',
-              'bg-black/70 text-white',
-            )}>
-              {statusLabel}
-            </span>}
         </div>
-        : <ImageSmall
-          src={photo.url}
-          aspectRatio={photo.aspectRatio}
-          blurDataURL={photo.blurData}
-          blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-          alt={altTextForMedia(photo)}
-        />}
+        : thumbnailAspectRatio
+          ? <div
+            className="overflow-hidden bg-black"
+            style={{
+              aspectRatio,
+              width: IMAGE_WIDTH_SMALL,
+            }}
+          >
+            <ImageWithFallback
+              src={photo.url}
+              width={IMAGE_WIDTH_SMALL}
+              height={Math.round(IMAGE_WIDTH_SMALL / aspectRatio)}
+              blurDataURL={photo.blurData}
+              blurCompatibilityLevel={
+                doesMediaNeedBlurCompatibility(photo) ? 'high' : 'none'
+              }
+              className="w-full h-full"
+              classNameImage="object-cover w-full h-full"
+              alt={altTextForMedia(photo)}
+            />
+          </div>
+          : <ImageSmall
+            src={photo.url}
+            aspectRatio={photo.aspectRatio}
+            blurDataURL={photo.blurData}
+            blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
+            alt={altTextForMedia(photo)}
+          />}
     </Link>
   );
 };

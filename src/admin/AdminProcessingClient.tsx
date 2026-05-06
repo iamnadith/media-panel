@@ -256,7 +256,6 @@ export default function AdminProcessingClient({
           shouldScrollIntoViewOnExternalSync
           updateMode
           showStatusLabel
-          showThumbnailStatusOverlay={false}
         />
       </div>
     </AdminChildPage>
