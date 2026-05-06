@@ -358,14 +358,23 @@ const enqueueUploadProcessing = async (task: () => Promise<void>) => {
 
 const getPreferredFileNameBaseForExistingMedia = (
   photo: Pick<MediaDbInsert, 'id' | 'url'>,
-  _originalFileName?: string,
+  originalFileName?: string,
 ) => {
   const existingFileNameBase =
     getFileNamePartsFromStorageUrl(photo.url).fileNameBase;
   if (GENERATED_MEDIA_ID_PATTERN.test(existingFileNameBase)) {
     return existingFileNameBase;
   }
-  return photo.id;
+
+  if (UNIQUE_MEDIA_NAMES) {
+    return photo.id;
+  }
+
+  return sanitizeStorageFileNameBase(
+    (originalFileName?.replace(/\.[^/.]+$/, '') ||
+      existingFileNameBase ||
+      ''),
+  );
 };
 
 const mediaTypeFromExtension = (
@@ -467,8 +476,33 @@ export const createMediaAction = async (formData: FormData) =>
       shouldStripGpsData,
       originalFileName: originalFileNameFromForm,
       mediaType: mediaTypeForUpload,
-      preferredFileNameBase: photo.id,
+      preferredFileNameBase: UNIQUE_MEDIA_NAMES
+        ? photo.id
+        : undefined,
     });
+    const convertedFileNameBase =
+      getFileNamePartsFromStorageUrl(convertedMedia.url).fileNameBase;
+    const originalFileNameBase = originalFileNameFromForm
+      ? sanitizeStorageFileNameBase(
+        originalFileNameFromForm.replace(/\.[^/.]+$/, ''),
+      )
+      : undefined;
+    if (UNIQUE_MEDIA_NAMES && convertedFileNameBase !== photo.id) {
+      throw new Error(
+        `Unique media creation failed: expected ${photo.id}, ` +
+        `got ${convertedFileNameBase}`,
+      );
+    }
+    if (
+      !UNIQUE_MEDIA_NAMES &&
+      originalFileNameBase &&
+      convertedFileNameBase !== originalFileNameBase
+    ) {
+      throw new Error(
+        `Media creation failed: expected ${originalFileNameBase}, ` +
+        `got ${convertedFileNameBase}`,
+      );
+    }
     
     if (convertedMedia?.url) {
       applyConvertedMediaToMedia(photo, convertedMedia);
@@ -675,8 +709,18 @@ const addUpload = async ({
           overwriteTargetUrls?.url
             ? getFileNamePartsFromStorageUrl(overwriteTargetUrls.url)
             : undefined;
-        const resolvedPreferredFileNameBase = overwriteExistingMedia?.id ??
-          preferredFileNameBase;
+        const resolvedPreferredFileNameBase = UNIQUE_MEDIA_NAMES
+          ? overwriteExistingMedia?.id ?? preferredFileNameBase
+          : overwriteExistingMedia
+            ? (
+              preferredFileNameBase ??
+              derivedBaseFromOriginal ??
+              getFileNamePartsFromStorageUrl(overwriteExistingMedia.url)
+                .fileNameBase
+            )
+            : preferredFileNameBase ??
+              derivedBaseFromOriginal ??
+              overwriteTargetFromArgs?.fileNameBase;
         const stableUploadMediaId = UNIQUE_MEDIA_NAMES
           ? generateStableUploadMediaId(url)
           : undefined;
@@ -684,10 +728,19 @@ const addUpload = async ({
           lockedGeneratedFileNameBase ??
           stableUploadMediaId ??
           await generateUniqueMediaId();
-        const conversionPreferredFileNameBase =
-          overwriteExistingMedia?.id ??
-          lockedGeneratedFileNameBase ??
-          mediaId;
+        const conversionPreferredFileNameBase = UNIQUE_MEDIA_NAMES
+          ? (
+            overwriteExistingMedia?.id ??
+            lockedGeneratedFileNameBase ??
+            mediaId
+          )
+          : (overwriteExistingMedia || overwriteTargetUrls)
+            ? (
+              resolvedPreferredFileNameBase ??
+              derivedBaseFromOriginal ??
+              overwriteTargetFromArgs?.fileNameBase
+            )
+            : undefined;
 
         const convertedMedia = await convertUploadToMedia({
           uploadUrl: url,
@@ -714,6 +767,16 @@ const addUpload = async ({
           throw new Error(
             `Unique media registration failed: expected ` +
             `${conversionPreferredFileNameBase}, got ${convertedFileNameBase}`,
+          );
+        }
+        if (
+          !UNIQUE_MEDIA_NAMES &&
+          derivedBaseFromOriginal &&
+          convertedFileNameBase !== derivedBaseFromOriginal
+        ) {
+          throw new Error(
+            `Media registration failed: expected ${derivedBaseFromOriginal}, ` +
+            `got ${convertedFileNameBase}`,
           );
         }
         const matchingMedia = await collectMediaMatches({
@@ -1305,8 +1368,12 @@ export const updateMediaAction = async (formData: FormData) =>
 
     const currentFileNameBase =
       getFileNamePartsFromStorageUrl(existingPhoto.url).fileNameBase;
+    const expectedFileNameBase = getPreferredFileNameBaseForExistingMedia(
+      existingPhoto,
+      originalFileNameFromForm,
+    );
     const shouldRenamePhotoStorage =
-      currentFileNameBase !== existingPhoto.id;
+      currentFileNameBase !== expectedFileNameBase;
 
     let urlToDelete: string | undefined;
     if (
