@@ -707,6 +707,15 @@ const addUpload = async ({
 
         const convertedFileNameBase =
           getFileNamePartsFromStorageUrl(convertedMedia.url).fileNameBase;
+        if (
+          UNIQUE_MEDIA_NAMES &&
+          convertedFileNameBase !== conversionPreferredFileNameBase
+        ) {
+          throw new Error(
+            `Unique media registration failed: expected ` +
+            `${conversionPreferredFileNameBase}, got ${convertedFileNameBase}`,
+          );
+        }
         const matchingMedia = await collectMediaMatches({
           ids: [
             overwriteExistingMedia?.id,
