@@ -60,6 +60,7 @@ const storageItemToVirtualMedia = (item: StorageListItem): Media => {
     mediaType: 'video',
     aspectRatio: 16 / 9,
     title: deriveTitleFromFileName(fileName),
+    performers: [],
     tags: [],
     takenAt: date,
     takenAtNaive,

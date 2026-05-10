@@ -24,6 +24,20 @@ import SyncColorButton from '@/media/color/SyncColorButton';
 const getMediaStatusLabel = (photo: Media) =>
   getDisplayTranscodeStatus(photo);
 
+const getVideoLibrarySummary = (photo: Media) => {
+  if (photo.mediaType !== 'video') { return undefined; }
+
+  const values = [
+    photo.contentType?.replaceAll('-', ' '),
+    photo.studio,
+    photo.performers.slice(0, 2).join(', ') || undefined,
+    photo.rating ? `${photo.rating}/5` : undefined,
+    photo.watched ? 'watched' : undefined,
+  ].filter(Boolean);
+
+  return values.length > 0 ? values.join(' / ') : undefined;
+};
+
 export default function AdminMediaTable({
   photos,
   onLastMediaVisible,
@@ -65,6 +79,7 @@ export default function AdminMediaTable({
     <AdminTable>
       {photos.map((photo, index) => {
         const statusLabel = getMediaStatusLabel(photo);
+        const videoLibrarySummary = getVideoLibrarySummary(photo);
         return <Fragment key={photo.id}>
           <MediaSmall
             photo={photo}
@@ -80,58 +95,67 @@ export default function AdminMediaTable({
           )}>
             <span
               key={photo.id}
-              className="lg:w-[70%] min-w-0 flex items-center gap-1.5"
+              className="lg:w-[70%] min-w-0 flex flex-col items-start gap-1"
             >
-              <span className={clsx(
-                'truncate',
-                photo.hidden && 'text-dim',
-              )}>
-                <Link
-                  href={pathForMedia({ photo })}
-                  prefetch={false}
-                >
-                  {titleForMedia(photo, false)?.toLocaleUpperCase()}
-                </Link>
-                {debugColorData && photo.colorData &&
-                  <div>
-                    <MediaColors colorData={photo.colorData} />
-                  </div>}
-              </span>
-              {!doesMediaHaveDefaultVisibility(photo) &&
+              <span className="min-w-0 flex items-center gap-1.5">
                 <span className={clsx(
-                  'inline-flex items-center',
+                  'truncate',
                   photo.hidden && 'text-dim',
                 )}>
-                  <MediaVisibilityIcon photo={photo} />
-                </span>}
-              {photoNeedsToBeUpdated(photo) &&
-                <span>
-                  <UpdateTooltip photo={photo} />
-                </span>}
-              {photo.priorityOrder !== null &&
+                  <Link
+                    href={pathForMedia({ photo })}
+                    prefetch={false}
+                  >
+                    {titleForMedia(photo, false)?.toLocaleUpperCase()}
+                  </Link>
+                  {debugColorData && photo.colorData &&
+                    <div>
+                      <MediaColors colorData={photo.colorData} />
+                    </div>}
+                </span>
+                {!doesMediaHaveDefaultVisibility(photo) &&
+                  <span className={clsx(
+                    'inline-flex items-center',
+                    photo.hidden && 'text-dim',
+                  )}>
+                    <MediaVisibilityIcon photo={photo} />
+                  </span>}
+                {photoNeedsToBeUpdated(photo) &&
+                  <span>
+                    <UpdateTooltip photo={photo} />
+                  </span>}
+                {photo.priorityOrder !== null &&
+                  <span className={clsx(
+                    'px-[5px] py-[3px] sm:ml-[3px]',
+                    'text-xs leading-none',
+                    'bg-medium text-main rounded-sm',
+                  )}>
+                    {photo.priorityOrder}
+                  </span>}
+                {showStatusLabel && statusLabel &&
+                  <span className={clsx(
+                    'px-[5px] py-[3px] sm:ml-[3px]',
+                    'text-xs leading-none uppercase',
+                    statusLabel === 'failed'
+                      ? clsx(
+                        'bg-red-100 text-red-700',
+                        'dark:bg-red-950/50 dark:text-red-300',
+                      )
+                      : clsx(
+                        'bg-blue-100 text-blue-700',
+                        'dark:bg-blue-950/50 dark:text-blue-300',
+                      ),
+                    'rounded-sm',
+                  )}>
+                    {statusLabel}
+                  </span>}
+              </span>
+              {videoLibrarySummary &&
                 <span className={clsx(
-                  'px-[5px] py-[3px] sm:ml-[3px]',
-                  'text-xs leading-none',
-                  'bg-medium text-main rounded-sm',
+                  'text-xs uppercase tracking-wide text-dim',
+                  'whitespace-normal break-words',
                 )}>
-                  {photo.priorityOrder}
-                </span>}
-              {showStatusLabel && statusLabel &&
-                <span className={clsx(
-                  'px-[5px] py-[3px] sm:ml-[3px]',
-                  'text-xs leading-none uppercase',
-                  statusLabel === 'failed'
-                    ? clsx(
-                      'bg-red-100 text-red-700',
-                      'dark:bg-red-950/50 dark:text-red-300',
-                    )
-                    : clsx(
-                      'bg-blue-100 text-blue-700',
-                      'dark:bg-blue-950/50 dark:text-blue-300',
-                    ),
-                  'rounded-sm',
-                )}>
-                  {statusLabel}
+                  {videoLibrarySummary}
                 </span>}
             </span>
             <div className={clsx(

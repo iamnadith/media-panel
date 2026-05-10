@@ -126,6 +126,9 @@ const formatVideoDuration = (seconds?: number) => {
   return segments.join(':');
 };
 
+const formatVideoLibraryLabel = (value?: string) =>
+  value?.replaceAll('-', ' ');
+
 export default function MediaLarge({
   photo,
   className,
@@ -256,6 +259,7 @@ export default function MediaLarge({
   const [lastInlineWasPlaying, setLastInlineWasPlaying] = useState(false);
   const [zoomStartTime, setZoomStartTime] = useState<number | undefined>(undefined);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
     setHasPreviewFailed(false);
@@ -270,6 +274,7 @@ export default function MediaLarge({
           'requestPictureInPicture' in (HTMLVideoElement.prototype as any) ||
           'webkitSupportsPresentationMode' in (HTMLVideoElement.prototype as any)
         );
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setCanUsePiP(Boolean(enabled) || Boolean(hasMethod));
     } catch {
       setCanUsePiP(false);
@@ -321,6 +326,7 @@ export default function MediaLarge({
         ? window.localStorage.getItem('videoCaptionsOn')
         : null;
       if (saved !== null) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setCaptionsOn(saved === '1');
       }
     } catch { /* ignore */ }
@@ -374,17 +380,20 @@ export default function MediaLarge({
   // Load subtitles manifest on mount/navigate
   useEffect(() => {
     const controller = new AbortController();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchSubtitleManifest(controller.signal);
     return () => controller.abort();
   }, [photo.id, isVideo, photo.url]);
 
   // Refresh manifest each time the language menu opens
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (isLangMenuOpen) { fetchSubtitleManifest(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLangMenuOpen]);
   // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!isVideo) { setPlaybackUrl(undefined); return; }
     let cancelled = false;
     const resolve = async () => {
@@ -422,6 +431,7 @@ export default function MediaLarge({
   }, [photo.id, isVideo, photo.url]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!isVideo) { setHasTextTracks(false); return; }
     const v = videoRef.current;
     if (!v) { return; }
@@ -506,6 +516,7 @@ export default function MediaLarge({
     for (let i = 0; i < count; i++) {
       const t = tracks[i];
       if (!t) { continue; }
+      // eslint-disable-next-line react-hooks/immutability
       t.mode = (show && i === boundedIndex) ? 'showing' : 'hidden';
     }
     try {
@@ -688,6 +699,13 @@ export default function MediaLarge({
   const showTagsContent = tags.length > 0;
   const showRecipeContent = showRecipe && shouldShowRecipeDataForMedia(photo);
   const showFilmContent = showFilm && shouldShowFilmDataForMedia(photo);
+  const showVideoLibraryMeta = isVideo && (
+    Boolean(photo.contentType) ||
+    Boolean(photo.studio) ||
+    photo.performers.length > 0 ||
+    Boolean(photo.rating) ||
+    photo.watched
+  );
   const showVideoMeta =
     isVideo &&
     (
@@ -707,6 +725,13 @@ export default function MediaLarge({
     ? `${photo.mediaWidth} × ${photo.mediaHeight}`
     : undefined;
 
+  const videoLibraryBadges = [
+    photo.contentType && formatVideoLibraryLabel(photo.contentType),
+    photo.studio && `Studio: ${photo.studio}`,
+    photo.rating && `Rating ${photo.rating}/5`,
+    photo.watched && 'Watched',
+  ].filter(Boolean) as string[];
+
   useVisibility({ ref, onVisible });
 
   const hasTitle =
@@ -715,7 +740,8 @@ export default function MediaLarge({
 
   const hasTitleContent =
     hasTitle ||
-    Boolean(photo.caption);
+    Boolean(photo.caption) ||
+    showVideoLibraryMeta;
 
   const hasMetaContent =
     showCameraContent ||
@@ -723,7 +749,8 @@ export default function MediaLarge({
     showTagsContent ||
     showRecipeContent ||
     showFilmContent ||
-    showExifContent;
+    showExifContent ||
+    showVideoLibraryMeta;
 
   const hasNonDateContent =
     hasTitleContent ||
@@ -1139,7 +1166,8 @@ export default function MediaLarge({
                     showCameraContent ||
                     showLensContent ||
                     showRecipeContent ||
-                    showTagsContent
+                    showTagsContent ||
+                    showVideoLibraryMeta
                   ) &&
                   'md:hidden',
                 )}>
@@ -1147,6 +1175,26 @@ export default function MediaLarge({
                     ? <h1>{renderMediaLink}</h1>
                     : renderMediaLink)}
                   <div className="space-y-baseline">
+                    {showVideoLibraryMeta &&
+                      <div className="space-y-2 uppercase">
+                        {videoLibraryBadges.length > 0 &&
+                          <div className="flex flex-wrap gap-1.5 text-dim text-xs tracking-wide">
+                            {videoLibraryBadges.map(badge =>
+                              <span
+                                key={badge}
+                                className={clsx(
+                                  'px-2 py-1 rounded-sm',
+                                  'bg-gray-100 dark:bg-gray-900',
+                                )}
+                              >
+                                {badge}
+                              </span>)}
+                          </div>}
+                        {photo.performers.length > 0 &&
+                          <div className="text-sm text-dim whitespace-normal">
+                            Performers: {photo.performers.join(', ')}
+                          </div>}
+                      </div>}
                     {photo.caption &&
                     <div className="uppercase">
                       {photo.caption}
@@ -1155,7 +1203,8 @@ export default function MediaLarge({
                       showCameraContent ||
                     showLensContent ||
                     showRecipeContent ||
-                    showTagsContent
+                    showTagsContent ||
+                    showVideoLibraryMeta
                     ) &&
                     <div>
                       {(showCameraContent || showLensContent) &&

@@ -60,6 +60,17 @@ export type MediaType = (typeof MEDIA_TYPES)[number];
 export const TRANSCODE_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
 export type TranscodeStatus = (typeof TRANSCODE_STATUSES)[number];
 
+export const VIDEO_LIBRARY_CONTENT_TYPES = [
+  'clip',
+  'full',
+  'compilation',
+  'amateur',
+  'premium',
+  'other',
+] as const;
+export type VideoLibraryContentType =
+  (typeof VIDEO_LIBRARY_CONTENT_TYPES)[number];
+
 export const ACCEPTED_IMAGE_FILE_TYPES: string[] = [
   'image/jpg',
   'image/jpeg',
@@ -111,6 +122,11 @@ export interface MediaDbInsert extends MediaExif {
   url: string
   extension: string
   mediaType: MediaType
+  studio?: string
+  performers?: string[]
+  contentType?: VideoLibraryContentType
+  rating?: number
+  watched?: boolean
   durationSeconds?: number
   frameRate?: number
   mediaWidth?: number
@@ -136,16 +152,22 @@ export interface MediaDbInsert extends MediaExif {
 
 // Raw db response
 export interface MediaDb extends
-  Omit<MediaDbInsert, 'takenAt' | 'tags'> {
+  Omit<MediaDbInsert, 'takenAt' | 'tags' | 'performers'> {
   updatedAt: Date
   createdAt: Date
   takenAt: Date
   tags: string[] | null
+  performers: string[] | null
 }
 
 // Parsed db response
 export interface Media extends Omit<MediaDb, 'recipeData' | 'colorData'> {
   mediaType: MediaType
+  studio?: string
+  performers: string[]
+  contentType?: VideoLibraryContentType
+  rating?: number
+  watched?: boolean
   durationSeconds?: number
   frameRate?: number
   mediaWidth?: number
@@ -183,6 +205,11 @@ const parseJsonSafely = <T>(value: unknown, fallback: T): T => {
   }
 };
 
+const normalizeStoredArray = (value?: string[] | null) =>
+  (value ?? [])
+    .map(item => normalizeStoredText(item))
+    .filter((item): item is string => Boolean(item));
+
 export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
   const photoDb = camelcaseKeys(
     photoDbRaw as unknown as Record<string, unknown>,
@@ -204,16 +231,27 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
     TRANSCODE_STATUSES.includes(photoDb.transcodeStatus as any)
     ? photoDb.transcodeStatus as TranscodeStatus
     : undefined;
+  const contentType = photoDb.contentType &&
+    VIDEO_LIBRARY_CONTENT_TYPES.includes(photoDb.contentType as any)
+    ? photoDb.contentType as VideoLibraryContentType
+    : undefined;
   return {
     ...photoDb,
     mediaType,
+    studio: normalizeStoredText(photoDb.studio),
+    performers: normalizeStoredArray(photoDb.performers),
+    contentType,
+    rating: photoDb.rating != null
+      ? Number(photoDb.rating)
+      : undefined,
+    watched: Boolean(photoDb.watched),
     durationSeconds,
     frameRate,
     mediaWidth,
     mediaHeight,
     transcodeStatus,
     title: normalizeStoredText(photoDb.title),
-    tags: photoDb.tags ?? [],
+    tags: normalizeStoredArray(photoDb.tags),
     focalLengthFormatted:
       photoDb.focalLength
         ? formatFocalLength(photoDb.focalLength)
@@ -263,6 +301,8 @@ export const convertMediaToMediaDbInsert = (
 ): MediaDbInsert => ({
   ...photo,
   title: normalizeStoredText(photo.title),
+  studio: normalizeStoredText(photo.studio),
+  performers: normalizeStoredArray(photo.performers),
   takenAt: photo.takenAt.toISOString(),
   recipeData: JSON.stringify(photo.recipeData),
   colorData: JSON.stringify(photo.colorData),
@@ -472,6 +512,9 @@ export const shouldShowExifDataForMedia = (photo: Media) =>
 export const getKeywordsForMedia = (photo: Media) =>
   (photo.caption ?? '').split(' ')
     .concat((photo.semanticDescription ?? '').split(' '))
+    .concat((photo.studio ?? '').split(' '))
+    .concat((photo.contentType ?? '').split(' '))
+    .concat(photo.performers)
     .filter(Boolean)
     .map(keyword => keyword.toLocaleLowerCase());
 

@@ -5,6 +5,7 @@ import {
   Media,
   MediaDbInsert,
   TRANSCODE_STATUSES,
+  VIDEO_LIBRARY_CONTENT_TYPES,
 } from '..';
 import {
   generateLocalNaivePostgresString,
@@ -85,8 +86,28 @@ export type FormMeta = {
 const STRING_MAX_LENGTH_SHORT = 255;
 const STRING_MAX_LENGTH_LONG  = 1000;
 
+const VIDEO_LIBRARY_CONTENT_TYPE_OPTIONS =
+  VIDEO_LIBRARY_CONTENT_TYPES.map(contentType => ({
+    value: contentType,
+    label: contentType.replaceAll('-', ' '),
+  }));
+
+const RATING_OPTIONS = [1, 2, 3, 4, 5]
+  .map(value => ({
+    value: value.toString(),
+    label: `${value}/5`,
+  }));
+
+const hideIfNotVideo = ({ mediaType }: Partial<MediaFormData>) =>
+  mediaType !== 'video';
+
+const hideIfVideo = ({ mediaType }: Partial<MediaFormData>) =>
+  mediaType === 'video';
+
 const FORM_METADATA = (
   tagOptions?: AnnotatedTag[],
+  studioOptions?: AnnotatedTag[],
+  performerOptions?: AnnotatedTag[],
   recipeOptions?: AnnotatedTag[],
   filmOptions?: AnnotatedTag[],
   aiTextGeneration?: boolean,
@@ -112,6 +133,41 @@ const FORM_METADATA = (
     label: 'tags',
     tagOptions,
     validate: getValidationMessageForTags,
+  },
+  studio: {
+    section: 'text',
+    label: 'studio',
+    tagOptions: studioOptions,
+    tagOptionsLimit: 1,
+    validateStringMaxLength: STRING_MAX_LENGTH_SHORT,
+    shouldHide: hideIfNotVideo,
+  },
+  performers: {
+    section: 'text',
+    label: 'performers',
+    tagOptions: performerOptions,
+    validateStringMaxLength: STRING_MAX_LENGTH_LONG,
+    shouldHide: hideIfNotVideo,
+  },
+  contentType: {
+    section: 'text',
+    label: 'content type',
+    selectOptions: VIDEO_LIBRARY_CONTENT_TYPE_OPTIONS,
+    selectOptionsDefaultLabel: 'Select type',
+    shouldHide: hideIfNotVideo,
+  },
+  rating: {
+    section: 'text',
+    label: 'rating',
+    selectOptions: RATING_OPTIONS,
+    selectOptionsDefaultLabel: 'Unrated',
+    shouldHide: hideIfNotVideo,
+  },
+  watched: {
+    section: 'text',
+    label: 'watched',
+    type: 'checkbox',
+    shouldHide: hideIfNotVideo,
   },
   semanticDescription: {
     section: 'text',
@@ -213,10 +269,12 @@ const FORM_METADATA = (
   make: {
     section: 'exif',
     label: 'camera make',
+    shouldHide: hideIfVideo,
   },
   model: {
     section: 'exif',
     label: 'camera model',
+    shouldHide: hideIfVideo,
   },
   film: {
     section: 'exif',
@@ -226,6 +284,7 @@ const FORM_METADATA = (
     tagOptions: filmOptions,
     tagOptionsLimit: 1,
     shouldNotOverwriteWithNullDataOnSync: true,
+    shouldHide: hideIfVideo,
   },
   recipeTitle: {
     section: 'exif',
@@ -234,7 +293,8 @@ const FORM_METADATA = (
     tagOptionsLimit: 1,
     spellCheck: false,
     capitalize: false,
-    shouldHide: ({ make }) => make !== MAKE_FUJIFILM,
+    shouldHide: ({ make, mediaType }) =>
+      mediaType === 'video' || make !== MAKE_FUJIFILM,
   },
   applyRecipeTitleGlobally: {
     section: 'exif',
@@ -242,8 +302,9 @@ const FORM_METADATA = (
     type: 'checkbox',
     excludeFromInsert: true,
     hideModificationStatus: true,
-    shouldHide: ({ make, recipeTitle, recipeData }, changedFormKeys) =>
+    shouldHide: ({ make, mediaType, recipeTitle, recipeData }, changedFormKeys) =>
       !(
+        mediaType !== 'video' &&
         make === MAKE_FUJIFILM &&
         recipeData &&
         recipeTitle &&
@@ -256,7 +317,8 @@ const FORM_METADATA = (
     label: 'recipe data',
     spellCheck: false,
     capitalize: false,
-    shouldHide: ({ make }) => make !== MAKE_FUJIFILM,
+    shouldHide: ({ make, mediaType }) =>
+      mediaType === 'video' || make !== MAKE_FUJIFILM,
     shouldNotOverwriteWithNullDataOnSync: true,
     isJson: true,
     validate: value => {
@@ -274,24 +336,58 @@ const FORM_METADATA = (
   focalLength: {
     section: 'exif',
     label: 'focal length',
+    shouldHide: hideIfVideo,
   },
   focalLengthIn35MmFormat: {
     section: 'exif',
     label: 'focal length 35mm-equivalent',
+    shouldHide: hideIfVideo,
   },
-  lensMake: { section: 'exif', label: 'lens make' },
-  lensModel: { section: 'exif', label: 'lens model' },
-  fNumber: { section: 'exif', label: 'aperture' },
-  iso: { section: 'exif', label: 'ISO' },
-  exposureTime: { section: 'exif', label: 'exposure time' },
-  exposureCompensation: { section: 'exif', label: 'exposure compensation' },
+  lensMake: {
+    section: 'exif',
+    label: 'lens make',
+    shouldHide: hideIfVideo,
+  },
+  lensModel: {
+    section: 'exif',
+    label: 'lens model',
+    shouldHide: hideIfVideo,
+  },
+  fNumber: {
+    section: 'exif',
+    label: 'aperture',
+    shouldHide: hideIfVideo,
+  },
+  iso: {
+    section: 'exif',
+    label: 'ISO',
+    shouldHide: hideIfVideo,
+  },
+  exposureTime: {
+    section: 'exif',
+    label: 'exposure time',
+    shouldHide: hideIfVideo,
+  },
+  exposureCompensation: {
+    section: 'exif',
+    label: 'exposure compensation',
+    shouldHide: hideIfVideo,
+  },
   locationName: {
     section: 'exif',
     label: 'location name',
     shouldHide: () => true,
   },
-  latitude: { section: 'exif', label: 'latitude' },
-  longitude: { section: 'exif', label: 'longitude' },
+  latitude: {
+    section: 'exif',
+    label: 'latitude',
+    shouldHide: hideIfVideo,
+  },
+  longitude: {
+    section: 'exif',
+    label: 'longitude',
+    shouldHide: hideIfVideo,
+  },
   takenAt: {
     section: 'exif',
     label: 'taken at',
@@ -322,6 +418,7 @@ const FORM_METADATA = (
     section: 'storage',
     label: 'blur data',
     readOnly: true,
+    shouldHide: hideIfVideo,
   },
   aspectRatio: {
     section: 'storage',
@@ -337,12 +434,12 @@ const FORM_METADATA = (
     type: 'textarea',
     label: 'color data',
     isJson: true,
-    shouldHide: () => !COLOR_SORT_ENABLED,
+    shouldHide: ({ mediaType }) => mediaType === 'video' || !COLOR_SORT_ENABLED,
   },
   colorSort: {
     section: 'misc',
     label: 'color sort',
-    shouldHide: () => !COLOR_SORT_ENABLED,
+    shouldHide: ({ mediaType }) => mediaType === 'video' || !COLOR_SORT_ENABLED,
   },
   shouldStripGpsData: {
     section: 'misc',
@@ -427,6 +524,8 @@ export const convertMediaToFormData = (photo: Media): MediaFormData => {
         return (value ?? [])
           .filter((tag: string) => tag !== TAG_FAVS)
           .join(', ');
+      case 'performers':
+        return (value ?? []).join(', ');
       case 'takenAt':
         return value?.toISOString ? value.toISOString() : value;
       case 'hidden':
@@ -462,6 +561,9 @@ export const convertFormDataToMediaDbInsert = (
   const tags = (convertStringToArray(photoForm.tags) ?? [])
     .map(tag => tag?.trim() || undefined)
     .filter((tag): tag is string => Boolean(tag));
+  const performers = (convertStringToArray(photoForm.performers, false) ?? [])
+    .map(performer => performer?.trim() || undefined)
+    .filter((performer): performer is string => Boolean(performer));
   if (photoForm.favorite === 'true') {
     tags.push(TAG_FAVS);
   }
@@ -492,6 +594,7 @@ export const convertFormDataToMediaDbInsert = (
     ...!photoForm.id && { id: generateMediaNanoid() },
     // Delete array field when empty
     tags: tags.length > 0 ? tags : undefined,
+    performers: performers.length > 0 ? performers : undefined,
     ...photoForm.recipeTitle && {
       recipeTitle: parameterize(photoForm.recipeTitle),
     },
@@ -502,6 +605,14 @@ export const convertFormDataToMediaDbInsert = (
     mediaType: MEDIA_TYPES.includes(photoForm.mediaType as MediaType)
       ? photoForm.mediaType as MediaType
       : 'photo',
+    studio: photoForm.studio || undefined,
+    contentType: VIDEO_LIBRARY_CONTENT_TYPES.includes(photoForm.contentType as any)
+      ? photoForm.contentType as MediaDbInsert['contentType']
+      : undefined,
+    rating: photoForm.rating
+      ? parseInt(photoForm.rating)
+      : undefined,
+    watched: photoForm.watched === 'true',
     durationSeconds: photoForm.durationSeconds
       ? parseFloat(photoForm.durationSeconds)
       : undefined,
@@ -554,6 +665,11 @@ export const convertFormDataToMediaDbInsert = (
     excludeFromFeeds: photoForm.excludeFromFeeds === 'true',
     hidden: photoForm.hidden === 'true',
     ...(photoForm.mediaType !== 'video' && {
+      studio: undefined,
+      performers: undefined,
+      contentType: undefined,
+      rating: undefined,
+      watched: undefined,
       durationSeconds: undefined,
       frameRate: undefined,
       mediaWidth: undefined,

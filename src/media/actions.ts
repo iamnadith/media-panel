@@ -19,6 +19,9 @@ import {
   getMediaItemsByFileNameBase,
   consolidateDuplicateMediaRecords,
   cleanupExactDuplicateMediaRecords,
+  getUniquePerformers,
+  getUniqueStudios,
+  getUniqueVideoContentTypes,
 } from '@/media/query';
 import { MediaQueryOptions, areOptionsSensitive } from '@/db';
 import {
@@ -1525,6 +1528,20 @@ export const updateMediaQuickMetaAction = async ({
       success: true,
       updated: true,
     } as const;
+  });
+
+export const getUniqueVideoLibraryOptionsAction = async () =>
+  runAuthenticatedAdminServerAction(async () => {
+    const [performers, studios, contentTypes] = await Promise.all([
+      getUniquePerformers(),
+      getUniqueStudios(),
+      getUniqueVideoContentTypes(),
+    ]);
+    return {
+      performers,
+      studios,
+      contentTypes,
+    };
   });
 
 export const tagMultipleMediaAction = async (

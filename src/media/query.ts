@@ -11,6 +11,8 @@ import {
   parseMediaFromDb,
   Media,
   MediaDateRangePostgres,
+  VideoLibraryContentType,
+  VIDEO_LIBRARY_CONTENT_TYPES,
 } from '@/media';
 import { Cameras, createCameraKey } from '@/camera';
 import { Tags } from '@/tag';
@@ -163,6 +165,11 @@ export const createMediaTable = () =>
       url VARCHAR(255) NOT NULL UNIQUE,
       extension VARCHAR(255) NOT NULL,
       media_type VARCHAR(10) NOT NULL DEFAULT 'photo',
+      studio VARCHAR(255),
+      performers VARCHAR(255)[],
+      content_type VARCHAR(50),
+      rating SMALLINT,
+      watched BOOLEAN DEFAULT FALSE,
       duration_seconds REAL,
       frame_rate REAL,
       media_width INTEGER,
@@ -213,6 +220,11 @@ export const insertMedia = (photo: MediaDbInsert) =>
       url,
       extension,
       media_type,
+      studio,
+      performers,
+      content_type,
+      rating,
+      watched,
       duration_seconds,
       frame_rate,
       media_width,
@@ -255,6 +267,11 @@ export const insertMedia = (photo: MediaDbInsert) =>
       ${photo.url},
       ${photo.extension},
       ${photo.mediaType},
+      ${photo.studio},
+      ${convertArrayToPostgresString(photo.performers)},
+      ${photo.contentType},
+      ${photo.rating},
+      ${photo.watched},
       ${photo.durationSeconds},
       ${photo.frameRate},
       ${photo.mediaWidth},
@@ -296,6 +313,11 @@ export const insertMedia = (photo: MediaDbInsert) =>
     ON CONFLICT (url) DO UPDATE SET
       extension=EXCLUDED.extension,
       media_type=EXCLUDED.media_type,
+      studio=EXCLUDED.studio,
+      performers=EXCLUDED.performers,
+      content_type=EXCLUDED.content_type,
+      rating=EXCLUDED.rating,
+      watched=EXCLUDED.watched,
       duration_seconds=EXCLUDED.duration_seconds,
       frame_rate=EXCLUDED.frame_rate,
       media_width=EXCLUDED.media_width,
@@ -348,6 +370,11 @@ export const updateMedia = (photo: MediaDbInsert) =>
       url=${photo.url},
       extension=${photo.extension},
       media_type=${photo.mediaType},
+      studio=${photo.studio},
+      performers=${convertArrayToPostgresString(photo.performers)},
+      content_type=${photo.contentType},
+      rating=${photo.rating},
+      watched=${photo.watched},
       duration_seconds=${photo.durationSeconds},
       frame_rate=${photo.frameRate},
       media_width=${photo.mediaWidth},
@@ -593,6 +620,48 @@ export const getUniqueTags = async () =>
       lastModified: last_modified as Date,
     })))
   , 'getUniqueTags');
+
+export const getUniqueStudios = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT studio
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND studio IS NOT NULL
+    AND trim(studio) <> ''
+    ORDER BY studio ASC
+  `.then(({ rows }) =>
+      rows
+        .map(({ studio }) => studio?.trim())
+        .filter((studio): studio is string => Boolean(studio)))
+  , 'getUniqueStudios');
+
+export const getUniquePerformers = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT unnest(performers) as performer
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND performers IS NOT NULL
+    ORDER BY performer ASC
+  `.then(({ rows }) =>
+      rows
+        .map(({ performer }) => performer?.trim())
+        .filter((performer): performer is string => Boolean(performer)))
+  , 'getUniquePerformers');
+
+export const getUniqueVideoContentTypes = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT content_type
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND content_type IS NOT NULL
+    ORDER BY content_type ASC
+  `.then(({ rows }) =>
+      rows
+        .map(({ content_type }) => content_type?.trim())
+        .filter((contentType): contentType is VideoLibraryContentType =>
+          Boolean(contentType) &&
+          VIDEO_LIBRARY_CONTENT_TYPES.includes(contentType as any)))
+  , 'getUniqueVideoContentTypes');
 
 export const getUniqueRecipes = async () =>
   safelyQuery(() => sql`

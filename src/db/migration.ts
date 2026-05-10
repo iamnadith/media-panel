@@ -204,6 +204,23 @@ export const MIGRATIONS: Migration[] = [{
     END $$;
   `),
 }, {
+  label: '12: Video Library Metadata',
+  fields: [
+    'studio',
+    'performers',
+    'content_type',
+    'rating',
+    'watched',
+  ],
+  run: () => sql`
+    ALTER TABLE media
+    ADD COLUMN IF NOT EXISTS studio VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS performers VARCHAR(255)[],
+    ADD COLUMN IF NOT EXISTS content_type VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS rating SMALLINT,
+    ADD COLUMN IF NOT EXISTS watched BOOLEAN DEFAULT FALSE
+  `,
+}, {
   label: '11: Unique Media Storage URLs',
   fields: ['__media_url_unique__'],
   run: () => query(`

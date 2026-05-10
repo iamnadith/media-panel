@@ -23,7 +23,18 @@ import {
   isFormValid,
 } from '.';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
-import { createMediaAction, updateMediaAction } from '../actions';
+import {
+  addSubtitleLanguageAction,
+  addSubtitlesAction,
+  createMediaAction,
+  deleteStorageAssetAction,
+  deleteSubtitleAction,
+  deleteSubtitleLanguageAction,
+  getSubtitleLanguagesAction,
+  getUniqueVideoLibraryOptionsAction,
+  renameSubtitleAction,
+  updateMediaAction,
+} from '../actions';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -67,8 +78,6 @@ import SmallDisclosure from '@/components/SmallDisclosure';
 import { TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
-import { addSubtitlesAction, deleteSubtitleAction, deleteStorageAssetAction, renameSubtitleAction, getSubtitleLanguagesAction, addSubtitleLanguageAction, deleteSubtitleLanguageAction } from '../actions';
-
 const THUMBNAIL_SIZE = 300;
 
 export default function MediaForm({
@@ -80,6 +89,8 @@ export default function MediaForm({
   photoAlbumTitles = [],
   albums,
   uniqueTags,
+  uniqueStudios = [],
+  uniquePerformers = [],
   uniqueRecipes,
   uniqueFilms,
   aiContent,
@@ -96,6 +107,8 @@ export default function MediaForm({
   photoAlbumTitles?: string[]
   albums: Albums
   uniqueTags: Tags
+  uniqueStudios?: string[]
+  uniquePerformers?: string[]
   uniqueRecipes: Recipes
   uniqueFilms: Films
   aiContent?: AiContent
@@ -124,6 +137,49 @@ export default function MediaForm({
   const { invalidateSwr, shouldDebugImageFallbacks } = useAppState();
 
   const appText = useAppText();
+  const [studioOptions, setStudioOptions] = useState<string[]>(uniqueStudios);
+  const [performerOptions, setPerformerOptions] =
+    useState<string[]>(uniquePerformers);
+
+  useEffect(() => {
+    if (uniqueStudios.length > 0) {
+      setStudioOptions(uniqueStudios);
+    }
+  }, [uniqueStudios]);
+
+  useEffect(() => {
+    if (uniquePerformers.length > 0) {
+      setPerformerOptions(uniquePerformers);
+    }
+  }, [uniquePerformers]);
+
+  useEffect(() => {
+    if (
+      formData.mediaType !== 'video' ||
+      (uniqueStudios.length > 0 && uniquePerformers.length > 0)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    getUniqueVideoLibraryOptionsAction()
+      .then(result => {
+        if (cancelled || !result) { return; }
+        if (Array.isArray(result.studios) && result.studios.length > 0) {
+          setStudioOptions(current =>
+            current.length > 0 ? current : result.studios);
+        }
+        if (Array.isArray(result.performers) && result.performers.length > 0) {
+          setPerformerOptions(current =>
+            current.length > 0 ? current : result.performers);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.mediaType, uniquePerformers.length, uniqueStudios.length]);
 
   // Subtitle language options management (must be inside component)
   // No pre-assigned languages; user can add their own
@@ -368,7 +424,9 @@ export default function MediaForm({
           : undefined;
       case 'caption':
         // Add a subtitles management panel when editing
-        return type === 'edit' && photoStorageUrls
+        return type === 'edit' &&
+          photoStorageUrls &&
+          formData.mediaType === 'video'
           ? <SmallDisclosure label="Subtitles">
             <div className="space-y-2">
               <div className="text-sm text-dim">Existing tracks</div>
@@ -548,15 +606,27 @@ export default function MediaForm({
     }));
   }, [setFormData]);
 
+  const studioTagOptions = useMemo(() =>
+    studioOptions.map(studio => ({ value: studio })),
+  [studioOptions]);
+
+  const performerTagOptions = useMemo(() =>
+    performerOptions.map(performer => ({ value: performer })),
+  [performerOptions]);
+
   const formContent = useMemo(() =>
     FORM_METADATA_ENTRIES_BY_SECTION(
       convertTagsForForm(uniqueTags, appText),
+      studioTagOptions,
+      performerTagOptions,
       convertRecipesForForm(uniqueRecipes),
       convertFilmsForForm(uniqueFilms, isMakeFujifilm(formData.make)),
       aiContent !== undefined,
       shouldStripGpsData,
     ), [
     uniqueTags,
+    studioTagOptions,
+    performerTagOptions,
     appText,
     uniqueRecipes,
     uniqueFilms,
