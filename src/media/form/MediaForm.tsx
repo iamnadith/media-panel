@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { createPortal } from 'react-dom';
 import {
   FIELDS_WITH_JSON,
   FORM_METADATA_ENTRIES_BY_SECTION,
@@ -123,11 +122,36 @@ const VIDEO_SECTION_ORDER = [
 const PHOTO_SECTION_ORDER = ['text', 'exif', 'media', 'storage', 'misc'];
 const SECTION_SCROLL_TOP_OFFSET = 112;
 
+const formatAspectRatioPair = (width: number, height: number) => {
+  const gcd = (a: number, b: number): number =>
+    b === 0 ? a : gcd(b, a % b);
+  const divisor = gcd(width, height);
+  return `${width / divisor}:${height / divisor}`;
+};
+
 const formatAspectRatioForDisplay = (value?: string) => {
   const parsed = value ? parseFloat(value) : NaN;
-  return Number.isFinite(parsed)
-    ? parsed.toFixed(2)
-    : value ?? '';
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return value ?? '';
+  }
+
+  let bestWidth = 0;
+  let bestHeight = 0;
+  let bestError = Number.POSITIVE_INFINITY;
+
+  for (let height = 1; height <= 24; height += 1) {
+    const width = Math.max(1, Math.round(parsed * height));
+    const error = Math.abs((width / height) - parsed);
+    if (error < bestError) {
+      bestWidth = width;
+      bestHeight = height;
+      bestError = error;
+    }
+  }
+
+  return bestError <= 0.02
+    ? formatAspectRatioPair(bestWidth, bestHeight)
+    : parsed.toFixed(2);
 };
 
 const getSectionLabel = (section: string, isVideo: boolean) => {
@@ -304,9 +328,6 @@ export default function MediaForm({
   const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
   const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
   const subtitleLangInputRef = useRef<HTMLInputElement>(null);
-  const [isSavedLangMenuOpen, setIsSavedLangMenuOpen] = useState(false);
-  const savedLangBtnRef = useRef<HTMLButtonElement>(null);
-  const [savedLangMenuRect, setSavedLangMenuRect] = useState<{ top: number, left: number } | null>(null);
   // Load saved languages from DB and merge
   useEffect(() => {
     (async () => {
@@ -348,37 +369,18 @@ export default function MediaForm({
       /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i
         .test(getFileNamePartsFromStorageUrl(url).fileName)),
   [photoStorageUrls]);
-  const hasSubtitleManager = isVideoForm && isEditMode && Boolean(photoStorageUrls);
-
-  useEffect(() => {
-    if (!isSavedLangMenuOpen) { return; }
-
-    const handlePointerDown = (event: MouseEvent) => {
-      const target = event.target as Node | null;
-      if (savedLangBtnRef.current?.contains(target)) { return; }
-      setIsSavedLangMenuOpen(false);
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsSavedLangMenuOpen(false);
-      }
-    };
-    const handleViewportChange = () => {
-      setIsSavedLangMenuOpen(false);
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleEscape);
-    window.addEventListener('resize', handleViewportChange);
-    window.addEventListener('scroll', handleViewportChange, true);
-
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleEscape);
-      window.removeEventListener('resize', handleViewportChange);
-      window.removeEventListener('scroll', handleViewportChange, true);
-    };
-  }, [isSavedLangMenuOpen]);
+  const subtitleTrackItems = useMemo(() =>
+    subtitleTracks.map(({ url }) => {
+      const { fileName } = getFileNamePartsFromStorageUrl(url);
+      const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+      return {
+        url,
+        fileName,
+        lang: match?.[1] || 'default',
+      };
+    }),
+  [subtitleTracks]);
+  const hasSubtitleManager = isVideoForm && isEditMode;
 
   // Update form when EXIF data
   // is refreshed by parent
@@ -540,8 +542,6 @@ export default function MediaForm({
           ? <SmallDisclosure label="Optimized file set">
             <div className="space-y-1">
               {photoStorageUrls
-                // Hide internal manifest JSON from the list
-                .filter(({ url }) => !getFileNamePartsFromStorageUrl(url).fileName.endsWith('-subtitles.json'))
                 .map(({ url, size }) => {
                   const { fileName } = getFileNamePartsFromStorageUrl(url);
                   const mainFileName = getFileNamePartsFromStorageUrl(String((initialMediaForm as any).url || '')).fileName;
@@ -586,6 +586,8 @@ export default function MediaForm({
                 })}
             </div>
           </SmallDisclosure>
+          : type === 'edit'
+            ? <div className="text-sm text-dim">Loading optimized file set...</div>
           : undefined;
     }
   };
@@ -679,9 +681,23 @@ export default function MediaForm({
         fields: section.fields.filter(([key, {
           hideIfEmpty,
           shouldHide,
-        }]) => !isFieldHidden(key, hideIfEmpty, shouldHide)),
+          type,
+        }]) =>
+          type !== 'hidden' &&
+          !isFieldHidden(key, hideIfEmpty, shouldHide)),
       }))
       .filter(section => section.fields.length > 0),
+  [orderedSections, formData, changedFormKeys, hasSubtitleManager]);
+
+  const hiddenFields = useMemo(() =>
+    orderedSections.flatMap(({ fields }) =>
+      fields.filter(([key, {
+        hideIfEmpty,
+        shouldHide,
+        type,
+      }]) =>
+        type === 'hidden' &&
+        !isFieldHidden(key, hideIfEmpty, shouldHide))),
   [orderedSections, formData, changedFormKeys, hasSubtitleManager]);
 
   const ref = useRef<HTMLImageElement>(null);
@@ -878,6 +894,14 @@ export default function MediaForm({
             invalidateSwr?.();
           }}
         >
+          {hiddenFields.map(([key, { staticValue }]) => (
+            <input
+              key={key}
+              type="hidden"
+              name={key}
+              value={staticValue ?? formData[key] ?? ''}
+            />
+          ))}
           <input
             type="hidden"
             name="uploadOriginalFileName"
@@ -1047,158 +1071,57 @@ export default function MediaForm({
                               )}
                             />;
                           case 'subtitles':
-                            return formMode === 'edit' &&
-                            photoStorageUrls
-                              ? <div
+                            return formMode === 'edit'
+                              ? photoStorageUrls
+                                ? <div
                                 key={key}
                                 className={clsx(
-                                  'space-y-5 rounded-2xl',
-                                  'bg-gray-50/85 dark:bg-gray-950/35',
-                                  'p-4 sm:p-5',
+                                  'space-y-6 rounded-[1.4rem]',
+                                  'border border-gray-200 dark:border-gray-800',
+                                  'bg-gray-50/80 dark:bg-gray-950/30',
+                                  'p-4 sm:p-5 shadow-sm',
                                 )}
                               >
-                                <div className="space-y-1">
-                                  <div className="text-sm font-medium uppercase tracking-[0.16em]">
-                                    Subtitles
-                                  </div>
-                                  <div className="text-sm text-dim">
-                                    Upload, rename, and remove caption files
-                                    without leaving the edit flow.
-                                  </div>
-                                </div>
-
-                                <div className="space-y-2">
-                                  <div className="text-sm text-dim">
-                                    Existing tracks
-                                  </div>
-                                  <div className="space-y-2">
-                                    {subtitleTracks.map(({ url }) => {
-                                      const { fileName } =
-                                        getFileNamePartsFromStorageUrl(url);
-                                      const match = fileName.match(
-                                        /-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i,
-                                      );
-                                      const lang = match?.[1] || 'default';
-                                      return (
-                                        <div
-                                          key={url}
-                                          className={clsx(
-                                            'flex flex-col gap-3',
-                                            'py-3',
-                                            'border-b border-gray-200/80 dark:border-gray-800',
-                                            'last:border-b-0 last:pb-0',
-                                            'sm:flex-row sm:items-center sm:justify-between',
-                                          )}
-                                        >
-                                          <Link
-                                            href={url}
-                                            target="_blank"
-                                            className="underline break-all whitespace-normal min-w-0 flex-1"
-                                          >
-                                            {fileName}
-                                          </Link>
-                                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                                            <input
-                                              type="text"
-                                              list="subtitle-lang-options"
-                                              className={clsx(
-                                                'px-2 py-1 rounded-lg border',
-                                                'border-gray-300 dark:border-gray-700',
-                                                'bg-transparent text-sm w-[110px]',
-                                              )}
-                                              value={subtitleRenameValues[fileName] ?? lang}
-                                              onChange={(e) => setSubtitleRenameValues(v => ({
-                                                ...v,
-                                                [fileName]: e.target.value,
-                                              }))}
-                                              placeholder="lang"
-                                            />
-                                            <button
-                                              type="button"
-                                              className="underline decoration-dotted text-sm"
-                                              onClick={async () => {
-                                                const next =
-                                                  (subtitleRenameValues[fileName] ?? lang)
-                                                    .trim();
-                                                if (!next || next === lang) {
-                                                  return;
-                                                }
-                                                if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) {
-                                                  alert('Invalid language code.');
-                                                  return;
-                                                }
-                                                const didConfirm =
-                                                  await confirmDialog?.({
-                                                    description:
-                                                      `Change language to '${next}'?`,
-                                                    confirmLabel: 'Save',
-                                                  });
-                                                if (!didConfirm) {
-                                                  return;
-                                                }
-                                                const fd = new FormData();
-                                                fd.set('photoId', String((initialMediaForm as any).id));
-                                                fd.set('subtitleFileName', fileName);
-                                                fd.set('subtitleNewLang', next);
-                                                renameSubtitleAction(fd).then(() => {
-                                                  if (!subtitleLangOptions.includes(next)) {
-                                                    setSubtitleLangOptions(opts =>
-                                                      Array.from(new Set([
-                                                        ...opts,
-                                                        next,
-                                                      ])));
-                                                  }
-                                                  setSubtitleRenameValues(v => ({
-                                                    ...v,
-                                                    [fileName]: next,
-                                                  }));
-                                                  router.refresh();
-                                                });
-                                              }}
-                                            >
-                                              Save
-                                            </button>
-                                            <button
-                                              type="button"
-                                              className="text-error underline decoration-dotted text-sm"
-                                              onClick={async () => {
-                                                const didConfirm =
-                                                  await confirmDialog?.({
-                                                    description:
-                                                      'Delete this subtitle from storage?',
-                                                    confirmLabel: 'Delete',
-                                                    tone: 'danger',
-                                                  });
-                                                if (!didConfirm) {
-                                                  return;
-                                                }
-                                                const fd = new FormData();
-                                                fd.set('photoId', String((initialMediaForm as any).id));
-                                                fd.set('subtitleFileName', fileName);
-                                                deleteSubtitleAction(fd)
-                                                  .then(() => router.refresh());
-                                              }}
-                                            >
-                                              Delete
-                                            </button>
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                    {subtitleTracks.length === 0 &&
+                                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                  <div className="space-y-1">
+                                    <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                      Subtitle Manager
+                                    </div>
                                     <div className="text-sm text-dim">
-                                      No subtitle tracks uploaded yet.
-                                    </div>}
+                                      Add a track first, reuse a saved language
+                                      when needed, then manage the current tracks below.
+                                    </div>
+                                  </div>
+                                  <div className={clsx(
+                                    'inline-flex items-center gap-2 self-start rounded-full',
+                                    'border border-gray-200 dark:border-gray-800',
+                                    'bg-white/80 dark:bg-black/35',
+                                    'px-3 py-1.5 text-xs uppercase tracking-[0.16em] text-dim',
+                                  )}>
+                                    <span>{subtitleTrackItems.length} tracks</span>
+                                    <span className="text-gray-300 dark:text-gray-700">/</span>
+                                    <span>{subtitleLangOptions.length} saved</span>
                                   </div>
                                 </div>
 
-                                <div className="h-px bg-gray-200 dark:bg-gray-800" />
-
-                                <div className="space-y-3">
-                                  <div className="text-sm text-dim">
-                                    Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)
-                                  </div>
-                                  <div className="flex flex-col gap-3">
+                                <div className={clsx(
+                                  'grid gap-4',
+                                  'xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]',
+                                )}>
+                                  <div className={clsx(
+                                    'space-y-3 rounded-2xl',
+                                    'border border-gray-200 dark:border-gray-800',
+                                    'bg-white/90 dark:bg-black/30',
+                                    'p-4',
+                                  )}>
+                                    <div className="space-y-1">
+                                      <div className="text-sm font-medium">
+                                        Add New Track
+                                      </div>
+                                      <div className="text-sm text-dim">
+                                        Upload subtitle files and assign the language once.
+                                      </div>
+                                    </div>
                                     <input
                                       type="hidden"
                                       name="photoId"
@@ -1210,89 +1133,66 @@ export default function MediaForm({
                                       multiple
                                       accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
                                       className="block"
-                                      required
                                     />
-                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                                      <input
-                                        ref={subtitleLangInputRef}
-                                        type="text"
-                                        name="subtitleLang"
-                                        list="subtitle-lang-options"
-                                        placeholder="language (e.g., en)"
-                                        className={clsx(
-                                          'px-2 py-1 rounded-lg border',
-                                          'border-gray-300 dark:border-gray-700',
-                                          'bg-transparent sm:min-w-[14rem]',
-                                        )}
-                                        required
-                                      />
-                                      <button
-                                        type="button"
-                                        ref={savedLangBtnRef}
-                                        className="underline decoration-dotted text-sm text-left sm:text-center"
-                                        onClick={() => {
-                                          setIsSavedLangMenuOpen(v => !v);
-                                          try {
-                                            const r = savedLangBtnRef.current
-                                              ?.getBoundingClientRect();
-                                            if (r) {
-                                              setSavedLangMenuRect({
-                                                top: r.bottom + 4,
-                                                left: r.left,
-                                              });
-                                            }
-                                          } catch {}
-                                        }}
-                                      >
-                                        Saved Languages
-                                      </button>
+                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                      <div className="min-w-0 flex-1 space-y-1">
+                                        <div className="text-xs uppercase tracking-[0.16em] text-dim">
+                                          Language Code
+                                        </div>
+                                        <input
+                                          ref={subtitleLangInputRef}
+                                          type="text"
+                                          name="subtitleLang"
+                                          list="subtitle-lang-options"
+                                          placeholder="e.g. en"
+                                          className={clsx(
+                                            'w-full rounded-xl border px-3 py-2',
+                                            'border-gray-300 dark:border-gray-700',
+                                            'bg-transparent',
+                                          )}
+                                        />
+                                      </div>
                                       <button
                                         type="submit"
-                                        className="underline decoration-dotted text-sm"
+                                        className="button self-start sm:self-auto"
                                         formAction={addSubtitlesAction}
                                         formEncType="multipart/form-data"
                                       >
-                                        Upload
+                                        Upload Track
                                       </button>
                                     </div>
                                   </div>
-                                </div>
 
-                                {isSavedLangMenuOpen &&
-                                savedLangMenuRect &&
-                                typeof document !== 'undefined' &&
-                                createPortal(
-                                  <div
-                                    className={clsx(
-                                      'z-[2000] rounded-2xl bg-main shadow-md p-2',
-                                      'text-sm w-[220px] max-h-72 overflow-auto',
-                                      'border border-gray-200 dark:border-gray-700',
-                                    )}
-                                    style={{
-                                      position: 'fixed',
-                                      top: savedLangMenuRect.top,
-                                      left: savedLangMenuRect.left,
-                                    }}
-                                  >
-                                    <div className={clsx(
-                                      'flex items-end gap-2 pb-2 mb-2',
-                                      'border-b border-gray-200 dark:border-gray-700',
-                                    )}>
+                                  <div className={clsx(
+                                    'space-y-3 rounded-2xl',
+                                    'border border-gray-200 dark:border-gray-800',
+                                    'bg-white/90 dark:bg-black/30',
+                                    'p-4',
+                                  )}>
+                                    <div className="space-y-1">
+                                      <div className="text-sm font-medium">
+                                        Saved Languages
+                                      </div>
+                                      <div className="text-sm text-dim">
+                                        Keep your common codes here and tap one to reuse it.
+                                      </div>
+                                    </div>
+                                    <div className="flex flex-col gap-2 sm:flex-row">
                                       <input
                                         type="text"
                                         value={subtitleNewLangInput}
                                         onChange={(e) =>
                                           setSubtitleNewLangInput(e.target.value)}
-                                        placeholder="add (e.g., en)"
+                                        placeholder="add language code"
                                         className={clsx(
-                                          'px-2 py-1 rounded-lg border',
+                                          'flex-1 rounded-xl border px-3 py-2',
                                           'border-gray-300 dark:border-gray-700',
-                                          'bg-transparent flex-1',
+                                          'bg-transparent',
                                         )}
                                       />
                                       <button
                                         type="button"
-                                        className="underline decoration-dotted"
+                                        className="button button-secondary self-start"
                                         onClick={() => {
                                           const next = subtitleNewLangInput.trim();
                                           if (!next) { return; }
@@ -1311,71 +1211,227 @@ export default function MediaForm({
                                                 subtitleLangInputRef.current.value = next;
                                               }
                                               setSubtitleNewLangInput('');
-                                              setIsSavedLangMenuOpen(false);
                                             });
                                         }}
                                       >
-                                        Add
+                                        Save Language
                                       </button>
                                     </div>
-                                    {subtitleLangOptions.length === 0 &&
-                                      <div className="px-1.5 py-1 text-dim">
-                                        No saved languages
-                                      </div>}
-                                    {subtitleLangOptions.map(code => (
-                                      <div
-                                        key={code}
-                                        className={clsx(
-                                          'flex items-center justify-between gap-2',
-                                          'px-1.5 py-1 rounded-xl',
-                                          'hover:bg-gray-100 dark:hover:bg-gray-800',
-                                        )}
-                                      >
-                                        <button
-                                          type="button"
-                                          className="text-left grow"
-                                          onClick={() => {
-                                            if (subtitleLangInputRef.current) {
-                                              subtitleLangInputRef.current.value = code;
-                                            }
-                                            setIsSavedLangMenuOpen(false);
-                                          }}
-                                        >
-                                          {code}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="text-error underline decoration-dotted"
-                                          onClick={async () => {
-                                            const didConfirm =
-                                              await confirmDialog?.({
-                                                description:
-                                                  `Remove '${code}' from list?`,
-                                                confirmLabel: 'Remove',
-                                                tone: 'danger',
-                                              });
-                                            if (!didConfirm) {
-                                              return;
-                                            }
-                                            deleteSubtitleLanguageAction(code)
-                                              .then(() => {
-                                                setSubtitleLangOptions(opts =>
-                                                  opts.filter(v => v !== code));
-                                              });
-                                          }}
-                                        >
-                                          Remove
-                                        </button>
+                                    {subtitleLangOptions.length === 0
+                                      ? <div className="text-sm text-dim">
+                                        No saved languages yet.
                                       </div>
-                                    ))}
-                                  </div>,
-                                  document.body,
-                                )}
+                                      : <div className="flex flex-wrap gap-2">
+                                        {subtitleLangOptions.map(code => (
+                                          <div
+                                            key={code}
+                                            className={clsx(
+                                              'inline-flex items-center gap-2 rounded-full',
+                                              'border border-gray-200 dark:border-gray-800',
+                                              'bg-gray-100/80 dark:bg-gray-900/70',
+                                              'px-3 py-1.5 text-sm',
+                                            )}
+                                          >
+                                            <button
+                                              type="button"
+                                              className="text-left"
+                                              onClick={() => {
+                                                if (subtitleLangInputRef.current) {
+                                                  subtitleLangInputRef.current.value = code;
+                                                }
+                                              }}
+                                            >
+                                              {code}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="text-error text-xs uppercase tracking-wide"
+                                              onClick={async () => {
+                                                const didConfirm =
+                                                  await confirmDialog?.({
+                                                    description:
+                                                      `Remove '${code}' from saved languages?`,
+                                                    confirmLabel: 'Remove',
+                                                    tone: 'danger',
+                                                  });
+                                                if (!didConfirm) {
+                                                  return;
+                                                }
+                                                deleteSubtitleLanguageAction(code)
+                                                  .then(() => {
+                                                    setSubtitleLangOptions(opts =>
+                                                      opts.filter(v => v !== code));
+                                                  });
+                                              }}
+                                            >
+                                              Remove
+                                            </button>
+                                          </div>
+                                        ))}
+                                      </div>}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                  <div className="text-sm font-medium">
+                                    Current Tracks
+                                  </div>
+                                  <div className="space-y-3">
+                                    {subtitleTrackItems.map(({ url, fileName, lang }) => (
+                                        <div
+                                          key={url}
+                                          className={clsx(
+                                            'rounded-2xl border border-gray-200 dark:border-gray-800',
+                                            'bg-white/90 dark:bg-black/30',
+                                            'p-4 space-y-3',
+                                          )}
+                                        >
+                                          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                            <div className="min-w-0 space-y-1">
+                                              <div className="text-xs uppercase tracking-[0.16em] text-dim">
+                                                Track File
+                                              </div>
+                                              <Link
+                                                href={url}
+                                                target="_blank"
+                                                className="block break-all underline"
+                                              >
+                                                {fileName}
+                                              </Link>
+                                            </div>
+                                            <div className={clsx(
+                                              'inline-flex self-start rounded-full',
+                                              'bg-gray-100 dark:bg-gray-900',
+                                              'px-3 py-1 text-xs uppercase tracking-[0.16em] text-dim',
+                                            )}>
+                                              {lang}
+                                            </div>
+                                          </div>
+                                          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                            <div className="w-full sm:max-w-[12rem] space-y-1">
+                                              <div className="text-xs uppercase tracking-[0.16em] text-dim">
+                                                Rename Language
+                                              </div>
+                                              <input
+                                                type="text"
+                                                list="subtitle-lang-options"
+                                                className={clsx(
+                                                  'w-full rounded-xl border px-3 py-2',
+                                                  'border-gray-300 dark:border-gray-700',
+                                                  'bg-transparent',
+                                                )}
+                                                value={subtitleRenameValues[fileName] ?? lang}
+                                                onChange={(e) => setSubtitleRenameValues(v => ({
+                                                  ...v,
+                                                  [fileName]: e.target.value,
+                                                }))}
+                                                placeholder="lang"
+                                              />
+                                            </div>
+                                            <div className="flex flex-wrap gap-2">
+                                              <button
+                                                type="button"
+                                                className="button button-secondary"
+                                                onClick={async () => {
+                                                  const next =
+                                                    (subtitleRenameValues[fileName] ?? lang)
+                                                      .trim();
+                                                  if (!next || next === lang) {
+                                                    return;
+                                                  }
+                                                  if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) {
+                                                    alert('Invalid language code.');
+                                                    return;
+                                                  }
+                                                  const didConfirm =
+                                                    await confirmDialog?.({
+                                                      description:
+                                                        `Change language to '${next}'?`,
+                                                      confirmLabel: 'Save',
+                                                    });
+                                                  if (!didConfirm) {
+                                                    return;
+                                                  }
+                                                  const fd = new FormData();
+                                                  fd.set('photoId', String((initialMediaForm as any).id));
+                                                  fd.set('subtitleFileName', fileName);
+                                                  fd.set('subtitleNewLang', next);
+                                                  renameSubtitleAction(fd).then(() => {
+                                                    if (!subtitleLangOptions.includes(next)) {
+                                                      setSubtitleLangOptions(opts =>
+                                                        Array.from(new Set([
+                                                          ...opts,
+                                                          next,
+                                                        ])));
+                                                    }
+                                                    setSubtitleRenameValues(v => ({
+                                                      ...v,
+                                                      [fileName]: next,
+                                                    }));
+                                                    router.refresh();
+                                                  });
+                                                }}
+                                              >
+                                                Save Rename
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="button text-error"
+                                                onClick={async () => {
+                                                  const didConfirm =
+                                                    await confirmDialog?.({
+                                                      description:
+                                                        'Delete this subtitle from storage?',
+                                                      confirmLabel: 'Delete',
+                                                      tone: 'danger',
+                                                    });
+                                                  if (!didConfirm) {
+                                                    return;
+                                                  }
+                                                  const fd = new FormData();
+                                                  fd.set('photoId', String((initialMediaForm as any).id));
+                                                  fd.set('subtitleFileName', fileName);
+                                                  deleteSubtitleAction(fd)
+                                                    .then(() => router.refresh());
+                                                }}
+                                              >
+                                                Delete Track
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    {subtitleTrackItems.length === 0 &&
+                                      <div className={clsx(
+                                        'rounded-2xl border border-dashed',
+                                        'border-gray-300 dark:border-gray-700',
+                                        'px-4 py-6 text-sm text-dim',
+                                      )}>
+                                        No subtitle tracks uploaded yet.
+                                      </div>}
+                                  </div>
+                                </div>
                                 <datalist id="subtitle-lang-options">
                                   {subtitleLangOptions.map(opt =>
                                     <option key={opt} value={opt} />)}
                                 </datalist>
                               </div>
+                                : <div
+                                  key={key}
+                                  className={clsx(
+                                    'space-y-3 rounded-[1.4rem]',
+                                    'border border-gray-200 dark:border-gray-800',
+                                    'bg-gray-50/80 dark:bg-gray-950/30',
+                                    'p-4 sm:p-5 shadow-sm',
+                                  )}
+                                >
+                                  <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                    Subtitle Manager
+                                  </div>
+                                  <div className="text-sm text-dim">
+                                    Loading subtitle files and language controls...
+                                  </div>
+                                </div>
                               : null;
                           case 'visibility':
                             return <FieldsetVisibility

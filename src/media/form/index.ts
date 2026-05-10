@@ -106,6 +106,7 @@ const FORM_METADATA = (
   title: {
     section: 'text',
     label: 'title',
+    required: true,
     capitalize: true,
     validateStringMaxLength: STRING_MAX_LENGTH_SHORT,
     shouldNotOverwriteWithNullDataOnSync: true,

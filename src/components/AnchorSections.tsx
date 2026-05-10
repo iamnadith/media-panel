@@ -26,6 +26,19 @@ export default function AnchorSections({
 
   useEffect(() => {
     const updateCurrentSection = () => {
+      if (sections.length === 0) { return; }
+
+      const scrollBottom = window.scrollY + window.innerHeight;
+      const documentBottom = document.documentElement.scrollHeight;
+      if (documentBottom - scrollBottom <= 80) {
+        const lastSectionId = sections[sections.length - 1]?.id;
+        if (lastSectionId && lastSectionId !== currentSection) {
+          setCurrentSection(lastSectionId);
+          onSectionChange?.(lastSectionId);
+        }
+        return;
+      }
+
       let activeSection = sections[0]?.id;
       let closestDistance = Number.POSITIVE_INFINITY;
 

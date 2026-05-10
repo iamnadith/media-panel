@@ -75,7 +75,7 @@ export default function AdminMediaTable({
             thumbnailAspectRatio={16 / 9}
           />
           <div className={clsx(
-            'flex min-w-0 flex-col gap-1.5 lg:flex-row lg:items-start lg:justify-between lg:gap-x-3',
+            'flex min-w-0 flex-col gap-1.5 lg:flex-row lg:items-start lg:gap-x-2',
             opacityForMediaId(photo.id),
           )}>
             <div
@@ -132,12 +132,12 @@ export default function AdminMediaTable({
             </div>
             <div className={clsx(
               'flex min-w-0 gap-1.5 w-full',
-              'lg:w-auto lg:max-w-[30%] lg:justify-end uppercase',
+              'lg:w-auto lg:max-w-[30%] lg:shrink-0 uppercase',
               'text-dim',
             )}>
               <MediaDate
                 {...{ photo, dateType, timezone }}
-                className="truncate lg:text-right"
+                className="truncate"
               />
             </div>
           </div>

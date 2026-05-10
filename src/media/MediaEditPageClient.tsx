@@ -12,17 +12,17 @@ import { Tags } from '@/tag';
 import AiButton from './ai/AiButton';
 import useMediaFormParent from './form/useMediaFormParent';
 import ExifCaptureButton from '@/admin/ExifCaptureButton';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Recipes } from '@/recipe';
 import { Films } from '@/film';
 import { StorageListResponse } from '@/platforms/storage';
 import { Albums } from '@/album';
 import { useAppText } from '@/i18n/state/client';
 import { isVideoMedia } from '.';
+import { getStorageUrlsForMediaAction } from './actions';
 
 export default function MediaEditPageClient({
   photo,
-  photoStorageUrls,
   photoAlbumTitles,
   albums,
   uniqueTags,
@@ -31,10 +31,8 @@ export default function MediaEditPageClient({
   uniqueFilms,
   hasAiTextGeneration,
   imageThumbnailBase64,
-  blurData,
 }: {
   photo: Media
-  photoStorageUrls?: StorageListResponse
   photoAlbumTitles: string[]
   albums: Albums
   uniqueTags: Tags
@@ -43,11 +41,11 @@ export default function MediaEditPageClient({
   uniqueFilms: Films
   hasAiTextGeneration: boolean
   imageThumbnailBase64: string
-  blurData: string
 }) {
   const photoForm = convertMediaToFormData(photo);
   const appText = useAppText();
   const isVideo = isVideoMedia(photo);
+  const [photoStorageUrls, setPhotoStorageUrls] = useState<StorageListResponse>();
 
   const {
     pending,
@@ -64,6 +62,23 @@ export default function MediaEditPageClient({
 
   const [updatedExifData, setUpdatedExifData] =
     useState<Partial<MediaFormData>>();
+
+  useEffect(() => {
+    let cancelled = false;
+    getStorageUrlsForMediaAction(photo.id)
+      .then(urls => {
+        if (cancelled) { return; }
+        setPhotoStorageUrls(urls);
+      })
+      .catch(() => {
+        if (cancelled) { return; }
+        setPhotoStorageUrls(undefined);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [photo.id]);
 
   return (
     <AdminChildPage
@@ -94,7 +109,6 @@ export default function MediaEditPageClient({
         initialMediaForm={photoForm}
         photoStorageUrls={photoStorageUrls}
         updatedExifData={updatedExifData}
-        updatedBlurData={blurData}
         photoAlbumTitles={photoAlbumTitles}
         albums={albums}
         uniqueTags={uniqueTags}

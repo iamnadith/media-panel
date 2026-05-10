@@ -9,6 +9,7 @@ export default function EditButton ({
   return (
     <PathLoaderButton
       {...props}
+      prefetch
       icon={<IconEdit size={15} className="translate-y-[0.5px]" />}
     >
       {children || 'Edit'}

@@ -10,13 +10,11 @@ import { PATH_ADMIN } from '@/app/path';
 import MediaEditPageClient from '@/media/MediaEditPageClient';
 import {
   AI_CONTENT_GENERATION_ENABLED,
-  BLUR_ENABLED,
   IS_PREVIEW,
 } from '@/app/config';
-import { blurImageFromUrl, resizeImageFromUrl } from '@/media/server';
+import { resizeImageFromUrl } from '@/media/server';
 import {
   getOptimizedMediaUrlForManipulation,
-  getStorageUrlsForMedia,
 } from '@/media/storage';
 import { getAlbumsWithMeta, getAlbumTitlesForMedia } from '@/album/query';
 
@@ -47,8 +45,6 @@ export default async function MediaEditPage({
 
   if (!photo) { redirect(PATH_ADMIN); }
 
-  const photoStorageUrls = await getStorageUrlsForMedia(photo);
-
   const hasAiTextGeneration = AI_CONTENT_GENERATION_ENABLED;
   
   // Only generate image thumbnails when AI generation is enabled
@@ -58,16 +54,9 @@ export default async function MediaEditPage({
     )
     : '';
 
-  const blurData = BLUR_ENABLED
-    ? await blurImageFromUrl(
-      getOptimizedMediaUrlForManipulation(photo.url, IS_PREVIEW),
-    )
-    : '';
-
   return (
     <MediaEditPageClient {...{
       photo,
-      photoStorageUrls,
       photoAlbumTitles,
       albums,
       uniqueTags,
@@ -76,7 +65,6 @@ export default async function MediaEditPage({
       uniqueFilms,
       hasAiTextGeneration,
       imageThumbnailBase64,
-      blurData,
     }} />
   );
 };

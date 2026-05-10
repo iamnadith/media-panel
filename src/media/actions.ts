@@ -115,6 +115,7 @@ import {
 } from '@/subtitle/query';
 import { storeUploadedSubtitles } from './storage/server';
 import { isVirtualStorageVideoId } from './storage/virtual';
+import { getStorageUrlsForMedia } from './storage';
 import { withPostgresAdvisoryLock } from '@/platforms/postgres';
 import {
   hasProcessingOrchestrator,
@@ -2159,6 +2160,13 @@ export const streamAiImageQueryAction = async (
 
 export const getImageBlurAction = async (url: string) =>
   runAuthenticatedAdminServerAction(() => blurImageFromUrl(url));
+
+export const getStorageUrlsForMediaAction = async (photoId: string) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const photo = await getMedia(photoId, true);
+    if (!photo) { return undefined; }
+    return getStorageUrlsForMedia(photo);
+  });
 
 // Public/Private actions
 
