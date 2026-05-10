@@ -3,6 +3,7 @@
 
 import {
   ComponentProps,
+  KeyboardEvent,
   useCallback,
   useEffect,
   useMemo,
@@ -119,6 +120,41 @@ const VIDEO_SECTION_ORDER = [
 ];
 const PHOTO_SECTION_ORDER = ['text', 'exif', 'media', 'storage', 'misc'];
 const SECTION_SCROLL_TOP_OFFSET = 112;
+
+const shouldPreventImplicitFormSubmit = (
+  event: KeyboardEvent<HTMLFormElement>,
+) => {
+  if (event.key !== 'Enter') { return false; }
+  if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) {
+    return false;
+  }
+
+  const target = event.target as HTMLElement | null;
+  if (!target) { return false; }
+
+  const tagName = target.tagName.toLowerCase();
+  if (tagName === 'textarea' || tagName === 'button') {
+    return false;
+  }
+
+  if (target.getAttribute('role') === 'option') {
+    return false;
+  }
+
+  if (target instanceof HTMLInputElement) {
+    const inputType = target.type.toLowerCase();
+    if (
+      inputType === 'submit' ||
+      inputType === 'button' ||
+      inputType === 'checkbox' ||
+      inputType === 'file'
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+};
 
 const formatAspectRatioPair = (width: number, height: number) => {
   const gcd = (a: number, b: number): number =>
@@ -907,6 +943,11 @@ export default function MediaForm({
             setFormActionErrorMessage('');
             (document.activeElement as HTMLElement)?.blur?.();
             invalidateSwr?.();
+          }}
+          onKeyDownCapture={event => {
+            if (shouldPreventImplicitFormSubmit(event)) {
+              event.preventDefault();
+            }
           }}
         >
           {hiddenFields.map(([key, { staticValue }]) => (

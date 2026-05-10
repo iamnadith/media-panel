@@ -6,6 +6,7 @@ import {
   MediaDbInsert,
   TRANSCODE_STATUSES,
   getDisplayTranscodeStatus,
+  isVideoMedia,
 } from '..';
 import {
   generateLocalNaivePostgresString,
@@ -14,6 +15,7 @@ import {
   validationMessagePostgresDateString,
 } from '@/utility/date';
 import { roundToNumber } from '@/utility/number';
+import { parseAspectRatio } from '@/utility/size';
 import { convertStringToArray, parameterize } from '@/utility/string';
 import { generateMediaNanoid } from '@/utility/nanoid';
 import { TAG_FAVS, getValidationMessageForTags } from '@/tag';
@@ -536,7 +538,9 @@ export const convertMediaToFormData = (photo: Media): MediaFormData => {
       case 'contentType':
         return (value ?? []).join(', ');
       case 'transcodeStatus':
-        return getDisplayTranscodeStatus(photo) ?? '';
+        return isVideoMedia(photo)
+          ? (getDisplayTranscodeStatus(photo) ?? photo.transcodeStatus ?? 'ready')
+          : '';
       case 'takenAt':
         return value?.toISOString ? value.toISOString() : value;
       case 'hidden':
@@ -619,7 +623,7 @@ export const convertFormDataToMediaDbInsert = (
     },
     // Convert form strings to numbers
     aspectRatio: photoForm.aspectRatio
-      ? roundToNumber(parseFloat(photoForm.aspectRatio), 6)
+      ? roundToNumber(parseAspectRatio(photoForm.aspectRatio), 6)
       : DEFAULT_ASPECT_RATIO,
     mediaType: MEDIA_TYPES.includes(photoForm.mediaType as MediaType)
       ? photoForm.mediaType as MediaType

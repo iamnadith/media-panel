@@ -227,12 +227,18 @@ export const doAllMediaHaveOptimizedFiles = async (photos: Media[]) =>
 
 export const getStorageUrlsForMedia = async ({ url }: Media) => {
   const getSortScoreForUrl = (url: string) => {
-    const { fileNameBase } = getFileNamePartsFromStorageUrl(url);
+    const {
+      fileName,
+      fileNameBase,
+    } = getFileNamePartsFromStorageUrl(url);
     if (fileNameBase.endsWith('-sm')) { return 1; }
     if (fileNameBase.endsWith('-md')) { return 2; }
     if (fileNameBase.endsWith('-lg')) { return 3; }
     if (fileNameBase.endsWith(`-${PREFIX_POSTER}`)) { return 4; }
     if (fileNameBase.endsWith(`-${PREFIX_PREVIEW}`)) { return 5; }
+    if (/-subtitles\.[a-z0-9_-]+\.vtt$/i.test(fileName)) { return 6; }
+    if (/-subtitles\.vtt$/i.test(fileName)) { return 7; }
+    if (/-subtitles\.json$/i.test(fileName)) { return 8; }
     return 0;
   };
 

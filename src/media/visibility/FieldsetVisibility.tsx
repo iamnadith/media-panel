@@ -21,6 +21,7 @@ export default function FieldsetVisibility({
     <FieldsetWithStatus
       label="Visibility"
       {...props}
+      className={`relative z-10 ${props.className ?? ''}`.trim()}
       selectOptions={VISIBILITY_OPTIONS}
       value={getVisibilityValue(formData)}
       onChange={value => setFormData(data =>

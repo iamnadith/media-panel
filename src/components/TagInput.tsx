@@ -75,7 +75,7 @@ export default function TagInput({
   , [optionValues]);
 
   const selectedOptions = useMemo(() =>
-    convertStringToArray(value, shouldParameterize) ?? []
+    convertStringToArray(value, shouldParameterize ?? false) ?? []
   , [value, shouldParameterize]);
 
   const selectedOptionsNormalized = useMemo(() =>
