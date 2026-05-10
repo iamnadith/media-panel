@@ -21,6 +21,7 @@ export default function Modal({
   children,
   noPadding,
   fast,
+  disablePortal = false,
 }: {
   onClosePath?: string
   onClose?: () => void
@@ -30,6 +31,7 @@ export default function Modal({
   children: ReactNode
   noPadding?: boolean
   fast?: boolean
+  disablePortal?: boolean
 }) {
   const router = useRouter();
 
@@ -67,9 +69,7 @@ export default function Modal({
     ignoreShouldRespondToKeyboardCommands: true,
   });
 
-  if (typeof document === 'undefined') { return null; }
-
-  return createPortal(
+  const modalNode = (
     <motion.div
       className={clsx(
         'fixed inset-0 z-50 flex justify-center',
@@ -109,7 +109,17 @@ export default function Modal({
           {children}
         </div>]}
       />
-    </motion.div>,
+    </motion.div>
+  );
+
+  if (disablePortal) {
+    return modalNode;
+  }
+
+  if (typeof document === 'undefined') { return null; }
+
+  return createPortal(
+    modalNode,
     document.body,
   );
 };

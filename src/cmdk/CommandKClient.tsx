@@ -729,6 +729,7 @@ export default function CommandKClient({
         onClose={() => setIsOpen?.(false)}
         noPadding
         fast
+        disablePortal
       >
         <VisuallyHidden.Root>
           <DialogTitle>{DIALOG_TITLE}</DialogTitle>

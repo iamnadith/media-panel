@@ -195,10 +195,6 @@ export default function AdminUploadsClient({
       !hasCompletedClientUploadWork &&
       completedRestoredClientUploads.length === 0
     ) { return; }
-
-    const completedClientUploadIds = new Set([
-      ...completedRestoredClientUploads.map(({ upload }) => upload),
-    ].map(({ id }) => id));
     const restoredMetadataByUrl = [
       ...completedClientUploads
         .filter(upload => upload.uploadedUrl)
@@ -222,49 +218,23 @@ export default function AdminUploadsClient({
       uploadState.uploadMetadataByUrl ?? {},
     );
     const timeout = window.setTimeout(() => {
-      const remainingClientUploads = clientUploadsRef.current.filter(upload =>
-        !completedClientUploadIds.has(upload.id));
-      setUrlAddStatuses(current => {
-        const currentUrlSet = new Set(current.map(({ url }) => url));
-        const completedStatuses = completedClientUploads.flatMap(upload => {
-          if (!upload.uploadedUrl || currentUrlSet.has(upload.uploadedUrl)) {
-            return [];
-          }
-          return [{
-            url: upload.uploadedUrl,
-            fileName: upload.fileName,
-            originalFileName: upload.fileName,
-            draftTitle: deriveTitleFromFileName(upload.fileName),
-            uploadedAt: new Date(upload.createdAt),
-            status: 'waiting' as const,
-            statusMessage: 'Waiting',
-          }];
-        });
-        const restoredStatuses = completedRestoredClientUploads.flatMap(({
-          upload,
-          storageItem,
-        }) => {
-          if (currentUrlSet.has(storageItem.url)) { return []; }
-          return [{
-            ...storageItem,
-            originalFileName: upload.fileName,
-            draftTitle: deriveTitleFromFileName(upload.fileName),
-            status: 'waiting' as const,
-            statusMessage: 'Waiting',
-          }];
-        });
-        return dedupeUploadStatuses([
-          ...completedStatuses,
-          ...restoredStatuses,
-          ...current,
-        ]);
-      });
-      setUploadState?.({
-        clientUploads: remainingClientUploads,
+      setUploadState?.(currentUploadState => ({
+        clientUploads: currentUploadState.clientUploads.map(upload => {
+          const restoredUpload = completedRestoredClientUploads.find(item =>
+            item.upload.id === upload.id);
+          if (!restoredUpload) { return upload; }
+          return {
+            ...upload,
+            uploadedUrl: restoredUpload.storageItem.url,
+            status: 'processing',
+            statusMessage: 'Detected',
+            updatedAt: Date.now(),
+          };
+        }),
         uploadMetadataByUrl: restoredMetadataByUrl,
-        isUploading: remainingClientUploads.some(upload =>
+        isUploading: currentUploadState.clientUploads.some(upload =>
           upload.status === 'queued' || upload.status === 'uploading'),
-      });
+      }));
     }, 0);
     return () => window.clearTimeout(timeout);
   }, [
@@ -301,6 +271,10 @@ export default function AdminUploadsClient({
       progress: upload.progress,
       isClientUpload: true,
     })),
+    [clientUploads],
+  );
+  const clientUploadsById = useMemo(
+    () => new Map(clientUploads.map(upload => [upload.id, upload])),
     [clientUploads],
   );
   const visibleUploadStatuses = useMemo(
@@ -348,16 +322,20 @@ export default function AdminUploadsClient({
           : { ...status, ...existing });
       }
 
-      return Array.from(byKey.values()).filter(status =>
-        status.isClientUpload &&
-        (
+      return Array.from(byKey.values()).filter(status => {
+        if (!status.isClientUpload) { return false; }
+        const clientUpload = status.clientUploadId
+          ? clientUploadsById.get(status.clientUploadId)
+          : undefined;
+        if (clientUpload?.uploadedUrl) { return false; }
+        return (
           status.status === 'uploading' ||
-          status.status === 'added' ||
           status.statusMessage === 'Queued' ||
           status.status === 'error'
-        ));
+        );
+      });
     },
-    [clientUploads, clientUploadStatuses, urlAddStatuses],
+    [clientUploadStatuses, clientUploadsById, urlAddStatuses],
   );
 
   useEffect(() => {
