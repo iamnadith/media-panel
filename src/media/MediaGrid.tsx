@@ -13,6 +13,8 @@ import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
 
+const WIDE_GRID_ASPECT_RATIO = 16 / 9;
+
 export default function MediaGrid({
   photos,
   selectedMedia,
@@ -47,6 +49,7 @@ export default function MediaGrid({
 } & MediaSetCategory) {
   const {
     isGridHighDensity,
+    isWideGrid,
   } = useAppState();
 
   const {
@@ -65,9 +68,11 @@ export default function MediaGrid({
           GRID_GAP_CLASSNAME,
           small
             ? 'grid-cols-3 xs:grid-cols-6'
-            : isGridHighDensity
-              ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
-              : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
+            : isWideGrid
+              ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
+              : isGridHighDensity
+                ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
+                : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
           'items-center',
         )}
         type={animate === false ? 'none' : undefined}
@@ -87,8 +92,12 @@ export default function MediaGrid({
               'group',
             )}
             style={{
-              ...GRID_ASPECT_RATIO !== 0 && {
-                aspectRatio: GRID_ASPECT_RATIO,
+              ...(
+                (isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO) !== 0
+              ) && {
+                aspectRatio: isWideGrid
+                  ? WIDE_GRID_ASPECT_RATIO
+                  : GRID_ASPECT_RATIO,
               },
             }}
           >

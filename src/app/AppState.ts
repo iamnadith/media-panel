@@ -69,6 +69,8 @@ export type AppStateContextType = {
   areAdminDebugToolsEnabled?: boolean
   isGridHighDensity?: boolean
   setIsGridHighDensity?: Dispatch<SetStateAction<boolean>>
+  isWideGrid?: boolean
+  setIsWideGrid?: Dispatch<SetStateAction<boolean>>
   areZoomControlsShown?: boolean
   setAreZoomControlsShown?: Dispatch<SetStateAction<boolean>>
   areMediaMatted?: boolean

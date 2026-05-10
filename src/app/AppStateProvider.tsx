@@ -44,6 +44,7 @@ import useSupportsHover from '@/utility/useSupportsHover';
 
 const CLIENT_UPLOADS_STORAGE_KEY = 'admin:clientUploads';
 const UPLOAD_METADATA_STORAGE_KEY = 'admin:uploadMetadataByUrl';
+const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
 const CLIENT_UPLOAD_STATE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const shouldPersistClientUpload = (
@@ -124,6 +125,15 @@ const getInitialUploadState = (): UploadState => {
   };
 };
 
+const getInitialWideGridState = () => {
+  if (typeof window === 'undefined') { return false; }
+  try {
+    return window.localStorage.getItem(WIDE_GRID_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 export default function AppStateProvider({
   children,
   areAdminDebugToolsEnabled,
@@ -185,6 +195,7 @@ export default function AppStateProvider({
   // DEBUG
   const [isGridHighDensity, setIsGridHighDensity] =
     useState(HIGH_DENSITY_GRID);
+  const [isWideGrid, setIsWideGrid] = useState(getInitialWideGridState);
   const [areZoomControlsShown, setAreZoomControlsShown] =
     useState(SHOW_ZOOM_CONTROLS);
   const [areMediaMatted, setAreMediaMatted] =
@@ -313,6 +324,16 @@ export default function AppStateProvider({
   }, []);
 
   useEffect(() => {
+    try {
+      if (isWideGrid) {
+        window.localStorage.setItem(WIDE_GRID_STORAGE_KEY, '1');
+      } else {
+        window.localStorage.removeItem(WIDE_GRID_STORAGE_KEY);
+      }
+    } catch {}
+  }, [isWideGrid]);
+
+  useEffect(() => {
     const persistentUploads = uploadState.clientUploads
       .filter(shouldPersistClientUpload)
       .filter(upload => isClientUploadFresh(upload))
@@ -396,6 +417,8 @@ export default function AppStateProvider({
         areAdminDebugToolsEnabled,
         isGridHighDensity,
         setIsGridHighDensity,
+        isWideGrid,
+        setIsWideGrid,
         areZoomControlsShown,
         setAreZoomControlsShown,
         areMediaMatted,

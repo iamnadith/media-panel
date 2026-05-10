@@ -50,6 +50,8 @@ export default function AppViewSwitcher({
     isUserSignedInEager,
     setIsCommandKOpen,
     invalidateSwr,
+    isWideGrid,
+    setIsWideGrid,
   } = useAppState();
 
   const sortConfig = useMemo(
@@ -84,6 +86,9 @@ export default function AppViewSwitcher({
   const refHrefGrid = useRef<HTMLAnchorElement>(null);
 
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
+  const toggleGridMode = useCallback(() => {
+    setIsWideGrid?.(prev => !prev);
+  }, [setIsWideGrid]);
   
   const onKeyDown = useCallback((e: KeyboardEvent) => {
     if (!e.metaKey) {
@@ -92,14 +97,18 @@ export default function AppViewSwitcher({
           if (pathname !== PATH_FULL_INFERRED) { refHrefFull.current?.click(); }
           break;
         case KEY_COMMANDS.grid:
-          if (pathname !== PATH_GRID_INFERRED) { refHrefGrid.current?.click(); }
+          if (currentSelection === 'grid') {
+            toggleGridMode();
+          } else if (pathname !== PATH_GRID_INFERRED) {
+            refHrefGrid.current?.click();
+          }
           break;
         case KEY_COMMANDS.admin:
           if (isUserSignedIn) { setIsAdminMenuOpen(true); }
           break;
       }
     }
-  }, [pathname, isUserSignedIn]);
+  }, [currentSelection, isUserSignedIn, pathname, toggleGridMode]);
   useKeydownHandler({ onKeyDown });
 
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
@@ -120,11 +129,22 @@ export default function AppViewSwitcher({
   const renderItemGrid =
     <SwitcherItem
       icon={<IconGrid includeTitle={false} />}
-      href={pathGrid}
+      href={currentSelection === 'grid' ? undefined : pathGrid}
       hrefRef={refHrefGrid}
       active={currentSelection === 'grid'}
+      onClick={() => {
+        if (currentSelection === 'grid') {
+          toggleGridMode();
+          return;
+        }
+        if (isWideGrid) {
+          setIsWideGrid?.(false);
+        }
+      }}
       tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
-        content: appText.nav.grid,
+        content: currentSelection === 'grid'
+          ? `${appText.nav.grid} 16:9`
+          : appText.nav.grid,
         keyCommand: KEY_COMMANDS.grid,
       }}}
       noPadding
