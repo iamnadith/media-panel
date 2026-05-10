@@ -84,6 +84,9 @@ export default function MediaGrid({
             key={photo.id}
             className={clsx(
               'flex relative overflow-hidden',
+              'rounded-[3px]',
+              'outline outline-gray-300/35 dark:outline-gray-800',
+              'bg-extra-dim',
               'group',
             )}
             style={{

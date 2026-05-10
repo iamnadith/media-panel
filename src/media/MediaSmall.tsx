@@ -20,6 +20,8 @@ import { useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import { LuPlay } from 'react-icons/lu';
 
+const VIDEO_FALLBACK_PREVIEW_SECONDS = 3;
+
 export default function MediaSmall({
   photo,
   selected,
@@ -42,13 +44,25 @@ export default function MediaSmall({
 
   const isVideo = isVideoMedia(photo);
   const posterSrc = getMediaPosterUrl(photo);
-  const videoSrc = isVideo
-    ? (getMediaPreviewUrl(photo) ?? getMediaPlaybackUrl(photo))
-    : undefined;
-  const [isVideoReady, setIsVideoReady] = useState(false);
-  const [hasVideoFailed, setHasVideoFailed] = useState(false);
-  const [hasPosterFailed, setHasPosterFailed] = useState(false);
+  const previewSrc = getMediaPreviewUrl(photo);
+  const playbackSrc = getMediaPlaybackUrl(photo);
+  const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
+  const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
+  const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
+  const [playbackFallbackMediaId, setPlaybackFallbackMediaId] = useState<string>();
   const aspectRatio = thumbnailAspectRatio ?? getMediaAspectRatio(photo);
+  const activeVideoSrc = playbackFallbackMediaId === photo.id && playbackSrc
+    ? playbackSrc
+    : isVideo
+      ? (previewSrc ?? playbackSrc)
+      : undefined;
+  const isUsingPlaybackFallback =
+    Boolean(playbackSrc) &&
+    playbackFallbackMediaId === photo.id &&
+    playbackSrc !== previewSrc;
+  const isVideoReady = videoReadyMediaId === photo.id;
+  const hasVideoFailed = videoFailedMediaId === photo.id;
+  const hasPosterFailed = posterFailedMediaId === photo.id;
 
   return (
     <Link
@@ -81,12 +95,12 @@ export default function MediaSmall({
               alt={altTextForMedia(photo)}
               className="w-full h-full object-cover"
               loading="lazy"
-              onError={() => setHasPosterFailed(true)}
+              onError={() => setPosterFailedMediaId(photo.id)}
             />
             : <div className="absolute inset-0 bg-black" />}
-          {videoSrc && !hasVideoFailed &&
+          {activeVideoSrc && !hasVideoFailed &&
             <video
-              src={videoSrc}
+              src={activeVideoSrc}
               className={clsx(
                 'absolute inset-0 w-full h-full object-cover',
                 'transition-opacity duration-200',
@@ -95,10 +109,35 @@ export default function MediaSmall({
               preload="metadata"
               playsInline
               muted
-              loop
+              loop={!isUsingPlaybackFallback}
               autoPlay
-              onLoadedData={() => setIsVideoReady(true)}
-              onError={() => setHasVideoFailed(true)}
+              onLoadedData={() => setVideoReadyMediaId(photo.id)}
+              onTimeUpdate={event => {
+                if (
+                  isUsingPlaybackFallback &&
+                  event.currentTarget.currentTime >= VIDEO_FALLBACK_PREVIEW_SECONDS
+                ) {
+                  event.currentTarget.pause();
+                }
+              }}
+              onPlay={event => {
+                if (isUsingPlaybackFallback) {
+                  event.currentTarget.currentTime = 0;
+                }
+              }}
+              onError={() => {
+                if (
+                  playbackFallbackMediaId !== photo.id &&
+                  activeVideoSrc === previewSrc &&
+                  playbackSrc &&
+                  playbackSrc !== previewSrc
+                ) {
+                  setPlaybackFallbackMediaId(photo.id);
+                  setVideoReadyMediaId(undefined);
+                  return;
+                }
+                setVideoFailedMediaId(photo.id);
+              }}
             />}
           <div className="absolute inset-0 bg-black/20" />
           <span className={clsx(

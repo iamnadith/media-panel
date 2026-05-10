@@ -21,6 +21,8 @@ import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import MediaColors from './color/MediaColors';
 
+const VIDEO_FALLBACK_PREVIEW_SECONDS = 3;
+
 export default function MediaMedium({
   photo,
   selected,
@@ -50,7 +52,15 @@ export default function MediaMedium({
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
-  const videoSrc = previewSrc ?? getMediaPlaybackUrl(photo);
+  const playbackSrc = getMediaPlaybackUrl(photo);
+  const [playbackFallbackMediaId, setPlaybackFallbackMediaId] = useState<string>();
+  const activeVideoSrc = playbackFallbackMediaId === photo.id && playbackSrc
+    ? playbackSrc
+    : (previewSrc ?? playbackSrc);
+  const isUsingPlaybackFallback =
+    Boolean(playbackSrc) &&
+    playbackFallbackMediaId === photo.id &&
+    playbackSrc !== previewSrc;
 
   useVisibility({
     ref,
@@ -131,7 +141,7 @@ export default function MediaMedium({
                 />
                 : <div className="absolute inset-0 bg-black" />}
               {/* Overlay video fades in once ready */}
-              {videoSrc && !hasVideoFailed && (
+              {activeVideoSrc && !hasVideoFailed && (
                 <video
                   ref={videoRef}
                   className={clsx(
@@ -144,14 +154,37 @@ export default function MediaMedium({
                   poster={posterSrc}
                   playsInline
                   muted
-                  loop
+                  loop={!isUsingPlaybackFallback}
                   autoPlay
                   preload="metadata"
-                  src={videoSrc}
+                  src={activeVideoSrc}
                   onLoadedData={() => {
                     setVideoReadyMediaId(photo.id);
                   }}
+                  onTimeUpdate={event => {
+                    if (
+                      isUsingPlaybackFallback &&
+                      event.currentTarget.currentTime >= VIDEO_FALLBACK_PREVIEW_SECONDS
+                    ) {
+                      event.currentTarget.pause();
+                    }
+                  }}
+                  onPlay={event => {
+                    if (isUsingPlaybackFallback) {
+                      event.currentTarget.currentTime = 0;
+                    }
+                  }}
                   onError={() => {
+                    if (
+                      playbackFallbackMediaId !== photo.id &&
+                      activeVideoSrc === previewSrc &&
+                      playbackSrc &&
+                      playbackSrc !== previewSrc
+                    ) {
+                      setPlaybackFallbackMediaId(photo.id);
+                      setVideoReadyMediaId(undefined);
+                      return;
+                    }
                     setVideoFailedMediaId(photo.id);
                   }}
                 />
