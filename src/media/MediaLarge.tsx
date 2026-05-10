@@ -1217,7 +1217,14 @@ export default function MediaLarge({
                     {showVideoLibraryMeta &&
                       <div className="space-y-1">
                         {videoLibraryCategories.length > 0 &&
-                          <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          <div className={clsx(
+                            'flex flex-wrap gap-x-3 gap-y-1',
+                            (
+                              videoLibraryStudio ||
+                              videoLibraryPerformers.length > 0 ||
+                              videoLibraryContentTypes.length > 0
+                            ) && 'mb-2',
+                          )}>
                             {videoLibraryCategories.map(({ value, label }) =>
                               <MediaCategory
                                 key={value}
