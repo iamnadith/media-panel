@@ -99,7 +99,9 @@ export default function MoreMenuItem({
                 setIsLoading(false);
               });
           } else {
-            dismissMenu?.();
+            if (result === undefined || result === true) {
+              dismissMenu?.();
+            }
           }
         }
         if (href && hrefDownloadName) {

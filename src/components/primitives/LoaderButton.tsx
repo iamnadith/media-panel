@@ -1,5 +1,6 @@
 'use client';
 
+import { useAppState } from '@/app/AppState';
 import Spinner, { SpinnerColor } from '@/components/Spinner';
 import { clsx } from 'clsx/lite';
 import {
@@ -49,16 +50,23 @@ export default function LoaderButton({
   tooltipColor?: ComponentProps<typeof Tooltip>['color']
   tooltipSide?: ComponentProps<typeof Tooltip>['side']
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  const { confirmDialog } = useAppState();
+
   const button =
     <button
       {...rest}
       ref={ref}
       type={type}
-      onClick={e => {
+      onClick={async e => {
         if (shouldPreventDefault) { e.preventDefault(); }
-        if (!confirmText || confirm(confirmText)) {
-          onClick?.(e);
+        if (confirmText) {
+          const didConfirm = await confirmDialog?.({
+            description: confirmText,
+            tone: 'danger',
+          });
+          if (!didConfirm) { return; }
         }
+        onClick?.(e);
       }}
       className={clsx(
         ...(styleAs !== 'button'

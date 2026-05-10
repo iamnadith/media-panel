@@ -142,6 +142,7 @@ export default function SelectMenu({
         className={clsx(
           'cursor-pointer control pl-1.5 py-2',
           'flex items-center w-full h-10',
+          'bg-white dark:bg-gray-950',
           'focus:outline-2 -outline-offset-2 focus:outline-blue-600',
           'select-none',
           Boolean(error) && 'error',
@@ -182,9 +183,11 @@ export default function SelectMenu({
         {isOpen &&
           <div
             className={clsx(
-              'component-surface z-1',
+              'component-surface z-30',
               'absolute top-3 w-full px-1.5 py-1.5',
               'max-h-[12rem] overflow-y-auto flex flex-col',
+              'bg-white/98 dark:bg-gray-950/98 backdrop-blur-md',
+              'border border-gray-200 dark:border-gray-800',
               'shadow-lg dark:shadow-xl',
               'animate-fade-in-from-top',
               '*:select-none',

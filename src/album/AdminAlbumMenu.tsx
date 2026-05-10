@@ -6,6 +6,7 @@ import IconEdit from '@/components/icons/IconEdit';
 import { Album, deleteAlbumConfirmationText } from '.';
 import { deleteAlbumAction } from './actions';
 import IconTrash from '@/components/icons/IconTrash';
+import { useAppState } from '@/app/AppState';
 
 export default function AdminAlbumMenu({
   album,
@@ -16,6 +17,7 @@ export default function AdminAlbumMenu({
 }) {
   const appText = useAppText();
   const path = usePathname();
+  const { confirmDialog } = useAppState();
 
   return (
     <MoreMenu
@@ -40,10 +42,14 @@ export default function AdminAlbumMenu({
           label: 'Delete',
           className: 'text-error *:hover:text-error',
           color: 'red',
-          action: () => {
-            if (confirm(deleteAlbumConfirmationText(album, count, appText))) {
-              return deleteAlbumAction(album, path);
-            }
+          action: async () => {
+            const didConfirm = await confirmDialog?.({
+              description: deleteAlbumConfirmationText(album, count, appText),
+              confirmLabel: 'Delete',
+              tone: 'danger',
+            });
+            if (!didConfirm) { return false; }
+            return deleteAlbumAction(album, path);
           },
         }],
       }]}

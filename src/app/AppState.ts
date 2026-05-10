@@ -16,6 +16,14 @@ import { RecipeProps } from '@/recipe';
 import { getCountsForCategoriesCachedAction } from '@/category/actions';
 import { SWRKey } from '@/swr';
 
+export type ConfirmDialogOptions = {
+  title?: string
+  description: string
+  confirmLabel?: string
+  cancelLabel?: string
+  tone?: 'default' | 'danger'
+}
+
 export type AppStateContextType = {
   // CORE
   hasLoadedWithAnimations?: boolean
@@ -39,6 +47,7 @@ export type AppStateContextType = {
   setShareModalProps?: Dispatch<SetStateAction<ShareModalProps | undefined>>
   recipeModalProps?: RecipeProps
   setRecipeModalProps?: Dispatch<SetStateAction<RecipeProps | undefined>>
+  confirmDialog?: (options: string | ConfirmDialogOptions) => Promise<boolean>
   // AUTH
   userEmail?: string
   userEmailEager?: string

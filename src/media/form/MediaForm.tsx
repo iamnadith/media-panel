@@ -64,10 +64,9 @@ import { didVisibilityChange } from '../visibility';
 import FieldsetVisibility from '../visibility/FieldsetVisibility';
 import MediaColors from '../color/MediaColors';
 import { generateColorDataFromString } from '../color/client';
-import { capitalize } from '@/utility/string';
+import { capitalize, parameterize } from '@/utility/string';
 import AnchorSections from '@/components/AnchorSections';
 import useIsVisible from '@/utility/useIsVisible';
-import useHash from '@/utility/useHash';
 import { getOptimizedMediaUrlForManipulation } from '../storage';
 import {
   getFileNamePartsFromStorageUrl,
@@ -122,6 +121,14 @@ const VIDEO_SECTION_ORDER = [
   'exif',
 ];
 const PHOTO_SECTION_ORDER = ['text', 'exif', 'media', 'storage', 'misc'];
+const SECTION_SCROLL_TOP_OFFSET = 112;
+
+const formatAspectRatioForDisplay = (value?: string) => {
+  const parsed = value ? parseFloat(value) : NaN;
+  return Number.isFinite(parsed)
+    ? parsed.toFixed(2)
+    : value ?? '';
+};
 
 const getSectionLabel = (section: string, isVideo: boolean) => {
   const labels = isVideo ? VIDEO_SECTION_LABELS : PHOTO_SECTION_LABELS;
@@ -134,6 +141,11 @@ const getSectionDescription = (section: string, isVideo: boolean) => {
     : PHOTO_SECTION_DESCRIPTIONS;
   return descriptions[section] ?? 'Edit these fields as needed.';
 };
+
+const getSectionDomId = (section: string, isVideo: boolean) =>
+  `edit-section-${isVideo ? 'video' : 'photo'}-${
+    parameterize(getSectionLabel(section, isVideo))
+  }`;
 
 export default function MediaForm({
   type = 'create',
@@ -181,6 +193,8 @@ export default function MediaForm({
   const [formErrors, setFormErrors] =
     useState(getFormErrors(initialMediaForm));
   const [formActionErrorMessage, setFormActionErrorMessage] = useState('');
+  const [activeSection, setActiveSection] = useState('');
+  const navItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const [albumTitles, setAlbumTitles] = useState(photoAlbumTitles
     .sort((a, b) => a.localeCompare(b))
@@ -190,9 +204,8 @@ export default function MediaForm({
     .sort((a, b) => a.localeCompare(b))
     .join(',');
 
-  const { hash } = useHash();
-
-  const { invalidateSwr, shouldDebugImageFallbacks } = useAppState();
+  const { confirmDialog, invalidateSwr, shouldDebugImageFallbacks } =
+    useAppState();
 
   const appText = useAppText();
   const [categoryOptions, setCategoryOptions] = useState<string[]>(
@@ -286,7 +299,7 @@ export default function MediaForm({
     return Array.from(langs.values());
   }, [photoStorageUrls]);
   const [subtitleLangOptions, setSubtitleLangOptions] = useState<string[]>(
-    Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs]))
+    Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs])),
   );
   const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
   const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
@@ -314,12 +327,14 @@ export default function MediaForm({
   const changedFormKeys = useMemo(() =>
     getChangedFormFields(initialMediaForm, formData),
   [initialMediaForm, formData]);
+  const meaningfulChangedFormKeys = useMemo(() =>
+    changedFormKeys.filter(key => key !== 'blurData'),
+  [changedFormKeys]);
   const formHasChanged = changedFormKeys.length > 0 || areAlbumTitlesModified;
-  const onlyChangedFieldIsBlurData =
-    changedFormKeys.length === 1 &&
-    changedFormKeys[0] === 'blurData';
+  const formHasMeaningfulChanges =
+    meaningfulChangedFormKeys.length > 0 || areAlbumTitlesModified;
 
-  usePreventNavigation(formHasChanged && !onlyChangedFieldIsBlurData);
+  usePreventNavigation(formHasMeaningfulChanges);
 
   const canFormBeSubmitted =
     (type === 'create' || formHasChanged) &&
@@ -445,6 +460,15 @@ export default function MediaForm({
     onFormDataChange?.(formData);
   }, [onFormDataChange, formData]);
 
+  useEffect(() => {
+    if (!activeSection) { return; }
+    navItemRefs.current[activeSection]?.scrollIntoView({
+      behavior: 'smooth',
+      inline: 'center',
+      block: 'nearest',
+    });
+  }, [activeSection]);
+
   const isFieldGeneratingAi = (key: keyof MediaFormData) => {
     switch (key) {
       case 'title':
@@ -540,8 +564,13 @@ export default function MediaForm({
                           <button
                             type="button"
                             className="text-error underline decoration-dotted"
-                            onClick={() => {
-                              if (!confirm('Delete this file from storage?')) { return; }
+                            onClick={async () => {
+                              const didConfirm = await confirmDialog?.({
+                                description: 'Delete this file from storage?',
+                                confirmLabel: 'Delete',
+                                tone: 'danger',
+                              });
+                              if (!didConfirm) { return; }
                               const fd = new FormData();
                               fd.set('photoId', String((initialMediaForm as any).id));
                               fd.set('assetFileName', fileName);
@@ -665,7 +694,7 @@ export default function MediaForm({
       const preview = (photoStorageUrls || []).find(({ url }) => /-preview\.(mp4|webm)$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialMediaForm as any).previewUrl || url;
       const poster = (photoStorageUrls || []).find(({ url }) => /-poster\.jpg$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialMediaForm as any).posterUrl;
       return (
-        // eslint-disable-next-line jsx-a11y/media-has-caption
+         
         <video
           ref={includeRef ? (ref as any) : undefined}
           src={preview}
@@ -706,324 +735,344 @@ export default function MediaForm({
     );
   };
 
+  const scrollToSection = useCallback((sectionId: string) => {
+    const element = document.getElementById(sectionId);
+    if (!element) { return; }
+    const top = window.scrollY +
+      element.getBoundingClientRect().top -
+      SECTION_SCROLL_TOP_OFFSET;
+    window.scrollTo({
+      top: Math.max(0, top),
+      behavior: 'smooth',
+    });
+  }, []);
+
   return (
     <div className="space-y-5 max-w-[42rem] relative">
-      <div className="flex gap-3 items-start">
-        <div className="relative">
-          {thumbnail(true)}
-          <div className={clsx(
-            'max-md:hidden',
-            'fixed top-8',
-            // Orient around responsive form fields
-            'left-[77%] min-[850px]:left-[41rem] lg:left-[42rem]',
-            'mr-4',
-            // Prevent image blocking form button interaction
-            'pointer-events-none',
-          )}>
-            {thumbnail(false, clsx(
-              'opacity-0 -translate-y-4',
-              !isThumbnailVisible &&
-                'opacity-100 translate-y-0 transition-all duration-300',
-            ))}
-          </div>
-          <div className={clsx(
-            'absolute top-2 left-2 transition-opacity duration-500',
-            aiContent?.isLoading ? 'opacity-100' : 'opacity-0',
-          )}>
+        <div
+          className={clsx(
+            'flex flex-col gap-4',
+            'sm:flex-row sm:items-start sm:gap-3',
+          )}
+        >
+          <div className="relative shrink-0 self-start">
+            {thumbnail(true)}
             <div className={clsx(
-              'leading-none text-xs font-medium uppercase tracking-wide',
-              'px-1.5 py-1 rounded-[4px]',
-              'inline-flex items-center gap-2',
-              'bg-white/70 dark:bg-black/60 backdrop-blur-md',
-              'border border-gray-900/10 dark:border-gray-700/70',
-              'select-none',
+              'hidden min-[1500px]:block',
+              'fixed top-8',
+              'left-[calc(50%+22rem)] 3xl:left-[calc(50%+24rem)]',
+              // Prevent image blocking form button interaction
+              'pointer-events-none',
             )}>
-              <Spinner
-                color="text"
-                size={9}
-                className={clsx(
-                  'text-extra-dim',
-                  'translate-x-[1px] translate-y-[0.5px]',
-                )}
-              />
-              {isVideoForm ? 'Analyzing media' : 'Analyzing image'}
+              {thumbnail(false, clsx(
+                'opacity-0 -translate-y-4',
+                !isThumbnailVisible &&
+                'opacity-100 translate-y-0 transition-all duration-300',
+              ))}
+            </div>
+            <div className={clsx(
+              'absolute top-2 left-2 transition-opacity duration-500',
+              aiContent?.isLoading ? 'opacity-100' : 'opacity-0',
+            )}>
+              <div className={clsx(
+                'leading-none text-xs font-medium uppercase tracking-wide',
+                'px-1.5 py-1 rounded-[4px]',
+                'inline-flex items-center gap-2',
+                'bg-white/70 dark:bg-black/60 backdrop-blur-md',
+                'border border-gray-900/10 dark:border-gray-700/70',
+                'select-none',
+              )}>
+                <Spinner
+                  color="text"
+                  size={9}
+                  className={clsx(
+                    'text-extra-dim',
+                    'translate-x-[1px] translate-y-[0.5px]',
+                  )}
+                />
+                {isVideoForm ? 'Analyzing media' : 'Analyzing image'}
+              </div>
             </div>
           </div>
-        </div>
-        <div className={clsx(
-          'min-w-0 flex-1 space-y-2',
-          'pt-1',
-        )}>
-          <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
-            {isVideoForm ? 'Library Edit' : 'Photo Edit'}
-          </div>
-          <div className="text-xl font-semibold leading-tight break-words">
-            {formData.title || 'Untitled'}
-          </div>
-          <div className="flex flex-wrap gap-2 text-xs uppercase tracking-wide text-dim">
-            <span className={clsx(
-              'px-2 py-1 rounded-full',
-              'bg-gray-100 dark:bg-gray-900',
-            )}>
-              {isVideoForm ? 'Video' : 'Photo'}
-            </span>
-            {isVideoForm && formData.contentType &&
+          <div className={clsx(
+            'min-w-0 flex-1 space-y-2',
+            'sm:pt-1',
+          )}>
+            <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
+              {isVideoForm ? 'Library Edit' : 'Photo Edit'}
+            </div>
+            <div className="text-xl font-semibold leading-tight break-words">
+              {formData.title || 'Untitled'}
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs uppercase tracking-wide text-dim">
+              <span className={clsx(
+                'px-2 py-1 rounded-full',
+                'bg-gray-100 dark:bg-gray-900',
+              )}>
+                {isVideoForm ? 'Video' : 'Photo'}
+              </span>
+              {isVideoForm && formData.contentType &&
               <span className={clsx(
                 'px-2 py-1 rounded-full',
                 'bg-gray-100 dark:bg-gray-900',
               )}>
                 {formData.contentType}
               </span>}
-            {formData.watched === 'true' &&
-              <span className={clsx(
-                'px-2 py-1 rounded-full',
-                'bg-gray-100 dark:bg-gray-900',
-              )}>
-                Watched
-              </span>}
-          </div>
-          <div className="text-sm text-dim max-w-xl">
-            {isVideoForm
-              ? 'Update core library details first. Playback, files, and lower-frequency controls stay grouped below.'
-              : 'Primary details come first. Capture metadata, image info, files, and advanced controls stay grouped below.'}
+            </div>
+            <div className="text-sm text-dim max-w-xl">
+              {isVideoForm
+                ? 'Update core library details first. Playback, files, and lower-frequency controls stay grouped below.'
+                : 'Primary details come first. Capture metadata, image info, files, and advanced controls stay grouped below.'}
+            </div>
           </div>
         </div>
-      </div>
-      {formActionErrorMessage &&
+        {formActionErrorMessage &&
         <ErrorNote>{formActionErrorMessage}</ErrorNote>}
-      <div className={clsx(
-        'sticky top-0 z-10 bg-main/95 backdrop-blur-md',
-        'border border-gray-200 dark:border-gray-700',
-        'rounded-2xl px-3 py-2',
-        'overflow-x-auto',
-      )}>
-        <span className="flex gap-4 max-sm:hidden shrink-0 pr-3">
-          <span className="text-xs font-medium uppercase tracking-[0.2em] text-dim py-2">
-            Edit Flow
-          </span>
-        </span>
-        <div className="flex gap-2 min-w-max">
-        {visibleSections.map(({ section }) => (
-          <a
-            key={section}
-            href={`#${section}`}
-            className={clsx(
-              'cursor-pointer whitespace-nowrap',
-              'px-3 py-2 rounded-xl transition-colors',
-              section === hash
-                ? 'bg-black text-white dark:bg-white dark:text-black font-semibold'
-                : 'text-dim hover:text-main hover:bg-gray-100 dark:hover:bg-gray-900',
-            )}
-          >
-            {getSectionLabel(section, isVideoForm)}
-          </a>
-        ))}
+        <div className={clsx(
+          'sticky top-3 z-30 mx-auto w-full bg-main/92 backdrop-blur-xl',
+          'border border-gray-200 dark:border-gray-700',
+          'rounded-[1.4rem] px-3 py-2 shadow-md',
+          'overflow-x-auto',
+          'mb-3 transition-all duration-300',
+        )}>
+          <div className="flex gap-2 min-w-max">
+            {visibleSections.map(({ section }) => (
+              <button
+                key={section}
+                type="button"
+                ref={element => {
+                  navItemRefs.current[getSectionDomId(section, isVideoForm)] =
+                    element;
+                }}
+                onClick={() =>
+                  scrollToSection(getSectionDomId(section, isVideoForm))}
+                className={clsx(
+                  'cursor-pointer whitespace-nowrap uppercase tracking-[0.16em]',
+                  'px-3 py-2 rounded-xl transition-all duration-250 text-[0.72rem]',
+                  activeSection === getSectionDomId(section, isVideoForm)
+                    ? clsx(
+                      'bg-black text-white dark:bg-white dark:text-black font-semibold',
+                      'shadow-sm scale-[1.01]',
+                    )
+                    : 'text-dim hover:text-main hover:bg-gray-100 dark:hover:bg-gray-900',
+                )}
+              >
+                {getSectionLabel(section, isVideoForm)}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-      <form
-        action={data => (type === 'create'
-          ? createMediaAction
-          : updateMediaAction
-        )(data)
-          .catch(e => {
-            if (e.message !== 'NEXT_REDIRECT') {
-              setFormActionErrorMessage(e.message);
-            }
-          })}
-        onSubmit={() => {
-          setFormActionErrorMessage('');
-          (document.activeElement as HTMLElement)?.blur?.();
-          invalidateSwr?.();
-        }}
-      >
-        <input
-          type="hidden"
-          name="uploadOriginalFileName"
-          value={formData.uploadOriginalFileName ?? ''}
-        />
-        {/* Fields */}
-        <AnchorSections
-          className="mt-6 space-y-6"
-          classNameSection="scroll-mt-12"
-          sections={visibleSections
-            .map(({ section, fields }) => ({
-              id: section,
-              content: <div className={clsx(
-                'rounded-[1.5rem] border border-gray-200 dark:border-gray-800',
-                'bg-white/70 dark:bg-black/20 backdrop-blur-sm',
-                'px-4 sm:px-5 py-5',
-                'space-y-5',
-              )}>
-                <div className="space-y-1">
-                  <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
-                    {getSectionLabel(section, isVideoForm)}
+        <form
+          action={data => (type === 'create'
+            ? createMediaAction
+            : updateMediaAction
+          )(data)
+            .catch(e => {
+              if (e.message !== 'NEXT_REDIRECT') {
+                setFormActionErrorMessage(e.message);
+              }
+            })}
+          onSubmit={() => {
+            setFormActionErrorMessage('');
+            (document.activeElement as HTMLElement)?.blur?.();
+            invalidateSwr?.();
+          }}
+        >
+          <input
+            type="hidden"
+            name="uploadOriginalFileName"
+            value={formData.uploadOriginalFileName ?? ''}
+          />
+          {/* Fields */}
+          <AnchorSections
+            className="mt-6 space-y-8"
+            classNameSection="scroll-mt-28"
+            onSectionChange={section => {
+              setActiveSection(section);
+            }}
+            sections={visibleSections
+              .map(({ section, fields }) => ({
+                id: getSectionDomId(section, isVideoForm),
+                content: <div className={clsx(
+                  'rounded-[1.5rem] border border-gray-200 dark:border-gray-800',
+                  'bg-white/90 dark:bg-black/35 backdrop-blur-sm',
+                  'px-4 sm:px-5 py-5',
+                  'space-y-5 shadow-sm',
+                  'transition-transform duration-300 motion-safe:hover:translate-y-[-1px]',
+                )}>
+                  <div className="space-y-1">
+                    <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
+                      {getSectionLabel(section, isVideoForm)}
+                    </div>
+                    <div className="text-sm text-dim">
+                      {getSectionDescription(section, isVideoForm)}
+                    </div>
                   </div>
-                  <div className="text-sm text-dim">
-                    {getSectionDescription(section, isVideoForm)}
-                  </div>
-                </div>
-                <div className="space-y-5">
-                  {fields.map(([key, {
-                    label,
-                    note,
-                    noteShort,
-                    required,
-                    selectOptions,
-                    selectOptionsDefaultLabel,
-                    tagOptions,
-                    tagOptionsLimit,
-                    tagOptionsLimitValidationMessage,
-                    tagOptionsShouldParameterize,
-                    readOnly,
-                    hideModificationStatus,
-                    validate,
-                    validateStringMaxLength,
-                    spellCheck,
-                    capitalize,
-                    hideIfEmpty,
-                    shouldHide,
-                    loadingMessage,
-                    type,
-                    staticValue,
-                  }]) => {
-                    if (!isFieldHidden(key, hideIfEmpty, shouldHide)) {
+                  <div className="space-y-5">
+                    {fields.map(([key, {
+                      label,
+                      note,
+                      noteShort,
+                      required,
+                      selectOptions,
+                      selectOptionsDefaultLabel,
+                      tagOptions,
+                      tagOptionsLimit,
+                      tagOptionsLimitValidationMessage,
+                      tagOptionsShouldParameterize,
+                      readOnly,
+                      hideModificationStatus,
+                      validate,
+                      validateStringMaxLength,
+                      spellCheck,
+                      capitalize,
+                      hideIfEmpty,
+                      shouldHide,
+                      loadingMessage,
+                      type,
+                      staticValue,
+                    }]) => {
+                      if (!isFieldHidden(key, hideIfEmpty, shouldHide)) {
                       // eslint-disable-next-line max-len
-                      const fieldProps: ComponentProps<typeof FieldsetWithStatus> = {
-                        id: key,
-                        label: label + (
-                          key === 'blurData' && shouldDebugImageFallbacks
-                            ? ` (${(formData[key] ?? '').length} chars.)`
-                            : ''
-                        ),
-                        note,
-                        noteShort,
-                        error: formErrors[key],
-                        value: staticValue ?? formData[key] ?? '',
-                        isModified: (
-                          !hideModificationStatus &&
+                        const fieldProps: ComponentProps<typeof FieldsetWithStatus> = {
+                          id: key,
+                          label: label + (
+                            key === 'blurData' && shouldDebugImageFallbacks
+                              ? ` (${(formData[key] ?? '').length} chars.)`
+                              : ''
+                          ),
+                          note,
+                          noteShort,
+                          error: formErrors[key],
+                          value: key === 'aspectRatio'
+                            ? formatAspectRatioForDisplay(
+                              staticValue ?? formData[key] ?? '',
+                            )
+                            : staticValue ?? formData[key] ?? '',
+                          isModified: (
+                            !hideModificationStatus &&
                           changedFormKeys.includes(key)
-                        ),
-                        onChange: value => {
-                          const formUpdated = { ...formData, [key]: value };
-                          setFormData(formUpdated);
-                          if (validate) {
-                            setFormErrors({
-                              ...formErrors, [key]:
+                          ),
+                          onChange: value => {
+                            const formUpdated = { ...formData, [key]: value };
+                            setFormData(formUpdated);
+                            if (validate) {
+                              setFormErrors({
+                                ...formErrors, [key]:
                               validate(value),
-                            });
-                          } else if (validateStringMaxLength !== undefined) {
-                            setFormErrors({
-                              ...formErrors,
-                              [key]: value.length > validateStringMaxLength
-                                ? `${validateStringMaxLength} characters or less`
-                                : undefined,
-                            });
-                          }
-                          if (key === 'title') {
-                            onTitleChange?.(value.trim());
-                          }
-                        },
-                        selectOptions,
-                        selectOptionsDefaultLabel: selectOptionsDefaultLabel,
-                        tagOptions,
-                        tagOptionsLimit,
-                        tagOptionsLimitValidationMessage,
-                        tagOptionsShouldParameterize,
-                        required,
-                        readOnly,
-                        spellCheck,
-                        capitalize,
-                        placeholder: loadingMessage && !formData[key]
-                          ? loadingMessage
-                          : undefined,
-                        loading: (
-                          (loadingMessage && !formData[key] ? true : false) ||
+                              });
+                            } else if (validateStringMaxLength !== undefined) {
+                              setFormErrors({
+                                ...formErrors,
+                                [key]: value.length > validateStringMaxLength
+                                  ? `${validateStringMaxLength} characters or less`
+                                  : undefined,
+                              });
+                            }
+                            if (key === 'title') {
+                              onTitleChange?.(value.trim());
+                            }
+                          },
+                          selectOptions,
+                          selectOptionsDefaultLabel: selectOptionsDefaultLabel,
+                          tagOptions,
+                          tagOptionsLimit,
+                          tagOptionsLimitValidationMessage,
+                          tagOptionsShouldParameterize,
+                          required,
+                          readOnly,
+                          spellCheck,
+                          capitalize,
+                          placeholder: loadingMessage && !formData[key]
+                            ? loadingMessage
+                            : undefined,
+                          loading: (
+                            (loadingMessage && !formData[key] ? true : false) ||
                           isFieldGeneratingAi(key)
-                        ),
-                        type,
-                        accessory: accessoryForField(key),
-                        footer: footerForField(key),
-                      };
-                      switch (key) {
-                        case 'film':
-                          return <FieldsetWithStatus
-                            key={key}
-                            {...fieldProps}
-                            tagOptionsDefaultIcon={<span
-                              className="w-4 overflow-hidden"
-                            >
-                              <MediaFilmIcon />
-                            </span>}
-                          />;
-                        case 'applyRecipeTitleGlobally':
-                          return <ApplyRecipeTitleGloballyCheckbox
-                            key={key}
-                            {...fieldProps}
-                            photoId={initialMediaForm.id}
-                            recipeTitle={formData.recipeTitle}
-                            hasRecipeTitleChanged={
-                              changedFormKeys.includes('recipeTitle')}
-                            recipeData={formData.recipeData}
-                            film={formData.film}
-                            onMatchResults={onMatchResults}
-                          />;
-                        case 'colorData':
-                          return <FieldsetWithStatus
-                            key={key}
-                            {...fieldProps}
-                            noteComplex={<MediaColors
-                              classNameDot="size-[13px]!"
-                              // eslint-disable-next-line max-len
-                              colorData={generateColorDataFromString(formData.colorData)}
-                            />}
-                          />;
-                        case 'tags':
-                          return <FieldsetWithStatus
-                            key={key}
-                            {...fieldProps}
-                            className="relative z-2"
-                          />;
-                        case 'albums':
-                          return <FieldsetAlbum
-                            key={key}
-                            {...fieldProps}
-                            albumOptions={albums}
-                            value={albumTitles}
-                            onChange={value => setAlbumTitles(value)}
-                            isModified={areAlbumTitlesModified}
-                            className={clsx(
-                              fieldProps.className,
-                              'relative z-1',
-                            )}
-                          />;
-                        case 'subtitles':
-                          return formMode === 'edit' &&
-                            photoStorageUrls
-                            ? <div
+                          ),
+                          type,
+                          accessory: accessoryForField(key),
+                          footer: footerForField(key),
+                        };
+                        switch (key) {
+                          case 'film':
+                            return <FieldsetWithStatus
                               key={key}
+                              {...fieldProps}
+                              tagOptionsDefaultIcon={<span
+                                className="w-4 overflow-hidden"
+                              >
+                                <MediaFilmIcon />
+                              </span>}
+                            />;
+                          case 'applyRecipeTitleGlobally':
+                            return <ApplyRecipeTitleGloballyCheckbox
+                              key={key}
+                              {...fieldProps}
+                              photoId={initialMediaForm.id}
+                              recipeTitle={formData.recipeTitle}
+                              hasRecipeTitleChanged={
+                                changedFormKeys.includes('recipeTitle')}
+                              recipeData={formData.recipeData}
+                              film={formData.film}
+                              onMatchResults={onMatchResults}
+                            />;
+                          case 'colorData':
+                            return <FieldsetWithStatus
+                              key={key}
+                              {...fieldProps}
+                              noteComplex={<MediaColors
+                                classNameDot="size-[13px]!"
+                                // eslint-disable-next-line max-len
+                                colorData={generateColorDataFromString(formData.colorData)}
+                              />}
+                            />;
+                          case 'tags':
+                            return <FieldsetWithStatus
+                              key={key}
+                              {...fieldProps}
+                              className="relative z-2"
+                            />;
+                          case 'albums':
+                            return <FieldsetAlbum
+                              key={key}
+                              {...fieldProps}
+                              albumOptions={albums}
+                              value={albumTitles}
+                              onChange={value => setAlbumTitles(value)}
+                              isModified={areAlbumTitlesModified}
                               className={clsx(
-                                'space-y-4 rounded-2xl border',
-                                'border-gray-200 dark:border-gray-800',
-                                'bg-gray-50/70 dark:bg-gray-950/30',
-                                'p-4',
+                                fieldProps.className,
+                                'relative z-1',
                               )}
-                            >
-                              <div className="space-y-1">
-                                <div className="text-sm font-medium">
-                                  Subtitle Tracks
-                                </div>
-                                <div className="text-sm text-dim">
-                                  Upload, rename, and remove caption files
-                                  without leaving the edit flow.
-                                </div>
-                              </div>
-
-                              <div className="space-y-2">
-                                <div className="text-sm text-dim">
-                                  Existing tracks
-                                </div>
+                            />;
+                          case 'subtitles':
+                            return formMode === 'edit' &&
+                            photoStorageUrls
+                              ? <div
+                                key={key}
+                                className={clsx(
+                                  'space-y-5 rounded-2xl',
+                                  'bg-gray-50/85 dark:bg-gray-950/35',
+                                  'p-4 sm:p-5',
+                                )}
+                              >
                                 <div className="space-y-1">
-                                  {subtitleTracks.map(({ url }) => {
+                                  <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                    Subtitles
+                                  </div>
+                                  <div className="text-sm text-dim">
+                                    Upload, rename, and remove caption files
+                                    without leaving the edit flow.
+                                  </div>
+                                </div>
+
+                                <div className="space-y-2">
+                                  <div className="text-sm text-dim">
+                                    Existing tracks
+                                  </div>
+                                  <div className="space-y-2">
+                                    {subtitleTracks.map(({ url }) => {
                                       const { fileName } =
                                         getFileNamePartsFromStorageUrl(url);
                                       const match = fileName.match(
@@ -1034,10 +1083,10 @@ export default function MediaForm({
                                         <div
                                           key={url}
                                           className={clsx(
-                                            'flex flex-col gap-3 rounded-xl',
-                                            'border border-gray-200 dark:border-gray-800',
-                                            'bg-white dark:bg-black/20',
-                                            'p-3',
+                                            'flex flex-col gap-3',
+                                            'py-3',
+                                            'border-b border-gray-200/80 dark:border-gray-800',
+                                            'last:border-b-0 last:pb-0',
                                             'sm:flex-row sm:items-center sm:justify-between',
                                           )}
                                         >
@@ -1067,7 +1116,7 @@ export default function MediaForm({
                                             <button
                                               type="button"
                                               className="underline decoration-dotted text-sm"
-                                              onClick={() => {
+                                              onClick={async () => {
                                                 const next =
                                                   (subtitleRenameValues[fileName] ?? lang)
                                                     .trim();
@@ -1078,9 +1127,13 @@ export default function MediaForm({
                                                   alert('Invalid language code.');
                                                   return;
                                                 }
-                                                if (!confirm(
-                                                  `Change language to '${next}'?`,
-                                                )) {
+                                                const didConfirm =
+                                                  await confirmDialog?.({
+                                                    description:
+                                                      `Change language to '${next}'?`,
+                                                    confirmLabel: 'Save',
+                                                  });
+                                                if (!didConfirm) {
                                                   return;
                                                 }
                                                 const fd = new FormData();
@@ -1108,10 +1161,15 @@ export default function MediaForm({
                                             <button
                                               type="button"
                                               className="text-error underline decoration-dotted text-sm"
-                                              onClick={() => {
-                                                if (!confirm(
-                                                  'Delete this subtitle from storage?',
-                                                )) {
+                                              onClick={async () => {
+                                                const didConfirm =
+                                                  await confirmDialog?.({
+                                                    description:
+                                                      'Delete this subtitle from storage?',
+                                                    confirmLabel: 'Delete',
+                                                    tone: 'danger',
+                                                  });
+                                                if (!didConfirm) {
                                                   return;
                                                 }
                                                 const fd = new FormData();
@@ -1127,80 +1185,80 @@ export default function MediaForm({
                                         </div>
                                       );
                                     })}
-                                  {subtitleTracks.length === 0 &&
+                                    {subtitleTracks.length === 0 &&
                                     <div className="text-sm text-dim">
                                       No subtitle tracks uploaded yet.
                                     </div>}
-                                </div>
-                              </div>
-
-                              <div className="h-px bg-gray-200 dark:bg-gray-800" />
-
-                              <div className="space-y-3">
-                                <div className="text-sm text-dim">
-                                  Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)
-                                </div>
-                                <div className="flex flex-col gap-3">
-                                  <input
-                                    type="hidden"
-                                    name="photoId"
-                                    value={String((initialMediaForm as any).id)}
-                                  />
-                                  <input
-                                    type="file"
-                                    name="subtitleFiles"
-                                    multiple
-                                    accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
-                                    className="block"
-                                    required
-                                  />
-                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-                                    <input
-                                      ref={subtitleLangInputRef}
-                                      type="text"
-                                      name="subtitleLang"
-                                      list="subtitle-lang-options"
-                                      placeholder="language (e.g., en)"
-                                      className={clsx(
-                                        'px-2 py-1 rounded-lg border',
-                                        'border-gray-300 dark:border-gray-700',
-                                        'bg-transparent sm:min-w-[14rem]',
-                                      )}
-                                      required
-                                    />
-                                    <button
-                                      type="button"
-                                      ref={savedLangBtnRef}
-                                      className="underline decoration-dotted text-sm text-left sm:text-center"
-                                      onClick={() => {
-                                        setIsSavedLangMenuOpen(v => !v);
-                                        try {
-                                          const r = savedLangBtnRef.current
-                                            ?.getBoundingClientRect();
-                                          if (r) {
-                                            setSavedLangMenuRect({
-                                              top: r.bottom + 4,
-                                              left: r.left,
-                                            });
-                                          }
-                                        } catch {}
-                                      }}
-                                    >
-                                      Saved Languages
-                                    </button>
-                                    <button
-                                      type="submit"
-                                      className="underline decoration-dotted text-sm"
-                                      formAction={addSubtitlesAction}
-                                      formEncType="multipart/form-data"
-                                    >
-                                      Upload
-                                    </button>
                                   </div>
                                 </div>
-                              </div>
 
-                              {isSavedLangMenuOpen &&
+                                <div className="h-px bg-gray-200 dark:bg-gray-800" />
+
+                                <div className="space-y-3">
+                                  <div className="text-sm text-dim">
+                                    Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)
+                                  </div>
+                                  <div className="flex flex-col gap-3">
+                                    <input
+                                      type="hidden"
+                                      name="photoId"
+                                      value={String((initialMediaForm as any).id)}
+                                    />
+                                    <input
+                                      type="file"
+                                      name="subtitleFiles"
+                                      multiple
+                                      accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
+                                      className="block"
+                                      required
+                                    />
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                                      <input
+                                        ref={subtitleLangInputRef}
+                                        type="text"
+                                        name="subtitleLang"
+                                        list="subtitle-lang-options"
+                                        placeholder="language (e.g., en)"
+                                        className={clsx(
+                                          'px-2 py-1 rounded-lg border',
+                                          'border-gray-300 dark:border-gray-700',
+                                          'bg-transparent sm:min-w-[14rem]',
+                                        )}
+                                        required
+                                      />
+                                      <button
+                                        type="button"
+                                        ref={savedLangBtnRef}
+                                        className="underline decoration-dotted text-sm text-left sm:text-center"
+                                        onClick={() => {
+                                          setIsSavedLangMenuOpen(v => !v);
+                                          try {
+                                            const r = savedLangBtnRef.current
+                                              ?.getBoundingClientRect();
+                                            if (r) {
+                                              setSavedLangMenuRect({
+                                                top: r.bottom + 4,
+                                                left: r.left,
+                                              });
+                                            }
+                                          } catch {}
+                                        }}
+                                      >
+                                        Saved Languages
+                                      </button>
+                                      <button
+                                        type="submit"
+                                        className="underline decoration-dotted text-sm"
+                                        formAction={addSubtitlesAction}
+                                        formEncType="multipart/form-data"
+                                      >
+                                        Upload
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {isSavedLangMenuOpen &&
                                 savedLangMenuRect &&
                                 typeof document !== 'undefined' &&
                                 createPortal(
@@ -1288,10 +1346,15 @@ export default function MediaForm({
                                         <button
                                           type="button"
                                           className="text-error underline decoration-dotted"
-                                          onClick={() => {
-                                            if (!confirm(
-                                              `Remove '${code}' from list?`,
-                                            )) {
+                                          onClick={async () => {
+                                            const didConfirm =
+                                              await confirmDialog?.({
+                                                description:
+                                                  `Remove '${code}' from list?`,
+                                                confirmLabel: 'Remove',
+                                                tone: 'danger',
+                                              });
+                                            if (!didConfirm) {
                                               return;
                                             }
                                             deleteSubtitleLanguageAction(code)
@@ -1308,70 +1371,70 @@ export default function MediaForm({
                                   </div>,
                                   document.body,
                                 )}
-                              <datalist id="subtitle-lang-options">
-                                {subtitleLangOptions.map(opt =>
-                                  <option key={opt} value={opt} />)}
-                              </datalist>
-                            </div>
-                            : null;
-                        case 'visibility':
-                          return <FieldsetVisibility
-                            key={key}
-                            {...fieldProps}
-                            formData={formData}
-                            setFormData={setFormData}
-                            isModified={didVisibilityChange(
-                              initialMediaForm,
-                              formData,
-                            )}
-                          />;
-                        case 'favorite':
-                          return <FieldsetFavs
-                            key={key}
-                            {...fieldProps}
-                          />;
-                        default:
-                          return <FieldsetWithStatus
-                            key={key}
-                            {...fieldProps}
-                          />;
+                                <datalist id="subtitle-lang-options">
+                                  {subtitleLangOptions.map(opt =>
+                                    <option key={opt} value={opt} />)}
+                                </datalist>
+                              </div>
+                              : null;
+                          case 'visibility':
+                            return <FieldsetVisibility
+                              key={key}
+                              {...fieldProps}
+                              formData={formData}
+                              setFormData={setFormData}
+                              isModified={didVisibilityChange(
+                                initialMediaForm,
+                                formData,
+                              )}
+                            />;
+                          case 'favorite':
+                            return <FieldsetFavs
+                              key={key}
+                              {...fieldProps}
+                            />;
+                          default:
+                            return <FieldsetWithStatus
+                              key={key}
+                              {...fieldProps}
+                            />;
+                        }
                       }
-                    }
-                  })}
-                </div>
-              </div>,
-            }))}
-        />
-        {/* Actions */}
-        <div className={clsx(
-          'flex gap-3 sticky bottom-0',
-          'pb-4 md:pb-8 mt-16',
-          'relative z-10',
-        )}>
-          <Link
-            className="button"
-            href={type === 'edit' ? PATH_ADMIN_PHOTOS : PATH_ADMIN_UPLOADS}
-          >
-            Cancel
-          </Link>
-          <SubmitButtonWithStatus
-            icon={type === 'create' && <IconAddUpload />}
-            disabled={!canFormBeSubmitted}
-            onFormStatusChange={onFormStatusChange}
-            hideText="never"
-            primary
-          >
-            {type === 'create' ? 'Add' : 'Update'}
-          </SubmitButtonWithStatus>
+                    })}
+                  </div>
+                </div>,
+              }))}
+          />
+          {/* Actions */}
           <div className={clsx(
-            'absolute -top-16 -left-2 right-0 bottom-0 -z-10',
-            'pointer-events-none',
-            'bg-linear-to-t',
-            'from-white/90 from-60%',
-            'dark:from-black/90 dark:from-50%',
-          )} />
-        </div>
-      </form>
+            'flex gap-3 sticky bottom-0',
+            'pb-4 md:pb-8 mt-16',
+            'relative z-20',
+          )}>
+            <Link
+              className="button"
+              href={type === 'edit' ? PATH_ADMIN_PHOTOS : PATH_ADMIN_UPLOADS}
+            >
+              Cancel
+            </Link>
+            <SubmitButtonWithStatus
+              icon={type === 'create' && <IconAddUpload />}
+              disabled={!canFormBeSubmitted}
+              onFormStatusChange={onFormStatusChange}
+              hideText="never"
+              primary
+            >
+              {type === 'create' ? 'Add' : 'Update'}
+            </SubmitButtonWithStatus>
+            <div className={clsx(
+              'absolute -top-16 -left-2 right-0 bottom-0 -z-10',
+              'pointer-events-none',
+              'bg-linear-to-t',
+              'from-white/95 from-60%',
+              'dark:from-black/95 dark:from-50%',
+            )} />
+          </div>
+        </form>
     </div>
   );
 };

@@ -1,6 +1,7 @@
 'use client';
 
-import { ReactNode } from 'react';
+import { useAppState } from '@/app/AppState';
+import { ReactNode, useRef } from 'react';
 
 export default function FormWithConfirm({
   action,
@@ -15,15 +16,30 @@ export default function FormWithConfirm({
   className?: string
   children: ReactNode
 }) {
+  const { confirmDialog } = useAppState();
+  const isConfirmedSubmitRef = useRef(false);
+
   return (
     <form
       action={action}
-      onSubmit={e => {
-        if (!confirmText || confirm(confirmText)) {
-          e.currentTarget.requestSubmit();
+      onSubmit={async e => {
+        if (!confirmText) {
           onSubmit?.();
-        } else {
-          e.preventDefault();
+          return;
+        }
+        if (isConfirmedSubmitRef.current) {
+          isConfirmedSubmitRef.current = false;
+          onSubmit?.();
+          return;
+        }
+        e.preventDefault();
+        const didConfirm = await confirmDialog?.({
+          description: confirmText,
+          tone: 'danger',
+        });
+        if (didConfirm) {
+          isConfirmedSubmitRef.current = true;
+          e.currentTarget.requestSubmit();
         }
       }}
       className={className}

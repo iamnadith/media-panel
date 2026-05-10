@@ -11,6 +11,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAppText } from '@/i18n/state/client';
 import IconEdit from '@/components/icons/IconEdit';
 import IconTrash from '@/components/icons/IconTrash';
+import { useAppState } from '@/app/AppState';
 
 export default function AdminTagMenu({
   tag,
@@ -22,6 +23,7 @@ export default function AdminTagMenu({
   const appText = useAppText();
   const path = usePathname();
   const router = useRouter();
+  const { confirmDialog } = useAppState();
 
   return (
     <MoreMenu
@@ -43,15 +45,19 @@ export default function AdminTagMenu({
             className="translate-x-[-1px]"
           />,
           label: 'Upgrade',
-          action: () => {
-            // eslint-disable-next-line max-len
-            if (confirm(`Are you sure you want to upgrade "${formatTag(tag)}" to an album?`)) {
-              return upgradeTagToAlbumAction(tag)
-                .then(() => {
-                  toastSuccess(`"${formatTag(tag)}" upgraded to album`);
-                  router.push(pathForAdminAlbumEdit(tag));
-                });
-            }
+          action: async () => {
+            const didConfirm = await confirmDialog?.({
+              title: 'Upgrade Tag',
+              description:
+                `Are you sure you want to upgrade "${formatTag(tag)}" to an album?`,
+              confirmLabel: 'Upgrade',
+            });
+            if (!didConfirm) { return false; }
+            return upgradeTagToAlbumAction(tag)
+              .then(() => {
+                toastSuccess(`"${formatTag(tag)}" upgraded to album`);
+                router.push(pathForAdminAlbumEdit(tag));
+              });
           },
         }],
       }, {
@@ -62,10 +68,14 @@ export default function AdminTagMenu({
           label: 'Delete',
           className: 'text-error *:hover:text-error',
           color: 'red',
-          action: () => {
-            if (confirm(deleteTagConfirmationText(tag, count, appText))) {
-              return deleteMediaTagGloballyAction(tag, path);
-            }
+          action: async () => {
+            const didConfirm = await confirmDialog?.({
+              description: deleteTagConfirmationText(tag, count, appText),
+              confirmLabel: 'Delete',
+              tone: 'danger',
+            });
+            if (!didConfirm) { return false; }
+            return deleteMediaTagGloballyAction(tag, path);
           },
         }],
       }]}

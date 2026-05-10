@@ -163,7 +163,7 @@ const FORM_METADATA = (
     section: 'text',
     label: 'watched',
     type: 'checkbox',
-    shouldHide: hideIfNotVideo,
+    shouldHide: () => true,
   },
   semanticDescription: {
     section: 'text',

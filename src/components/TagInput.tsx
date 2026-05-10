@@ -350,6 +350,7 @@ export default function TagInput({
           '-outline-offset-2 outline-blue-600',
           'group-focus-within:outline-2 ',
           'inline-flex flex-wrap items-center gap-2',
+          'bg-white dark:bg-gray-950',
           readOnly && 'cursor-not-allowed',
           readOnly && 'bg-gray-100 dark:bg-gray-900 dark:text-gray-400',
         )}
@@ -416,9 +417,11 @@ export default function TagInput({
         {shouldShowMenu && optionsFiltered.length > 0 &&
           <div
             className={clsx(
-              'component-surface',
+              'component-surface z-30',
               'absolute top-3 w-full px-1.5 py-1.5',
               'max-h-[8rem] overflow-y-auto flex flex-col',
+              'bg-white/98 dark:bg-gray-950/98 backdrop-blur-md',
+              'border border-gray-200 dark:border-gray-800',
               'shadow-lg dark:shadow-xl',
             )}
           >

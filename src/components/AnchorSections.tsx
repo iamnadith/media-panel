@@ -1,18 +1,15 @@
-import useHash from '@/utility/useHash';
-import useVisibility from '@/utility/useVisibility';
 import {
   ReactNode,
-  useCallback,
   useEffect,
-  useMemo,
   useRef,
+  useState,
 } from 'react';
-import { useDebouncedCallback } from 'use-debounce';
 
 export default function AnchorSections({
   sections,
   className,
   classNameSection,
+  onSectionChange,
 }: {
   sections: {
     id: string
@@ -20,85 +17,58 @@ export default function AnchorSections({
   }[]
   className?: string
   classNameSection?: string
+  onSectionChange?: (section: string) => void
 }) {
-  const { hash, updateHash } = useHash();
+  const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [currentSection, setCurrentSection] = useState<string>(
+    sections[0]?.id ?? '',
+  );
 
-  const isAutoSelectDisabled = useRef(false);
-
-  const firstSection = useMemo(() => sections[0].id, [sections]);
-
-  // Highlight initial section
   useEffect(() => {
-    updateHash(firstSection);
-  }, [updateHash, firstSection]);
+    const updateCurrentSection = () => {
+      let activeSection = sections[0]?.id;
+      let closestDistance = Number.POSITIVE_INFINITY;
 
-  // Disable auto-select for 100ms after hash
-  useEffect(() => {
-    isAutoSelectDisabled.current = true;
-    const timeout = setTimeout(() => {
-      isAutoSelectDisabled.current = false;
-    }, 100);
-    return () => clearTimeout(timeout);
-  }, [hash]);
+      sections.forEach(({ id }) => {
+        const element = sectionRefs.current[id];
+        if (!element) { return; }
+        const rect = element.getBoundingClientRect();
+        const distance = Math.abs(rect.top - 140);
+        if (rect.top <= 180 && distance < closestDistance) {
+          closestDistance = distance;
+          activeSection = id;
+        }
+      });
 
-  // Reset section when scrolled to the top
-  const _onScroll = useCallback(() => {
-    if (window.scrollY <= 0) {
-      updateHash(firstSection);
-    }
-  }, [updateHash, firstSection]);
-  const onScroll = useDebouncedCallback(_onScroll, 100, { leading: true });
-  useEffect(() => {
-    window.addEventListener('scroll', onScroll);
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [onScroll]);
+      if (activeSection && activeSection !== currentSection) {
+        setCurrentSection(activeSection);
+        onSectionChange?.(activeSection);
+      }
+    };
 
-  const onVisible = useCallback((section: string) => {
-    if (!isAutoSelectDisabled.current) {
-      updateHash(section);
-    }
-  }, [updateHash]);
-  
+    updateCurrentSection();
+    window.addEventListener('scroll', updateCurrentSection, { passive: true });
+    window.addEventListener('resize', updateCurrentSection);
+
+    return () => {
+      window.removeEventListener('scroll', updateCurrentSection);
+      window.removeEventListener('resize', updateCurrentSection);
+    };
+  }, [currentSection, onSectionChange, sections]);
+
   return (
     <div className={className}>
       {sections.map(({ id, content }) => (
-        <AnchorSection
+        <div
           key={id}
-          id={id}
-          className={classNameSection}
-          onVisible={onVisible}
+          ref={element => {
+            sectionRefs.current[id] = element;
+          }}
+          {...{ id, className: classNameSection }}
         >
           {content}
-        </AnchorSection>
+        </div>
       ))}
-    </div>
-  );
-}
-
-function AnchorSection({
-  id,
-  children,
-  onVisible: _onVisible,
-  onHidden: _onHidden,
-  className,
-}: {
-  id: string
-  children: ReactNode
-  onVisible?: (section: string, force?: boolean) => void
-  onHidden?: (section: string, force?: boolean) => void
-  className?: string
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  const onVisible = useCallback(() => _onVisible?.(id), [id, _onVisible]);
-  const onHidden = useCallback(() =>  _onHidden?.(id), [id, _onHidden]);
-
-  useVisibility({ ref, onVisible, onHidden });
-
-  return (
-    <div ref={ref} {...{ id, className }}>
-      <a href={`#${id}`} />
-      {children}
     </div>
   );
 }

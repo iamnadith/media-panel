@@ -50,7 +50,7 @@ export default function AdminMediaMenu({
   includeFavorite?: boolean
   showKeyCommands?: boolean
 }) {
-  const { isUserSignedIn, registerAdminUpdate } = useAppState();
+  const { confirmDialog, isUserSignedIn, registerAdminUpdate } = useAppState();
   const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
 
   useKeydownHandler({
@@ -179,17 +179,21 @@ export default function AdminMediaMenu({
       />,
       className: 'text-error *:hover:text-error',
       color: 'red',
-      action: () => {
-        if (confirm(deleteConfirmationTextForMedia(photo, appText))) {
-          return deleteMediaAction(
-            photo.id,
-            photo.url,
-            shouldRedirectDelete,
-          ).then(() => {
-            revalidateMedia?.(photo.id, true);
-            registerAdminUpdate?.();
-          });
-        }
+      action: async () => {
+        const didConfirm = await confirmDialog?.({
+          description: deleteConfirmationTextForMedia(photo, appText),
+          confirmLabel: appText.admin.delete,
+          tone: 'danger',
+        });
+        if (!didConfirm) { return false; }
+        return deleteMediaAction(
+          photo.id,
+          photo.url,
+          shouldRedirectDelete,
+        ).then(() => {
+          revalidateMedia?.(photo.id, true);
+          registerAdminUpdate?.();
+        });
       },
       ...showKeyCommands && {
         keyCommandModifier: KEY_COMMANDS.delete[0],

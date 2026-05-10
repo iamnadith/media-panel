@@ -703,8 +703,7 @@ export default function MediaLarge({
     photo.categories.length > 0 ||
     photo.contentType.length > 0 ||
     Boolean(photo.studio) ||
-    photo.performers.length > 0 ||
-    photo.watched
+    photo.performers.length > 0
   );
   const showVideoMeta =
     isVideo &&
@@ -731,7 +730,6 @@ export default function MediaLarge({
     photo.contentType.length > 0 &&
       photo.contentType.map(formatVideoLibraryLabel).join(' / '),
     photo.studio && `Studio: ${photo.studio}`,
-    photo.watched && 'Watched',
   ].filter(Boolean) as string[];
 
   useVisibility({ ref, onVisible });

@@ -56,7 +56,8 @@ export default function AdminBatchUploadActions({
   setIsDeleting: Dispatch<SetStateAction<boolean>>
   onBatchActionComplete?: () => Promise<void>
 }) {
-  const { updateAdminData, uploadState, setUploadState } = useAppState();
+  const { confirmDialog, updateAdminData, uploadState, setUploadState } =
+    useAppState();
 
   const [showBulkSettings, setShowBulkSettings] = useState(false);
   const [tagErrorMessage, setTagErrorMessage] = useState('');
@@ -237,52 +238,57 @@ export default function AdminBatchUploadActions({
                 : <IconAddUpload />
               }
               onClick={async () => {
-                // eslint-disable-next-line max-len
-                if (confirm(`Are you sure you want to add all ${uploadUrls.length} uploads?`)) {
-                  setIsAdding(true);
-                  setUrlAddStatuses(current => current.map((url, index) => ({
-                    ...url,
-                    status: index === 0 ? 'adding' : 'waiting',
-                  })));
-                  const uploadsToAdd = uploadUrls.slice();
-                  const titlesToAdd = uploadTitles.slice();
-                  try {
-                    const originalsToAdd =
-                      uploadOriginalFileNames
-                        ? [...uploadOriginalFileNames]
-                        : [];
-                    while (uploadsToAdd.length > 0) {
-                      const nextBatch = uploadsToAdd
-                        .splice(0, UPLOAD_BATCH_SIZE);
-                      const nextTitles = titlesToAdd
-                        .splice(0, UPLOAD_BATCH_SIZE);
-                      const nextOriginals = originalsToAdd
-                        .splice(0, UPLOAD_BATCH_SIZE);
-                      await addUploadUrls(
-                        nextBatch,
-                        nextTitles,
-                        nextOriginals,
-                        uploadsToAdd.length === 0,
-                      );
-                      // Brief pause between server actions to reduce 500s under load
-                      await sleep(250);
-                    }
-                    setButtonText('Complete');
-                    setAddingProgress(1);
-                    setIsAdding(false);
-                    setIsAddingComplete(true);
-                    if (setUploadState) {
-                      setUploadState({ uploadMetadataByUrl: {} });
-                    }
-                    await onBatchActionComplete?.();
-                    await sleep(1000).then(() =>
-                      router.push(PATH_ADMIN_MEDIA));
-                  } catch (e: any) {
-                    setAddingProgress(undefined);
-                    setIsAdding(false);
-                    setButtonText('Try Again');
-                    setActionErrorMessage(e);
+                const didConfirm = await confirmDialog?.({
+                  title: 'Add Uploads',
+                  description:
+                    `Are you sure you want to add all ${uploadUrls.length} uploads?`,
+                  confirmLabel: 'Add Uploads',
+                });
+                if (!didConfirm) { return; }
+
+                setIsAdding(true);
+                setUrlAddStatuses(current => current.map((url, index) => ({
+                  ...url,
+                  status: index === 0 ? 'adding' : 'waiting',
+                })));
+                const uploadsToAdd = uploadUrls.slice();
+                const titlesToAdd = uploadTitles.slice();
+                try {
+                  const originalsToAdd =
+                    uploadOriginalFileNames
+                      ? [...uploadOriginalFileNames]
+                      : [];
+                  while (uploadsToAdd.length > 0) {
+                    const nextBatch = uploadsToAdd
+                      .splice(0, UPLOAD_BATCH_SIZE);
+                    const nextTitles = titlesToAdd
+                      .splice(0, UPLOAD_BATCH_SIZE);
+                    const nextOriginals = originalsToAdd
+                      .splice(0, UPLOAD_BATCH_SIZE);
+                    await addUploadUrls(
+                      nextBatch,
+                      nextTitles,
+                      nextOriginals,
+                      uploadsToAdd.length === 0,
+                    );
+                    // Brief pause between server actions to reduce 500s under load
+                    await sleep(250);
                   }
+                  setButtonText('Complete');
+                  setAddingProgress(1);
+                  setIsAdding(false);
+                  setIsAddingComplete(true);
+                  if (setUploadState) {
+                    setUploadState({ uploadMetadataByUrl: {} });
+                  }
+                  await onBatchActionComplete?.();
+                  await sleep(1000).then(() =>
+                    router.push(PATH_ADMIN_MEDIA));
+                } catch (e: any) {
+                  setAddingProgress(undefined);
+                  setIsAdding(false);
+                  setButtonText('Try Again');
+                  setActionErrorMessage(e);
                 }
               }}
               hideText="never"

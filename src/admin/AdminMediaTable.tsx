@@ -75,21 +75,22 @@ export default function AdminMediaTable({
             thumbnailAspectRatio={16 / 9}
           />
           <div className={clsx(
-            'flex flex-col lg:flex-row min-w-0 gap-x-3',
+            'flex min-w-0 flex-col gap-1.5 lg:flex-row lg:items-start lg:justify-between lg:gap-x-3',
             opacityForMediaId(photo.id),
           )}>
-            <span
+            <div
               key={photo.id}
-              className="lg:w-[70%] min-w-0 flex flex-col items-start gap-1"
+              className="min-w-0 flex flex-1 flex-col items-start gap-1"
             >
-              <span className="min-w-0 flex items-center gap-1.5">
-                <span className={clsx(
-                  'truncate',
-                  photo.hidden && 'text-dim',
-                )}>
+              <div className="flex min-w-0 items-center gap-1.5 self-stretch">
+                <span className="min-w-0 flex-1">
                   <Link
                     href={pathForMedia({ photo })}
                     prefetch={false}
+                    className={clsx(
+                      'block truncate',
+                      photo.hidden && 'text-dim',
+                    )}
                   >
                     {titleForMedia(photo, false)?.toLocaleUpperCase()}
                   </Link>
@@ -100,17 +101,18 @@ export default function AdminMediaTable({
                 </span>
                 {!doesMediaHaveDefaultVisibility(photo) &&
                   <span className={clsx(
-                    'inline-flex items-center',
+                    'inline-flex shrink-0 items-center',
                     photo.hidden && 'text-dim',
                   )}>
                     <MediaVisibilityIcon photo={photo} />
                   </span>}
                 {photoNeedsToBeUpdated(photo) &&
-                  <span>
+                  <span className="shrink-0">
                     <UpdateTooltip photo={photo} />
                   </span>}
                 {showStatusLabel && statusLabel &&
                   <span className={clsx(
+                    'shrink-0',
                     'px-[5px] py-[3px] sm:ml-[3px]',
                     'text-xs leading-none uppercase',
                     statusLabel === 'failed'
@@ -126,21 +128,21 @@ export default function AdminMediaTable({
                   )}>
                     {statusLabel}
                   </span>}
-              </span>
-            </span>
+              </div>
+            </div>
             <div className={clsx(
               'flex min-w-0 gap-1.5 w-full',
-              'lg:w-[30%] uppercase',
+              'lg:w-auto lg:max-w-[30%] lg:justify-end uppercase',
               'text-dim',
             )}>
               <MediaDate
                 {...{ photo, dateType, timezone }}
-                className="truncate"
+                className="truncate lg:text-right"
               />
             </div>
           </div>
           <div className={clsx(
-            'flex flex-nowrap',
+            'flex shrink-0 flex-nowrap',
             'gap-2 items-center',
           )}>
             {canEdit &&

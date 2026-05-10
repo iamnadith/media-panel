@@ -18,6 +18,7 @@ import {
 } from '@/media/update';
 import IconBroom from '@/components/icons/IconBroom';
 import { useAppText } from '@/i18n/state/client';
+import { useAppState } from '@/app/AppState';
 
 const SYNC_BATCH_SIZE_MAX = 3;
 
@@ -44,6 +45,7 @@ export default function AdminMediaUpdateClient({
 
   const router = useRouter();
   const appText = useAppText();
+  const { confirmDialog } = useAppState();
 
   useEffect(() => {
     if (photos.length === 0 && !error && !errorRef.current) {
@@ -67,50 +69,56 @@ export default function AdminMediaUpdateClient({
           ? `Update 1 ${appText.photo.photo.toLowerCase()}`
           : `Update all ${updateCount} ${appText.photo.photoPlural.toLowerCase()}`}
         onClick={async () => {
-          if (window.confirm([
-            'Are you sure you want to sync',
-            updateCount === 1
-              ? `1 ${appText.photo.photo.toLowerCase()}?`
-              : `all ${updateCount} ${appText.photo.photoPlural.toLowerCase()}?`,
-            'Browser must remain open while syncing.',
-            'This action cannot be undone.',
-          ].join(' '))) {
-            errorRef.current = undefined;
-            setError(undefined);
-            while (photoIdsToSync.current.length > 0) {
-              const photoIds = photoIdsToSync.current
-                .slice(0, SYNC_BATCH_SIZE_MAX);
-              setMediaIdsSyncing(photoIds);
-              await syncMediaItemsAction(photoIds.map(id => ({
-                photoId: id,
-                onlySyncColorData: isMediaOnlyMissingColorData(
-                  photos.find(photo => photo.id === id),
-                ),
-              })))
-                .then(() => {
-                  photoIdsToSync.current = photoIdsToSync.current.filter(
-                    id => !photoIds.includes(id),
-                  );
-                  const photosRemaining = photos
-                    .filter(({ id }) => photoIdsToSync.current.includes(id));
-                  setStatusText(getMediaBatchUpdateStatusText(photosRemaining));
-                  setUpdateCount(photosRemaining.length);
-                  setProgress(
-                    (photos.length - photoIdsToSync.current.length) /
-                    photos.length,
-                  );
-                  router.refresh();
-                })
-                .catch(e => {
-                  errorRef.current = e;
-                  setError(e);
-                });
-              if (errorRef.current) { break; }
-            }
-            setProgress(0);
-            setMediaIdsSyncing([]);
-            router.refresh();
+          const didConfirm = await confirmDialog?.({
+            title: 'Sync Media',
+            description: [
+              'Are you sure you want to sync',
+              updateCount === 1
+                ? `1 ${appText.photo.photo.toLowerCase()}?`
+                : `all ${updateCount} ${appText.photo.photoPlural.toLowerCase()}?`,
+              'Browser must remain open while syncing.',
+              'This action cannot be undone.',
+            ].join(' '),
+            confirmLabel: 'Sync Media',
+            tone: 'danger',
+          });
+          if (!didConfirm) { return; }
+
+          errorRef.current = undefined;
+          setError(undefined);
+          while (photoIdsToSync.current.length > 0) {
+            const photoIds = photoIdsToSync.current
+              .slice(0, SYNC_BATCH_SIZE_MAX);
+            setMediaIdsSyncing(photoIds);
+            await syncMediaItemsAction(photoIds.map(id => ({
+              photoId: id,
+              onlySyncColorData: isMediaOnlyMissingColorData(
+                photos.find(photo => photo.id === id),
+              ),
+            })))
+              .then(() => {
+                photoIdsToSync.current = photoIdsToSync.current.filter(
+                  id => !photoIds.includes(id),
+                );
+                const photosRemaining = photos
+                  .filter(({ id }) => photoIdsToSync.current.includes(id));
+                setStatusText(getMediaBatchUpdateStatusText(photosRemaining));
+                setUpdateCount(photosRemaining.length);
+                setProgress(
+                  (photos.length - photoIdsToSync.current.length) /
+                  photos.length,
+                );
+                router.refresh();
+              })
+              .catch(e => {
+                errorRef.current = e;
+                setError(e);
+              });
+            if (errorRef.current) { break; }
           }
+          setProgress(0);
+          setMediaIdsSyncing([]);
+          router.refresh();
         }}
         isLoading={areMediaIdsSyncing}
         disabled={photoIdsSyncing.length > 0}

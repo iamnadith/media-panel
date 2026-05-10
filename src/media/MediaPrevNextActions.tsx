@@ -49,7 +49,8 @@ export default function MediaPrevNextActions({
   className?: string
   hasAiTextGeneration: boolean
 } & MediaSetCategory) {
-  const { setNextMediaAnimation, isUserSignedIn } = useAppState();
+  const { confirmDialog, setNextMediaAnimation, isUserSignedIn } =
+    useAppState();
 
   const appText = useAppText();
 
@@ -187,12 +188,16 @@ export default function MediaPrevNextActions({
           }
           break;
         case KEY_COMMANDS.sync:
-          if (
-            isUserSignedIn &&
-            photo &&
-            window.confirm(syncMediaConfirmText(photo, hasAiTextGeneration))
-          ) {
-            syncMedia();
+          if (isUserSignedIn && photo) {
+            void confirmDialog?.({
+              description: syncMediaConfirmText(photo, hasAiTextGeneration),
+              confirmLabel: 'Sync',
+              tone: 'danger',
+            }).then(didConfirm => {
+              if (didConfirm) {
+                syncMedia();
+              }
+            });
           }
           break;
       };
@@ -213,6 +218,7 @@ export default function MediaPrevNextActions({
     syncMedia,
     deleteMedia,
     hasAiTextGeneration,
+    confirmDialog,
   ]);
   useKeydownHandler({ onKeyDown });
 

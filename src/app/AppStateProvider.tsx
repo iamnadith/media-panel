@@ -41,6 +41,8 @@ import {
 } from '@/swr';
 import { warmRedisAction } from './actions';
 import useSupportsHover from '@/utility/useSupportsHover';
+import ConfirmModal from '@/components/ConfirmModal';
+import { ConfirmDialogOptions } from './AppState';
 
 const CLIENT_UPLOADS_STORAGE_KEY = 'admin:clientUploads';
 const UPLOAD_METADATA_STORAGE_KEY = 'admin:uploadMetadataByUrl';
@@ -179,6 +181,10 @@ export default function AppStateProvider({
     useState<ShareModalProps>();
   const [recipeModalProps, setRecipeModalProps] =
     useState<RecipeProps>();
+  const [confirmDialogState, setConfirmDialogState] = useState<{
+    options: ConfirmDialogOptions
+    resolve: (result: boolean) => void
+  }>();
   // AUTH
   const [userEmail, setUserEmail] =
     useState<string>();
@@ -295,6 +301,27 @@ export default function AppStateProvider({
     }
   }, [router, pathname]);
 
+  const closeConfirmDialog = useCallback((result: boolean) => {
+    setConfirmDialogState(current => {
+      current?.resolve(result);
+      return undefined;
+    });
+  }, []);
+
+  const confirmDialog = useCallback((
+    options: string | ConfirmDialogOptions,
+  ) => new Promise<boolean>(resolve => {
+    setConfirmDialogState(current => {
+      current?.resolve(false);
+      return {
+        options: typeof options === 'string'
+          ? { description: options, tone: 'danger' }
+          : options,
+        resolve,
+      };
+    });
+  }), []);
+
   // Returns false when upload is cancelled
   const startUpload = useCallback(() => new Promise<boolean>(resolve => {
     if (uploadInputRef.current) {
@@ -391,6 +418,7 @@ export default function AppStateProvider({
         setShareModalProps,
         recipeModalProps,
         setRecipeModalProps,
+        confirmDialog,
         // AUTH
         isCheckingAuth,
         userEmail,
@@ -434,6 +462,12 @@ export default function AppStateProvider({
       }}
     >
       {children}
+      {confirmDialogState &&
+        <ConfirmModal
+          options={confirmDialogState.options}
+          onCancel={() => closeConfirmDialog(false)}
+          onConfirm={() => closeConfirmDialog(true)}
+        />}
     </AppStateContext.Provider>
   );
 };
