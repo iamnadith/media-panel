@@ -206,7 +206,7 @@ const parseJsonSafely = <T>(value: unknown, fallback: T): T => {
   }
 };
 
-const normalizeStoredArray = (value?: unknown): string[] => {
+export const normalizeStoredArray = (value?: unknown): string[] => {
   if (Array.isArray(value)) {
     return value
       .map(item => normalizeStoredText(

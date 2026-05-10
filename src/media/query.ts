@@ -11,6 +11,7 @@ import {
   parseMediaFromDb,
   Media,
   MediaDateRangePostgres,
+  normalizeStoredArray,
 } from '@/media';
 import { Cameras, createCameraKey } from '@/camera';
 import { Tags } from '@/tag';
@@ -748,44 +749,62 @@ export const getUniquePerformersWithMeta = async () =>
   , 'getUniquePerformersWithMeta');
 
 export const getUniqueVideoContentTypes = async () =>
-  safelyQuery(() => sql`
-    SELECT DISTINCT UNNEST(content_type) AS content_type
+  safelyQuery(() => sql<{
+    content_type: unknown
+  }>`
+    SELECT content_type
     FROM media
     WHERE hidden IS NOT TRUE
     AND content_type IS NOT NULL
-    ORDER BY content_type ASC
-  `.then(({ rows }) =>
-      rows
-        .map(({ content_type }) => content_type?.trim())
-        .filter((contentType): contentType is string => Boolean(contentType)))
+  `.then(({ rows }) => Array.from(new Set(
+      rows.flatMap(({ content_type }) => normalizeStoredArray(content_type))
+        .map(contentType => contentType.trim())
+        .filter((contentType): contentType is string => Boolean(contentType)),
+    ))
+      .sort((a, b) => a.localeCompare(b)))
   , 'getUniqueVideoContentTypes');
 
 export const getUniqueVideoContentTypesWithMeta = async () =>
-  safelyQuery(() => sql`
-    SELECT content_type,
-      COUNT(*),
-      MAX(updated_at) as last_modified
-    FROM (
-      SELECT UNNEST(content_type) AS content_type, updated_at
-      FROM media
-      WHERE hidden IS NOT TRUE
-      AND content_type IS NOT NULL
-    ) content_type_rows
-    WHERE content_type IS NOT NULL
-    AND trim(content_type) <> ''
-    GROUP BY content_type
-    ORDER BY content_type ASC
-  `.then(({ rows }) => rows
-      .map(({ content_type, count, last_modified }) => ({
-        contentType: content_type?.trim(),
-        count: parseInt(count, 10),
-        lastModified: last_modified as Date,
-      }))
-      .filter(({ contentType }) => Boolean(contentType)) as {
+  safelyQuery(() => sql<{
+    content_type: unknown
+    updated_at: Date
+  }>`
+    SELECT content_type, updated_at
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND content_type IS NOT NULL
+  `.then(({ rows }) => {
+      const contentTypes = new Map<string, {
         contentType: string
         count: number
         lastModified: Date
-      }[])
+      }>();
+
+      rows.forEach(({ content_type, updated_at }) => {
+        normalizeStoredArray(content_type)
+          .map(contentType => contentType.trim())
+          .filter((contentType): contentType is string => Boolean(contentType))
+          .forEach(contentType => {
+            const existing = contentTypes.get(contentType);
+            if (existing) {
+              existing.count += 1;
+              if (updated_at > existing.lastModified) {
+                existing.lastModified = updated_at;
+              }
+              return;
+            }
+
+            contentTypes.set(contentType, {
+              contentType,
+              count: 1,
+              lastModified: updated_at,
+            });
+          });
+      });
+
+      return Array.from(contentTypes.values())
+        .sort((a, b) => a.contentType.localeCompare(b.contentType));
+    })
   , 'getUniqueVideoContentTypesWithMeta');
 
 export const getUniqueRecipes = async () =>
