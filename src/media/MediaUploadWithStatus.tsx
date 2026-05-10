@@ -30,6 +30,26 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .trim();
 
 let clientUploadQueue: Promise<unknown> = Promise.resolve();
+const MAX_CLIENT_UPLOAD_RETRIES = 2;
+const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
+  /timed out/i,
+  /stalled/i,
+  /network/i,
+  /upload failed before storage returned/i,
+  /unable to create presigned upload url/i,
+  /unable to generate upload url/i,
+];
+const DETECTED_STATUS_DELAY_MS = 400;
+
+const isRetryableUploadError = (error: unknown) => {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return false;
+  }
+  const message = error instanceof Error
+    ? error.message
+    : String(error ?? '');
+  return RETRYABLE_UPLOAD_ERROR_PATTERNS.some(pattern => pattern.test(message));
+};
 
 export default function MediaUploadWithStatus({
   inputRef,
@@ -110,6 +130,7 @@ export default function MediaUploadWithStatus({
           ? {
             ...upload,
             ...update,
+            updatedAt: Date.now(),
             ...typeof update.progress === 'number' && {
               progress:
                 upload.status === 'uploading' || update.status === 'uploading'
@@ -207,9 +228,11 @@ export default function MediaUploadWithStatus({
                 fileName: file.name,
                 previewUrl,
                 createdAt: Date.now(),
+                updatedAt: Date.now(),
                 progress: 0,
                 status: 'queued' as const,
                 statusMessage: 'Queued',
+                retryCount: 0,
               })),
             ]);
             setUploadState?.({
@@ -309,6 +332,7 @@ export default function MediaUploadWithStatus({
                     status: 'finished',
                     statusMessage: 'Finished',
                     uploadedUrl: url,
+                    retryCount: 0,
                   });
                   window.setTimeout(() => {
                     setClientUploads(currentClientUploads =>
@@ -318,9 +342,10 @@ export default function MediaUploadWithStatus({
                             ...upload,
                             status: 'processing',
                             statusMessage: 'Detected',
+                            updatedAt: Date.now(),
                           }
                           : upload));
-                  }, 2500);
+                  }, DETECTED_STATUS_DELAY_MS);
                   setUploadState?.(uploadState => ({
                     isUploading: uploadState.clientUploads.some(upload =>
                       upload.id !== clientUploadId &&
@@ -335,9 +360,37 @@ export default function MediaUploadWithStatus({
                 })
                 .catch(error => {
                   console.error(error);
+                  const currentUpload = clientUploadsRef.current.find(upload =>
+                    upload.id === clientUploadId);
+                  const retryCount = currentUpload?.retryCount ?? 0;
+                  if (
+                    isRetryableUploadError(error) &&
+                    retryCount < MAX_CLIENT_UPLOAD_RETRIES
+                  ) {
+                    const nextRetryCount = retryCount + 1;
+                    updateClientUpload(clientUploadId, {
+                      status: 'queued',
+                      statusMessage:
+                        `Retrying upload (${nextRetryCount}/${MAX_CLIENT_UPLOAD_RETRIES})`,
+                      retryCount: nextRetryCount,
+                      progress: Math.max(currentUpload?.progress ?? 0, 0.01),
+                    });
+                    window.setTimeout(() => {
+                      if (!isClientUploadActive(clientUploadId)) {
+                        return;
+                      }
+                      setUploadState?.({
+                        isUploading: true,
+                        uploadError: '',
+                      });
+                      enqueueUpload(runQueuedUpload);
+                    }, nextRetryCount * 1200);
+                    return;
+                  }
                   updateClientUpload(clientUploadId, {
                     status: 'error',
                     statusMessage: error.message,
+                    retryCount,
                   });
                   setUploadState?.(uploadState => ({
                     isUploading: uploadState.clientUploads.some(upload =>
@@ -359,6 +412,8 @@ export default function MediaUploadWithStatus({
               updateClientUpload(clientUploadId, {
                 status: 'queued',
                 statusMessage: 'Queued',
+                retryCount: 0,
+                progress: 0,
               });
               setUploadState?.({
                 isUploading: true,

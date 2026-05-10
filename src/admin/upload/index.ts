@@ -22,10 +22,12 @@ export type ClientUploadItem = {
   fileName: string
   previewUrl: string
   createdAt: number
+  updatedAt?: number
   uploadedUrl?: string
   progress: number
   status: ClientUploadStatus
   statusMessage?: string
+  retryCount?: number
 };
 
 export interface UploadState {

@@ -228,7 +228,7 @@ export default function AdminUploadsTableRow({
       Boolean(upload.uploadedUrl));
   const clientUpload = clientUploads.find(upload =>
     upload.id === clientUploadId || upload.previewUrl === url);
-  const canRetryClientUpload = false;
+  const canRetryClientUpload = isClientUpload && isError;
   const canRemoveFailedClientUpload = isClientUpload && isError;
   const canRetryDetectedUpload = isError && hasUploadedClientUrl;
   const canCancelClientUpload =
