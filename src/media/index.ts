@@ -601,12 +601,36 @@ export const shouldShowExifDataForMedia = (photo: Media) =>
   SHOW_EXIF_DATA && photoHasExifData(photo);
 
 export const getKeywordsForMedia = (photo: Media) =>
-  (photo.caption ?? '').split(' ')
-    .concat((photo.semanticDescription ?? '').split(' '))
+  [
+    photo.id,
+    photo.url,
+    photo.title,
+    photo.caption,
+    photo.semanticDescription,
+    photo.make,
+    photo.model,
+    photo.lensMake,
+    photo.lensModel,
+    photo.film,
+    photo.recipeTitle,
+    photo.locationName,
+    photo.extension,
+    photo.mediaType,
+    photo.takenAtNaiveFormatted,
+  ]
+    .flatMap(value => (value ?? '').split(/[\/\s?&=,_{}[\]-]+/))
+    .concat(photo.tags)
     .concat(photo.categories)
     .concat((photo.studio ?? '').split(' '))
     .concat(photo.contentType)
     .concat(photo.performers)
+    .concat([
+      photo.focalLengthFormatted,
+      photo.focalLengthIn35MmFormatFormatted,
+      photo.isoFormatted,
+      photo.exposureTimeFormatted,
+      photo.exposureCompensationFormatted,
+    ].filter(Boolean) as string[])
     .filter(Boolean)
     .map(keyword => keyword.toLocaleLowerCase());
 

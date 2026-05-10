@@ -7,6 +7,7 @@ import { convertArrayToPostgresString } from '@/db';
 import {
   MediaDb,
   MediaDbInsert,
+  getKeywordsForMedia,
   translateMediaId,
   parseMediaFromDb,
   Media,
@@ -86,11 +87,8 @@ const virtualMediaMatchesOptions = (
   ) { return false; }
   if (
     options.query &&
-    ![
-      photo.title,
-      photo.caption,
-      photo.semanticDescription,
-    ].filter(Boolean).join(' ').toLocaleLowerCase()
+    !getKeywordsForMedia(photo)
+      .join(' ')
       .includes(options.query.toLocaleLowerCase())
   ) { return false; }
   if (
@@ -100,6 +98,22 @@ const virtualMediaMatchesOptions = (
   if (
     options.year &&
     photo.takenAt.getFullYear().toString() !== options.year
+  ) { return false; }
+  if (
+    options.category &&
+    !photo.categories.includes(options.category)
+  ) { return false; }
+  if (
+    options.studio &&
+    photo.studio !== options.studio
+  ) { return false; }
+  if (
+    options.performer &&
+    !photo.performers.includes(options.performer)
+  ) { return false; }
+  if (
+    options.contentType &&
+    !photo.contentType.includes(options.contentType)
   ) { return false; }
   return true;
 };

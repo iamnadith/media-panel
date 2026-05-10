@@ -21,6 +21,30 @@ const parameterizeForDb = (field: string) =>
     '[${CHARACTERS_TO_REPLACE.join('')}]', '-', 'g'
   )`;
 
+const buildSearchDocument = () =>
+  `CONCAT_WS(' ',
+    COALESCE(id::text, ''),
+    COALESCE(url, ''),
+    COALESCE(title, ''),
+    COALESCE(caption, ''),
+    COALESCE(semantic_description, ''),
+    COALESCE(tags::text, ''),
+    COALESCE(categories::text, ''),
+    COALESCE(studio, ''),
+    COALESCE(content_type::text, ''),
+    COALESCE(performers::text, ''),
+    COALESCE(make, ''),
+    COALESCE(model, ''),
+    COALESCE(lens_make, ''),
+    COALESCE(lens_model, ''),
+    COALESCE(film, ''),
+    COALESCE(recipe_title, ''),
+    COALESCE(location_name, ''),
+    COALESCE(media_type::text, ''),
+    COALESCE(extension, ''),
+    COALESCE(taken_at_naive::text, '')
+  )`;
+
 export type MediaQueryOptions = {
   sortBy?: SortBy
   sortWithPriority?: boolean
@@ -103,9 +127,8 @@ export const getWheresFromOptions = (
     wheresValues.push(updatedBefore.toISOString());
   }
   if (query) {
-    // eslint-disable-next-line max-len
-    wheres.push(`CONCAT(title, ' ', caption, ' ', semantic_description, ' ', array_to_string(categories, ' '), ' ', studio, ' ', array_to_string(content_type, ' '), ' ', array_to_string(performers, ' ')) ILIKE $${valuesIndex++}`);
-    wheresValues.push(`%${query.toLocaleLowerCase()}%`);
+    wheres.push(`${buildSearchDocument()} ILIKE $${valuesIndex++}`);
+    wheresValues.push(`%${query}%`);
   }
   if (maximumAspectRatio) {
     wheres.push(`aspect_ratio <= $${valuesIndex++}`);
@@ -174,8 +197,8 @@ export const getWheresFromOptions = (
     wheresValues.push(performer);
   }
   if (contentType) {
-    wheres.push(`$${valuesIndex++}=ANY(content_type)`);
-    wheresValues.push(contentType);
+    wheres.push(`COALESCE(content_type::text, '') ILIKE $${valuesIndex++}`);
+    wheresValues.push(`%${contentType}%`);
   }
 
   return {

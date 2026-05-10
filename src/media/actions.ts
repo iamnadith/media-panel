@@ -2244,7 +2244,7 @@ export const getMediaCachedAction = async (
 // Public actions
 
 export const searchMediaAction = async (query: string) =>
-  getMedia({ query, limit: 10 })
+  getMedia({ query, limit: 25 })
     .catch(e => {
       console.error('Could not query photos', e);
       return [] as Media[];

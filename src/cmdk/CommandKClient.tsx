@@ -25,11 +25,15 @@ import {
   PATH_SIGN_IN,
   pathForAlbum,
   pathForCamera,
+  pathForCategory,
+  pathForContentType,
   pathForFilm,
   pathForFocalLength,
   pathForLens,
   pathForMedia,
+  pathForPerformer,
   pathForRecipe,
+  pathForStudio,
   pathForTag,
   pathForYear,
   PREFIX_RECENTS,
@@ -96,6 +100,7 @@ import { getSortStateFromPath } from '@/media/sort/path';
 import IconSort from '@/components/icons/IconSort';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
+import { formatMediaStringEntity } from '@/media/MediaStringEntity';
 
 const DIALOG_TITLE = 'Global Command-K Menu';
 const DIALOG_DESCRIPTION = 'For searching photos, views, and settings';
@@ -147,9 +152,17 @@ export default function CommandKClient({
   recipes,
   films,
   focalLengths,
+  categories,
+  studios,
+  performers,
+  contentTypes,
   footer,
 }: {
   footer?: string
+  categories: { category: string, count: number }[]
+  studios: { studio: string, count: number }[]
+  performers: { performer: string, count: number }[]
+  contentTypes: { contentType: string, count: number }[]
 } & MediaSetCategories) {
   const pathname = usePathname();
 
@@ -486,6 +499,68 @@ export default function CommandKClient({
     focalLengths,
   ]);
 
+  const librarySections: CommandKSection[] = useMemo(() => [
+    {
+      heading: 'Categories',
+      accessory: <IconTag
+        size={13}
+        className="translate-x-[1px] translate-y-[0.75px]"
+      />,
+      items: categories
+        .filter(({ category }) => !queryLive || category.toLocaleLowerCase().includes(queryLive))
+        .map(({ category, count }) => ({
+          explicitKey: category,
+          label: formatMediaStringEntity(category),
+          keywords: [category, formatMediaStringEntity(category)],
+        annotation: formatCount(count),
+        annotationAria: formatCountDescriptive(count),
+        path: pathForCategory(category),
+        })),
+    },
+    {
+      heading: 'Studios',
+      accessory: <IconAlbum size={14} />,
+      items: studios
+        .filter(({ studio }) => !queryLive || studio.toLocaleLowerCase().includes(queryLive))
+        .map(({ studio, count }) => ({
+          explicitKey: studio,
+          label: studio,
+          keywords: [studio],
+        annotation: formatCount(count),
+        annotationAria: formatCountDescriptive(count),
+        path: pathForStudio(studio),
+        })),
+    },
+    {
+      heading: 'Performers',
+      accessory: <FaRegUserCircle size={14} />,
+      items: performers
+        .filter(({ performer }) => !queryLive || performer.toLocaleLowerCase().includes(queryLive))
+        .map(({ performer, count }) => ({
+          explicitKey: performer,
+          label: performer,
+          keywords: [performer],
+        annotation: formatCount(count),
+        annotationAria: formatCountDescriptive(count),
+        path: pathForPerformer(performer),
+        })),
+    },
+    {
+      heading: 'Content Types',
+      accessory: <CgFileDocument size={14} />,
+      items: contentTypes
+        .filter(({ contentType }) => !queryLive || contentType.toLocaleLowerCase().includes(queryLive))
+        .map(({ contentType, count }) => ({
+          explicitKey: contentType,
+          label: formatMediaStringEntity(contentType),
+          keywords: [contentType, formatMediaStringEntity(contentType)],
+        annotation: formatCount(count),
+        annotationAria: formatCountDescriptive(count),
+        path: pathForContentType(contentType),
+        })),
+    },
+  ], [categories, studios, performers, contentTypes, queryLive]);
+
   const clientSections: CommandKSection[] = [{
     heading: appText.theme.theme,
     accessory: <IoInvertModeSharp
@@ -809,6 +884,7 @@ export default function CommandKClient({
             </Command.Empty>
             {queriedSections
               .concat(categorySections)
+              .concat(librarySections)
               .concat(sortSection)
               .concat(sectionPages)
               .concat(adminSection)
