@@ -153,8 +153,8 @@ export default function AppViewSwitcher({
         />
         : <IconGrid
           includeTitle={false}
+          variant={isWideGrid ? 'wide' : 'regular'}
           className={clsx(
-            isWideGrid && currentSelection === 'grid' && 'scale-x-[1.08]',
             'transition-transform duration-200 ease-out',
           )}
         />}
