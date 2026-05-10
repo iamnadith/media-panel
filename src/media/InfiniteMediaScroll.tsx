@@ -30,6 +30,7 @@ export default function InfiniteMediaScroll({
   sortBy,
   sortWithPriority,
   excludeFromFeeds,
+  query,
   camera,
   lens,
   tag,
@@ -46,6 +47,7 @@ export default function InfiniteMediaScroll({
   sortBy?: SortBy
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
+  query?: string
   cacheKey: string
   wrapMoreButtonInGrid?: boolean
   useCachedMedia?: boolean
@@ -77,6 +79,7 @@ export default function InfiniteMediaScroll({
       sortBy, 
       sortWithPriority,
       excludeFromFeeds,
+      query,
       limit: itemsPerPage,
       hidden: includeHiddenMedia ? 'include' : 'exclude',
       camera,
@@ -91,6 +94,7 @@ export default function InfiniteMediaScroll({
     sortBy,
     sortWithPriority,
     excludeFromFeeds,
+    query,
     initialOffset,
     itemsPerPage,
     includeHiddenMedia,

@@ -35,6 +35,10 @@ export default function MediaDetailPage({
   lens,
   album,
   tag,
+  category,
+  studio,
+  performer,
+  contentType,
   film,
   recipe,
   focal,
@@ -43,6 +47,7 @@ export default function MediaDetailPage({
   dateRange,
   shouldShare,
   includeFavoriteInAdminMenu,
+  headerOverride,
 }: {
   photo: Media
   photos: Media[]
@@ -52,10 +57,13 @@ export default function MediaDetailPage({
   dateRange?: MediaDateRangePostgres
   shouldShare?: boolean
   includeFavoriteInAdminMenu?: boolean
+  headerOverride?: ReactNode
 } & MediaSetCategory) {
-  let customHeader: ReactNode | undefined;
+  let customHeader: ReactNode | undefined = headerOverride;
 
-  if (year) {
+  if (customHeader) {
+    // Use override when the caller provides a route-specific header.
+  } else if (year) {
     customHeader = <YearHeader
       year={year}
       photos={photos}
@@ -153,6 +161,10 @@ export default function MediaDetailPage({
     lens,
     album,
     tag,
+    category,
+    studio,
+    performer,
+    contentType,
     film,
     recipe,
     focal,
@@ -216,6 +228,10 @@ export default function MediaDetailPage({
           photos={photosGrid ?? photos}
           selectedMedia={photo}
           tag={tag}
+          category={category}
+          studio={studio}
+          performer={performer}
+          contentType={contentType}
           camera={camera}
           film={film}
           focal={focal}

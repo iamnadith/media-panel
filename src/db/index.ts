@@ -67,7 +67,11 @@ export const getWheresFromOptions = (
     lens,
     film,
     recipe,
-    focal,
+  focal,
+    category,
+    studio,
+    performer,
+    contentType,
   } = options;
 
   const wheres = [] as string[];
@@ -156,6 +160,22 @@ export const getWheresFromOptions = (
   if (focal) {
     wheres.push(`focal_length=$${valuesIndex++}`);
     wheresValues.push(focal);
+  }
+  if (category) {
+    wheres.push(`$${valuesIndex++}=ANY(categories)`);
+    wheresValues.push(category);
+  }
+  if (studio) {
+    wheres.push(`studio=$${valuesIndex++}`);
+    wheresValues.push(studio);
+  }
+  if (performer) {
+    wheres.push(`$${valuesIndex++}=ANY(performers)`);
+    wheresValues.push(performer);
+  }
+  if (contentType) {
+    wheres.push(`$${valuesIndex++}=ANY(content_type)`);
+    wheresValues.push(contentType);
   }
 
   return {

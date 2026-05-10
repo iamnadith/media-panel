@@ -16,6 +16,7 @@ export default function MediaGridContainer({
   sortBy,
   sortWithPriority,
   excludeFromFeeds,
+  query,
   animateOnFirstLoadOnly,
   header,
   sidebar,
@@ -27,6 +28,7 @@ export default function MediaGridContainer({
   sortBy?: SortBy
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
+  query?: string
   header?: ReactNode
   sidebar?: ReactNode
   className?: string
@@ -64,6 +66,7 @@ export default function MediaGridContainer({
               sortBy,
               sortWithPriority,
               excludeFromFeeds,
+              query,
               ...categories,
               canStart: shouldAnimateDynamicItems,
               animateOnFirstLoadOnly,

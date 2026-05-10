@@ -60,6 +60,10 @@ export interface MediaSetCategory {
   lens?: Lens
   album?: Album
   tag?: string
+  category?: string
+  studio?: string
+  performer?: string
+  contentType?: string
   recipe?: string
   film?: string
   focal?: number

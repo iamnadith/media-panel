@@ -15,6 +15,7 @@ export const PATH_ADMIN                 = '/admin';
 export const PATH_API                   = '/api';
 export const PATH_SIGN_IN               = '/sign-in';
 export const PATH_OG                    = '/og';
+export const PATH_SEARCH                = '/search';
 
 // Core: inferred
 export const PATH_GRID_INFERRED = GRID_HOMEPAGE_ENABLED
@@ -47,6 +48,10 @@ export const PREFIX_CAMERA              = '/shot-on';
 export const PREFIX_LENS                = '/lens';
 export const PREFIX_ALBUM               = '/album';
 export const PREFIX_TAG                 = '/tag';
+export const PREFIX_CATEGORY            = '/category';
+export const PREFIX_STUDIO              = '/studio';
+export const PREFIX_PERFORMER           = '/performer';
+export const PREFIX_CONTENT_TYPE        = '/content-type';
 export const PREFIX_RECIPE              = '/recipe';
 export const PREFIX_FILM                = '/film';
 export const PREFIX_FOCAL_LENGTH        = '/focal';
@@ -60,6 +65,10 @@ const PATH_CAMERA_DYNAMIC               = `${PREFIX_CAMERA}/[make]/[model]`;
 const PATH_LENS_DYNAMIC                 = `${PREFIX_LENS}/[make]/[model]`;
 const PATH_ALBUM_DYNAMIC                = `${PREFIX_ALBUM}/[album]`;
 const PATH_TAG_DYNAMIC                  = `${PREFIX_TAG}/[tag]`;
+const PATH_CATEGORY_DYNAMIC             = `${PREFIX_CATEGORY}/[category]`;
+const PATH_STUDIO_DYNAMIC               = `${PREFIX_STUDIO}/[studio]`;
+const PATH_PERFORMER_DYNAMIC            = `${PREFIX_PERFORMER}/[performer]`;
+const PATH_CONTENT_TYPE_DYNAMIC         = `${PREFIX_CONTENT_TYPE}/[contentType]`;
 const PATH_FILM_DYNAMIC                 = `${PREFIX_FILM}/[film]`;
 const PATH_FOCAL_LENGTH_DYNAMIC         = `${PREFIX_FOCAL_LENGTH}/[focal]`;
 const PATH_RECIPE_DYNAMIC               = `${PREFIX_RECIPE}/[recipe]`;
@@ -135,6 +144,10 @@ export const PATHS_TO_CACHE = [
   PATH_LENS_DYNAMIC,
   PATH_ALBUM_DYNAMIC,
   PATH_TAG_DYNAMIC,
+  PATH_CATEGORY_DYNAMIC,
+  PATH_STUDIO_DYNAMIC,
+  PATH_PERFORMER_DYNAMIC,
+  PATH_CONTENT_TYPE_DYNAMIC,
   PATH_FILM_DYNAMIC,
   PATH_FOCAL_LENGTH_DYNAMIC,
   PATH_RECIPE_DYNAMIC,
@@ -191,6 +204,10 @@ export const pathForMedia = ({
   lens,
   album,
   tag,
+  category,
+  studio,
+  performer,
+  contentType,
   film,
   focal,
   recipe,
@@ -212,6 +229,14 @@ export const pathForMedia = ({
     prefix = pathForAlbum(album);
   } else if (tag) {
     prefix = pathForTag(tag);
+  } else if (category) {
+    prefix = pathForCategory(category);
+  } else if (studio) {
+    prefix = pathForStudio(studio);
+  } else if (performer) {
+    prefix = pathForPerformer(performer);
+  } else if (contentType) {
+    prefix = pathForContentType(contentType);
   } else if (recipe) {
     prefix = pathForRecipe(recipe);
   } else if (film) {
@@ -240,6 +265,24 @@ export const pathForAlbum = (album: AlbumOrAlbumSlug) =>
 export const pathForTag = (tag: string) =>
   `${PREFIX_TAG}/${tag}`;
 
+export const pathForCategory = (category: string) =>
+  `${PREFIX_CATEGORY}/${category}`;
+
+export const pathForStudio = (studio: string) =>
+  `${PREFIX_STUDIO}/${studio}`;
+
+export const pathForPerformer = (performer: string) =>
+  `${PREFIX_PERFORMER}/${performer}`;
+
+export const pathForContentType = (contentType: string) =>
+  `${PREFIX_CONTENT_TYPE}/${contentType}`;
+
+export const pathForSearch = (query: string) => {
+  const params = new URLSearchParams();
+  params.set('query', query);
+  return `${PATH_SEARCH}?${params.toString()}`;
+};
+
 export const pathForRecipe = (recipe: string) =>
   `${PREFIX_RECIPE}/${recipe}`;
 
@@ -267,6 +310,18 @@ export const pathForAlbumImage = (album: AlbumOrAlbumSlug) =>
 
 export const pathForTagImage = (tag: string) =>
   pathForImage(pathForTag(tag));
+
+export const pathForCategoryImage = (category: string) =>
+  pathForImage(pathForCategory(category));
+
+export const pathForStudioImage = (studio: string) =>
+  pathForImage(pathForStudio(studio));
+
+export const pathForPerformerImage = (performer: string) =>
+  pathForImage(pathForPerformer(performer));
+
+export const pathForContentTypeImage = (contentType: string) =>
+  pathForImage(pathForContentType(contentType));
 
 export const pathForRecipeImage = (recipe: string) =>
   pathForImage(pathForRecipe(recipe));
@@ -320,6 +375,18 @@ export const absolutePathForAlbum = (
 export const absolutePathForTag = (tag: string, share?: boolean) =>
   `${getBaseUrl(share)}${pathForTag(tag)}`;
 
+export const absolutePathForCategory = (category: string, share?: boolean) =>
+  `${getBaseUrl(share)}${pathForCategory(category)}`;
+
+export const absolutePathForStudio = (studio: string, share?: boolean) =>
+  `${getBaseUrl(share)}${pathForStudio(studio)}`;
+
+export const absolutePathForPerformer = (performer: string, share?: boolean) =>
+  `${getBaseUrl(share)}${pathForPerformer(performer)}`;
+
+export const absolutePathForContentType = (contentType: string, share?: boolean) =>
+  `${getBaseUrl(share)}${pathForContentType(contentType)}`;
+
 export const absolutePathForRecipe = (recipe: string, share?: boolean) =>
   `${getBaseUrl(share)}${pathForRecipe(recipe)}`;
 
@@ -350,6 +417,18 @@ export const absolutePathForAlbumImage = (album: AlbumOrAlbumSlug) =>
 export const absolutePathForTagImage = (tag: string) =>
   `${absolutePathForTag(tag)}/${IMAGE}`;
 
+export const absolutePathForCategoryImage = (category: string) =>
+  `${absolutePathForCategory(category)}/${IMAGE}`;
+
+export const absolutePathForStudioImage = (studio: string) =>
+  `${absolutePathForStudio(studio)}/${IMAGE}`;
+
+export const absolutePathForPerformerImage = (performer: string) =>
+  `${absolutePathForPerformer(performer)}/${IMAGE}`;
+
+export const absolutePathForContentTypeImage = (contentType: string) =>
+  `${absolutePathForContentType(contentType)}/${IMAGE}`;
+
 export const absolutePathForRecipeImage = (recipe: string) =>
   `${absolutePathForRecipe(recipe)}/${IMAGE}`;
 
@@ -375,7 +454,7 @@ export const isPathMedia = (pathname = '') => {
   const first = seg[0];
   const reserved = new Set([
     '', 'grid', 'full', 'admin', 'api', 'sign-in', 'og', 'home-image',
-    'shot-on', 'lens', 'album', 'tag', 'recipe', 'film', 'focal', 'year', 'recents',
+    'shot-on', 'lens', 'album', 'tag', 'category', 'studio', 'performer', 'content-type', 'recipe', 'film', 'focal', 'year', 'recents',
     'sitemap.xml', 'rss.xml', 'feed.json',
   ]);
   return !reserved.has(first);

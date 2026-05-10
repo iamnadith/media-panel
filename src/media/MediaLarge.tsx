@@ -22,7 +22,14 @@ import ImageLarge from '@/components/image/ImageLarge';
 import { clsx } from 'clsx/lite';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { pathForFocalLength, pathForMedia } from '@/app/path';
+import {
+  pathForCategory,
+  pathForContentType,
+  pathForFocalLength,
+  pathForMedia,
+  pathForPerformer,
+  pathForStudio,
+} from '@/app/path';
 import MediaTags from '@/tag/MediaTags';
 import ShareButton from '@/share/ShareButton';
 import DownloadButton from '@/components/DownloadButton';
@@ -53,7 +60,7 @@ import { createPortal, flushSync } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import MediaDate from './MediaDate';
 import { useAppState } from '@/app/AppState';
-import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp } from 'react-icons/lu';
+import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp, LuUser } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
 import ZoomControls, { ZoomControlsRef } from '@/components/image/ZoomControls';
@@ -724,13 +731,29 @@ export default function MediaLarge({
     ? `${photo.mediaWidth} × ${photo.mediaHeight}`
     : undefined;
 
-  const videoLibraryBadges = [
-    photo.categories.length > 0 &&
-      photo.categories.map(formatVideoLibraryLabel).join(' / '),
-    photo.contentType.length > 0 &&
-      photo.contentType.map(formatVideoLibraryLabel).join(' / '),
-    photo.studio && `Studio: ${photo.studio}`,
-  ].filter(Boolean) as string[];
+  const videoLibraryCategories = photo.categories
+    .map(category => ({
+      value: category,
+      label: formatVideoLibraryLabel(category) ?? category,
+    }))
+    .filter(({ label }) => Boolean(label));
+  const videoLibraryContentTypes = photo.contentType
+    .map(contentType => ({
+      value: contentType,
+      label: formatVideoLibraryLabel(contentType) ?? contentType,
+    }))
+    .filter(({ label }) => Boolean(label));
+  const videoLibraryStudio = photo.studio?.trim();
+  const videoLibraryPerformers = photo.performers
+    .map(performer => performer.trim())
+    .filter(Boolean);
+  const videoLibraryChipClassName = clsx(
+    'inline-flex items-center rounded-sm',
+    'bg-gray-100 px-2 py-1 text-xs',
+    'tracking-normal text-dim normal-case',
+    'transition-colors hover:bg-gray-200 hover:text-main',
+    'dark:bg-gray-900 dark:hover:bg-gray-800',
+  );
 
   useVisibility({ ref, onVisible });
 
@@ -1177,22 +1200,53 @@ export default function MediaLarge({
                   <div className="space-y-baseline">
                     {showVideoLibraryMeta &&
                       <div className="space-y-2 uppercase">
-                        {videoLibraryBadges.length > 0 &&
+                        {videoLibraryCategories.length > 0 &&
                           <div className="flex flex-wrap gap-1.5 text-dim text-xs tracking-wide">
-                            {videoLibraryBadges.map(badge =>
-                              <span
-                                key={badge}
-                                className={clsx(
-                                  'px-2 py-1 rounded-sm',
-                                  'bg-gray-100 dark:bg-gray-900',
-                                )}
+                            {videoLibraryCategories.map(({ value, label }) =>
+                              <Link
+                                key={value}
+                                href={pathForCategory(value)}
+                                className={videoLibraryChipClassName}
                               >
-                                {badge}
-                              </span>)}
+                                {label}
+                              </Link>)}
                           </div>}
-                        {photo.performers.length > 0 &&
-                          <div className="text-sm text-dim whitespace-normal">
-                            Performers: {photo.performers.join(', ')}
+                        {videoLibraryStudio &&
+                          <div className="flex flex-wrap items-center gap-2 text-sm text-dim normal-case">
+                            <span className="text-[0.7rem] font-medium uppercase tracking-[0.18em]">
+                              Studio
+                            </span>
+                            <Link
+                              href={pathForStudio(videoLibraryStudio)}
+                              className={videoLibraryChipClassName}
+                            >
+                              {videoLibraryStudio}
+                            </Link>
+                          </div>}
+                        {videoLibraryPerformers.length > 0 &&
+                          <div className="flex flex-wrap items-center gap-2 text-sm text-dim normal-case">
+                            <span className="inline-flex items-center text-main" aria-label="Performers">
+                              <LuUser size={14} />
+                            </span>
+                            {videoLibraryPerformers.map(performer =>
+                              <Link
+                                key={performer}
+                                href={pathForPerformer(performer)}
+                                className={videoLibraryChipClassName}
+                              >
+                                {performer}
+                              </Link>)}
+                          </div>}
+                        {videoLibraryContentTypes.length > 0 &&
+                          <div className="flex flex-wrap items-center gap-1.5 text-dim text-xs tracking-wide">
+                            {videoLibraryContentTypes.map(({ value, label }) =>
+                              <Link
+                                key={value}
+                                href={pathForContentType(value)}
+                                className={videoLibraryChipClassName}
+                              >
+                                {label}
+                              </Link>)}
                           </div>}
                       </div>}
                     {photo.caption &&

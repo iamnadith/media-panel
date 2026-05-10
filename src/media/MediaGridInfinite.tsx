@@ -12,6 +12,7 @@ export default function MediaGridInfinite({
   sortBy,
   sortWithPriority,
   excludeFromFeeds,
+  query,
   canStart,
   animateOnFirstLoadOnly,
   ...categories
@@ -21,6 +22,7 @@ export default function MediaGridInfinite({
   sortBy?: SortBy
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
+  query?: string
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
   return (
     <InfiniteMediaScroll
@@ -30,6 +32,7 @@ export default function MediaGridInfinite({
       sortBy={sortBy}
       sortWithPriority={sortWithPriority}
       excludeFromFeeds={excludeFromFeeds}
+      query={query}
       {...categories}
     >
       {({ key, photos, onLastMediaVisible }) =>
