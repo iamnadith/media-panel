@@ -4,7 +4,10 @@ import {
   insertMedia,
   deleteMedia,
   deleteMediaCategoryGlobally,
+  deleteMediaContentTypeGlobally,
+  deleteMediaPerformerGlobally,
   deleteMediaTagGlobally,
+  deleteMediaStudioGlobally,
   updateMedia,
   renameMediaTagGlobally,
   getMedia,
@@ -35,14 +38,20 @@ import {
   revalidateAdminPaths,
   revalidateAllKeysAndPaths,
   revalidateCategoriesKey,
+  revalidateContentTypesKey,
   revalidateMedia,
   revalidateMediaKey,
+  revalidatePerformersKey,
   revalidateRecipesKey,
+  revalidateStudiosKey,
   revalidateTagsKey,
 } from '@/media/cache';
 import {
+  PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_MEDIA,
+  PATH_ADMIN_PERFORMERS,
   PATH_ADMIN_RECIPES,
+  PATH_ADMIN_STUDIOS,
   PATH_ADMIN_TAGS,
   PATH_ROOT,
   pathForMedia,
@@ -1582,6 +1591,42 @@ export const deleteMediaCategoryGloballyFormAction = async (
     revalidateMediaKey();
     revalidateCategoriesKey();
     revalidateAdminPaths();
+  });
+
+export const deleteMediaStudioGloballyFormAction = async (
+  formData: FormData,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const studio = formData.get('studio') as string;
+    await deleteMediaStudioGlobally(studio);
+    revalidateMediaKey();
+    revalidateStudiosKey();
+    revalidateAdminPaths();
+    redirect(PATH_ADMIN_STUDIOS);
+  });
+
+export const deleteMediaPerformerGloballyFormAction = async (
+  formData: FormData,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const performer = formData.get('performer') as string;
+    await deleteMediaPerformerGlobally(performer);
+    revalidateMediaKey();
+    revalidatePerformersKey();
+    revalidateAdminPaths();
+    redirect(PATH_ADMIN_PERFORMERS);
+  });
+
+export const deleteMediaContentTypeGloballyFormAction = async (
+  formData: FormData,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const contentType = formData.get('contentType') as string;
+    await deleteMediaContentTypeGlobally(contentType);
+    revalidateMediaKey();
+    revalidateContentTypesKey();
+    revalidateAdminPaths();
+    redirect(PATH_ADMIN_CONTENT_TYPES);
   });
 
 export const deleteMediaTagGloballyAction = async (

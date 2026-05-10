@@ -206,26 +206,29 @@ export default function AdminNavClient({
           <div className={clsx(
             'flex gap-2 pb-3',
             'border-b border-gray-200 dark:border-gray-800',
+            'min-w-0',
           )}>
             <MaskedScroll
-              className="grow -mx-1 flex gap-0.5 md:gap-1.5"
+              className="grow min-w-0 -mx-1"
               direction="horizontal"
             >
-              {navItems.map(({ label, href, count }) =>
-                <LinkWithLoaderBackground
-                  key={label}
-                  href={href}
-                  className={clsx(
-                    'flex gap-0.5',
-                    checkPathPrefix(pathname, href) ? 'font-bold' : 'text-dim',
-                    'hover:text-main active:text-medium',
-                  )}
-                  prefetch={false}
-                >
-                  <span>{label}</span>
-                  {count > 0 &&
-                    <span>({count})</span>}
-                </LinkWithLoaderBackground>)}
+              <div className="flex min-w-max items-center gap-0.5 px-1 md:gap-1.5">
+                {navItems.map(({ label, href, count }) =>
+                  <LinkWithLoaderBackground
+                    key={label}
+                    href={href}
+                    className={clsx(
+                      'inline-flex shrink-0 whitespace-nowrap gap-0.5',
+                      checkPathPrefix(pathname, href) ? 'font-bold' : 'text-dim',
+                      'hover:text-main active:text-medium',
+                    )}
+                    prefetch={false}
+                  >
+                    <span>{label}</span>
+                    {count > 0 &&
+                      <span>({count})</span>}
+                  </LinkWithLoaderBackground>)}
+              </div>
             </MaskedScroll>
             <button
               type="button"

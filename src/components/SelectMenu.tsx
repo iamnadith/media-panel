@@ -136,7 +136,13 @@ export default function SelectMenu({
   }, []);
 
   return (
-    <div ref={ref} className={className}>
+    <div
+      ref={ref}
+      className={clsx(
+        'relative z-0 focus-within:z-40',
+        className,
+      )}
+    >
       <div
         tabIndex={tabIndex}
         className={clsx(
@@ -183,7 +189,7 @@ export default function SelectMenu({
         {isOpen &&
           <div
             className={clsx(
-              'component-surface z-30',
+              'component-surface z-50',
               'absolute top-3 w-full px-1.5 py-1.5',
               'max-h-[12rem] overflow-y-auto flex flex-col',
               'bg-white/98 dark:bg-gray-950/98 backdrop-blur-md',

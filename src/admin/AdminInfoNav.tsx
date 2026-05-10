@@ -8,6 +8,7 @@ import { usePathname } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import InsightsIndicatorDot from './insights/InsightsIndicatorDot';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
+import MaskedScroll from '@/components/MaskedScroll';
 
 const ADMIN_INFO_PAGES = [{
   title: 'App Insights',
@@ -40,37 +41,41 @@ export default function AdminInfoNav({
   const { insightsIndicatorStatus } = useAppState();
 
   return (
-    <div className="flex items-center gap-4 min-h-9">
-      <div className={clsx(
-        'grow -translate-x-1',
-        'flex items-center gap-1.5 md:gap-3',
-      )}>
-        {pages
-          .map(({ title, titleShort, path }) =>
-            <LinkWithLoaderBackground
-              key={path}
-              href={path}
-              className={clsx(
-                'relative',
-                hasMultiplePages
-                  ? pathname === path
-                    ? 'font-medium'
-                    : 'text-dim'
-                  : undefined,
-                'hover:text-main active:text-dim',
-              )}
-            >
-              <ResponsiveText shortText={titleShort}>
-                {title}
-              </ResponsiveText>
-              {title === 'App Insights' && insightsIndicatorStatus &&
-                <InsightsIndicatorDot
-                  size="small"
-                  top={4}
-                  right={-2}
-                />}
-            </LinkWithLoaderBackground>)}
-      </div>
+    <div className="flex min-w-0 items-center gap-4 min-h-9">
+      <MaskedScroll
+        className="grow min-w-0 -mx-1"
+        direction="horizontal"
+      >
+        <div className={clsx(
+          'flex min-w-max items-center gap-1.5 px-1 md:gap-3',
+        )}>
+          {pages
+            .map(({ title, titleShort, path }) =>
+              <LinkWithLoaderBackground
+                key={path}
+                href={path}
+                className={clsx(
+                  'relative inline-flex shrink-0 whitespace-nowrap',
+                  hasMultiplePages
+                    ? pathname === path
+                      ? 'font-medium'
+                      : 'text-dim'
+                    : undefined,
+                  'hover:text-main active:text-dim',
+                )}
+              >
+                <ResponsiveText shortText={titleShort}>
+                  {title}
+                </ResponsiveText>
+                {title === 'App Insights' && insightsIndicatorStatus &&
+                  <InsightsIndicatorDot
+                    size="small"
+                    top={4}
+                    right={-2}
+                  />}
+              </LinkWithLoaderBackground>)}
+        </div>
+      </MaskedScroll>
       <ClearCacheButton />
     </div>
   );

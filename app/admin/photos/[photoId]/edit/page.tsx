@@ -3,8 +3,11 @@ import {
   getMediaNoStore,
   getUniqueCategoriesCached,
   getUniqueFilmsCached,
+  getUniquePerformersCached,
   getUniqueRecipesCached,
+  getUniqueStudiosCached,
   getUniqueTagsCached,
+  getUniqueVideoContentTypesCached,
 } from '@/media/cache';
 import { PATH_ADMIN } from '@/app/path';
 import MediaEditPageClient from '@/media/MediaEditPageClient';
@@ -31,6 +34,9 @@ export default async function MediaEditPage({
     albums,
     uniqueTags,
     uniqueCategories,
+    uniqueStudios,
+    uniquePerformers,
+    uniqueContentTypes,
     uniqueRecipes,
     uniqueFilms,
   ] = await Promise.all([
@@ -39,6 +45,9 @@ export default async function MediaEditPage({
     getAlbumsWithMeta(),
     getUniqueTagsCached(),
     getUniqueCategoriesCached(),
+    getUniqueStudiosCached(),
+    getUniquePerformersCached(),
+    getUniqueVideoContentTypesCached(),
     getUniqueRecipesCached(),
     getUniqueFilmsCached(),
   ]);
@@ -61,6 +70,9 @@ export default async function MediaEditPage({
       albums,
       uniqueTags,
       uniqueCategories,
+      uniqueStudios,
+      uniquePerformers,
+      uniqueContentTypes,
       uniqueRecipes,
       uniqueFilms,
       hasAiTextGeneration,

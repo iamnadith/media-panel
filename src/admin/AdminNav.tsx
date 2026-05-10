@@ -3,15 +3,21 @@ import {
   getMediaMetaCached,
   getUniqueCategoriesCached,
   getMediaMostRecentUpdateCached,
+  getUniquePerformersCached,
   getUniqueRecipesCached,
+  getUniqueStudiosCached,
   getUniqueTagsCached,
+  getUniqueVideoContentTypesCached,
 } from '@/media/cache';
 import {
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_CATEGORIES,
+  PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_MEDIA,
+  PATH_ADMIN_PERFORMERS,
   PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
+  PATH_ADMIN_STUDIOS,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
 } from '@/app/path';
@@ -26,6 +32,9 @@ export default async function AdminNav() {
     countProcessing,
     countAlbums,
     countCategories,
+    countStudios,
+    countPerformers,
+    countContentTypes,
     countTags,
     countRecipes,
     mostRecentMediaUpdateTime,
@@ -43,6 +52,12 @@ export default async function AdminNav() {
     getAlbumsWithMeta().then(albums => albums.length)
       .catch(() => 0),
     getUniqueCategoriesCached().then(categories => categories.length)
+      .catch(() => 0),
+    getUniqueStudiosCached().then(studios => studios.length)
+      .catch(() => 0),
+    getUniquePerformersCached().then(performers => performers.length)
+      .catch(() => 0),
+    getUniqueVideoContentTypesCached().then(contentTypes => contentTypes.length)
       .catch(() => 0),
     getUniqueTagsCached().then(tags => tags.length)
       .catch(() => 0),
@@ -80,6 +95,24 @@ export default async function AdminNav() {
     label: 'Categories',
     href: PATH_ADMIN_CATEGORIES,
     count: countCategories,
+  }); }
+
+  if (countStudios > 0) { items.push({
+    label: 'Studios',
+    href: PATH_ADMIN_STUDIOS,
+    count: countStudios,
+  }); }
+
+  if (countPerformers > 0) { items.push({
+    label: 'Performers',
+    href: PATH_ADMIN_PERFORMERS,
+    count: countPerformers,
+  }); }
+
+  if (countContentTypes > 0) { items.push({
+    label: 'Content Types',
+    href: PATH_ADMIN_CONTENT_TYPES,
+    count: countContentTypes,
   }); }
 
   // Tags

@@ -22,12 +22,10 @@ import {
 } from '.';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import {
-  addSubtitleLanguageAction,
   addSubtitlesAction,
   createMediaAction,
   deleteStorageAssetAction,
   deleteSubtitleAction,
-  deleteSubtitleLanguageAction,
   getSubtitleLanguagesAction,
   getUniqueVideoLibraryOptionsAction,
   renameSubtitleAction,
@@ -183,6 +181,7 @@ export default function MediaForm({
   uniqueCategories = [],
   uniqueStudios = [],
   uniquePerformers = [],
+  uniqueContentTypes = [],
   uniqueRecipes,
   uniqueFilms,
   aiContent,
@@ -202,6 +201,7 @@ export default function MediaForm({
   uniqueCategories?: { category: string, count: number, lastModified: Date }[]
   uniqueStudios?: string[]
   uniquePerformers?: string[]
+  uniqueContentTypes?: string[]
   uniqueRecipes: Recipes
   uniqueFilms: Films
   aiContent?: AiContent
@@ -238,7 +238,8 @@ export default function MediaForm({
   const [studioOptions, setStudioOptions] = useState<string[]>(uniqueStudios);
   const [performerOptions, setPerformerOptions] =
     useState<string[]>(uniquePerformers);
-  const [contentTypeOptions, setContentTypeOptions] = useState<string[]>([]);
+  const [contentTypeOptions, setContentTypeOptions] =
+    useState<string[]>(uniqueContentTypes);
 
   useEffect(() => {
     if (uniqueCategories.length > 0) {
@@ -257,6 +258,12 @@ export default function MediaForm({
       setPerformerOptions(uniquePerformers);
     }
   }, [uniquePerformers]);
+
+  useEffect(() => {
+    if (uniqueContentTypes.length > 0) {
+      setContentTypeOptions(uniqueContentTypes);
+    }
+  }, [uniqueContentTypes]);
 
   useEffect(() => {
     const currentCategories = (formData.categories ?? '')
@@ -281,7 +288,11 @@ export default function MediaForm({
   useEffect(() => {
     if (
       formData.mediaType !== 'video' ||
-      (uniqueStudios.length > 0 && uniquePerformers.length > 0)
+      (
+        uniqueStudios.length > 0 &&
+        uniquePerformers.length > 0 &&
+        uniqueContentTypes.length > 0
+      )
     ) {
       return;
     }
@@ -308,7 +319,12 @@ export default function MediaForm({
     return () => {
       cancelled = true;
     };
-  }, [formData.mediaType, uniquePerformers.length, uniqueStudios.length]);
+  }, [
+    formData.mediaType,
+    uniqueContentTypes.length,
+    uniquePerformers.length,
+    uniqueStudios.length,
+  ]);
 
   // Subtitle language options management (must be inside component)
   // No pre-assigned languages; user can add their own
@@ -325,9 +341,8 @@ export default function MediaForm({
   const [subtitleLangOptions, setSubtitleLangOptions] = useState<string[]>(
     Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs])),
   );
-  const [subtitleNewLangInput, setSubtitleNewLangInput] = useState('');
+  const [subtitleUploadLang, setSubtitleUploadLang] = useState('');
   const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
-  const subtitleLangInputRef = useRef<HTMLInputElement>(null);
   // Load saved languages from DB and merge
   useEffect(() => {
     (async () => {
@@ -1073,261 +1088,112 @@ export default function MediaForm({
                           case 'subtitles':
                             return formMode === 'edit'
                               ? photoStorageUrls
-                                ? <div
-                                key={key}
-                                className={clsx(
-                                  'space-y-6 rounded-[1.4rem]',
-                                  'border border-gray-200 dark:border-gray-800',
-                                  'bg-gray-50/80 dark:bg-gray-950/30',
-                                  'p-4 sm:p-5 shadow-sm',
-                                )}
-                              >
-                                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                  <div className="space-y-1">
-                                    <div className="text-sm font-medium uppercase tracking-[0.16em]">
-                                      Subtitle Manager
-                                    </div>
-                                    <div className="text-sm text-dim">
-                                      Add a track first, reuse a saved language
-                                      when needed, then manage the current tracks below.
-                                    </div>
-                                  </div>
-                                  <div className={clsx(
-                                    'inline-flex items-center gap-2 self-start rounded-full',
-                                    'border border-gray-200 dark:border-gray-800',
-                                    'bg-white/80 dark:bg-black/35',
-                                    'px-3 py-1.5 text-xs uppercase tracking-[0.16em] text-dim',
-                                  )}>
-                                    <span>{subtitleTrackItems.length} tracks</span>
-                                    <span className="text-gray-300 dark:text-gray-700">/</span>
-                                    <span>{subtitleLangOptions.length} saved</span>
-                                  </div>
-                                </div>
-
-                                <div className={clsx(
-                                  'grid gap-4',
-                                  'xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]',
-                                )}>
-                                  <div className={clsx(
-                                    'space-y-3 rounded-2xl',
-                                    'border border-gray-200 dark:border-gray-800',
-                                    'bg-white/90 dark:bg-black/30',
-                                    'p-4',
-                                  )}>
-                                    <div className="space-y-1">
-                                      <div className="text-sm font-medium">
-                                        Add New Track
+                                ? (
+                                  <div
+                                    key={key}
+                                    className={clsx(
+                                      'space-y-4 rounded-[1.4rem]',
+                                      'border border-gray-200 dark:border-gray-800',
+                                      'bg-gray-50/80 dark:bg-gray-950/30',
+                                      'p-4 sm:p-5 shadow-sm',
+                                    )}
+                                  >
+                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                      <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                        Subtitle Manager
                                       </div>
                                       <div className="text-sm text-dim">
-                                        Upload subtitle files and assign the language once.
+                                        Upload tracks, pick a language, and rename or remove existing files here.
                                       </div>
                                     </div>
-                                    <input
-                                      type="hidden"
-                                      name="photoId"
-                                      value={String((initialMediaForm as any).id)}
-                                    />
-                                    <input
-                                      type="file"
-                                      name="subtitleFiles"
-                                      multiple
-                                      accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
-                                      className="block"
-                                    />
-                                    <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                      <div className="min-w-0 flex-1 space-y-1">
-                                        <div className="text-xs uppercase tracking-[0.16em] text-dim">
-                                          Language Code
-                                        </div>
-                                        <input
-                                          ref={subtitleLangInputRef}
-                                          type="text"
-                                          name="subtitleLang"
-                                          list="subtitle-lang-options"
-                                          placeholder="e.g. en"
-                                          className={clsx(
-                                            'w-full rounded-xl border px-3 py-2',
-                                            'border-gray-300 dark:border-gray-700',
-                                            'bg-transparent',
-                                          )}
-                                        />
-                                      </div>
-                                      <button
-                                        type="submit"
-                                        className="button self-start sm:self-auto"
-                                        formAction={addSubtitlesAction}
-                                        formEncType="multipart/form-data"
-                                      >
-                                        Upload Track
-                                      </button>
+                                    <div className="flex flex-wrap items-center gap-2 text-xs uppercase tracking-[0.16em] text-dim">
+                                      <span>{subtitleTrackItems.length} tracks</span>
+                                      <span className="text-gray-300 dark:text-gray-700">/</span>
+                                      <span>{subtitleLangOptions.length} language options</span>
                                     </div>
-                                  </div>
-
-                                  <div className={clsx(
-                                    'space-y-3 rounded-2xl',
-                                    'border border-gray-200 dark:border-gray-800',
-                                    'bg-white/90 dark:bg-black/30',
-                                    'p-4',
-                                  )}>
-                                    <div className="space-y-1">
+                                    <div className="space-y-3">
                                       <div className="text-sm font-medium">
-                                        Saved Languages
+                                        Add Track
                                       </div>
-                                      <div className="text-sm text-dim">
-                                        Keep your common codes here and tap one to reuse it.
-                                      </div>
-                                    </div>
-                                    <div className="flex flex-col gap-2 sm:flex-row">
                                       <input
-                                        type="text"
-                                        value={subtitleNewLangInput}
-                                        onChange={(e) =>
-                                          setSubtitleNewLangInput(e.target.value)}
-                                        placeholder="add language code"
-                                        className={clsx(
-                                          'flex-1 rounded-xl border px-3 py-2',
-                                          'border-gray-300 dark:border-gray-700',
-                                          'bg-transparent',
-                                        )}
+                                        type="hidden"
+                                        name="photoId"
+                                        value={String((initialMediaForm as any).id)}
                                       />
-                                      <button
-                                        type="button"
-                                        className="button button-secondary self-start"
-                                        onClick={() => {
-                                          const next = subtitleNewLangInput.trim();
-                                          if (!next) { return; }
-                                          if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) {
-                                            alert('Invalid language code.');
-                                            return;
-                                          }
-                                          addSubtitleLanguageAction(next)
-                                            .then(() => {
-                                              setSubtitleLangOptions(opts =>
-                                                Array.from(new Set([
-                                                  ...(opts || []),
-                                                  next,
-                                                ])));
-                                              if (subtitleLangInputRef.current) {
-                                                subtitleLangInputRef.current.value = next;
-                                              }
-                                              setSubtitleNewLangInput('');
-                                            });
-                                        }}
-                                      >
-                                        Save Language
-                                      </button>
-                                    </div>
-                                    {subtitleLangOptions.length === 0
-                                      ? <div className="text-sm text-dim">
-                                        No saved languages yet.
+                                      <input
+                                        type="file"
+                                        name="subtitleFiles"
+                                        multiple
+                                        accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
+                                        className="block"
+                                      />
+                                      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                                        <FieldsetWithStatus
+                                          id="subtitleLang"
+                                          label="language"
+                                          value={subtitleUploadLang}
+                                          onChange={value => setSubtitleUploadLang(value)}
+                                          tagOptions={subtitleLangOptions.map(code => ({
+                                            value: code,
+                                            label: code,
+                                          }))}
+                                          tagOptionsLimit={1}
+                                          tagOptionsAllowNewValues
+                                          placeholder="e.g. en"
+                                          className="min-w-0 flex-1"
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="button self-start sm:self-auto"
+                                          formAction={addSubtitlesAction}
+                                          formEncType="multipart/form-data"
+                                        >
+                                          Upload Track
+                                        </button>
                                       </div>
-                                      : <div className="flex flex-wrap gap-2">
-                                        {subtitleLangOptions.map(code => (
-                                          <div
-                                            key={code}
-                                            className={clsx(
-                                              'inline-flex items-center gap-2 rounded-full',
-                                              'border border-gray-200 dark:border-gray-800',
-                                              'bg-gray-100/80 dark:bg-gray-900/70',
-                                              'px-3 py-1.5 text-sm',
-                                            )}
-                                          >
-                                            <button
-                                              type="button"
-                                              className="text-left"
-                                              onClick={() => {
-                                                if (subtitleLangInputRef.current) {
-                                                  subtitleLangInputRef.current.value = code;
-                                                }
-                                              }}
-                                            >
-                                              {code}
-                                            </button>
-                                            <button
-                                              type="button"
-                                              className="text-error text-xs uppercase tracking-wide"
-                                              onClick={async () => {
-                                                const didConfirm =
-                                                  await confirmDialog?.({
-                                                    description:
-                                                      `Remove '${code}' from saved languages?`,
-                                                    confirmLabel: 'Remove',
-                                                    tone: 'danger',
-                                                  });
-                                                if (!didConfirm) {
-                                                  return;
-                                                }
-                                                deleteSubtitleLanguageAction(code)
-                                                  .then(() => {
-                                                    setSubtitleLangOptions(opts =>
-                                                      opts.filter(v => v !== code));
-                                                  });
-                                              }}
-                                            >
-                                              Remove
-                                            </button>
-                                          </div>
-                                        ))}
-                                      </div>}
-                                  </div>
-                                </div>
-
-                                <div className="space-y-3">
-                                  <div className="text-sm font-medium">
-                                    Current Tracks
-                                  </div>
-                                  <div className="space-y-3">
-                                    {subtitleTrackItems.map(({ url, fileName, lang }) => (
+                                    </div>
+                                    <div className="space-y-3">
+                                      <div className="text-sm font-medium">
+                                        Current Tracks
+                                      </div>
+                                      {subtitleTrackItems.map(({ url, fileName, lang }) => (
                                         <div
                                           key={url}
                                           className={clsx(
-                                            'rounded-2xl border border-gray-200 dark:border-gray-800',
-                                            'bg-white/90 dark:bg-black/30',
-                                            'p-4 space-y-3',
+                                            'space-y-3 rounded-xl border border-gray-200 dark:border-gray-800',
+                                            'px-4 py-3',
                                           )}
                                         >
                                           <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                            <div className="min-w-0 space-y-1">
-                                              <div className="text-xs uppercase tracking-[0.16em] text-dim">
-                                                Track File
-                                              </div>
-                                              <Link
-                                                href={url}
-                                                target="_blank"
-                                                className="block break-all underline"
-                                              >
-                                                {fileName}
-                                              </Link>
-                                            </div>
-                                            <div className={clsx(
-                                              'inline-flex self-start rounded-full',
-                                              'bg-gray-100 dark:bg-gray-900',
-                                              'px-3 py-1 text-xs uppercase tracking-[0.16em] text-dim',
-                                            )}>
+                                            <Link
+                                              href={url}
+                                              target="_blank"
+                                              className="min-w-0 break-all underline"
+                                            >
+                                              {fileName}
+                                            </Link>
+                                            <span className="text-xs uppercase tracking-[0.16em] text-dim">
                                               {lang}
-                                            </div>
+                                            </span>
                                           </div>
                                           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                                            <div className="w-full sm:max-w-[12rem] space-y-1">
-                                              <div className="text-xs uppercase tracking-[0.16em] text-dim">
-                                                Rename Language
-                                              </div>
-                                              <input
-                                                type="text"
-                                                list="subtitle-lang-options"
-                                                className={clsx(
-                                                  'w-full rounded-xl border px-3 py-2',
-                                                  'border-gray-300 dark:border-gray-700',
-                                                  'bg-transparent',
-                                                )}
-                                                value={subtitleRenameValues[fileName] ?? lang}
-                                                onChange={(e) => setSubtitleRenameValues(v => ({
-                                                  ...v,
-                                                  [fileName]: e.target.value,
-                                                }))}
-                                                placeholder="lang"
-                                              />
-                                            </div>
+                                            <FieldsetWithStatus
+                                              label="rename language"
+                                              hideLabel
+                                              value={subtitleRenameValues[fileName] ?? lang}
+                                              onChange={(value) => setSubtitleRenameValues(v => ({
+                                                ...v,
+                                                [fileName]: value,
+                                              }))}
+                                              tagOptions={subtitleLangOptions.map(code => ({
+                                                value: code,
+                                                label: code,
+                                              }))}
+                                              tagOptionsLimit={1}
+                                              tagOptionsAllowNewValues
+                                              placeholder="rename language"
+                                              className="w-full sm:max-w-[14rem]"
+                                            />
                                             <div className="flex flex-wrap gap-2">
                                               <button
                                                 type="button"
@@ -1401,37 +1267,35 @@ export default function MediaForm({
                                           </div>
                                         </div>
                                       ))}
-                                    {subtitleTrackItems.length === 0 &&
-                                      <div className={clsx(
-                                        'rounded-2xl border border-dashed',
-                                        'border-gray-300 dark:border-gray-700',
-                                        'px-4 py-6 text-sm text-dim',
-                                      )}>
-                                        No subtitle tracks uploaded yet.
-                                      </div>}
+                                      {subtitleTrackItems.length === 0 &&
+                                        <div className={clsx(
+                                          'rounded-2xl border border-dashed',
+                                          'border-gray-300 dark:border-gray-700',
+                                          'px-4 py-6 text-sm text-dim',
+                                        )}>
+                                          No subtitle tracks uploaded yet.
+                                        </div>}
+                                    </div>
                                   </div>
-                                </div>
-                                <datalist id="subtitle-lang-options">
-                                  {subtitleLangOptions.map(opt =>
-                                    <option key={opt} value={opt} />)}
-                                </datalist>
-                              </div>
-                                : <div
-                                  key={key}
-                                  className={clsx(
-                                    'space-y-3 rounded-[1.4rem]',
-                                    'border border-gray-200 dark:border-gray-800',
-                                    'bg-gray-50/80 dark:bg-gray-950/30',
-                                    'p-4 sm:p-5 shadow-sm',
-                                  )}
-                                >
-                                  <div className="text-sm font-medium uppercase tracking-[0.16em]">
-                                    Subtitle Manager
+                                )
+                                : (
+                                  <div
+                                    key={key}
+                                    className={clsx(
+                                      'space-y-3 rounded-[1.4rem]',
+                                      'border border-gray-200 dark:border-gray-800',
+                                      'bg-gray-50/80 dark:bg-gray-950/30',
+                                      'p-4 sm:p-5 shadow-sm',
+                                    )}
+                                  >
+                                    <div className="text-sm font-medium uppercase tracking-[0.16em]">
+                                      Subtitle Manager
+                                    </div>
+                                    <div className="text-sm text-dim">
+                                      Loading subtitle files and language controls...
+                                    </div>
                                   </div>
-                                  <div className="text-sm text-dim">
-                                    Loading subtitle files and language controls...
-                                  </div>
-                                </div>
+                                )
                               : null;
                           case 'visibility':
                             return <FieldsetVisibility

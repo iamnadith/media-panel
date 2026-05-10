@@ -76,6 +76,9 @@ export const PATH_ADMIN_UPLOADS         = `${PATH_ADMIN}/uploads`;
 export const PATH_ADMIN_PROCESSING      = `${PATH_ADMIN}/processing`;
 export const PATH_ADMIN_ALBUMS          = `${PATH_ADMIN}/albums`;
 export const PATH_ADMIN_CATEGORIES      = `${PATH_ADMIN}/categories`;
+export const PATH_ADMIN_STUDIOS         = `${PATH_ADMIN}/studios`;
+export const PATH_ADMIN_PERFORMERS      = `${PATH_ADMIN}/performers`;
+export const PATH_ADMIN_CONTENT_TYPES   = `${PATH_ADMIN}/content-types`;
 export const PATH_ADMIN_TAGS            = `${PATH_ADMIN}/tags`;
 export const PATH_ADMIN_RECIPES         = `${PATH_ADMIN}/recipes`;
 export const PATH_ADMIN_CONFIGURATION   = `${PATH_ADMIN}/configuration`;
@@ -110,6 +113,9 @@ export const PATHS_ADMIN = [
   PATH_ADMIN_PROCESSING,
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_CATEGORIES,
+  PATH_ADMIN_STUDIOS,
+  PATH_ADMIN_PERFORMERS,
+  PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_INSIGHTS,

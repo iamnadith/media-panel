@@ -8,6 +8,7 @@ import {
   getMedia,
   getUniqueCategories,
   getUniqueCameras,
+  getUniquePerformers,
   getUniqueTags,
   getUniqueFilms,
   getMediaNearId,
@@ -16,6 +17,8 @@ import {
   getUniqueFocalLengths,
   getUniqueLenses,
   getUniqueRecipes,
+  getUniqueStudios,
+  getUniqueVideoContentTypes,
   getUniqueYears,
 } from '@/media/query';
 import { MediaQueryOptions } from '@/db';
@@ -53,6 +56,9 @@ const KEY_LENSES            = 'lenses';
 const KEY_ALBUMS            = 'albums';
 const KEY_TAGS              = 'tags';
 const KEY_CATEGORIES        = 'categories';
+const KEY_STUDIOS           = 'studios';
+const KEY_PERFORMERS        = 'performers';
+const KEY_CONTENT_TYPES     = 'content-types';
 const KEY_FILMS             = 'films';
 const KEY_RECIPES           = 'recipes';
 const KEY_FOCAL_LENGTHS     = 'focal-lengths';
@@ -118,6 +124,15 @@ export const revalidateTagsKey = () =>
 export const revalidateCategoriesKey = () =>
   revalidateTag(KEY_CATEGORIES, 'max');
 
+export const revalidateStudiosKey = () =>
+  revalidateTag(KEY_STUDIOS, 'max');
+
+export const revalidatePerformersKey = () =>
+  revalidateTag(KEY_PERFORMERS, 'max');
+
+export const revalidateContentTypesKey = () =>
+  revalidateTag(KEY_CONTENT_TYPES, 'max');
+
 export const revalidateRecipesKey = () =>
   revalidateTag(KEY_RECIPES, 'max');
 
@@ -141,6 +156,9 @@ export const revalidateAllKeys = () => {
   revalidateAlbumsKey();
   revalidateTagsKey();
   revalidateCategoriesKey();
+  revalidateStudiosKey();
+  revalidatePerformersKey();
+  revalidateContentTypesKey();
   revalidateCamerasKey();
   revalidateLensesKey();
   revalidateFilmsKey();
@@ -167,6 +185,9 @@ export const revalidateMedia = (photoId: string) => {
   revalidateAlbumsKey();
   revalidateTagsKey();
   revalidateCategoriesKey();
+  revalidateStudiosKey();
+  revalidatePerformersKey();
+  revalidateContentTypesKey();
   revalidateFilmsKey();
   revalidateRecipesKey();
   revalidateFocalLengthsKey();
@@ -247,6 +268,24 @@ export const getUniqueCategoriesCached =
   unstable_cache(
     getUniqueCategories,
     [KEY_MEDIA, KEY_CATEGORIES],
+  );
+
+export const getUniqueStudiosCached =
+  unstable_cache(
+    getUniqueStudios,
+    [KEY_MEDIA, KEY_STUDIOS],
+  );
+
+export const getUniquePerformersCached =
+  unstable_cache(
+    getUniquePerformers,
+    [KEY_MEDIA, KEY_PERFORMERS],
+  );
+
+export const getUniqueVideoContentTypesCached =
+  unstable_cache(
+    getUniqueVideoContentTypes,
+    [KEY_MEDIA, KEY_CONTENT_TYPES],
   );
 
 export const getUniqueCamerasCached =

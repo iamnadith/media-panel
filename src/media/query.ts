@@ -432,6 +432,27 @@ export const deleteMediaCategoryGlobally = (category: string) =>
     WHERE ${category}=ANY(categories)
   `, 'deleteMediaCategoryGlobally');
 
+export const deleteMediaStudioGlobally = (studio: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET studio=NULL
+    WHERE studio=${studio}
+  `, 'deleteMediaStudioGlobally');
+
+export const deleteMediaPerformerGlobally = (performer: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET performers=ARRAY_REMOVE(performers, ${performer})
+    WHERE ${performer}=ANY(performers)
+  `, 'deleteMediaPerformerGlobally');
+
+export const deleteMediaContentTypeGlobally = (contentType: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET content_type=ARRAY_REMOVE(content_type, ${contentType})
+    WHERE ${contentType}=ANY(content_type)
+  `, 'deleteMediaContentTypeGlobally');
+
 export const renameMediaTagGlobally = (tag: string, updatedTag: string) =>
   safelyQuery(() => sql`
     UPDATE media
@@ -661,6 +682,30 @@ export const getUniqueStudios = async () =>
         .filter((studio): studio is string => Boolean(studio)))
   , 'getUniqueStudios');
 
+export const getUniqueStudiosWithMeta = async () =>
+  safelyQuery(() => sql`
+    SELECT studio,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND studio IS NOT NULL
+    AND trim(studio) <> ''
+    GROUP BY studio
+    ORDER BY studio ASC
+  `.then(({ rows }) => rows
+      .map(({ studio, count, last_modified }) => ({
+        studio: studio?.trim(),
+        count: parseInt(count, 10),
+        lastModified: last_modified as Date,
+      }))
+      .filter(({ studio }) => Boolean(studio)) as {
+        studio: string
+        count: number
+        lastModified: Date
+      }[])
+  , 'getUniqueStudiosWithMeta');
+
 export const getUniquePerformers = async () =>
   safelyQuery(() => sql`
     SELECT DISTINCT unnest(performers) as performer
@@ -674,6 +719,34 @@ export const getUniquePerformers = async () =>
         .filter((performer): performer is string => Boolean(performer)))
   , 'getUniquePerformers');
 
+export const getUniquePerformersWithMeta = async () =>
+  safelyQuery(() => sql`
+    SELECT performer,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM (
+      SELECT UNNEST(performers) AS performer, updated_at
+      FROM media
+      WHERE hidden IS NOT TRUE
+      AND performers IS NOT NULL
+    ) performer_rows
+    WHERE performer IS NOT NULL
+    AND trim(performer) <> ''
+    GROUP BY performer
+    ORDER BY performer ASC
+  `.then(({ rows }) => rows
+      .map(({ performer, count, last_modified }) => ({
+        performer: performer?.trim(),
+        count: parseInt(count, 10),
+        lastModified: last_modified as Date,
+      }))
+      .filter(({ performer }) => Boolean(performer)) as {
+        performer: string
+        count: number
+        lastModified: Date
+      }[])
+  , 'getUniquePerformersWithMeta');
+
 export const getUniqueVideoContentTypes = async () =>
   safelyQuery(() => sql`
     SELECT DISTINCT UNNEST(content_type) AS content_type
@@ -686,6 +759,34 @@ export const getUniqueVideoContentTypes = async () =>
         .map(({ content_type }) => content_type?.trim())
         .filter((contentType): contentType is string => Boolean(contentType)))
   , 'getUniqueVideoContentTypes');
+
+export const getUniqueVideoContentTypesWithMeta = async () =>
+  safelyQuery(() => sql`
+    SELECT content_type,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM (
+      SELECT UNNEST(content_type) AS content_type, updated_at
+      FROM media
+      WHERE hidden IS NOT TRUE
+      AND content_type IS NOT NULL
+    ) content_type_rows
+    WHERE content_type IS NOT NULL
+    AND trim(content_type) <> ''
+    GROUP BY content_type
+    ORDER BY content_type ASC
+  `.then(({ rows }) => rows
+      .map(({ content_type, count, last_modified }) => ({
+        contentType: content_type?.trim(),
+        count: parseInt(count, 10),
+        lastModified: last_modified as Date,
+      }))
+      .filter(({ contentType }) => Boolean(contentType)) as {
+        contentType: string
+        count: number
+        lastModified: Date
+      }[])
+  , 'getUniqueVideoContentTypesWithMeta');
 
 export const getUniqueRecipes = async () =>
   safelyQuery(() => sql`

@@ -27,6 +27,9 @@ export default function MediaEditPageClient({
   albums,
   uniqueTags,
   uniqueCategories,
+  uniqueStudios,
+  uniquePerformers,
+  uniqueContentTypes,
   uniqueRecipes,
   uniqueFilms,
   hasAiTextGeneration,
@@ -37,6 +40,9 @@ export default function MediaEditPageClient({
   albums: Albums
   uniqueTags: Tags
   uniqueCategories: { category: string, count: number, lastModified: Date }[]
+  uniqueStudios: string[]
+  uniquePerformers: string[]
+  uniqueContentTypes: string[]
   uniqueRecipes: Recipes
   uniqueFilms: Films
   hasAiTextGeneration: boolean
@@ -113,6 +119,9 @@ export default function MediaEditPageClient({
         albums={albums}
         uniqueTags={uniqueTags}
         uniqueCategories={uniqueCategories}
+        uniqueStudios={uniqueStudios}
+        uniquePerformers={uniquePerformers}
+        uniqueContentTypes={uniqueContentTypes}
         uniqueRecipes={uniqueRecipes}
         uniqueFilms={uniqueFilms}
         aiContent={hasAiTextGeneration ? aiContent : undefined}
