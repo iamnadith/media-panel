@@ -16,8 +16,12 @@ const deriveTitleFromFileName = (fileName?: string) =>
 
 const REGISTRATION_PENDING_STATUS_MESSAGES = new Set([
   'Detected',
+  'Registering',
   'Registering media',
+  'Queued',
   'Queued for processing',
+  'Queued for background registration',
+  'Queued for background processing',
   'Already added',
 ]);
 
@@ -64,7 +68,7 @@ export default function AdminRegistrationRunner() {
           ? {
             ...clientUpload,
             status: 'processing',
-            statusMessage: 'Registering media',
+            statusMessage: 'Registering',
           }
           : clientUpload),
     }));

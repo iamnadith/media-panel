@@ -76,6 +76,30 @@ export const getOptimizedUrlsFromMediaUrl = (url: string) => {
 export const isUploadPathnameValid = (pathname?: string) =>
   pathname?.match(/^[a-z0-9][a-z0-9._@-]*\.[a-z0-9]{1,8}$/i);
 
+const normalizeUploadExtension = (value?: string) => {
+  const normalized = value?.trim().replace(/^\.+/, '').toLowerCase();
+  return normalized?.match(/^[a-z0-9]{1,8}$/)
+    ? normalized
+    : undefined;
+};
+
+const normalizeUploadBase = (value?: string, fallback?: string) => {
+  const sanitized = sanitizeStorageFileNameBase(
+    value,
+    fallback,
+    { preserveCase: true },
+  );
+  const normalized = sanitized
+    .replace(/^[^a-z0-9]+/i, '')
+    .replace(/[^a-z0-9._@-]+/gi, '-')
+    .replace(/\.{2,}/g, '.')
+    .replace(/[-._@]+$/g, '')
+    .slice(0, 120);
+  return normalized.match(/^[a-z0-9]/i)
+    ? normalized
+    : (fallback ?? generateMediaStorageId());
+};
+
 export const generateRandomFileNameForMedia = (_mediaType: MediaType) =>
   generateMediaStorageId();
 
@@ -104,18 +128,26 @@ export const uploadMediaFromClient = (
     onUploadProgress?: OnUploadProgressCallback
   } = {},
 ) => {
-  const normalizedOriginalBase = originalFileName
-    ? sanitizeStorageFileNameBase(
-      originalFileName.replace(/\.[^/.]+$/, ''),
-      undefined,
-      { preserveCase: true },
-    )
-    : undefined;
+  const generatedFallbackBase = generateMediaStorageId();
+  const normalizedOriginalBase = normalizeUploadBase(
+    originalFileName?.replace(/\.[^/.]+$/, ''),
+    generatedFallbackBase,
+  );
+  const extensionFromOriginal = normalizeUploadExtension(
+    originalFileName?.includes('.')
+      ? originalFileName.split('.').pop()
+      : undefined,
+  );
+  const normalizedExtension = normalizeUploadExtension(extension);
   const extensionToUse =
-    originalFileName?.split('.').pop() ??
-    extension ??
+    normalizedExtension ||
+    extensionFromOriginal ||
     (mediaType === 'photo' ? EXTENSION_DEFAULT : 'mp4');
-  const uploadBase = normalizedOriginalBase ?? generateMediaStorageId();
+  const uploadBase = isUploadPathnameValid(
+    `${normalizedOriginalBase}.${extensionToUse}`,
+  )
+    ? normalizedOriginalBase
+    : generatedFallbackBase;
   return uploadFileFromClient(
     file,
     uploadBase,

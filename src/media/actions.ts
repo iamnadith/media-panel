@@ -908,7 +908,7 @@ const addUpload = async ({
           after(revalidateAllKeysAndPaths);
         }
         onFinish?.(url);
-        onStreamUpdate?.('Queued for processing', 'added');
+        onStreamUpdate?.('Queued', 'added');
       })));
 
   if (processingResult === 'joined') {

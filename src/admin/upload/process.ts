@@ -47,7 +47,7 @@ const registerUploadLocally = async ({
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Registering media',
+    statusMessage: 'Registering',
     progress: 0,
   });
 
@@ -96,7 +96,7 @@ const registerUploadLocally = async ({
 
     return {
       status: 'added',
-      statusMessage: 'Queued for processing',
+      statusMessage: 'Queued',
     };
   } catch (error: any) {
     const message = error?.message || 'Registration failed';
@@ -135,7 +135,7 @@ export const processUploadToMedia = async ({
     onUpdate?.({
       url,
       status: 'adding',
-      statusMessage: 'Queued for background registration',
+      statusMessage: 'Queued',
       progress: 0,
     });
 
@@ -148,7 +148,9 @@ export const processUploadToMedia = async ({
         triggered?: boolean
       };
       if (!response.ok) {
-        throw new Error(data.error || 'Unable to trigger background processing');
+        throw new Error(
+          data.error || 'Unable to trigger background processing',
+        );
       }
       if (!data.triggered) {
         throw new Error('Background processor is unavailable');
@@ -156,12 +158,12 @@ export const processUploadToMedia = async ({
       onUpdate?.({
         url,
         status: 'added',
-        statusMessage: 'Queued for background processing',
+        statusMessage: 'Queued',
         progress: 1,
       });
       return {
         status: 'added',
-        statusMessage: 'Queued for background processing',
+        statusMessage: 'Queued',
       };
     } catch (error: any) {
       const message =

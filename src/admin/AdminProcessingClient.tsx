@@ -27,8 +27,12 @@ const deriveTitleFromFileName = (fileName?: string) =>
 
 const REGISTRATION_PENDING_STATUS_MESSAGES = new Set([
   'Detected',
+  'Registering',
   'Registering media',
+  'Queued',
   'Queued for processing',
+  'Queued for background registration',
+  'Queued for background processing',
   'Already added',
 ]);
 
@@ -89,6 +93,24 @@ export default function AdminProcessingClient({
     }
     return keys;
   }, [knownMediaReferences]);
+  const pendingMediaKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const photo of photos) {
+      const urls = [
+        photo.url,
+        photo.posterUrl,
+        photo.previewUrl,
+      ].filter(Boolean) as string[];
+      for (const url of urls) {
+        keys.add(url);
+        const { fileNameBase } = getFileNamePartsFromStorageUrl(url);
+        if (fileNameBase) {
+          keys.add(`base:${fileNameBase.toLowerCase()}`);
+        }
+      }
+    }
+    return keys;
+  }, [photos]);
   const metadataByUrl = useMemo(
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],
@@ -120,7 +142,9 @@ export default function AdminProcessingClient({
       : undefined;
     if (
       knownMediaKeys.has(upload.url) ||
+      pendingMediaKeys.has(upload.url) ||
       (uploadBaseKey && knownMediaKeys.has(uploadBaseKey))
+      || (uploadBaseKey && pendingMediaKeys.has(uploadBaseKey))
     ) {
       return undefined;
     }
@@ -130,11 +154,15 @@ export default function AdminProcessingClient({
     if (!matchingClientUpload) { return baseStatus; }
     return {
       ...baseStatus,
-      status: matchingClientUpload.status === 'error'
-        ? 'error'
-        : matchingClientUpload.statusMessage === 'Registering media'
-          ? 'adding'
-          : 'waiting',
+      status:
+        matchingClientUpload.status === 'error'
+          ? 'error'
+          : (
+            matchingClientUpload.statusMessage === 'Registering media' ||
+            matchingClientUpload.statusMessage === 'Registering'
+          )
+            ? 'adding'
+            : 'waiting',
       statusMessage: matchingClientUpload.statusMessage ??
         baseStatus.statusMessage,
       progress: matchingClientUpload.progress,
@@ -145,6 +173,7 @@ export default function AdminProcessingClient({
     clientUploads,
     knownMediaKeys,
     metadataByUrl,
+    pendingMediaKeys,
   ]);
   const displayedPhotos = queuedPhotos;
 

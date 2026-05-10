@@ -425,7 +425,7 @@ export default function AdminUploadsClient({
           ? {
             ...status,
             status: 'adding',
-            statusMessage: 'Registering media',
+            statusMessage: 'Registering',
             draftTitle: uploadTitle,
             fileName: uploadOriginalFileName,
           }

@@ -37,6 +37,8 @@ export interface Env {
   R2_BUCKET: string
   R2_ACCESS_KEY_ID: string
   R2_SECRET_ACCESS_KEY: string
+  UNIQUE_MEDIA_NAMES?: string
+  NEXT_PUBLIC_UNIQUE_MEDIA_NAMES?: string
   ORCHESTRATOR_SHARED_SECRET?: string
   PROCESSOR_SHARED_SECRET?: string
   REGISTER_BATCH_SIZE?: string
@@ -119,6 +121,10 @@ const getFileParts = (key: string) => {
 
 const urlForKey = (env: Env, key: string) =>
   `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${key}`;
+
+const areUniqueMediaNamesEnabled = (env: Env) =>
+  env.UNIQUE_MEDIA_NAMES === '1' ||
+  env.NEXT_PUBLIC_UNIQUE_MEDIA_NAMES === '1';
 
 const sqlForEnv = (env: Env) => neon(env.POSTGRES_URL);
 
@@ -287,6 +293,49 @@ const putObject = async (
   });
 };
 
+const deleteObject = async (
+  env: Env,
+  key: string,
+) => {
+  await r2Request(env, 'DELETE', key);
+};
+
+const copyObject = async (
+  env: Env,
+  sourceKey: string,
+  destinationKey: string,
+) => {
+  await r2Request(env, 'PUT', destinationKey, {
+    headers: {
+      'x-amz-copy-source':
+        `${env.R2_BUCKET}/${canonicalUriForKey(sourceKey).slice(1)}`,
+    },
+  });
+};
+
+const moveObject = async (
+  env: Env,
+  sourceKey: string,
+  destinationKey: string,
+) => {
+  if (sourceKey === destinationKey) { return; }
+  await copyObject(env, sourceKey, destinationKey);
+  await deleteObject(env, sourceKey);
+};
+
+const buildRegistrationKey = (
+  env: Env,
+  sourceKey: string,
+  mediaId: string,
+  extension: string,
+) => {
+  if (!areUniqueMediaNamesEnabled(env)) { return sourceKey; }
+
+  const segments = sourceKey.split('/');
+  segments[segments.length - 1] = `${mediaId}.${extension}`;
+  return segments.join('/');
+};
+
 const getMediaRows = async (env: Env) => {
   const sql = sqlForEnv(env);
   return (await sql`
@@ -439,11 +488,24 @@ const scanAndRegister = async (env: Env) => {
     const batch = pending.slice(0, registerBatchSize);
     for (const object of batch) {
       const { fileName, fileNameBase, extension } = getFileParts(object.key);
-      const objectUrl = urlForKey(env, object.key);
+      const originalObjectUrl = urlForKey(env, object.key);
+      const mediaId = await stableMediaIdForUrl(originalObjectUrl);
+      const registrationKey = buildRegistrationKey(
+        env,
+        object.key,
+        mediaId,
+        extension,
+      );
+      if (registrationKey !== object.key) {
+        await moveObject(env, object.key, registrationKey);
+      }
+      const objectUrl = urlForKey(env, registrationKey);
+      const { fileNameBase: registeredFileNameBase } =
+        getFileParts(registrationKey);
       const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
       const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
       await upsertMediaRow(env, {
-        id: await stableMediaIdForUrl(objectUrl),
+        id: mediaId,
         url: objectUrl,
         extension,
         mediaType,
@@ -457,7 +519,7 @@ const scanAndRegister = async (env: Env) => {
         takenAtNaive: toNaivePostgresString(uploadedAt),
       });
       knownUrls.add(objectUrl);
-      knownBases.add(fileNameBase.toLowerCase());
+      knownBases.add(registeredFileNameBase.toLowerCase());
       registered += 1;
     }
 
