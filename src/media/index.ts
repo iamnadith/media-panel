@@ -198,10 +198,48 @@ const parseJsonSafely = <T>(value: unknown, fallback: T): T => {
   }
 };
 
-const normalizeStoredArray = (value?: string[] | null) =>
-  (value ?? [])
+const normalizeStoredArray = (value?: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value
+      .map(item => normalizeStoredText(
+        typeof item === 'string' ? item : String(item),
+      ))
+      .filter((item): item is string => Boolean(item));
+  }
+
+  if (typeof value !== 'string') {
+    return [];
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) { return []; }
+
+  // Postgres arrays may occasionally surface as "{a,b}" strings.
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    return trimmed
+      .slice(1, -1)
+      .split(',')
+      .map(item => item.replace(/^"(.*)"$/, '$1').trim())
+      .map(item => normalizeStoredText(item))
+      .filter((item): item is string => Boolean(item));
+  }
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map(item => normalizeStoredText(
+          typeof item === 'string' ? item : String(item),
+        ))
+        .filter((item): item is string => Boolean(item));
+    }
+  } catch {}
+
+  return trimmed
+    .split(',')
     .map(item => normalizeStoredText(item))
     .filter((item): item is string => Boolean(item));
+};
 
 export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
   const photoDb = camelcaseKeys(

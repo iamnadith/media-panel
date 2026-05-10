@@ -142,7 +142,6 @@ const applyLimitAndOffset = (
 ) => photos.slice(offset, offset + limit);
 
 const getMediaStorageDedupeKey = (photo: Media) =>
-  getFileNamePartsFromStorageUrl(photo.url).fileName.toLowerCase() ||
   photo.url.toLowerCase();
 
 const dedupeMediaByStorageKey = (photos: Media[]) => {
@@ -904,12 +903,17 @@ export const getMediaNearId = async (
 
     return query(
       `
-        WITH twi AS (
-          SELECT p.*, row_number()
-          OVER (${getOrderByFromOptions(options)}) as row_number
+        WITH deduped AS (
+          SELECT DISTINCT ON (LOWER(p.url)) p.*
           FROM media p
           ${joins ? `${joins}` : ''}
           ${wheres}
+          ORDER BY LOWER(p.url), p.created_at ASC, p.updated_at ASC, p.id ASC
+        ),
+        twi AS (
+          SELECT deduped.*, row_number()
+          OVER (${getOrderByFromOptions(options)}) as row_number
+          FROM deduped
         ),
         current AS (SELECT row_number FROM twi WHERE id = $${valuesIndex++})
         SELECT twi.*
@@ -1031,12 +1035,21 @@ export const retryStaleProcessing = async (minutes: number) =>
 
 export const getMediaMeta = (options: MediaQueryOptions = {}) =>
   safelyQuery(async () => {
-    // eslint-disable-next-line max-len
-    let sql = 'SELECT COUNT(*), MIN(p.taken_at_naive) as start, MAX(p.taken_at_naive) as end FROM media p';
+    let sql = `
+      WITH deduped AS (
+        SELECT DISTINCT ON (LOWER(p.url)) p.*
+        FROM media p
+    `;
     const joins = getJoinsFromOptions(options);
     if (joins) { sql += ` ${joins}`; }
     const { wheres, wheresValues } = getWheresFromOptions(options);
     if (wheres) { sql += ` ${wheres}`; }
+    sql += `
+        ORDER BY LOWER(p.url), p.created_at ASC, p.updated_at ASC, p.id ASC
+      )
+      SELECT COUNT(*), MIN(taken_at_naive) as start, MAX(taken_at_naive) as end
+      FROM deduped
+    `;
     const meta = await query(sql, wheresValues)
       .then(({ rows }) => ({
         count: parseInt(rows[0].count, 10),
@@ -1083,15 +1096,24 @@ export const getMediaMeta = (options: MediaQueryOptions = {}) =>
 
 export const getMediaTypeCounts = (options: MediaQueryOptions = {}) =>
   safelyQuery(async () => {
-    let baseSql = `SELECT 
-      COUNT(*) FILTER (WHERE p.media_type='photo')::int AS photos,
-      COUNT(*) FILTER (WHERE p.media_type='video')::int AS videos,
-      COUNT(*)::int AS total
-    FROM media p`;
+    let baseSql = `
+      WITH deduped AS (
+        SELECT DISTINCT ON (LOWER(p.url)) p.*
+        FROM media p
+    `;
     const joins = getJoinsFromOptions(options);
     if (joins) { baseSql += ` ${joins}`; }
     const { wheres, wheresValues } = getWheresFromOptions(options);
     if (wheres) { baseSql += ` ${wheres}`; }
+    baseSql += `
+        ORDER BY LOWER(p.url), p.created_at ASC, p.updated_at ASC, p.id ASC
+      )
+      SELECT 
+        COUNT(*) FILTER (WHERE media_type='photo')::int AS photos,
+        COUNT(*) FILTER (WHERE media_type='video')::int AS videos,
+        COUNT(*)::int AS total
+      FROM deduped
+    `;
     return query(baseSql, wheresValues)
       .then(({ rows }) => ({
         photos: rows[0] ? parseInt(rows[0].photos, 10) : 0,
