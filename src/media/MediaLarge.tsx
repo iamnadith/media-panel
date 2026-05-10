@@ -1187,7 +1187,10 @@ export default function MediaLarge({
                   {hasTitle && (showTitleAsH1
                     ? <h1>{renderMediaLink}</h1>
                     : renderMediaLink)}
-                  <div className="space-y-baseline">
+                  <div className={clsx(
+                    'space-y-baseline',
+                    hasTitle && !showTitleAsH1 && 'mt-1',
+                  )}>
                     {showVideoLibraryMeta &&
                       <div className="space-y-1">
                         {videoLibraryCategories.length > 0 &&
@@ -1202,17 +1205,17 @@ export default function MediaLarge({
                                 className="shrink-0"
                               />)}
                           </div>}
-                        {videoLibraryStudio &&
+                        {(videoLibraryStudio ||
+                          videoLibraryPerformers.length > 0 ||
+                          videoLibraryContentTypes.length > 0) &&
                           <div className="flex flex-wrap gap-x-3 gap-y-1">
-                            <MediaStudio
-                              studio={videoLibraryStudio}
-                              contrast="medium"
-                              hoverType="none"
-                              className="shrink-0"
-                            />
-                          </div>}
-                        {videoLibraryPerformers.length > 0 &&
-                          <div className="flex flex-wrap gap-x-3 gap-y-1">
+                            {videoLibraryStudio &&
+                              <MediaStudio
+                                studio={videoLibraryStudio}
+                                contrast="medium"
+                                hoverType="none"
+                                className="shrink-0"
+                              />}
                             {videoLibraryPerformers.map(performer =>
                               <MediaPerformer
                                 key={performer}
@@ -1221,9 +1224,6 @@ export default function MediaLarge({
                                 hoverType="none"
                                 className="shrink-0"
                               />)}
-                          </div>}
-                        {videoLibraryContentTypes.length > 0 &&
-                          <div className="flex flex-wrap gap-x-3 gap-y-1">
                             {videoLibraryContentTypes.map(({ value, label }) =>
                               <MediaContentType
                                 key={value}
