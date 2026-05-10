@@ -2,7 +2,7 @@
 
 import { pathForCategory } from '@/app/path';
 import EntityLink, { EntityLinkExternalProps } from '@/components/entity/EntityLink';
-import IconTag from '@/components/icons/IconTag';
+import IconFolder from '@/components/icons/IconFolder';
 import { formatMediaStringEntity } from '@/media/MediaStringEntity';
 
 export default function MediaCategory({
@@ -19,7 +19,7 @@ export default function MediaCategory({
       label={label ?? formatMediaStringEntity(category)}
       path={pathForCategory(category)}
       hoverQueryOptions={{ category }}
-      icon={<IconTag size={14} className="translate-x-[0.5px]" />}
+      icon={<IconFolder size={14} className="translate-y-[-0.5px]" />}
     />
   );
 }
