@@ -91,13 +91,21 @@ export default function TagInput({
   const inputTextFormatted = shouldParameterize
     ? parameterize(inputText)
     : inputText.trim();
+
+  const normalizeValueForComparison = useCallback((option: string) =>
+    shouldParameterize
+      ? parameterize(option)
+      : parameterize(option.trim()),
+  [shouldParameterize]);
+
   const isInputTextUnique = useMemo(() => {
-    const normalized = parameterize(inputTextFormatted);
+    const normalized = normalizeValueForComparison(inputTextFormatted);
     if (!inputTextFormatted || !normalized) { return false; }
     return !optionValuesNormalized.has(normalized) &&
       !selectedOptionsNormalized.has(normalized);
   }, [
     inputTextFormatted,
+    normalizeValueForComparison,
     optionValuesNormalized,
     selectedOptionsNormalized,
   ]);
@@ -140,6 +148,7 @@ export default function TagInput({
   }, []);
 
   const addOptions = useCallback((options: (string | undefined)[]) => {
+    const seenNormalized = new Set(selectedOptionsNormalized);
     const optionsToAdd = (options
       .filter(Boolean) as string[])
       .map(option => option.startsWith(CREATE_LABEL)
@@ -148,7 +157,14 @@ export default function TagInput({
       .map(option => shouldParameterize
         ? parameterize(option)
         : option)
-      .filter(option => !selectedOptions.includes(option));
+      .filter(option => {
+        const normalized = normalizeValueForComparison(option);
+        if (!normalized || seenNormalized.has(normalized)) {
+          return false;
+        }
+        seenNormalized.add(normalized);
+        return true;
+      });
 
     if (optionsToAdd.length > 0) {
       if (behaveAsDropdown) {
@@ -176,10 +192,12 @@ export default function TagInput({
   }, [
     limit,
     behaveAsDropdown,
-    selectedOptions,
+    normalizeValueForComparison,
     shouldParameterize,
     onChange,
     hideMenu,
+    selectedOptions,
+    selectedOptionsNormalized,
   ]);
 
   const removeOption = useCallback((option: string) => {

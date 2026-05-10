@@ -20,6 +20,7 @@ import {
   getOptimizedMediaUrlForManipulation,
 } from '@/media/storage';
 import { getAlbumsWithMeta, getAlbumTitlesForMedia } from '@/album/query';
+import { isVideoMedia } from '@/media';
 
 export default async function MediaEditPage({
   params,
@@ -57,10 +58,13 @@ export default async function MediaEditPage({
   const hasAiTextGeneration = AI_CONTENT_GENERATION_ENABLED;
   
   // Only generate image thumbnails when AI generation is enabled
-  const imageThumbnailBase64 = AI_CONTENT_GENERATION_ENABLED
+  const imageThumbnailBase64 = (
+    AI_CONTENT_GENERATION_ENABLED &&
+    !isVideoMedia(photo)
+  )
     ? await resizeImageFromUrl(
       getOptimizedMediaUrlForManipulation(photo.url, IS_PREVIEW),
-    )
+    ).catch(() => '')
     : '';
 
   return (

@@ -5,6 +5,7 @@ import {
   Media,
   MediaDbInsert,
   TRANSCODE_STATUSES,
+  getDisplayTranscodeStatus,
 } from '..';
 import {
   generateLocalNaivePostgresString,
@@ -534,6 +535,8 @@ export const convertMediaToFormData = (photo: Media): MediaFormData => {
         return (value ?? []).join(', ');
       case 'contentType':
         return (value ?? []).join(', ');
+      case 'transcodeStatus':
+        return getDisplayTranscodeStatus(photo) ?? '';
       case 'takenAt':
         return value?.toISOString ? value.toISOString() : value;
       case 'hidden':

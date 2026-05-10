@@ -30,6 +30,14 @@ const normalizeStoredText = (value?: string | null) => {
   return trimmed;
 };
 
+const normalizeMediaUrlForMatching = (url?: string | null) => {
+  if (!url) { return undefined; }
+  return decodeURIComponent(url)
+    .split('?')[0]
+    .trim()
+    .toLocaleLowerCase();
+};
+
 export const normalizeTitle = (value?: string | null) => {
   if (!value) { return undefined; }
   const trimmed = value.trim();
@@ -343,17 +351,73 @@ export const descriptionForMedia = (
   (includeSemanticDescription && photo.semanticDescription) ||
   formatDate({ date: photo.takenAt }).toLocaleUpperCase();
 
+const getNormalizedMediaSequence = (photos: Media[]) => {
+  const seen = new Set<string>();
+  return photos.filter(item => {
+    const key = [
+      item.id,
+      normalizeMediaUrlForMatching(item.url) ?? item.url,
+    ].join('::');
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+};
+
+const getMediaIndex = (photo: Media, photos: Media[]) => {
+  const normalizedPhotos = getNormalizedMediaSequence(photos);
+  const exactIdMatches = normalizedPhotos
+    .map((item, index) => item.id === photo.id ? index : -1)
+    .filter(index => index >= 0);
+
+  if (exactIdMatches.length === 1) {
+    return {
+      index: exactIdMatches[0],
+      normalizedPhotos,
+    };
+  }
+
+  const normalizedUrl = normalizeMediaUrlForMatching(photo.url);
+  if (normalizedUrl) {
+    const urlMatches = normalizedPhotos
+      .map((item, index) =>
+        normalizeMediaUrlForMatching(item.url) === normalizedUrl ? index : -1)
+      .filter(index => index >= 0);
+    if (urlMatches.length > 0) {
+      return {
+        index: urlMatches[urlMatches.length - 1],
+        normalizedPhotos,
+      };
+    }
+  }
+
+  return {
+    index: exactIdMatches.length > 0
+      ? exactIdMatches[exactIdMatches.length - 1]
+      : -1,
+    normalizedPhotos,
+  };
+};
+
 export const getPreviousMedia = (photo: Media, photos: Media[]) => {
-  const index = photos.findIndex(p => p.id === photo.id);
+  const {
+    index,
+    normalizedPhotos,
+  } = getMediaIndex(photo, photos);
   return index > 0
-    ? photos[index - 1]
+    ? normalizedPhotos[index - 1]
     : undefined;
 };
 
 export const getNextMedia = (photo: Media, photos: Media[]) => {
-  const index = photos.findIndex(p => p.id === photo.id);
-  return index < photos.length - 1
-    ? photos[index + 1]
+  const {
+    index,
+    normalizedPhotos,
+  } = getMediaIndex(photo, photos);
+  return index >= 0 && index < normalizedPhotos.length - 1
+    ? normalizedPhotos[index + 1]
     : undefined;
 };
 
