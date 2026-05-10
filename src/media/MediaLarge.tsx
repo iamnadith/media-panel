@@ -76,6 +76,8 @@ import MediaContentType from '@/content-type/MediaContentType';
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
 const SWIPE_NAVIGATION_LOCK_DISTANCE = 12;
+const SWIPE_DISABLED_VIDEO_BOTTOM_HEIGHT = 96;
+const SWIPE_DISABLED_VIDEO_BOTTOM_RATIO = 0.2;
 const SWIPE_ANIMATION_LEFT = { type: 'left' as const, duration: 0.3 };
 const SWIPE_ANIMATION_RIGHT = { type: 'right' as const, duration: 0.3 };
 const VIDEO_FALLBACK_PREVIEW_SECONDS = 30;
@@ -211,6 +213,7 @@ export default function MediaLarge({
     x: number
     y: number
     isHorizontal: boolean
+    ignoreSwipe: boolean
   } | undefined>(undefined);
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -791,16 +794,34 @@ export default function MediaLarge({
       return;
     }
     const touch = event.touches[0];
+    const target = event.target as HTMLElement | null;
+    const isInteractiveTarget = Boolean(
+      target?.closest('button, a, input, textarea, select, [role="button"]'),
+    );
+    const videoElement = target?.closest('video');
+    let ignoreSwipe = isInteractiveTarget;
+
+    if (!ignoreSwipe && videoElement) {
+      const rect = videoElement.getBoundingClientRect();
+      const disabledHeight = Math.max(
+        SWIPE_DISABLED_VIDEO_BOTTOM_HEIGHT,
+        rect.height * SWIPE_DISABLED_VIDEO_BOTTOM_RATIO,
+      );
+      const distanceFromBottom = rect.bottom - touch.clientY;
+      ignoreSwipe = distanceFromBottom <= disabledHeight;
+    }
+
     swipeStartRef.current = {
       x: touch.clientX,
       y: touch.clientY,
       isHorizontal: false,
+      ignoreSwipe,
     };
   }, []);
 
   const onSwipeTouchMove = useCallback((event: TouchEvent) => {
     const start = swipeStartRef.current;
-    if (!start || event.touches.length !== 1) { return; }
+    if (!start || start.ignoreSwipe || event.touches.length !== 1) { return; }
 
     const touch = event.touches[0];
     const deltaX = touch.clientX - start.x;
@@ -824,7 +845,9 @@ export default function MediaLarge({
   const onSwipeTouchEnd = useCallback((event: TouchEvent) => {
     const start = swipeStartRef.current;
     swipeStartRef.current = undefined;
-    if (!start || event.changedTouches.length !== 1) { return; }
+    if (!start || start.ignoreSwipe || event.changedTouches.length !== 1) {
+      return;
+    }
 
     const touch = event.changedTouches[0];
     const deltaX = touch.clientX - start.x;
