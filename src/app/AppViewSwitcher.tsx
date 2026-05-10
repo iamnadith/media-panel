@@ -31,6 +31,7 @@ export type SwitcherSelection = 'full' | 'grid' | 'admin';
 
 const GAP_CLASS_RIGHT = 'mr-1.5 sm:mr-2';
 const GAP_CLASS_LEFT  = 'ml-0.5 sm:ml-1';
+const GRID_MODE_SWITCH_FEEDBACK_MS = 220;
 
 export default function AppViewSwitcher({
   currentSelection,
@@ -86,9 +87,26 @@ export default function AppViewSwitcher({
   const refHrefGrid = useRef<HTMLAnchorElement>(null);
 
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
+  const [isGridModeSwitching, setIsGridModeSwitching] = useState(false);
+  const gridModeSwitchTimeoutRef =
+    useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toggleGridMode = useCallback(() => {
+    setIsGridModeSwitching(true);
     setIsWideGrid?.(prev => !prev);
+    if (gridModeSwitchTimeoutRef.current) {
+      clearTimeout(gridModeSwitchTimeoutRef.current);
+    }
+    gridModeSwitchTimeoutRef.current = setTimeout(() => {
+      setIsGridModeSwitching(false);
+      gridModeSwitchTimeoutRef.current = undefined;
+    }, GRID_MODE_SWITCH_FEEDBACK_MS);
   }, [setIsWideGrid]);
+
+  useEffect(() => () => {
+    if (gridModeSwitchTimeoutRef.current) {
+      clearTimeout(gridModeSwitchTimeoutRef.current);
+    }
+  }, []);
   
   const onKeyDown = useCallback((e: KeyboardEvent) => {
     if (!e.metaKey) {
@@ -128,7 +146,18 @@ export default function AppViewSwitcher({
 
   const renderItemGrid =
     <SwitcherItem
-      icon={<IconGrid includeTitle={false} />}
+      icon={isGridModeSwitching
+        ? <Spinner
+          size={13}
+          color={currentSelection === 'grid' ? 'text' : 'light-gray'}
+        />
+        : <IconGrid
+          includeTitle={false}
+          className={clsx(
+            isWideGrid && currentSelection === 'grid' && 'scale-x-[1.08]',
+            'transition-transform duration-200 ease-out',
+          )}
+        />}
       href={currentSelection === 'grid' ? undefined : pathGrid}
       hrefRef={refHrefGrid}
       active={currentSelection === 'grid'}
@@ -142,9 +171,11 @@ export default function AppViewSwitcher({
         }
       }}
       tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
-        content: currentSelection === 'grid'
-          ? `${appText.nav.grid} 16:9`
-          : appText.nav.grid,
+        content: isGridModeSwitching
+          ? `${appText.nav.grid}…`
+          : currentSelection === 'grid'
+            ? `${appText.nav.grid} 16:9`
+            : appText.nav.grid,
         keyCommand: KEY_COMMANDS.grid,
       }}}
       noPadding

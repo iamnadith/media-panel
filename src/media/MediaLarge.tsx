@@ -74,6 +74,7 @@ const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
 const SWIPE_NAVIGATION_LOCK_DISTANCE = 12;
 const SWIPE_ANIMATION_LEFT = { type: 'left' as const, duration: 0.3 };
 const SWIPE_ANIMATION_RIGHT = { type: 'right' as const, duration: 0.3 };
+const VIDEO_FALLBACK_PREVIEW_SECONDS = 30;
 
 const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
   mp4: 'video/mp4',
@@ -208,6 +209,7 @@ export default function MediaLarge({
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const [hasPreviewFailed, setHasPreviewFailed] = useState(false);
+  const [previewFallbackMediaId, setPreviewFallbackMediaId] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -292,9 +294,21 @@ export default function MediaLarge({
   const previewSrc = getMediaPreviewUrl(photo);
   const fallbackPlaybackSrc = getMediaPlaybackUrl(photo);
   const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
+  const previewFallbackSrc =
+    previewFallbackMediaId === photo.id &&
+    fallbackPlaybackSrc &&
+    fallbackPlaybackSrc !== previewSrc
+      ? fallbackPlaybackSrc
+      : undefined;
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
-    : (hasPreviewFailed ? '' : (previewSrc || fallbackPlaybackSrc || ''));
+    : (
+      previewFallbackSrc ||
+      (hasPreviewFailed ? '' : (previewSrc || fallbackPlaybackSrc || ''))
+    );
+  const isUsingPlaybackFallback =
+    !isFullVideoPlaying &&
+    Boolean(previewFallbackSrc);
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const shouldShowPosterFallback =
     !isFullVideoPlaying && hasPreviewFailed && posterSrc && !hasPosterFailed;
@@ -880,12 +894,35 @@ export default function MediaLarge({
                   playsInline
                   autoPlay={!isFullVideoPlaying}
                   muted={!isFullVideoPlaying}
-                  loop={!isFullVideoPlaying}
+                  loop={!isFullVideoPlaying && !isUsingPlaybackFallback}
                   controls={isFullVideoPlaying}
                   controlsList="nodownload noplaybackrate"
                   onContextMenu={(e) => e.preventDefault()}
                   preload="metadata"
+                  onTimeUpdate={event => {
+                    if (
+                      isUsingPlaybackFallback &&
+                      event.currentTarget.currentTime >= VIDEO_FALLBACK_PREVIEW_SECONDS
+                    ) {
+                      event.currentTarget.pause();
+                    }
+                  }}
+                  onPlay={event => {
+                    if (isUsingPlaybackFallback) {
+                      event.currentTarget.currentTime = 0;
+                    }
+                  }}
                   onError={() => {
+                    if (
+                      !isFullVideoPlaying &&
+                      previewFallbackMediaId !== photo.id &&
+                      fallbackPlaybackSrc &&
+                      fallbackPlaybackSrc !== previewSrc
+                    ) {
+                      setPreviewFallbackMediaId(photo.id);
+                      setHasPreviewFailed(false);
+                      return;
+                    }
                     if (!isFullVideoPlaying) {
                       setHasPreviewFailed(true);
                     }
@@ -975,11 +1012,11 @@ export default function MediaLarge({
                 areMediaMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black pointer-events-none',
               )}
-              src={previewSrc || photo.url}
+              src={currentVideoUrl || photo.url}
               playsInline
               autoPlay
               muted
-              loop
+              loop={!isUsingPlaybackFallback}
               controlsList="nodownload noplaybackrate"
               onContextMenu={(e) => e.preventDefault()}
               preload="metadata"
