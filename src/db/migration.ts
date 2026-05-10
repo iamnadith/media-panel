@@ -204,6 +204,33 @@ export const MIGRATIONS: Migration[] = [{
     END $$;
   `),
 }, {
+  label: '14: Media Categories',
+  fields: ['categories'],
+  run: () => sql`
+    ALTER TABLE media
+    ADD COLUMN IF NOT EXISTS categories VARCHAR(255)[]
+  `,
+}, {
+  label: '13: Video Content Types Array',
+  fields: ['__content_type_array__'],
+  run: () => query(`
+    DO $$
+    BEGIN
+      IF EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_name='media' AND column_name='content_type'
+      ) THEN
+        ALTER TABLE media
+        ALTER COLUMN content_type TYPE VARCHAR(255)[]
+        USING CASE
+          WHEN content_type IS NULL OR BTRIM(content_type) = '' THEN NULL
+          ELSE ARRAY[content_type]
+        END;
+      END IF;
+    END $$;
+  `),
+}, {
   label: '12: Video Library Metadata',
   fields: [
     'studio',
@@ -216,7 +243,7 @@ export const MIGRATIONS: Migration[] = [{
     ALTER TABLE media
     ADD COLUMN IF NOT EXISTS studio VARCHAR(255),
     ADD COLUMN IF NOT EXISTS performers VARCHAR(255)[],
-    ADD COLUMN IF NOT EXISTS content_type VARCHAR(50),
+    ADD COLUMN IF NOT EXISTS content_type VARCHAR(255)[],
     ADD COLUMN IF NOT EXISTS rating SMALLINT,
     ADD COLUMN IF NOT EXISTS watched BOOLEAN DEFAULT FALSE
   `,

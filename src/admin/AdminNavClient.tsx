@@ -8,6 +8,7 @@ import {
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_ALBUMS,
+  PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
   PATH_ADMIN_PROCESSING,
@@ -57,6 +58,7 @@ export default function AdminNavClient({
     mediaCounts,
     processingCount,
     albumsCount,
+    categoriesCount,
     tagsCount,
     recipesCount,
     refreshAdminData,
@@ -129,6 +131,7 @@ export default function AdminNavClient({
         Math.max(processingCount ?? 0, processingCountFromClient),
       ],
       [PATH_ADMIN_ALBUMS, albumsCount],
+      [PATH_ADMIN_CATEGORIES, categoriesCount],
       [PATH_ADMIN_TAGS, tagsCount],
       [PATH_ADMIN_RECIPES, recipesCount],
     ]);
@@ -184,6 +187,7 @@ export default function AdminNavClient({
   }, [
     activeUploadCountFromClient,
     albumsCount,
+    categoriesCount,
     appText.admin.uploadPlural,
     items,
     mediaCounts?.total,

@@ -10,6 +10,7 @@ import { APP_CONFIGURATION } from '@/app/config';
 import { getUnregisteredStorageUploads } from './processing/server';
 import {
   getMediaMeta,
+  getUniqueCategories,
   getMediaTypeCounts,
   getUniqueTags,
   getUniqueRecipes,
@@ -34,6 +35,7 @@ export const getAdminDataAction = async () =>
       uploadsCount,
       processingCount,
       albumsCount,
+      categoriesCount,
       tagsCount,
       recipesCount,
       mediaTypeCounts,
@@ -61,6 +63,9 @@ export const getAdminDataAction = async () =>
         mediaProcessingCount + detectedUploadCount),
       getAlbumsWithMeta()
         .then(albums => albums.length)
+        .catch(() => 0),
+      getUniqueCategories()
+        .then(categories => categories.length)
         .catch(() => 0),
       getUniqueTags()
         .then(tags => tags.length)
@@ -97,6 +102,7 @@ export const getAdminDataAction = async () =>
       uploadsCount,
       processingCount,
       albumsCount,
+      categoriesCount,
       tagsCount,
       recipesCount,
       insightsIndicatorStatus,

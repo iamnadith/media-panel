@@ -5,7 +5,6 @@ import {
   Media,
   MediaDbInsert,
   TRANSCODE_STATUSES,
-  VIDEO_LIBRARY_CONTENT_TYPES,
 } from '..';
 import {
   generateLocalNaivePostgresString,
@@ -26,6 +25,7 @@ import { COLOR_SORT_ENABLED } from '@/app/config';
 
 type VirtualFields =
   'albums' |
+  'subtitles' |
   'visibility' |
   'favorite' |
   'applyRecipeTitleGlobally' |
@@ -86,18 +86,6 @@ export type FormMeta = {
 const STRING_MAX_LENGTH_SHORT = 255;
 const STRING_MAX_LENGTH_LONG  = 1000;
 
-const VIDEO_LIBRARY_CONTENT_TYPE_OPTIONS =
-  VIDEO_LIBRARY_CONTENT_TYPES.map(contentType => ({
-    value: contentType,
-    label: contentType.replaceAll('-', ' '),
-  }));
-
-const RATING_OPTIONS = [1, 2, 3, 4, 5]
-  .map(value => ({
-    value: value.toString(),
-    label: `${value}/5`,
-  }));
-
 const hideIfNotVideo = ({ mediaType }: Partial<MediaFormData>) =>
   mediaType !== 'video';
 
@@ -106,8 +94,10 @@ const hideIfVideo = ({ mediaType }: Partial<MediaFormData>) =>
 
 const FORM_METADATA = (
   tagOptions?: AnnotatedTag[],
+  categoryOptions?: AnnotatedTag[],
   studioOptions?: AnnotatedTag[],
   performerOptions?: AnnotatedTag[],
+  contentTypeOptions?: AnnotatedTag[],
   recipeOptions?: AnnotatedTag[],
   filmOptions?: AnnotatedTag[],
   aiTextGeneration?: boolean,
@@ -134,6 +124,12 @@ const FORM_METADATA = (
     tagOptions,
     validate: getValidationMessageForTags,
   },
+  categories: {
+    section: 'text',
+    label: 'categories',
+    tagOptions: categoryOptions,
+    validateStringMaxLength: STRING_MAX_LENGTH_LONG,
+  },
   studio: {
     section: 'text',
     label: 'studio',
@@ -152,16 +148,16 @@ const FORM_METADATA = (
   contentType: {
     section: 'text',
     label: 'content type',
-    selectOptions: VIDEO_LIBRARY_CONTENT_TYPE_OPTIONS,
-    selectOptionsDefaultLabel: 'Select type',
+    tagOptions: contentTypeOptions,
+    tagOptionsLimitValidationMessage:
+      'Use commas to add multiple content types',
+    validateStringMaxLength: STRING_MAX_LENGTH_LONG,
     shouldHide: hideIfNotVideo,
   },
   rating: {
     section: 'text',
     label: 'rating',
-    selectOptions: RATING_OPTIONS,
-    selectOptionsDefaultLabel: 'Unrated',
-    shouldHide: hideIfNotVideo,
+    shouldHide: () => true,
   },
   watched: {
     section: 'text',
@@ -236,6 +232,12 @@ const FORM_METADATA = (
     section: 'text',
     label: 'albums',
     excludeFromInsert: true,
+  },
+  subtitles: {
+    section: 'subtitles',
+    label: 'subtitles',
+    excludeFromInsert: true,
+    shouldHide: hideIfNotVideo,
   },
   visibility: {
     section: 'text',
@@ -428,6 +430,7 @@ const FORM_METADATA = (
   priorityOrder: {
     section: 'misc',
     label: 'priority order',
+    shouldHide: () => true,
   },
   colorData: {
     section: 'misc',
@@ -511,9 +514,10 @@ export const formHasExistingAiTextContent = ({
   title,
   caption,
   tags,
+  categories,
   semanticDescription,
 }: Partial<MediaFormData> = {}) =>
-  Boolean(title || caption || tags || semanticDescription);
+  Boolean(title || caption || tags || categories || semanticDescription);
 
 // CREATE FORM DATA: FROM MEDIA
 
@@ -524,7 +528,10 @@ export const convertMediaToFormData = (photo: Media): MediaFormData => {
         return (value ?? [])
           .filter((tag: string) => tag !== TAG_FAVS)
           .join(', ');
+      case 'categories':
       case 'performers':
+        return (value ?? []).join(', ');
+      case 'contentType':
         return (value ?? []).join(', ');
       case 'takenAt':
         return value?.toISOString ? value.toISOString() : value;
@@ -561,9 +568,15 @@ export const convertFormDataToMediaDbInsert = (
   const tags = (convertStringToArray(photoForm.tags) ?? [])
     .map(tag => tag?.trim() || undefined)
     .filter((tag): tag is string => Boolean(tag));
+  const categories = (convertStringToArray(photoForm.categories, false) ?? [])
+    .map(category => category?.trim() || undefined)
+    .filter((category): category is string => Boolean(category));
   const performers = (convertStringToArray(photoForm.performers, false) ?? [])
     .map(performer => performer?.trim() || undefined)
     .filter((performer): performer is string => Boolean(performer));
+  const contentTypes = (convertStringToArray(photoForm.contentType, false) ?? [])
+    .map(contentType => contentType?.trim() || undefined)
+    .filter((contentType): contentType is string => Boolean(contentType));
   if (photoForm.favorite === 'true') {
     tags.push(TAG_FAVS);
   }
@@ -594,7 +607,9 @@ export const convertFormDataToMediaDbInsert = (
     ...!photoForm.id && { id: generateMediaNanoid() },
     // Delete array field when empty
     tags: tags.length > 0 ? tags : undefined,
+    categories: categories.length > 0 ? categories : undefined,
     performers: performers.length > 0 ? performers : undefined,
+    contentType: contentTypes.length > 0 ? contentTypes : undefined,
     ...photoForm.recipeTitle && {
       recipeTitle: parameterize(photoForm.recipeTitle),
     },
@@ -606,12 +621,7 @@ export const convertFormDataToMediaDbInsert = (
       ? photoForm.mediaType as MediaType
       : 'photo',
     studio: photoForm.studio || undefined,
-    contentType: VIDEO_LIBRARY_CONTENT_TYPES.includes(photoForm.contentType as any)
-      ? photoForm.contentType as MediaDbInsert['contentType']
-      : undefined,
-    rating: photoForm.rating
-      ? parseInt(photoForm.rating)
-      : undefined,
+    rating: undefined,
     watched: photoForm.watched === 'true',
     durationSeconds: photoForm.durationSeconds
       ? parseFloat(photoForm.durationSeconds)
@@ -659,16 +669,13 @@ export const convertFormDataToMediaDbInsert = (
     colorSort: photoForm.colorSort
       ? parseInt(photoForm.colorSort)
       : undefined,
-    priorityOrder: photoForm.priorityOrder
-      ? parseFloat(photoForm.priorityOrder)
-      : undefined,
+    priorityOrder: undefined,
     excludeFromFeeds: photoForm.excludeFromFeeds === 'true',
     hidden: photoForm.hidden === 'true',
     ...(photoForm.mediaType !== 'video' && {
       studio: undefined,
       performers: undefined,
       contentType: undefined,
-      rating: undefined,
       watched: undefined,
       durationSeconds: undefined,
       frameRate: undefined,

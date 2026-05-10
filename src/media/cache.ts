@@ -6,6 +6,7 @@ import {
 } from 'next/cache';
 import {
   getMedia,
+  getUniqueCategories,
   getUniqueCameras,
   getUniqueTags,
   getUniqueFilms,
@@ -51,6 +52,7 @@ const KEY_CAMERAS           = 'cameras';
 const KEY_LENSES            = 'lenses';
 const KEY_ALBUMS            = 'albums';
 const KEY_TAGS              = 'tags';
+const KEY_CATEGORIES        = 'categories';
 const KEY_FILMS             = 'films';
 const KEY_RECIPES           = 'recipes';
 const KEY_FOCAL_LENGTHS     = 'focal-lengths';
@@ -113,6 +115,9 @@ export const revalidateAlbumsKey = () =>
 export const revalidateTagsKey = () =>
   revalidateTag(KEY_TAGS, 'max');
 
+export const revalidateCategoriesKey = () =>
+  revalidateTag(KEY_CATEGORIES, 'max');
+
 export const revalidateRecipesKey = () =>
   revalidateTag(KEY_RECIPES, 'max');
 
@@ -135,6 +140,7 @@ export const revalidateAllKeys = () => {
   revalidateMediaKey();
   revalidateAlbumsKey();
   revalidateTagsKey();
+  revalidateCategoriesKey();
   revalidateCamerasKey();
   revalidateLensesKey();
   revalidateFilmsKey();
@@ -160,6 +166,7 @@ export const revalidateMedia = (photoId: string) => {
   revalidateLensesKey();
   revalidateAlbumsKey();
   revalidateTagsKey();
+  revalidateCategoriesKey();
   revalidateFilmsKey();
   revalidateRecipesKey();
   revalidateFocalLengthsKey();
@@ -234,6 +241,12 @@ export const getUniqueTagsCached =
   unstable_cache(
     getUniqueTags,
     [KEY_MEDIA, KEY_TAGS],
+  );
+
+export const getUniqueCategoriesCached =
+  unstable_cache(
+    getUniqueCategories,
+    [KEY_MEDIA, KEY_CATEGORIES],
   );
 
 export const getUniqueCamerasCached =

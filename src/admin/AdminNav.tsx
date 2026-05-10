@@ -1,12 +1,14 @@
 import { getUnregisteredStorageUploads } from './processing/server';
 import {
   getMediaMetaCached,
+  getUniqueCategoriesCached,
   getMediaMostRecentUpdateCached,
   getUniqueRecipesCached,
   getUniqueTagsCached,
 } from '@/media/cache';
 import {
   PATH_ADMIN_ALBUMS,
+  PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
@@ -23,6 +25,7 @@ export default async function AdminNav() {
     countMedia,
     countProcessing,
     countAlbums,
+    countCategories,
     countTags,
     countRecipes,
     mostRecentMediaUpdateTime,
@@ -38,6 +41,8 @@ export default async function AdminNav() {
     ]).then(([mediaProcessingCount, detectedUploadCount]) =>
       mediaProcessingCount + detectedUploadCount),
     getAlbumsWithMeta().then(albums => albums.length)
+      .catch(() => 0),
+    getUniqueCategoriesCached().then(categories => categories.length)
       .catch(() => 0),
     getUniqueTagsCached().then(tags => tags.length)
       .catch(() => 0),
@@ -69,6 +74,12 @@ export default async function AdminNav() {
     label: appText.category.albumPlural,
     href: PATH_ADMIN_ALBUMS,
     count: countAlbums,
+  }); }
+
+  if (countCategories > 0) { items.push({
+    label: 'Categories',
+    href: PATH_ADMIN_CATEGORIES,
+    count: countCategories,
   }); }
 
   // Tags

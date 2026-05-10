@@ -100,7 +100,7 @@ export const getWheresFromOptions = (
   }
   if (query) {
     // eslint-disable-next-line max-len
-    wheres.push(`CONCAT(title, ' ', caption, ' ', semantic_description, ' ', studio, ' ', content_type, ' ', array_to_string(performers, ' ')) ILIKE $${valuesIndex++}`);
+    wheres.push(`CONCAT(title, ' ', caption, ' ', semantic_description, ' ', array_to_string(categories, ' '), ' ', studio, ' ', array_to_string(content_type, ' '), ' ', array_to_string(performers, ' ')) ILIKE $${valuesIndex++}`);
     wheresValues.push(`%${query.toLocaleLowerCase()}%`);
   }
   if (maximumAspectRatio) {

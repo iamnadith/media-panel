@@ -2,6 +2,7 @@ import { PARAM_UPLOAD_ORIGINAL_NAME, PARAM_UPLOAD_TITLE, PATH_ADMIN } from '@/ap
 import { extractImageDataFromBlobPath } from '@/media/server';
 import { redirect } from 'next/navigation';
 import {
+  getUniqueCategoriesCached,
   getUniqueFilmsCached,
   getUniqueRecipesCached,
   getUniqueTagsCached,
@@ -36,17 +37,21 @@ export default async function UploadPage({ params, searchParams }: Params) {
     albums,
     uniqueRecipes,
     uniqueFilms,
-    uniqueTags, {
+    uniqueTags,
+    uniqueCategories,
+    {
       blobId,
       formDataFromExif: _formDataFromExif,
       imageResizedBase64: imageThumbnailBase64,
       shouldStripGpsData,
       error,
-    }] = await Promise.all([
+    },
+  ] = await Promise.all([
     getAlbumsWithMeta(),
     getUniqueRecipesCached(),
     getUniqueFilmsCached(),
     getUniqueTagsCached(),
+    getUniqueCategoriesCached(),
     extractImageDataFromBlobPath(uploadPath, {
       includeInitialMediaFields: true,
       generateBlurData: BLUR_ENABLED,
@@ -101,6 +106,7 @@ export default async function UploadPage({ params, searchParams }: Params) {
         formDataFromExif,
         albums,
         uniqueTags,
+        uniqueCategories,
         uniqueRecipes,
         uniqueFilms,
         hasAiTextGeneration,

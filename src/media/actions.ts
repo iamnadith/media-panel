@@ -3,6 +3,7 @@
 import {
   insertMedia,
   deleteMedia,
+  deleteMediaCategoryGlobally,
   deleteMediaTagGlobally,
   updateMedia,
   renameMediaTagGlobally,
@@ -19,6 +20,7 @@ import {
   getMediaItemsByFileNameBase,
   consolidateDuplicateMediaRecords,
   cleanupExactDuplicateMediaRecords,
+  getUniqueCategories,
   getUniquePerformers,
   getUniqueStudios,
   getUniqueVideoContentTypes,
@@ -32,6 +34,7 @@ import {
   getMediaCached,
   revalidateAdminPaths,
   revalidateAllKeysAndPaths,
+  revalidateCategoriesKey,
   revalidateMedia,
   revalidateMediaKey,
   revalidateRecipesKey,
@@ -1352,10 +1355,6 @@ export const addUploadsAction = async ({
 
 export const updateMediaAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
-    const originalFileNameFromForm =
-      UNIQUE_MEDIA_NAMES
-        ? undefined
-        : formData.get('uploadOriginalFileName')?.toString();
     const photo =
       await convertFormDataToMediaDbInsertAndLookupRecipeTitle(formData);
     const existingPhoto = await getMedia(photo.id, true);
@@ -1369,58 +1368,8 @@ export const updateMediaAction = async (formData: FormData) =>
     const albumTitles = getAlbumTitlesFromFormData(formData);
     await addAlbumTitlesToMedia(albumTitles, photo.id);
 
-    const currentFileNameBase =
-      getFileNamePartsFromStorageUrl(existingPhoto.url).fileNameBase;
-    const expectedFileNameBase = getPreferredFileNameBaseForExistingMedia(
-      existingPhoto,
-      originalFileNameFromForm,
-    );
-    const shouldRenamePhotoStorage =
-      currentFileNameBase !== expectedFileNameBase;
-
-    let urlToDelete: string | undefined;
-    if (
-      shouldRenamePhotoStorage ||
-      await shouldBackfillMediaStorage(photo)
-    ) {
-      const extensionLower = photo.extension?.toLowerCase();
-      const mediaTypeForBackfill = extensionLower &&
-        VIDEO_EXTENSION_SET.has(extensionLower)
-        ? 'video'
-        : photo.mediaType;
-      const preferredFileNameBaseForBackfill =
-        getPreferredFileNameBaseForExistingMedia(
-          existingPhoto,
-          originalFileNameFromForm,
-        );
-      const convertedMedia = await convertUploadToMedia({
-        uploadUrl: photo.url,
-        shouldDeleteOrigin: false,
-        mediaType: mediaTypeForBackfill,
-        originalFileName: originalFileNameFromForm,
-        // Overwrite the current file instead of generating a new suffixed one
-        overwriteTarget: {
-          url: photo.url,
-          posterUrl: photo.posterUrl,
-          previewUrl: photo.previewUrl,
-        },
-        preferredFileNameBase: preferredFileNameBaseForBackfill,
-      });
-      if (convertedMedia?.url) {
-        if (convertedMedia.url !== photo.url) {
-          urlToDelete = photo.url;
-        }
-        applyConvertedMediaToMedia(photo, convertedMedia);
-      }
-    }
-
     await updateMedia(photo)
-      .then(async () => {
-        if (urlToDelete) {
-          await deleteFile(urlToDelete);
-        }
-        await propagateRecipeTitleIfNecessary(formData, photo);
-      });
+      .then(() => propagateRecipeTitleIfNecessary(formData, photo));
 
     revalidateAllKeysAndPaths();
 
@@ -1532,15 +1481,17 @@ export const updateMediaQuickMetaAction = async ({
 
 export const getUniqueVideoLibraryOptionsAction = async () =>
   runAuthenticatedAdminServerAction(async () => {
-    const [performers, studios, contentTypes] = await Promise.all([
+    const [performers, studios, contentTypes, categories] = await Promise.all([
       getUniquePerformers(),
       getUniqueStudios(),
       getUniqueVideoContentTypes(),
+      getUniqueCategories(),
     ]);
     return {
       performers,
       studios,
       contentTypes,
+      categories,
     };
   });
 
@@ -1618,6 +1569,17 @@ export const deleteMediaTagGloballyFormAction = async (formData: FormData) =>
     const tag = formData.get('tag') as string;
     await deleteMediaTagGlobally(tag);
     revalidateMediaKey();
+    revalidateAdminPaths();
+  });
+
+export const deleteMediaCategoryGloballyFormAction = async (
+  formData: FormData,
+) =>
+  runAuthenticatedAdminServerAction(async () => {
+    const category = formData.get('category') as string;
+    await deleteMediaCategoryGlobally(category);
+    revalidateMediaKey();
+    revalidateCategoriesKey();
     revalidateAdminPaths();
   });
 

@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import {
   getMediaNoStore,
+  getUniqueCategoriesCached,
   getUniqueFilmsCached,
   getUniqueRecipesCached,
   getUniqueTagsCached,
@@ -31,6 +32,7 @@ export default async function MediaEditPage({
     photoAlbumTitles,
     albums,
     uniqueTags,
+    uniqueCategories,
     uniqueRecipes,
     uniqueFilms,
   ] = await Promise.all([
@@ -38,6 +40,7 @@ export default async function MediaEditPage({
     getAlbumTitlesForMedia(photoId),
     getAlbumsWithMeta(),
     getUniqueTagsCached(),
+    getUniqueCategoriesCached(),
     getUniqueRecipesCached(),
     getUniqueFilmsCached(),
   ]);
@@ -68,6 +71,7 @@ export default async function MediaEditPage({
       photoAlbumTitles,
       albums,
       uniqueTags,
+      uniqueCategories,
       uniqueRecipes,
       uniqueFilms,
       hasAiTextGeneration,

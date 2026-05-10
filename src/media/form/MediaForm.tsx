@@ -13,7 +13,6 @@ import { createPortal } from 'react-dom';
 import {
   FIELDS_WITH_JSON,
   FORM_METADATA_ENTRIES_BY_SECTION,
-  FORM_SECTIONS,
   FormFields,
   FormMeta,
   MediaFormData,
@@ -80,6 +79,62 @@ import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
 const THUMBNAIL_SIZE = 300;
 
+const VIDEO_SECTION_LABELS: Record<string, string> = {
+  text: 'Details',
+  media: 'Playback',
+  subtitles: 'Subtitles',
+  exif: 'Dates',
+  storage: 'Files',
+  misc: 'Advanced',
+};
+
+const PHOTO_SECTION_LABELS: Record<string, string> = {
+  text: 'Details',
+  media: 'Image',
+  exif: 'Capture',
+  storage: 'Files',
+  misc: 'Advanced',
+};
+
+const VIDEO_SECTION_DESCRIPTIONS: Record<string, string> = {
+  text: 'Core library details and organization',
+  media: 'Playback and generated preview assets',
+  subtitles: 'Caption tracks and language management',
+  exif: 'Original timestamps and date controls',
+  storage: 'Stored asset references and source details',
+  misc: 'Low-frequency controls and internal tuning',
+};
+
+const PHOTO_SECTION_DESCRIPTIONS: Record<string, string> = {
+  text: 'Core media details and organization',
+  media: 'Image dimensions, aspect ratio, and display metadata',
+  exif: 'Camera, lens, exposure, and timestamp metadata',
+  storage: 'Stored asset references and source details',
+  misc: 'Low-frequency controls and internal tuning',
+};
+
+const VIDEO_SECTION_ORDER = [
+  'text',
+  'media',
+  'subtitles',
+  'storage',
+  'misc',
+  'exif',
+];
+const PHOTO_SECTION_ORDER = ['text', 'exif', 'media', 'storage', 'misc'];
+
+const getSectionLabel = (section: string, isVideo: boolean) => {
+  const labels = isVideo ? VIDEO_SECTION_LABELS : PHOTO_SECTION_LABELS;
+  return labels[section] ?? capitalize(section);
+};
+
+const getSectionDescription = (section: string, isVideo: boolean) => {
+  const descriptions = isVideo
+    ? VIDEO_SECTION_DESCRIPTIONS
+    : PHOTO_SECTION_DESCRIPTIONS;
+  return descriptions[section] ?? 'Edit these fields as needed.';
+};
+
 export default function MediaForm({
   type = 'create',
   initialMediaForm,
@@ -89,6 +144,7 @@ export default function MediaForm({
   photoAlbumTitles = [],
   albums,
   uniqueTags,
+  uniqueCategories = [],
   uniqueStudios = [],
   uniquePerformers = [],
   uniqueRecipes,
@@ -107,6 +163,7 @@ export default function MediaForm({
   photoAlbumTitles?: string[]
   albums: Albums
   uniqueTags: Tags
+  uniqueCategories?: { category: string, count: number, lastModified: Date }[]
   uniqueStudios?: string[]
   uniquePerformers?: string[]
   uniqueRecipes: Recipes
@@ -118,6 +175,7 @@ export default function MediaForm({
   onFormStatusChange?: (pending: boolean) => void
 }) {
   const router = useRouter();
+  const formMode = type;
   const [formData, setFormData] =
     useState<Partial<MediaFormData>>(initialMediaForm);
   const [formErrors, setFormErrors] =
@@ -137,9 +195,19 @@ export default function MediaForm({
   const { invalidateSwr, shouldDebugImageFallbacks } = useAppState();
 
   const appText = useAppText();
+  const [categoryOptions, setCategoryOptions] = useState<string[]>(
+    uniqueCategories.map(({ category }) => category),
+  );
   const [studioOptions, setStudioOptions] = useState<string[]>(uniqueStudios);
   const [performerOptions, setPerformerOptions] =
     useState<string[]>(uniquePerformers);
+  const [contentTypeOptions, setContentTypeOptions] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (uniqueCategories.length > 0) {
+      setCategoryOptions(uniqueCategories.map(({ category }) => category));
+    }
+  }, [uniqueCategories]);
 
   useEffect(() => {
     if (uniqueStudios.length > 0) {
@@ -152,6 +220,26 @@ export default function MediaForm({
       setPerformerOptions(uniquePerformers);
     }
   }, [uniquePerformers]);
+
+  useEffect(() => {
+    const currentCategories = (formData.categories ?? '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean);
+    if (currentCategories.length === 0) { return; }
+    setCategoryOptions(current =>
+      Array.from(new Set([...(current || []), ...currentCategories])));
+  }, [formData.categories]);
+
+  useEffect(() => {
+    const currentContentTypes = (formData.contentType ?? '')
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean);
+    if (currentContentTypes.length === 0) { return; }
+    setContentTypeOptions(current =>
+      Array.from(new Set([...(current || []), ...currentContentTypes])));
+  }, [formData.contentType]);
 
   useEffect(() => {
     if (
@@ -172,6 +260,10 @@ export default function MediaForm({
         if (Array.isArray(result.performers) && result.performers.length > 0) {
           setPerformerOptions(current =>
             current.length > 0 ? current : result.performers);
+        }
+        if (Array.isArray(result.contentTypes) && result.contentTypes.length > 0) {
+          setContentTypeOptions(current =>
+            current.length > 0 ? current : result.contentTypes);
         }
       })
       .catch(() => {});
@@ -214,6 +306,11 @@ export default function MediaForm({
     })();
   }, []);
 
+  useEffect(() => {
+    setSubtitleLangOptions(current =>
+      Array.from(new Set([...(current || []), ...existingSubtitleLangs])));
+  }, [existingSubtitleLangs]);
+
   const changedFormKeys = useMemo(() =>
     getChangedFormFields(initialMediaForm, formData),
   [initialMediaForm, formData]);
@@ -228,6 +325,45 @@ export default function MediaForm({
     (type === 'create' || formHasChanged) &&
     isFormValid(formData) &&
     !aiContent?.isLoading;
+
+  const isVideoForm = (formData.mediaType || initialMediaForm.mediaType) === 'video';
+  const isEditMode = formMode === 'edit';
+  const subtitleTracks = useMemo(() =>
+    (photoStorageUrls || []).filter(({ url }) =>
+      /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i
+        .test(getFileNamePartsFromStorageUrl(url).fileName)),
+  [photoStorageUrls]);
+  const hasSubtitleManager = isVideoForm && isEditMode && Boolean(photoStorageUrls);
+
+  useEffect(() => {
+    if (!isSavedLangMenuOpen) { return; }
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (savedLangBtnRef.current?.contains(target)) { return; }
+      setIsSavedLangMenuOpen(false);
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsSavedLangMenuOpen(false);
+      }
+    };
+    const handleViewportChange = () => {
+      setIsSavedLangMenuOpen(false);
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('scroll', handleViewportChange, true);
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('scroll', handleViewportChange, true);
+    };
+  }, [isSavedLangMenuOpen]);
 
   // Update form when EXIF data
   // is refreshed by parent
@@ -422,158 +558,6 @@ export default function MediaForm({
             </div>
           </SmallDisclosure>
           : undefined;
-      case 'caption':
-        // Add a subtitles management panel when editing
-        return type === 'edit' &&
-          photoStorageUrls &&
-          formData.mediaType === 'video'
-          ? <SmallDisclosure label="Subtitles">
-            <div className="space-y-2">
-              <div className="text-sm text-dim">Existing tracks</div>
-              <div className="space-y-1">
-                {photoStorageUrls
-                  .filter(({ url }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(getFileNamePartsFromStorageUrl(url).fileName))
-                  .map(({ url }) => {
-                    const { fileName } = getFileNamePartsFromStorageUrl(url);
-                    const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
-                    const lang = match?.[1] || 'default';
-                    return (
-                      <div key={url} className="flex items-start w-full justify-between gap-3 py-1">
-                        <Link href={url} target="_blank" className="underline break-all whitespace-normal min-w-0 flex-1">
-                          {fileName}
-                        </Link>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <input
-                            type="text"
-                            list="subtitle-lang-options"
-                            className="px-1.5 py-0.5 rounded border border-gray-300 dark:border-gray-700 bg-transparent text-sm w-[100px]"
-                            value={subtitleRenameValues[fileName] ?? lang}
-                            onChange={(e) => setSubtitleRenameValues(v => ({ ...v, [fileName]: e.target.value }))}
-                            placeholder="lang"
-                          />
-                          <button
-                            type="button"
-                            className="underline decoration-dotted text-sm"
-                            onClick={() => {
-                              const next = (subtitleRenameValues[fileName] ?? lang).trim();
-                              if (!next || next === lang) { return; }
-                              if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
-                              if (!confirm(`Change language to '${next}'?`)) { return; }
-                              const fd = new FormData();
-                              fd.set('photoId', String((initialMediaForm as any).id));
-                              fd.set('subtitleFileName', fileName);
-                              fd.set('subtitleNewLang', next);
-                              renameSubtitleAction(fd).then(() => {
-                                if (!subtitleLangOptions.includes(next)) {
-                                  setSubtitleLangOptions(opts => Array.from(new Set([...opts, next])));
-                                }
-                                setSubtitleRenameValues(v => ({ ...v, [fileName]: next }));
-                                router.refresh();
-                              });
-                            }}
-                          >Save</button>
-                          <button
-                            type="button"
-                            className="text-error underline decoration-dotted"
-                            onClick={() => {
-                              if (!confirm('Delete this subtitle from storage?')) { return; }
-                              const fd = new FormData();
-                              fd.set('photoId', String((initialMediaForm as any).id));
-                              fd.set('subtitleFileName', fileName);
-                              deleteSubtitleAction(fd).then(() => router.refresh());
-                            }}
-                          >Delete</button>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-              <div className="h-px bg-gray-200 dark:bg-gray-700 my-2" />
-              <div className="text-sm text-dim">Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)</div>
-              <div className="flex flex-col sm:flex-row gap-2 items-start sm:items-end relative">
-                <input type="hidden" name="photoId" value={String((initialMediaForm as any).id)} />
-                <input type="file" name="subtitleFiles" multiple accept=".vtt,.srt,.ass,.ssa,.idx,.sub" className="block" required />
-                <input ref={subtitleLangInputRef} type="text" name="subtitleLang" list="subtitle-lang-options" placeholder="language (e.g., en)" className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent" required />
-                <button
-                  type="button"
-                  ref={savedLangBtnRef}
-                  className="underline decoration-dotted"
-                  onClick={() => {
-                    setIsSavedLangMenuOpen(v => !v);
-                    try {
-                      const r = savedLangBtnRef.current?.getBoundingClientRect();
-                      if (r) { setSavedLangMenuRect({ top: r.bottom + 4, left: r.left }); }
-                    } catch {}
-                  }}
-                >Saved</button>
-                <button type="submit" className="underline decoration-dotted" formAction={addSubtitlesAction} formEncType="multipart/form-data">Upload</button>
-                {isSavedLangMenuOpen && savedLangMenuRect && typeof document !== 'undefined' && createPortal(
-                  <div
-                    className="z-[2000] rounded bg-main shadow-md p-2 text-sm w-[220px] max-h-72 overflow-auto border border-gray-200/0 dark:border-gray-700/0"
-                    style={{ position: 'fixed', top: savedLangMenuRect.top, left: savedLangMenuRect.left }}
-                  >
-                    {/* Add new language inline */}
-                    <div className="flex items-end gap-2 pb-2 mb-2 border-b border-gray-200 dark:border-gray-700">
-                      <input
-                        type="text"
-                        value={subtitleNewLangInput}
-                        onChange={(e) => setSubtitleNewLangInput(e.target.value)}
-                        placeholder="add (e.g., en)"
-                        className="px-2 py-1 rounded border border-gray-300 dark:border-gray-700 bg-transparent flex-1"
-                      />
-                      <button
-                        type="button"
-                        className="underline decoration-dotted"
-                        onClick={() => {
-                          const next = subtitleNewLangInput.trim();
-                          if (!next) { return; }
-                          if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) { alert('Invalid language code.'); return; }
-                          addSubtitleLanguageAction(next).then(() => {
-                            setSubtitleLangOptions(opts => Array.from(new Set([...(opts || []), next])));
-                            if (subtitleLangInputRef.current) { subtitleLangInputRef.current.value = next; }
-                            setSubtitleNewLangInput('');
-                            setIsSavedLangMenuOpen(false);
-                          });
-                        }}
-                      >Add</button>
-                    </div>
-                    {/* Saved list with pick/remove */}
-                    {subtitleLangOptions.length === 0 &&
-                      <div className="px-1.5 py-1 text-dim">No saved languages</div>}
-                    {subtitleLangOptions.map(code => (
-                      <div key={code} className="flex items-center justify-between gap-2 px-1.5 py-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800">
-                        <button
-                          type="button"
-                          className="text-left grow"
-                          onClick={() => {
-                            if (subtitleLangInputRef.current) {
-                              subtitleLangInputRef.current.value = code;
-                            }
-                            setIsSavedLangMenuOpen(false);
-                          }}
-                        >{code}</button>
-                        <button
-                          type="button"
-                          className="text-error underline decoration-dotted"
-                          onClick={() => {
-                            if (!confirm(`Remove '${code}' from list?`)) { return; }
-                            deleteSubtitleLanguageAction(code).then(() => {
-                              setSubtitleLangOptions(opts => opts.filter(v => v !== code));
-                            });
-                          }}
-                        >Remove</button>
-                      </div>
-                    ))}
-                  </div>,
-                  document.body,
-                )}
-              </div>
-              <datalist id="subtitle-lang-options">
-                {subtitleLangOptions.map(opt => <option key={opt} value={opt} />)}
-              </datalist>
-            </div>
-          </SmallDisclosure>
-          : undefined;
     }
   };
 
@@ -591,6 +575,7 @@ export default function MediaForm({
       return true;
     } else {
       return (
+        (key === 'subtitles' && !hasSubtitleManager) ||
         (hideIfEmpty && !formData[key]) ||
         shouldHide?.(formData, changedFormKeys)
       );
@@ -609,24 +594,34 @@ export default function MediaForm({
   const studioTagOptions = useMemo(() =>
     studioOptions.map(studio => ({ value: studio })),
   [studioOptions]);
+  const categoryTagOptions = useMemo(() =>
+    categoryOptions.map(category => ({ value: category })),
+  [categoryOptions]);
 
   const performerTagOptions = useMemo(() =>
     performerOptions.map(performer => ({ value: performer })),
   [performerOptions]);
+  const contentTypeTagOptions = useMemo(() =>
+    contentTypeOptions.map(contentType => ({ value: contentType })),
+  [contentTypeOptions]);
 
   const formContent = useMemo(() =>
     FORM_METADATA_ENTRIES_BY_SECTION(
       convertTagsForForm(uniqueTags, appText),
+      categoryTagOptions,
       studioTagOptions,
       performerTagOptions,
+      contentTypeTagOptions,
       convertRecipesForForm(uniqueRecipes),
       convertFilmsForForm(uniqueFilms, isMakeFujifilm(formData.make)),
       aiContent !== undefined,
       shouldStripGpsData,
     ), [
     uniqueTags,
+    categoryTagOptions,
     studioTagOptions,
     performerTagOptions,
+    contentTypeTagOptions,
     appText,
     uniqueRecipes,
     uniqueFilms,
@@ -634,6 +629,31 @@ export default function MediaForm({
     aiContent,
     shouldStripGpsData,
   ]);
+
+  const orderedSections = useMemo(() => {
+    const sectionOrder = isVideoForm
+      ? VIDEO_SECTION_ORDER
+      : PHOTO_SECTION_ORDER;
+    const sectionIndex = new Map(
+      sectionOrder.map((section, index) => [section, index]),
+    );
+
+    return [...formContent].sort((a, b) =>
+      (sectionIndex.get(a.section) ?? Number.MAX_SAFE_INTEGER) -
+      (sectionIndex.get(b.section) ?? Number.MAX_SAFE_INTEGER));
+  }, [formContent, isVideoForm]);
+
+  const visibleSections = useMemo(() =>
+    orderedSections
+      .map(section => ({
+        ...section,
+        fields: section.fields.filter(([key, {
+          hideIfEmpty,
+          shouldHide,
+        }]) => !isFieldHidden(key, hideIfEmpty, shouldHide)),
+      }))
+      .filter(section => section.fields.length > 0),
+  [orderedSections, formData, changedFormKeys, hasSubtitleManager]);
 
   const ref = useRef<HTMLImageElement>(null);
   const isThumbnailVisible = useIsVisible({ ref, initiallyVisible: true });
@@ -687,8 +707,8 @@ export default function MediaForm({
   };
 
   return (
-    <div className="space-y-4 max-w-[38rem] relative">
-      <div className="flex gap-2">
+    <div className="space-y-5 max-w-[42rem] relative">
+      <div className="flex gap-3 items-start">
         <div className="relative">
           {thumbnail(true)}
           <div className={clsx(
@@ -726,40 +746,79 @@ export default function MediaForm({
                   'translate-x-[1px] translate-y-[0.5px]',
                 )}
               />
-              Analyzing image
+              {isVideoForm ? 'Analyzing media' : 'Analyzing image'}
             </div>
+          </div>
+        </div>
+        <div className={clsx(
+          'min-w-0 flex-1 space-y-2',
+          'pt-1',
+        )}>
+          <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
+            {isVideoForm ? 'Library Edit' : 'Photo Edit'}
+          </div>
+          <div className="text-xl font-semibold leading-tight break-words">
+            {formData.title || 'Untitled'}
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs uppercase tracking-wide text-dim">
+            <span className={clsx(
+              'px-2 py-1 rounded-full',
+              'bg-gray-100 dark:bg-gray-900',
+            )}>
+              {isVideoForm ? 'Video' : 'Photo'}
+            </span>
+            {isVideoForm && formData.contentType &&
+              <span className={clsx(
+                'px-2 py-1 rounded-full',
+                'bg-gray-100 dark:bg-gray-900',
+              )}>
+                {formData.contentType}
+              </span>}
+            {formData.watched === 'true' &&
+              <span className={clsx(
+                'px-2 py-1 rounded-full',
+                'bg-gray-100 dark:bg-gray-900',
+              )}>
+                Watched
+              </span>}
+          </div>
+          <div className="text-sm text-dim max-w-xl">
+            {isVideoForm
+              ? 'Update core library details first. Playback, files, and lower-frequency controls stay grouped below.'
+              : 'Primary details come first. Capture metadata, image info, files, and advanced controls stay grouped below.'}
           </div>
         </div>
       </div>
       {formActionErrorMessage &&
         <ErrorNote>{formActionErrorMessage}</ErrorNote>}
       <div className={clsx(
-        'flex gap-4',
-        'sticky top-0 z-10 bg-main',
-        'border-b border-gray-200 dark:border-gray-700',
-        'uppercase tracking-wide text-sm',
-        '*:py-2',
+        'sticky top-0 z-10 bg-main/95 backdrop-blur-md',
+        'border border-gray-200 dark:border-gray-700',
+        'rounded-2xl px-3 py-2',
+        'overflow-x-auto',
       )}>
-        <span className="flex gap-4 max-sm:hidden">
-          <span>Media Details</span>
-          <span className="text-extra-extra-dim">/</span>
+        <span className="flex gap-4 max-sm:hidden shrink-0 pr-3">
+          <span className="text-xs font-medium uppercase tracking-[0.2em] text-dim py-2">
+            Edit Flow
+          </span>
         </span>
-        {FORM_SECTIONS.map(section => (
+        <div className="flex gap-2 min-w-max">
+        {visibleSections.map(({ section }) => (
           <a
             key={section}
             href={`#${section}`}
             className={clsx(
-              'cursor-pointer hover:text-main',
-              'active:border-b-2',
-              'active:border-b-gray-200 dark:active:border-b-gray-700',
+              'cursor-pointer whitespace-nowrap',
+              'px-3 py-2 rounded-xl transition-colors',
               section === hash
-                ? 'font-bold border-b-2 border-b-black dark:border-b-white'
-                : 'text-dim',
+                ? 'bg-black text-white dark:bg-white dark:text-black font-semibold'
+                : 'text-dim hover:text-main hover:bg-gray-100 dark:hover:bg-gray-900',
             )}
           >
-            {capitalize(section)}
+            {getSectionLabel(section, isVideoForm)}
           </a>
         ))}
+        </div>
       </div>
       <form
         action={data => (type === 'create'
@@ -784,170 +843,503 @@ export default function MediaForm({
         />
         {/* Fields */}
         <AnchorSections
-          className="mt-6 space-y-5 *:space-y-5"
+          className="mt-6 space-y-6"
           classNameSection="scroll-mt-12"
-          sections={formContent
+          sections={visibleSections
             .map(({ section, fields }) => ({
               id: section,
-              content: <>
-                {fields.map(([key, {
-                  label,
-                  note,
-                  noteShort,
-                  required,
-                  selectOptions,
-                  selectOptionsDefaultLabel,
-                  tagOptions,
-                  tagOptionsLimit,
-                  tagOptionsLimitValidationMessage,
-                  tagOptionsShouldParameterize,
-                  readOnly,
-                  hideModificationStatus,
-                  validate,
-                  validateStringMaxLength,
-                  spellCheck,
-                  capitalize,
-                  hideIfEmpty,
-                  shouldHide,
-                  loadingMessage,
-                  type,
-                  staticValue,
-                }]) => {
-                  if (!isFieldHidden(key, hideIfEmpty, shouldHide)) {
-                    // eslint-disable-next-line max-len
-                    const fieldProps: ComponentProps<typeof FieldsetWithStatus> = {
-                      id: key,
-                      label: label + (
-                        key === 'blurData' && shouldDebugImageFallbacks
-                          ? ` (${(formData[key] ?? '').length} chars.)`
-                          : ''
-                      ),
-                      note,
-                      noteShort,
-                      error: formErrors[key],
-                      value: staticValue ?? formData[key] ?? '',
-                      isModified: (
-                        !hideModificationStatus &&
-                        changedFormKeys.includes(key)
-                      ),
-                      onChange: value => {
-                        const formUpdated = { ...formData, [key]: value };
-                        setFormData(formUpdated);
-                        if (validate) {
-                          setFormErrors({
-                            ...formErrors, [key]:
-                            validate(value),
-                          });
-                        } else if (validateStringMaxLength !== undefined) {
-                          setFormErrors({
-                            ...formErrors,
-                            [key]: value.length > validateStringMaxLength
-                              ? `${validateStringMaxLength} characters or less`
-                              : undefined,
-                          });
-                        }
-                        if (key === 'title') {
-                          onTitleChange?.(value.trim());
-                        }
-                      },
-                      selectOptions,
-                      selectOptionsDefaultLabel: selectOptionsDefaultLabel,
-                      tagOptions,
-                      tagOptionsLimit,
-                      tagOptionsLimitValidationMessage,
-                      tagOptionsShouldParameterize,
-                      required,
-                      readOnly,
-                      spellCheck,
-                      capitalize,
-                      placeholder: loadingMessage && !formData[key]
-                        ? loadingMessage
-                        : undefined,
-                      loading: (
-                        (loadingMessage && !formData[key] ? true : false) ||
-                        isFieldGeneratingAi(key)
-                      ),
-                      type,
-                      accessory: accessoryForField(key),
-                      footer: footerForField(key),
-                    };
-                    switch (key) {
-                      case 'film':
-                        return <FieldsetWithStatus
-                          key={key}
-                          {...fieldProps}
-                          tagOptionsDefaultIcon={<span
-                            className="w-4 overflow-hidden"
-                          >
-                            <MediaFilmIcon />
-                          </span>}
-                        />;
-                      case 'applyRecipeTitleGlobally':
-                        return <ApplyRecipeTitleGloballyCheckbox
-                          key={key}
-                          {...fieldProps}
-                          photoId={initialMediaForm.id}
-                          recipeTitle={formData.recipeTitle}
-                          hasRecipeTitleChanged={
-                            changedFormKeys.includes('recipeTitle')}
-                          recipeData={formData.recipeData}
-                          film={formData.film}
-                          onMatchResults={onMatchResults}
-                        />;
-                      case 'colorData':
-                        return <FieldsetWithStatus
-                          key={key}
-                          {...fieldProps}
-                          noteComplex={<MediaColors
-                            classNameDot="size-[13px]!"
-                            // eslint-disable-next-line max-len
-                            colorData={generateColorDataFromString(formData.colorData)}
-                          />}
-                        />;
-                      case 'tags':
-                        return <FieldsetWithStatus
-                          key={key}
-                          {...fieldProps}
-                          className="relative z-2"
-                        />;
-                      case 'albums':
-                        return <FieldsetAlbum
-                          key={key}
-                          {...fieldProps}
-                          albumOptions={albums}
-                          value={albumTitles}
-                          onChange={value => setAlbumTitles(value)}
-                          isModified={areAlbumTitlesModified}
-                          className={clsx(
-                            fieldProps.className,
-                            'relative z-1',
-                          )}
-                        />;
-                      case 'visibility':
-                        return <FieldsetVisibility
-                          key={key}
-                          {...fieldProps}
-                          formData={formData}
-                          setFormData={setFormData}
-                          isModified={didVisibilityChange(
-                            initialMediaForm,
-                            formData,
-                          )}
-                        />;
-                      case 'favorite':
-                        return <FieldsetFavs
-                          key={key}
-                          {...fieldProps}
-                        />;
-                      default:
-                        return <FieldsetWithStatus
-                          key={key}
-                          {...fieldProps}
-                        />;
+              content: <div className={clsx(
+                'rounded-[1.5rem] border border-gray-200 dark:border-gray-800',
+                'bg-white/70 dark:bg-black/20 backdrop-blur-sm',
+                'px-4 sm:px-5 py-5',
+                'space-y-5',
+              )}>
+                <div className="space-y-1">
+                  <div className="text-[0.7rem] font-medium uppercase tracking-[0.2em] text-dim">
+                    {getSectionLabel(section, isVideoForm)}
+                  </div>
+                  <div className="text-sm text-dim">
+                    {getSectionDescription(section, isVideoForm)}
+                  </div>
+                </div>
+                <div className="space-y-5">
+                  {fields.map(([key, {
+                    label,
+                    note,
+                    noteShort,
+                    required,
+                    selectOptions,
+                    selectOptionsDefaultLabel,
+                    tagOptions,
+                    tagOptionsLimit,
+                    tagOptionsLimitValidationMessage,
+                    tagOptionsShouldParameterize,
+                    readOnly,
+                    hideModificationStatus,
+                    validate,
+                    validateStringMaxLength,
+                    spellCheck,
+                    capitalize,
+                    hideIfEmpty,
+                    shouldHide,
+                    loadingMessage,
+                    type,
+                    staticValue,
+                  }]) => {
+                    if (!isFieldHidden(key, hideIfEmpty, shouldHide)) {
+                      // eslint-disable-next-line max-len
+                      const fieldProps: ComponentProps<typeof FieldsetWithStatus> = {
+                        id: key,
+                        label: label + (
+                          key === 'blurData' && shouldDebugImageFallbacks
+                            ? ` (${(formData[key] ?? '').length} chars.)`
+                            : ''
+                        ),
+                        note,
+                        noteShort,
+                        error: formErrors[key],
+                        value: staticValue ?? formData[key] ?? '',
+                        isModified: (
+                          !hideModificationStatus &&
+                          changedFormKeys.includes(key)
+                        ),
+                        onChange: value => {
+                          const formUpdated = { ...formData, [key]: value };
+                          setFormData(formUpdated);
+                          if (validate) {
+                            setFormErrors({
+                              ...formErrors, [key]:
+                              validate(value),
+                            });
+                          } else if (validateStringMaxLength !== undefined) {
+                            setFormErrors({
+                              ...formErrors,
+                              [key]: value.length > validateStringMaxLength
+                                ? `${validateStringMaxLength} characters or less`
+                                : undefined,
+                            });
+                          }
+                          if (key === 'title') {
+                            onTitleChange?.(value.trim());
+                          }
+                        },
+                        selectOptions,
+                        selectOptionsDefaultLabel: selectOptionsDefaultLabel,
+                        tagOptions,
+                        tagOptionsLimit,
+                        tagOptionsLimitValidationMessage,
+                        tagOptionsShouldParameterize,
+                        required,
+                        readOnly,
+                        spellCheck,
+                        capitalize,
+                        placeholder: loadingMessage && !formData[key]
+                          ? loadingMessage
+                          : undefined,
+                        loading: (
+                          (loadingMessage && !formData[key] ? true : false) ||
+                          isFieldGeneratingAi(key)
+                        ),
+                        type,
+                        accessory: accessoryForField(key),
+                        footer: footerForField(key),
+                      };
+                      switch (key) {
+                        case 'film':
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                            tagOptionsDefaultIcon={<span
+                              className="w-4 overflow-hidden"
+                            >
+                              <MediaFilmIcon />
+                            </span>}
+                          />;
+                        case 'applyRecipeTitleGlobally':
+                          return <ApplyRecipeTitleGloballyCheckbox
+                            key={key}
+                            {...fieldProps}
+                            photoId={initialMediaForm.id}
+                            recipeTitle={formData.recipeTitle}
+                            hasRecipeTitleChanged={
+                              changedFormKeys.includes('recipeTitle')}
+                            recipeData={formData.recipeData}
+                            film={formData.film}
+                            onMatchResults={onMatchResults}
+                          />;
+                        case 'colorData':
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                            noteComplex={<MediaColors
+                              classNameDot="size-[13px]!"
+                              // eslint-disable-next-line max-len
+                              colorData={generateColorDataFromString(formData.colorData)}
+                            />}
+                          />;
+                        case 'tags':
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                            className="relative z-2"
+                          />;
+                        case 'albums':
+                          return <FieldsetAlbum
+                            key={key}
+                            {...fieldProps}
+                            albumOptions={albums}
+                            value={albumTitles}
+                            onChange={value => setAlbumTitles(value)}
+                            isModified={areAlbumTitlesModified}
+                            className={clsx(
+                              fieldProps.className,
+                              'relative z-1',
+                            )}
+                          />;
+                        case 'subtitles':
+                          return formMode === 'edit' &&
+                            photoStorageUrls
+                            ? <div
+                              key={key}
+                              className={clsx(
+                                'space-y-4 rounded-2xl border',
+                                'border-gray-200 dark:border-gray-800',
+                                'bg-gray-50/70 dark:bg-gray-950/30',
+                                'p-4',
+                              )}
+                            >
+                              <div className="space-y-1">
+                                <div className="text-sm font-medium">
+                                  Subtitle Tracks
+                                </div>
+                                <div className="text-sm text-dim">
+                                  Upload, rename, and remove caption files
+                                  without leaving the edit flow.
+                                </div>
+                              </div>
+
+                              <div className="space-y-2">
+                                <div className="text-sm text-dim">
+                                  Existing tracks
+                                </div>
+                                <div className="space-y-1">
+                                  {subtitleTracks.map(({ url }) => {
+                                      const { fileName } =
+                                        getFileNamePartsFromStorageUrl(url);
+                                      const match = fileName.match(
+                                        /-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i,
+                                      );
+                                      const lang = match?.[1] || 'default';
+                                      return (
+                                        <div
+                                          key={url}
+                                          className={clsx(
+                                            'flex flex-col gap-3 rounded-xl',
+                                            'border border-gray-200 dark:border-gray-800',
+                                            'bg-white dark:bg-black/20',
+                                            'p-3',
+                                            'sm:flex-row sm:items-center sm:justify-between',
+                                          )}
+                                        >
+                                          <Link
+                                            href={url}
+                                            target="_blank"
+                                            className="underline break-all whitespace-normal min-w-0 flex-1"
+                                          >
+                                            {fileName}
+                                          </Link>
+                                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                            <input
+                                              type="text"
+                                              list="subtitle-lang-options"
+                                              className={clsx(
+                                                'px-2 py-1 rounded-lg border',
+                                                'border-gray-300 dark:border-gray-700',
+                                                'bg-transparent text-sm w-[110px]',
+                                              )}
+                                              value={subtitleRenameValues[fileName] ?? lang}
+                                              onChange={(e) => setSubtitleRenameValues(v => ({
+                                                ...v,
+                                                [fileName]: e.target.value,
+                                              }))}
+                                              placeholder="lang"
+                                            />
+                                            <button
+                                              type="button"
+                                              className="underline decoration-dotted text-sm"
+                                              onClick={() => {
+                                                const next =
+                                                  (subtitleRenameValues[fileName] ?? lang)
+                                                    .trim();
+                                                if (!next || next === lang) {
+                                                  return;
+                                                }
+                                                if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) {
+                                                  alert('Invalid language code.');
+                                                  return;
+                                                }
+                                                if (!confirm(
+                                                  `Change language to '${next}'?`,
+                                                )) {
+                                                  return;
+                                                }
+                                                const fd = new FormData();
+                                                fd.set('photoId', String((initialMediaForm as any).id));
+                                                fd.set('subtitleFileName', fileName);
+                                                fd.set('subtitleNewLang', next);
+                                                renameSubtitleAction(fd).then(() => {
+                                                  if (!subtitleLangOptions.includes(next)) {
+                                                    setSubtitleLangOptions(opts =>
+                                                      Array.from(new Set([
+                                                        ...opts,
+                                                        next,
+                                                      ])));
+                                                  }
+                                                  setSubtitleRenameValues(v => ({
+                                                    ...v,
+                                                    [fileName]: next,
+                                                  }));
+                                                  router.refresh();
+                                                });
+                                              }}
+                                            >
+                                              Save
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className="text-error underline decoration-dotted text-sm"
+                                              onClick={() => {
+                                                if (!confirm(
+                                                  'Delete this subtitle from storage?',
+                                                )) {
+                                                  return;
+                                                }
+                                                const fd = new FormData();
+                                                fd.set('photoId', String((initialMediaForm as any).id));
+                                                fd.set('subtitleFileName', fileName);
+                                                deleteSubtitleAction(fd)
+                                                  .then(() => router.refresh());
+                                              }}
+                                            >
+                                              Delete
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  {subtitleTracks.length === 0 &&
+                                    <div className="text-sm text-dim">
+                                      No subtitle tracks uploaded yet.
+                                    </div>}
+                                </div>
+                              </div>
+
+                              <div className="h-px bg-gray-200 dark:bg-gray-800" />
+
+                              <div className="space-y-3">
+                                <div className="text-sm text-dim">
+                                  Add subtitles (SRT, ASS/SSA, VTT, IDX+SUB)
+                                </div>
+                                <div className="flex flex-col gap-3">
+                                  <input
+                                    type="hidden"
+                                    name="photoId"
+                                    value={String((initialMediaForm as any).id)}
+                                  />
+                                  <input
+                                    type="file"
+                                    name="subtitleFiles"
+                                    multiple
+                                    accept=".vtt,.srt,.ass,.ssa,.idx,.sub"
+                                    className="block"
+                                    required
+                                  />
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                                    <input
+                                      ref={subtitleLangInputRef}
+                                      type="text"
+                                      name="subtitleLang"
+                                      list="subtitle-lang-options"
+                                      placeholder="language (e.g., en)"
+                                      className={clsx(
+                                        'px-2 py-1 rounded-lg border',
+                                        'border-gray-300 dark:border-gray-700',
+                                        'bg-transparent sm:min-w-[14rem]',
+                                      )}
+                                      required
+                                    />
+                                    <button
+                                      type="button"
+                                      ref={savedLangBtnRef}
+                                      className="underline decoration-dotted text-sm text-left sm:text-center"
+                                      onClick={() => {
+                                        setIsSavedLangMenuOpen(v => !v);
+                                        try {
+                                          const r = savedLangBtnRef.current
+                                            ?.getBoundingClientRect();
+                                          if (r) {
+                                            setSavedLangMenuRect({
+                                              top: r.bottom + 4,
+                                              left: r.left,
+                                            });
+                                          }
+                                        } catch {}
+                                      }}
+                                    >
+                                      Saved Languages
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      className="underline decoration-dotted text-sm"
+                                      formAction={addSubtitlesAction}
+                                      formEncType="multipart/form-data"
+                                    >
+                                      Upload
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {isSavedLangMenuOpen &&
+                                savedLangMenuRect &&
+                                typeof document !== 'undefined' &&
+                                createPortal(
+                                  <div
+                                    className={clsx(
+                                      'z-[2000] rounded-2xl bg-main shadow-md p-2',
+                                      'text-sm w-[220px] max-h-72 overflow-auto',
+                                      'border border-gray-200 dark:border-gray-700',
+                                    )}
+                                    style={{
+                                      position: 'fixed',
+                                      top: savedLangMenuRect.top,
+                                      left: savedLangMenuRect.left,
+                                    }}
+                                  >
+                                    <div className={clsx(
+                                      'flex items-end gap-2 pb-2 mb-2',
+                                      'border-b border-gray-200 dark:border-gray-700',
+                                    )}>
+                                      <input
+                                        type="text"
+                                        value={subtitleNewLangInput}
+                                        onChange={(e) =>
+                                          setSubtitleNewLangInput(e.target.value)}
+                                        placeholder="add (e.g., en)"
+                                        className={clsx(
+                                          'px-2 py-1 rounded-lg border',
+                                          'border-gray-300 dark:border-gray-700',
+                                          'bg-transparent flex-1',
+                                        )}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="underline decoration-dotted"
+                                        onClick={() => {
+                                          const next = subtitleNewLangInput.trim();
+                                          if (!next) { return; }
+                                          if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) {
+                                            alert('Invalid language code.');
+                                            return;
+                                          }
+                                          addSubtitleLanguageAction(next)
+                                            .then(() => {
+                                              setSubtitleLangOptions(opts =>
+                                                Array.from(new Set([
+                                                  ...(opts || []),
+                                                  next,
+                                                ])));
+                                              if (subtitleLangInputRef.current) {
+                                                subtitleLangInputRef.current.value = next;
+                                              }
+                                              setSubtitleNewLangInput('');
+                                              setIsSavedLangMenuOpen(false);
+                                            });
+                                        }}
+                                      >
+                                        Add
+                                      </button>
+                                    </div>
+                                    {subtitleLangOptions.length === 0 &&
+                                      <div className="px-1.5 py-1 text-dim">
+                                        No saved languages
+                                      </div>}
+                                    {subtitleLangOptions.map(code => (
+                                      <div
+                                        key={code}
+                                        className={clsx(
+                                          'flex items-center justify-between gap-2',
+                                          'px-1.5 py-1 rounded-xl',
+                                          'hover:bg-gray-100 dark:hover:bg-gray-800',
+                                        )}
+                                      >
+                                        <button
+                                          type="button"
+                                          className="text-left grow"
+                                          onClick={() => {
+                                            if (subtitleLangInputRef.current) {
+                                              subtitleLangInputRef.current.value = code;
+                                            }
+                                            setIsSavedLangMenuOpen(false);
+                                          }}
+                                        >
+                                          {code}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="text-error underline decoration-dotted"
+                                          onClick={() => {
+                                            if (!confirm(
+                                              `Remove '${code}' from list?`,
+                                            )) {
+                                              return;
+                                            }
+                                            deleteSubtitleLanguageAction(code)
+                                              .then(() => {
+                                                setSubtitleLangOptions(opts =>
+                                                  opts.filter(v => v !== code));
+                                              });
+                                          }}
+                                        >
+                                          Remove
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>,
+                                  document.body,
+                                )}
+                              <datalist id="subtitle-lang-options">
+                                {subtitleLangOptions.map(opt =>
+                                  <option key={opt} value={opt} />)}
+                              </datalist>
+                            </div>
+                            : null;
+                        case 'visibility':
+                          return <FieldsetVisibility
+                            key={key}
+                            {...fieldProps}
+                            formData={formData}
+                            setFormData={setFormData}
+                            isModified={didVisibilityChange(
+                              initialMediaForm,
+                              formData,
+                            )}
+                          />;
+                        case 'favorite':
+                          return <FieldsetFavs
+                            key={key}
+                            {...fieldProps}
+                          />;
+                        default:
+                          return <FieldsetWithStatus
+                            key={key}
+                            {...fieldProps}
+                          />;
+                      }
                     }
-                  }
-                })}
-              </>,
+                  })}
+                </div>
+              </div>,
             }))}
         />
         {/* Actions */}

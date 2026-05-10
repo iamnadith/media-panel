@@ -2,6 +2,7 @@
 
 import {
   PATH_ADMIN_ALBUMS,
+  PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_MEDIA,
@@ -52,6 +53,7 @@ export default function AdminAppMenu({
       uploadMetadataByUrl,
     },
     albumsCount = 0,
+    categoriesCount = 0,
     tagsCount = 0,
     recipesCount = 0,
     refreshAdminData,
@@ -167,6 +169,17 @@ export default function AdminAppMenu({
         href: PATH_ADMIN_ALBUMS,
       });
     }
+    if (categoriesCount) {
+      items.push({
+        label: 'Manage Categories',
+        annotation: `${categoriesCount}`,
+        icon: <IconTag
+          size={15}
+          className="translate-y-[1.5px]"
+        />,
+        href: PATH_ADMIN_CATEGORIES,
+      });
+    }
     if (tagsCount) {
       items.push({
         label: appText.admin.manageTags,
@@ -236,6 +249,7 @@ export default function AdminAppMenu({
     setIsTranscodeOpen,
     showAppInsightsLink,
     albumsCount,
+    categoriesCount,
     tagsCount,
   ]);
 

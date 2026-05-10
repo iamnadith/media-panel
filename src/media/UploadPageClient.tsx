@@ -20,6 +20,7 @@ export default function UploadPageClient({
   formDataFromExif,
   albums,
   uniqueTags,
+  uniqueCategories,
   uniqueRecipes,
   uniqueFilms,
   hasAiTextGeneration,
@@ -30,6 +31,7 @@ export default function UploadPageClient({
   formDataFromExif: Partial<MediaFormData>
   albums: Albums
   uniqueTags: Tags
+  uniqueCategories: { category: string, count: number, lastModified: Date }[]
   uniqueRecipes: Recipes
   uniqueFilms: Films
   hasAiTextGeneration?: boolean
@@ -75,6 +77,7 @@ export default function UploadPageClient({
         initialMediaForm={initialMediaForm}
         albums={albums}
         uniqueTags={uniqueTags}
+        uniqueCategories={uniqueCategories}
         uniqueRecipes={uniqueRecipes}
         uniqueFilms={uniqueFilms}
         aiContent={hasAiTextGeneration ? aiContent : undefined}

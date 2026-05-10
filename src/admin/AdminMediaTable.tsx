@@ -24,20 +24,6 @@ import SyncColorButton from '@/media/color/SyncColorButton';
 const getMediaStatusLabel = (photo: Media) =>
   getDisplayTranscodeStatus(photo);
 
-const getVideoLibrarySummary = (photo: Media) => {
-  if (photo.mediaType !== 'video') { return undefined; }
-
-  const values = [
-    photo.contentType?.replaceAll('-', ' '),
-    photo.studio,
-    photo.performers.slice(0, 2).join(', ') || undefined,
-    photo.rating ? `${photo.rating}/5` : undefined,
-    photo.watched ? 'watched' : undefined,
-  ].filter(Boolean);
-
-  return values.length > 0 ? values.join(' / ') : undefined;
-};
-
 export default function AdminMediaTable({
   photos,
   onLastMediaVisible,
@@ -79,7 +65,6 @@ export default function AdminMediaTable({
     <AdminTable>
       {photos.map((photo, index) => {
         const statusLabel = getMediaStatusLabel(photo);
-        const videoLibrarySummary = getVideoLibrarySummary(photo);
         return <Fragment key={photo.id}>
           <MediaSmall
             photo={photo}
@@ -124,14 +109,6 @@ export default function AdminMediaTable({
                   <span>
                     <UpdateTooltip photo={photo} />
                   </span>}
-                {photo.priorityOrder !== null &&
-                  <span className={clsx(
-                    'px-[5px] py-[3px] sm:ml-[3px]',
-                    'text-xs leading-none',
-                    'bg-medium text-main rounded-sm',
-                  )}>
-                    {photo.priorityOrder}
-                  </span>}
                 {showStatusLabel && statusLabel &&
                   <span className={clsx(
                     'px-[5px] py-[3px] sm:ml-[3px]',
@@ -150,13 +127,6 @@ export default function AdminMediaTable({
                     {statusLabel}
                   </span>}
               </span>
-              {videoLibrarySummary &&
-                <span className={clsx(
-                  'text-xs uppercase tracking-wide text-dim',
-                  'whitespace-normal break-words',
-                )}>
-                  {videoLibrarySummary}
-                </span>}
             </span>
             <div className={clsx(
               'flex min-w-0 gap-1.5 w-full',

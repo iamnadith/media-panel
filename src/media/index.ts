@@ -60,17 +60,6 @@ export type MediaType = (typeof MEDIA_TYPES)[number];
 export const TRANSCODE_STATUSES = ['pending', 'processing', 'ready', 'failed'] as const;
 export type TranscodeStatus = (typeof TRANSCODE_STATUSES)[number];
 
-export const VIDEO_LIBRARY_CONTENT_TYPES = [
-  'clip',
-  'full',
-  'compilation',
-  'amateur',
-  'premium',
-  'other',
-] as const;
-export type VideoLibraryContentType =
-  (typeof VIDEO_LIBRARY_CONTENT_TYPES)[number];
-
 export const ACCEPTED_IMAGE_FILE_TYPES: string[] = [
   'image/jpg',
   'image/jpeg',
@@ -122,9 +111,10 @@ export interface MediaDbInsert extends MediaExif {
   url: string
   extension: string
   mediaType: MediaType
+  categories?: string[]
   studio?: string
   performers?: string[]
-  contentType?: VideoLibraryContentType
+  contentType?: string[]
   rating?: number
   watched?: boolean
   durationSeconds?: number
@@ -152,21 +142,24 @@ export interface MediaDbInsert extends MediaExif {
 
 // Raw db response
 export interface MediaDb extends
-  Omit<MediaDbInsert, 'takenAt' | 'tags' | 'performers'> {
+  Omit<MediaDbInsert,
+    'takenAt' | 'tags' | 'performers' | 'contentType' | 'categories'> {
   updatedAt: Date
   createdAt: Date
   takenAt: Date
+  categories: string[] | null
   tags: string[] | null
   performers: string[] | null
+  contentType: string[] | null
 }
 
 // Parsed db response
 export interface Media extends Omit<MediaDb, 'recipeData' | 'colorData'> {
   mediaType: MediaType
+  categories: string[]
   studio?: string
   performers: string[]
-  contentType?: VideoLibraryContentType
-  rating?: number
+  contentType: string[]
   watched?: boolean
   durationSeconds?: number
   frameRate?: number
@@ -231,19 +224,13 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
     TRANSCODE_STATUSES.includes(photoDb.transcodeStatus as any)
     ? photoDb.transcodeStatus as TranscodeStatus
     : undefined;
-  const contentType = photoDb.contentType &&
-    VIDEO_LIBRARY_CONTENT_TYPES.includes(photoDb.contentType as any)
-    ? photoDb.contentType as VideoLibraryContentType
-    : undefined;
   return {
     ...photoDb,
     mediaType,
+    categories: normalizeStoredArray(photoDb.categories),
     studio: normalizeStoredText(photoDb.studio),
     performers: normalizeStoredArray(photoDb.performers),
-    contentType,
-    rating: photoDb.rating != null
-      ? Number(photoDb.rating)
-      : undefined,
+    contentType: normalizeStoredArray(photoDb.contentType),
     watched: Boolean(photoDb.watched),
     durationSeconds,
     frameRate,
@@ -301,8 +288,10 @@ export const convertMediaToMediaDbInsert = (
 ): MediaDbInsert => ({
   ...photo,
   title: normalizeStoredText(photo.title),
+  categories: normalizeStoredArray(photo.categories),
   studio: normalizeStoredText(photo.studio),
   performers: normalizeStoredArray(photo.performers),
+  contentType: normalizeStoredArray(photo.contentType),
   takenAt: photo.takenAt.toISOString(),
   recipeData: JSON.stringify(photo.recipeData),
   colorData: JSON.stringify(photo.colorData),
@@ -512,8 +501,9 @@ export const shouldShowExifDataForMedia = (photo: Media) =>
 export const getKeywordsForMedia = (photo: Media) =>
   (photo.caption ?? '').split(' ')
     .concat((photo.semanticDescription ?? '').split(' '))
+    .concat(photo.categories)
     .concat((photo.studio ?? '').split(' '))
-    .concat((photo.contentType ?? '').split(' '))
+    .concat(photo.contentType)
     .concat(photo.performers)
     .filter(Boolean)
     .map(keyword => keyword.toLocaleLowerCase());

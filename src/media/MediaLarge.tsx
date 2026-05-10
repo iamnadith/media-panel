@@ -700,10 +700,10 @@ export default function MediaLarge({
   const showRecipeContent = showRecipe && shouldShowRecipeDataForMedia(photo);
   const showFilmContent = showFilm && shouldShowFilmDataForMedia(photo);
   const showVideoLibraryMeta = isVideo && (
-    Boolean(photo.contentType) ||
+    photo.categories.length > 0 ||
+    photo.contentType.length > 0 ||
     Boolean(photo.studio) ||
     photo.performers.length > 0 ||
-    Boolean(photo.rating) ||
     photo.watched
   );
   const showVideoMeta =
@@ -726,9 +726,11 @@ export default function MediaLarge({
     : undefined;
 
   const videoLibraryBadges = [
-    photo.contentType && formatVideoLibraryLabel(photo.contentType),
+    photo.categories.length > 0 &&
+      photo.categories.map(formatVideoLibraryLabel).join(' / '),
+    photo.contentType.length > 0 &&
+      photo.contentType.map(formatVideoLibraryLabel).join(' / '),
     photo.studio && `Studio: ${photo.studio}`,
-    photo.rating && `Rating ${photo.rating}/5`,
     photo.watched && 'Watched',
   ].filter(Boolean) as string[];
 

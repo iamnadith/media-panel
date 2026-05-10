@@ -11,8 +11,6 @@ import {
   parseMediaFromDb,
   Media,
   MediaDateRangePostgres,
-  VideoLibraryContentType,
-  VIDEO_LIBRARY_CONTENT_TYPES,
 } from '@/media';
 import { Cameras, createCameraKey } from '@/camera';
 import { Tags } from '@/tag';
@@ -165,9 +163,10 @@ export const createMediaTable = () =>
       url VARCHAR(255) NOT NULL UNIQUE,
       extension VARCHAR(255) NOT NULL,
       media_type VARCHAR(10) NOT NULL DEFAULT 'photo',
+      categories VARCHAR(255)[],
       studio VARCHAR(255),
       performers VARCHAR(255)[],
-      content_type VARCHAR(50),
+      content_type VARCHAR(255)[],
       rating SMALLINT,
       watched BOOLEAN DEFAULT FALSE,
       duration_seconds REAL,
@@ -220,6 +219,7 @@ export const insertMedia = (photo: MediaDbInsert) =>
       url,
       extension,
       media_type,
+      categories,
       studio,
       performers,
       content_type,
@@ -267,9 +267,10 @@ export const insertMedia = (photo: MediaDbInsert) =>
       ${photo.url},
       ${photo.extension},
       ${photo.mediaType},
+      ${convertArrayToPostgresString(photo.categories)},
       ${photo.studio},
       ${convertArrayToPostgresString(photo.performers)},
-      ${photo.contentType},
+      ${convertArrayToPostgresString(photo.contentType)},
       ${photo.rating},
       ${photo.watched},
       ${photo.durationSeconds},
@@ -313,6 +314,7 @@ export const insertMedia = (photo: MediaDbInsert) =>
     ON CONFLICT (url) DO UPDATE SET
       extension=EXCLUDED.extension,
       media_type=EXCLUDED.media_type,
+      categories=EXCLUDED.categories,
       studio=EXCLUDED.studio,
       performers=EXCLUDED.performers,
       content_type=EXCLUDED.content_type,
@@ -370,9 +372,10 @@ export const updateMedia = (photo: MediaDbInsert) =>
       url=${photo.url},
       extension=${photo.extension},
       media_type=${photo.mediaType},
+      categories=${convertArrayToPostgresString(photo.categories)},
       studio=${photo.studio},
       performers=${convertArrayToPostgresString(photo.performers)},
-      content_type=${photo.contentType},
+      content_type=${convertArrayToPostgresString(photo.contentType)},
       rating=${photo.rating},
       watched=${photo.watched},
       duration_seconds=${photo.durationSeconds},
@@ -422,6 +425,13 @@ export const deleteMediaTagGlobally = (tag: string) =>
     SET tags=ARRAY_REMOVE(tags, ${tag})
     WHERE ${tag}=ANY(tags)
   `, 'deleteMediaTagGlobally');
+
+export const deleteMediaCategoryGlobally = (category: string) =>
+  safelyQuery(() => sql`
+    UPDATE media
+    SET categories=ARRAY_REMOVE(categories, ${category})
+    WHERE ${category}=ANY(categories)
+  `, 'deleteMediaCategoryGlobally');
 
 export const renameMediaTagGlobally = (tag: string, updatedTag: string) =>
   safelyQuery(() => sql`
@@ -621,6 +631,23 @@ export const getUniqueTags = async () =>
     })))
   , 'getUniqueTags');
 
+export const getUniqueCategories = async () =>
+  safelyQuery(() => sql`
+    SELECT DISTINCT unnest(categories) as category,
+      COUNT(*),
+      MAX(updated_at) as last_modified
+    FROM media
+    WHERE hidden IS NOT TRUE
+    AND categories IS NOT NULL
+    GROUP BY category
+    ORDER BY category ASC
+  `.then(({ rows }) => rows.map(({ category, count, last_modified }) => ({
+      category,
+      count: parseInt(count, 10),
+      lastModified: last_modified as Date,
+    })))
+  , 'getUniqueCategories');
+
 export const getUniqueStudios = async () =>
   safelyQuery(() => sql`
     SELECT DISTINCT studio
@@ -650,7 +677,7 @@ export const getUniquePerformers = async () =>
 
 export const getUniqueVideoContentTypes = async () =>
   safelyQuery(() => sql`
-    SELECT DISTINCT content_type
+    SELECT DISTINCT UNNEST(content_type) AS content_type
     FROM media
     WHERE hidden IS NOT TRUE
     AND content_type IS NOT NULL
@@ -658,9 +685,7 @@ export const getUniqueVideoContentTypes = async () =>
   `.then(({ rows }) =>
       rows
         .map(({ content_type }) => content_type?.trim())
-        .filter((contentType): contentType is VideoLibraryContentType =>
-          Boolean(contentType) &&
-          VIDEO_LIBRARY_CONTENT_TYPES.includes(contentType as any)))
+        .filter((contentType): contentType is string => Boolean(contentType)))
   , 'getUniqueVideoContentTypes');
 
 export const getUniqueRecipes = async () =>

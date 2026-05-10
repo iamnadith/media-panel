@@ -18,6 +18,7 @@ import { Films } from '@/film';
 import { StorageListResponse } from '@/platforms/storage';
 import { Albums } from '@/album';
 import { useAppText } from '@/i18n/state/client';
+import { isVideoMedia } from '.';
 
 export default function MediaEditPageClient({
   photo,
@@ -25,6 +26,7 @@ export default function MediaEditPageClient({
   photoAlbumTitles,
   albums,
   uniqueTags,
+  uniqueCategories,
   uniqueRecipes,
   uniqueFilms,
   hasAiTextGeneration,
@@ -36,6 +38,7 @@ export default function MediaEditPageClient({
   photoAlbumTitles: string[]
   albums: Albums
   uniqueTags: Tags
+  uniqueCategories: { category: string, count: number, lastModified: Date }[]
   uniqueRecipes: Recipes
   uniqueFilms: Films
   hasAiTextGeneration: boolean
@@ -44,6 +47,7 @@ export default function MediaEditPageClient({
 }) {
   const photoForm = convertMediaToFormData(photo);
   const appText = useAppText();
+  const isVideo = isVideoMedia(photo);
 
   const {
     pending,
@@ -64,7 +68,7 @@ export default function MediaEditPageClient({
   return (
     <AdminChildPage
       backPath={PATH_ADMIN_MEDIA}
-      backLabel={appText.photo.photoPlural}
+      backLabel={isVideo ? 'Library' : appText.photo.photoPlural}
       breadcrumb={pending && updatedTitle
         ? updatedTitle
         : photo.title || photo.id}
@@ -77,10 +81,11 @@ export default function MediaEditPageClient({
               shouldConfirm: shouldConfirmAiTextGeneration,
               tooltip: 'Generate AI text for all fields',
             }} />}
-          <ExifCaptureButton
-            photoUrl={photo.url}
-            onSync={setUpdatedExifData}
-          />
+          {!isVideo &&
+            <ExifCaptureButton
+              photoUrl={photo.url}
+              onSync={setUpdatedExifData}
+            />}
         </div>}
       isLoading={pending}
     >
@@ -93,6 +98,7 @@ export default function MediaEditPageClient({
         photoAlbumTitles={photoAlbumTitles}
         albums={albums}
         uniqueTags={uniqueTags}
+        uniqueCategories={uniqueCategories}
         uniqueRecipes={uniqueRecipes}
         uniqueFilms={uniqueFilms}
         aiContent={hasAiTextGeneration ? aiContent : undefined}
