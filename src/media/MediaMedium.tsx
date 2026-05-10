@@ -21,7 +21,7 @@ import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import MediaColors from './color/MediaColors';
 
-const VIDEO_FALLBACK_PREVIEW_SECONDS = 3;
+const VIDEO_FALLBACK_PREVIEW_SECONDS = 30;
 
 export default function MediaMedium({
   photo,

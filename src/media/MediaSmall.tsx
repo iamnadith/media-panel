@@ -20,7 +20,7 @@ import { useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import { LuPlay } from 'react-icons/lu';
 
-const VIDEO_FALLBACK_PREVIEW_SECONDS = 3;
+const VIDEO_FALLBACK_PREVIEW_SECONDS = 30;
 
 export default function MediaSmall({
   photo,
