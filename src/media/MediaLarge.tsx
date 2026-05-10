@@ -22,14 +22,7 @@ import ImageLarge from '@/components/image/ImageLarge';
 import { clsx } from 'clsx/lite';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  pathForCategory,
-  pathForContentType,
-  pathForFocalLength,
-  pathForMedia,
-  pathForPerformer,
-  pathForStudio,
-} from '@/app/path';
+import { pathForFocalLength, pathForMedia } from '@/app/path';
 import MediaTags from '@/tag/MediaTags';
 import ShareButton from '@/share/ShareButton';
 import DownloadButton from '@/components/DownloadButton';
@@ -60,7 +53,7 @@ import { createPortal, flushSync } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import MediaDate from './MediaDate';
 import { useAppState } from '@/app/AppState';
-import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp, LuUser } from 'react-icons/lu';
+import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
 import ZoomControls, { ZoomControlsRef } from '@/components/image/ZoomControls';
@@ -75,6 +68,10 @@ import { useAppText } from '@/i18n/state/client';
 import { Album } from '@/album';
 import { LuPlay } from 'react-icons/lu';
 import { VideoPlaybackManager } from '@/utility/VideoPlaybackManager';
+import MediaCategory from '@/category/MediaCategory';
+import MediaStudio from '@/studio/MediaStudio';
+import MediaPerformer from '@/performer/MediaPerformer';
+import MediaContentType from '@/content-type/MediaContentType';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
@@ -747,13 +744,6 @@ export default function MediaLarge({
   const videoLibraryPerformers = photo.performers
     .map(performer => performer.trim())
     .filter(Boolean);
-  const videoLibraryChipClassName = clsx(
-    'inline-flex items-center rounded-sm',
-    'bg-gray-100 px-2 py-1 text-xs',
-    'tracking-normal text-dim normal-case',
-    'transition-colors hover:bg-gray-200 hover:text-main',
-    'dark:bg-gray-900 dark:hover:bg-gray-800',
-  );
 
   useVisibility({ ref, onVisible });
 
@@ -1199,54 +1189,50 @@ export default function MediaLarge({
                     : renderMediaLink)}
                   <div className="space-y-baseline">
                     {showVideoLibraryMeta &&
-                      <div className="space-y-2 uppercase">
+                      <div className="space-y-1">
                         {videoLibraryCategories.length > 0 &&
-                          <div className="flex flex-wrap gap-1.5 text-dim text-xs tracking-wide">
+                          <div className="flex flex-wrap gap-x-3 gap-y-1">
                             {videoLibraryCategories.map(({ value, label }) =>
-                              <Link
+                              <MediaCategory
                                 key={value}
-                                href={pathForCategory(value)}
-                                className={videoLibraryChipClassName}
-                              >
-                                {label}
-                              </Link>)}
+                                category={value}
+                                label={label}
+                                contrast="medium"
+                                hoverType="none"
+                                className="shrink-0"
+                              />)}
                           </div>}
                         {videoLibraryStudio &&
-                          <div className="flex flex-wrap items-center gap-2 text-sm text-dim normal-case">
-                            <span className="text-[0.7rem] font-medium uppercase tracking-[0.18em]">
-                              Studio
-                            </span>
-                            <Link
-                              href={pathForStudio(videoLibraryStudio)}
-                              className={videoLibraryChipClassName}
-                            >
-                              {videoLibraryStudio}
-                            </Link>
+                          <div className="flex flex-wrap gap-x-3 gap-y-1">
+                            <MediaStudio
+                              studio={videoLibraryStudio}
+                              contrast="medium"
+                              hoverType="none"
+                              className="shrink-0"
+                            />
                           </div>}
                         {videoLibraryPerformers.length > 0 &&
-                          <div className="flex flex-wrap items-center gap-2 text-sm text-dim normal-case">
-                            <span className="inline-flex items-center text-main" aria-label="Performers">
-                              <LuUser size={14} />
-                            </span>
+                          <div className="flex flex-wrap gap-x-3 gap-y-1">
                             {videoLibraryPerformers.map(performer =>
-                              <Link
+                              <MediaPerformer
                                 key={performer}
-                                href={pathForPerformer(performer)}
-                                className={videoLibraryChipClassName}
-                              >
-                                {performer}
-                              </Link>)}
+                                performer={performer}
+                                contrast="medium"
+                                hoverType="none"
+                                className="shrink-0"
+                              />)}
                           </div>}
                         {videoLibraryContentTypes.length > 0 &&
-                          <div className="flex flex-wrap items-center gap-1.5 text-dim text-xs tracking-wide">
+                          <div className="flex flex-wrap gap-x-3 gap-y-1">
                             {videoLibraryContentTypes.map(({ value, label }) =>
-                              <Link
+                              <MediaContentType
                                 key={value}
-                                href={pathForContentType(value)}
-                                className={videoLibraryChipClassName}
-                              >
-                                {label}
-                              </Link>)}
+                                contentType={value}
+                                label={label}
+                                contrast="medium"
+                                hoverType="none"
+                                className="shrink-0"
+                              />)}
                           </div>}
                       </div>}
                     {photo.caption &&
