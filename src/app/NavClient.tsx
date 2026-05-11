@@ -7,6 +7,7 @@ import AppGrid from '../components/AppGrid';
 import AppViewSwitcher, { SwitcherSelection } from '@/app/AppViewSwitcher';
 import {
   PATH_ROOT,
+  PATH_PROFILE,
   isPathAdmin,
   isPathFull,
   isPathGrid,
@@ -30,10 +31,16 @@ export default function NavClient({
   navTitle,
   navCaption,
   animate,
+  user,
 }: {
   navTitle: string
   navCaption?: string
   animate: boolean
+  user?: {
+    name?: string
+    email?: string
+    profileImageUrl?: string
+  }
 }) {
   const ref = useRef<HTMLElement>(null);
 
@@ -57,6 +64,14 @@ export default function NavClient({
     typeof linkOrAction === 'string'
       ? <Link href={linkOrAction}>{text}</Link>
       : <button onClick={linkOrAction} type="button">{text}</button>;
+
+  const avatarLabel = user?.name || user?.email || 'Profile';
+  const avatarInitials = avatarLabel
+    .split(/\s+|@/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(part => part[0]?.toUpperCase())
+    .join('') || 'U';
 
   const switcherSelectionForPath = (): SwitcherSelection | undefined => {
     if (pathname === PATH_ROOT) {
@@ -95,6 +110,26 @@ export default function NavClient({
                 className="translate-x-[-1px]"
                 animate={hasLoadedWithAnimations && isNavVisible}
               />
+              {user &&
+                <Link
+                  href={PATH_PROFILE}
+                  className={clsx(
+                    'mr-2 inline-flex size-8 shrink-0 items-center justify-center',
+                    'overflow-hidden rounded-full border border-medium bg-dim',
+                    'text-sm font-bold text-main hover:bg-medium',
+                  )}
+                  title={avatarLabel}
+                  aria-label="Profile"
+                >
+                  {user.profileImageUrl
+                    // eslint-disable-next-line @next/next/no-img-element
+                    ? <img
+                      src={user.profileImageUrl}
+                      alt=""
+                      className="size-full object-cover"
+                    />
+                    : avatarInitials}
+                </Link>}
               <div className={clsx(
                 'grow text-right min-w-0',
                 'translate-y-[-1px]',

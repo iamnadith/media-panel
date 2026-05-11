@@ -14,6 +14,7 @@ export const PATH_FULL                  = '/full';
 export const PATH_ADMIN                 = '/admin';
 export const PATH_API                   = '/api';
 export const PATH_SIGN_IN               = '/sign-in';
+export const PATH_PROFILE               = '/profile';
 export const PATH_OG                    = '/og';
 export const PATH_SEARCH                = '/search';
 
@@ -94,6 +95,7 @@ export const PATH_ADMIN_CONFIGURATION   = `${PATH_ADMIN}/configuration`;
 export const PATH_ADMIN_INSIGHTS        = `${PATH_ADMIN}/insights`;
 export const PATH_ADMIN_BASELINE        = `${PATH_ADMIN}/baseline`;
 export const PATH_ADMIN_COMPONENTS      = `${PATH_ADMIN}/components`;
+export const PATH_ADMIN_USERS           = `${PATH_ADMIN}/users`;
 
 // Debug paths
 export const PATH_OG_ALL                = `${PATH_OG}/all`;
@@ -131,6 +133,7 @@ export const PATHS_ADMIN = [
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_BASELINE,
   PATH_ADMIN_COMPONENTS,
+  PATH_ADMIN_USERS,
 ];
 
 export const PATHS_TO_CACHE = [
@@ -573,6 +576,7 @@ export const isPathAdminInfo = (pathname?: string) =>
 
 export const isPathProtected = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN) ||
+  checkPathPrefix(pathname, PATH_PROFILE) ||
   checkPathPrefix(pathname, pathForTag(TAG_PRIVATE)) ||
   checkPathPrefix(pathname, PATH_OG);
 
@@ -587,7 +591,8 @@ export const getPathComponents = (
   // New root-based photo path: /[photoId]
   const maybeRootId = pathname.match(new RegExp(`^/([^/]+)`))?.[1];
   const reserved = new Set([
-    'grid', 'full', 'admin', 'api', 'sign-in', 'og', 'home-image',
+    'grid', 'full', 'admin', 'api', 'sign-in', 'sign-up', 'verify-email',
+    'password-reset', 'profile', 'og', 'home-image',
     'shot-on', 'lens', 'album', 'tag', 'recipe', 'film', 'focal', 'year', 'recents',
     'sitemap.xml', 'rss.xml', 'feed.json',
   ]);

@@ -7,6 +7,7 @@ import {
 } from '@/auth/server';
 import type { Session } from 'next-auth';
 import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
 import {
   generateAuthSecret,
   KEY_CALLBACK_URL,
@@ -14,13 +15,69 @@ import {
   KEY_CREDENTIALS_SIGN_IN_ERROR,
   KEY_CREDENTIALS_SIGN_IN_ERROR_URL,
   KEY_CREDENTIALS_SUCCESS,
+  KEY_2FA_REQUIRED,
+  KEY_2FA_SMS_SENT,
 } from '.';
+import {
+  createUser,
+  createVerificationCode,
+  createSmsVerificationCode,
+  deleteUser,
+  findUserByEmail,
+  findUserById,
+  getAllUsers,
+  isEmail,
+  isStrongPassword,
+  isUsername,
+  normalizeSriLankaMobile,
+  sendSmsVerificationCode,
+  sendVerificationEmail,
+  updateUser,
+  type UserRole,
+  type UserStatus,
+  verifyPassword,
+  verifySmsCode,
+  verifyCode,
+} from './users';
+import {
+  PATH_ADMIN_USERS,
+  PATH_PROFILE,
+  PATH_SIGN_IN,
+} from '@/app/path';
+import {
+  buildTotpUri,
+  generateTotpSecret,
+  verifyTotpCodeWithCounter,
+} from './totp';
 
 export const signInAction = async (
   _prevState: string | undefined,
   formData: FormData,
 ) => {
   try {
+    const identifier = formValue(formData, 'email');
+    const password = formValue(formData, 'password');
+    const twoFactorCode = formValue(formData, 'twoFactorCode');
+    const twoFactorMethod = formValue(formData, 'twoFactorMethod') ||
+      'authenticator';
+    const dbUser = await verifyPassword(identifier, password);
+    if (dbUser?.twoFactorEnabled) {
+      if (!twoFactorCode) {
+        if (twoFactorMethod === 'sms' || !dbUser.totpEnabled) {
+          if (!dbUser.mobileVerified || !dbUser.mobileNumber) {
+            return KEY_2FA_REQUIRED;
+          }
+          const sms = await createSmsVerificationCode(
+            dbUser.id,
+            dbUser.mobileNumber,
+            'login',
+          );
+          await sendSmsVerificationCode(sms);
+          return KEY_2FA_SMS_SENT;
+        }
+        return KEY_2FA_REQUIRED;
+      }
+    }
     await signIn('credentials', Object.fromEntries(formData));
   } catch (error) {
     if (
@@ -55,3 +112,347 @@ export const logClientAuthUpdate = async (data: Session | null | undefined) =>
   console.log('Client auth update', data);
 
 export const generateAuthSecretAction = async () => generateAuthSecret();
+
+const formValue = (formData: FormData, key: string) =>
+  `${formData.get(key) ?? ''}`.trim();
+
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof Error ? error.message : fallback;
+
+export const signUpAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const name = formValue(formData, 'name');
+    const email = formValue(formData, 'email').toLowerCase();
+    const username = formValue(formData, 'username');
+    const password = formValue(formData, 'password');
+    if (!name || !email || !username || !password) {
+      return 'Name, email, username and password are required';
+    }
+    if (!isEmail(email)) { return 'Enter a valid email address'; }
+    if (!isUsername(username)) {
+      return 'Use 3-30 letters, numbers, dots, dashes or underscores';
+    }
+    if (!isStrongPassword(password)) {
+      return 'Use 8+ characters with uppercase, lowercase and a number';
+    }
+
+    const user = await createUser({ name, email, username, password });
+    const code = await createVerificationCode(user.id, user.email, 'signup');
+    await sendVerificationEmail({
+      email: user.email,
+      name: user.name,
+      code,
+      purpose: 'signup',
+    });
+    redirect(`/verify-email?email=${encodeURIComponent(user.email)}`);
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    return errorMessage(error, 'Unable to create account');
+  }
+};
+
+export const verifyEmailAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const email = formValue(formData, 'email').toLowerCase();
+    const code = formValue(formData, 'code');
+    const userId = await verifyCode(email, code, 'signup');
+    await updateUser(userId, { emailVerified: true });
+    await signIn('credentials', {
+      email,
+      password: formValue(formData, 'password'),
+      redirect: false,
+    }).catch(() => undefined);
+    redirect(PATH_SIGN_IN);
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    return errorMessage(error, 'Unable to verify email');
+  }
+};
+
+export const requestPasswordResetAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const email = formValue(formData, 'email').toLowerCase();
+    if (!isEmail(email)) { return 'Enter a valid email address'; }
+    const user = await findUserByEmail(email);
+    if (!user) { return 'No account found for that email'; }
+    const code = await createVerificationCode(user.id, user.email, 'password-reset');
+    await sendVerificationEmail({
+      email: user.email,
+      name: user.name,
+      code,
+      purpose: 'password-reset',
+    });
+    redirect(`/password-reset?email=${encodeURIComponent(user.email)}&sent=1`);
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    return errorMessage(error, 'Unable to send reset code');
+  }
+};
+
+export const confirmPasswordResetAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const email = formValue(formData, 'email').toLowerCase();
+    const code = formValue(formData, 'code');
+    const password = formValue(formData, 'password');
+    if (!isStrongPassword(password)) {
+      return 'Use 8+ characters with uppercase, lowercase and a number';
+    }
+    const userId = await verifyCode(email, code, 'password-reset');
+    await updateUser(userId, {
+      password,
+      emailVerified: true,
+    });
+    redirect(PATH_SIGN_IN);
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    return errorMessage(error, 'Unable to reset password');
+  }
+};
+
+export const signInWithGoogleAction = async () => {
+  await signIn('google', { redirectTo: '/admin/media' });
+};
+
+export const getUsersAction = async () =>
+  runAsAdmin(() => getAllUsers());
+
+const getCurrentUser = async () => {
+  const session = await auth();
+  if (!session?.user) { throw new Error('Unauthorized'); }
+  if (session.user.id && session.user.id !== 'env-admin') {
+    const user = await findUserById(session.user.id);
+    if (user) { return user; }
+  }
+  if (session.user.email) {
+    const row = await findUserByEmail(session.user.email);
+    if (row) { return findUserById(row.id); }
+  }
+  return undefined;
+};
+
+export const getCurrentUserAction = async () => getCurrentUser();
+
+const runAsAdmin = async <T>(callback: () => Promise<T>) => {
+  const session = await auth();
+  if (!session?.user) { throw new Error('Unauthorized'); }
+  if (
+    session.user.role !== 'admin' &&
+    session.user.role !== 'superadmin'
+  ) {
+    throw new Error('Insufficient permissions');
+  }
+  return callback();
+};
+
+export const saveUserAction = async (formData: FormData) => {
+  await runAsAdmin(async () => {
+    const id = formValue(formData, 'id');
+    const name = formValue(formData, 'name');
+    const email = formValue(formData, 'email').toLowerCase();
+    const username = formValue(formData, 'username');
+    const password = formValue(formData, 'password');
+    const role = formValue(formData, 'role') as UserRole;
+    const status = formValue(formData, 'status') as UserStatus;
+    const mobileNumber = formValue(formData, 'mobileNumber');
+    if (!name || !email) { throw new Error('Name and email are required'); }
+    if (!isEmail(email)) { throw new Error('Enter a valid email address'); }
+    if (username && !isUsername(username)) { throw new Error('Invalid username'); }
+    if (password && !isStrongPassword(password)) {
+      throw new Error('Password is not strong enough');
+    }
+    if (id) {
+      await updateUser(id, {
+        name,
+        email,
+        username,
+        role,
+        status,
+        mobileNumber: mobileNumber || null,
+        mobileVerified: Boolean(mobileNumber),
+        ...(password && { password }),
+      });
+    } else {
+      if (!password) { throw new Error('Password is required for new users'); }
+      await createUser({
+        name,
+        email,
+        username,
+        password,
+        role,
+        status,
+        emailVerified: true,
+      });
+    }
+  });
+  revalidatePath(PATH_ADMIN_USERS);
+};
+
+export const deleteUserAction = async (formData: FormData) => {
+  await runAsAdmin(async () => {
+    const id = formValue(formData, 'id');
+    if (!id) { throw new Error('User id is required'); }
+    await deleteUser(id);
+  });
+  revalidatePath(PATH_ADMIN_USERS);
+};
+
+export const saveProfileAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) { return 'Profile is only available for database users'; }
+    const name = formValue(formData, 'name');
+    const email = formValue(formData, 'email').toLowerCase();
+    const username = formValue(formData, 'username');
+    const profileImageUrl = formValue(formData, 'profileImageUrl');
+    const password = formValue(formData, 'password');
+    if (!name || !email) { return 'Name and email are required'; }
+    if (!isEmail(email)) { return 'Enter a valid email address'; }
+    if (username && !isUsername(username)) { return 'Invalid username'; }
+    if (password && !isStrongPassword(password)) {
+      return 'Password is not strong enough';
+    }
+    await updateUser(user.id, {
+      name,
+      email,
+      username,
+      profileImageUrl: profileImageUrl || null,
+      ...(password && { password }),
+    });
+    revalidatePath(PATH_PROFILE);
+    return 'SAVED';
+  } catch (error) {
+    return errorMessage(error, 'Unable to save profile');
+  }
+};
+
+export const requestMobileVerificationAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) { return 'Profile is only available for database users'; }
+    const mobileNumber = normalizeSriLankaMobile(formValue(formData, 'mobileNumber'));
+    const sms = await createSmsVerificationCode(user.id, mobileNumber, 'mobile-setup');
+    await sendSmsVerificationCode(sms);
+    return `SENT:${sms.mobileNumber}`;
+  } catch (error) {
+    return errorMessage(error, 'Unable to send SMS code');
+  }
+};
+
+export const verifyMobileAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) { return 'Profile is only available for database users'; }
+    const mobileNumber = await verifySmsCode(
+      user.id,
+      formValue(formData, 'mobileNumber'),
+      formValue(formData, 'code'),
+      'mobile-setup',
+    );
+    await updateUser(user.id, {
+      mobileNumber,
+      mobileVerified: true,
+    });
+    revalidatePath(PATH_PROFILE);
+    return 'SAVED';
+  } catch (error) {
+    return errorMessage(error, 'Unable to verify mobile number');
+  }
+};
+
+export const removeMobileAction = async () => {
+  const user = await getCurrentUser();
+  if (!user) { throw new Error('Profile is only available for database users'); }
+  await updateUser(user.id, {
+    mobileNumber: null,
+    mobileVerified: false,
+  });
+  revalidatePath(PATH_PROFILE);
+};
+
+export const startTotpSetupAction = async () => {
+  const user = await getCurrentUser();
+  if (!user) { throw new Error('Profile is only available for database users'); }
+  const secret = generateTotpSecret();
+  await updateUser(user.id, {
+    totpSecret: secret,
+    totpEnabled: false,
+  });
+  return {
+    secret,
+    uri: buildTotpUri({
+      issuer: 'Media Panel',
+      account: user.email,
+      secret,
+    }),
+  };
+};
+
+export const confirmTotpSetupAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user?.totpSecret) { return 'Generate a setup key first'; }
+    const result = verifyTotpCodeWithCounter(
+      user.totpSecret,
+      formValue(formData, 'code'),
+    );
+    if (!result.valid || result.counter === null) {
+      return 'Authenticator code is invalid';
+    }
+    await updateUser(user.id, {
+      totpEnabled: true,
+      twoFactorEnabled: true,
+      totpLastUsedCounter: result.counter,
+    });
+    revalidatePath(PATH_PROFILE);
+    return 'SAVED';
+  } catch (error) {
+    return errorMessage(error, 'Unable to enable authenticator');
+  }
+};
+
+export const disableTotpAction = async () => {
+  const user = await getCurrentUser();
+  if (!user) { throw new Error('Profile is only available for database users'); }
+  await updateUser(user.id, {
+    totpEnabled: false,
+    totpSecret: null,
+    totpLastUsedCounter: null,
+    twoFactorEnabled: Boolean(user.mobileVerified),
+  });
+  revalidatePath(PATH_PROFILE);
+};
+
+export const setTwoFactorAction = async (formData: FormData) => {
+  const user = await getCurrentUser();
+  if (!user) { throw new Error('Profile is only available for database users'); }
+  const enabled = formValue(formData, 'enabled') === 'true';
+  if (enabled && !user.totpEnabled && !user.mobileVerified) {
+    throw new Error('Add an authenticator app or verified mobile first');
+  }
+  await updateUser(user.id, { twoFactorEnabled: enabled });
+  revalidatePath(PATH_PROFILE);
+};

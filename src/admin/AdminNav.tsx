@@ -19,12 +19,13 @@ import {
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_STUDIOS,
   PATH_ADMIN_TAGS,
-  PATH_ADMIN_UPLOADS,
+  PATH_ADMIN_USERS,
 } from '@/app/path';
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
 import { countMediaProcessing } from '@/media/query';
+import { getAllUsers } from '@/auth/users';
 
 export default async function AdminNav() {
   const [
@@ -37,6 +38,7 @@ export default async function AdminNav() {
     countContentTypes,
     countTags,
     countRecipes,
+    countUsers,
     mostRecentMediaUpdateTime,
   ] = await Promise.all([
     getMediaMetaCached({ hidden: 'include' })
@@ -62,6 +64,8 @@ export default async function AdminNav() {
     getUniqueTagsCached().then(tags => tags.length)
       .catch(() => 0),
     getUniqueRecipesCached().then(recipes => recipes.length)
+      .catch(() => 0),
+    getAllUsers().then(users => users.length)
       .catch(() => 0),
     getMediaMostRecentUpdateCached().catch(() => undefined),
   ]);
@@ -128,6 +132,12 @@ export default async function AdminNav() {
     href: PATH_ADMIN_RECIPES,
     count: countRecipes,
   }); }
+
+  items.push({
+    label: 'Users',
+    href: PATH_ADMIN_USERS,
+    count: countUsers,
+  });
 
   return (
     <AdminNavClient {...{

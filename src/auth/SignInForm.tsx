@@ -9,10 +9,16 @@ import {
   useRef,
   useState,
 } from 'react';
-import { getAuthAction, signInAction } from './actions';
+import {
+  getAuthAction,
+  signInAction,
+  signInWithGoogleAction,
+} from './actions';
 import ErrorNote from '@/components/ErrorNote';
 import {
   KEY_CALLBACK_URL,
+  KEY_2FA_REQUIRED,
+  KEY_2FA_SMS_SENT,
   KEY_CREDENTIALS_SIGN_IN_ERROR,
   KEY_CREDENTIALS_SUCCESS,
 } from '.';
@@ -22,6 +28,7 @@ import { clsx } from 'clsx/lite';
 import { PATH_ADMIN_MEDIA } from '@/app/path';
 import IconLock from '@/components/icons/IconLock';
 import { useAppText } from '@/i18n/state/client';
+import LinkWithStatus from '@/components/LinkWithStatus';
 
 export default function SignInForm({
   includeTitle = true,
@@ -40,6 +47,8 @@ export default function SignInForm({
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorMethod, setTwoFactorMethod] = useState('authenticator');
   const [response, action] = useActionState(signInAction, undefined);
 
   const emailRef = useRef<HTMLInputElement>(null);
@@ -64,7 +73,15 @@ export default function SignInForm({
 
   const isFormValid =
     email.length > 0 &&
-    password.length > 0;
+    password.length > 0 &&
+    (
+      response !== KEY_2FA_REQUIRED &&
+      response !== KEY_2FA_SMS_SENT ||
+      twoFactorCode.length >= 6 ||
+      twoFactorMethod === 'sms'
+    );
+  const needsTwoFactor =
+    response === KEY_2FA_REQUIRED || response === KEY_2FA_SMS_SENT;
 
   return (
     <Container
@@ -91,12 +108,17 @@ export default function SignInForm({
             <ErrorNote>
               {appText.auth.invalidEmailPassword}
             </ErrorNote>}
+          {needsTwoFactor &&
+            <ErrorNote>
+              {response === KEY_2FA_SMS_SENT
+                ? 'Enter the SMS code sent to your mobile number.'
+                : 'Enter your authenticator code, or request an SMS code.'}
+            </ErrorNote>}
           <div className="space-y-4 w-full">
             <FieldsetWithStatus
               id="email"
               inputRef={emailRef}
-              label={appText.auth.email}
-              type="email"
+              label="Email or username"
               value={email}
               onChange={setEmail}
             />
@@ -107,6 +129,24 @@ export default function SignInForm({
               value={password}
               onChange={setPassword}
             />
+            {needsTwoFactor && <>
+              <FieldsetWithStatus
+                id="twoFactorCode"
+                label="2FA code"
+                value={twoFactorCode}
+                onChange={setTwoFactorCode}
+              />
+              <FieldsetWithStatus
+                id="twoFactorMethod"
+                label="2FA method"
+                value={twoFactorMethod}
+                onChange={setTwoFactorMethod}
+                selectOptions={[
+                  { value: 'authenticator', label: 'Authenticator' },
+                  { value: 'sms', label: 'SMS' },
+                ]}
+              />
+            </>}
             {shouldRedirect &&
               <input
                 type="hidden"
@@ -115,10 +155,25 @@ export default function SignInForm({
               />}
           </div>
           <SubmitButtonWithStatus disabled={!isFormValid}>
-            {appText.auth.signIn}
+            {needsTwoFactor && twoFactorMethod === 'sms' && twoFactorCode.length < 6
+              ? 'Send SMS code'
+              : appText.auth.signIn}
           </SubmitButtonWithStatus>
         </div>
       </form>
+      <form action={signInWithGoogleAction} className="w-full">
+        <SubmitButtonWithStatus className="w-full justify-center">
+          Continue with Google
+        </SubmitButtonWithStatus>
+      </form>
+      <div className="flex w-full justify-between gap-3 text-sm">
+        <LinkWithStatus href="/sign-up" className="link">
+          Create account
+        </LinkWithStatus>
+        <LinkWithStatus href="/password-reset" className="link">
+          Forgot password?
+        </LinkWithStatus>
+      </div>
     </Container>
   );
 }
