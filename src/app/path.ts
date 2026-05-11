@@ -14,6 +14,7 @@ export const PATH_FULL                  = '/full';
 export const PATH_ADMIN                 = '/admin';
 export const PATH_API                   = '/api';
 export const PATH_SIGN_IN               = '/sign-in';
+export const PATH_VERIFY_LOGIN          = '/verify-login';
 export const PATH_PROFILE               = '/profile';
 export const PATH_OG                    = '/og';
 export const PATH_SEARCH                = '/search';
@@ -577,6 +578,7 @@ export const isPathAdminInfo = (pathname?: string) =>
 export const isPathProtected = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN) ||
   checkPathPrefix(pathname, PATH_PROFILE) ||
+  checkPathPrefix(pathname, PATH_VERIFY_LOGIN) ||
   checkPathPrefix(pathname, pathForTag(TAG_PRIVATE)) ||
   checkPathPrefix(pathname, PATH_OG);
 
@@ -593,6 +595,7 @@ export const getPathComponents = (
   const reserved = new Set([
     'grid', 'full', 'admin', 'api', 'sign-in', 'sign-up', 'verify-email',
     'password-reset', 'profile', 'og', 'home-image',
+    'verify-login',
     'shot-on', 'lens', 'album', 'tag', 'recipe', 'film', 'focal', 'year', 'recents',
     'sitemap.xml', 'rss.xml', 'feed.json',
   ]);

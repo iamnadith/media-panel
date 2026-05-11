@@ -16,12 +16,13 @@ import {
   KEY_CREDENTIALS_SIGN_IN_ERROR_URL,
   KEY_CREDENTIALS_SUCCESS,
   KEY_2FA_REQUIRED,
-  KEY_2FA_SMS_SENT,
+  KEY_2FA_CODE_SENT,
 } from '.';
 import {
   createUser,
   createVerificationCode,
   createSmsVerificationCode,
+  clearLoginVerificationChallenge,
   deleteUser,
   findUserByEmail,
   findUserById,
@@ -29,6 +30,7 @@ import {
   isEmail,
   isStrongPassword,
   isUsername,
+  markTotpCounterUsed,
   normalizeSriLankaMobile,
   sendSmsVerificationCode,
   sendVerificationEmail,
@@ -40,6 +42,7 @@ import {
   verifyCode,
 } from './users';
 import {
+  PATH_ADMIN,
   PATH_ADMIN_USERS,
   PATH_PROFILE,
   PATH_SIGN_IN,
@@ -73,7 +76,7 @@ export const signInAction = async (
             'login',
           );
           await sendSmsVerificationCode(sms);
-          return KEY_2FA_SMS_SENT;
+          return KEY_2FA_CODE_SENT;
         }
         if (twoFactorMethod === 'email') {
           const code = await createVerificationCode(
@@ -87,7 +90,7 @@ export const signInAction = async (
             code,
             purpose: 'login',
           });
-          return KEY_2FA_SMS_SENT;
+          return KEY_2FA_CODE_SENT;
         }
         return KEY_2FA_REQUIRED;
       }
@@ -237,6 +240,81 @@ export const confirmPasswordResetAction = async (
 
 export const signInWithGoogleAction = async () => {
   await signIn('google', { redirectTo: '/admin/media' });
+};
+
+export const completePendingSignInVerificationAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    const session = await auth();
+    if (!user || !session?.user?.twoFactorPending) {
+      return 'No pending login verification';
+    }
+    const twoFactorCode = formValue(formData, 'twoFactorCode');
+    const twoFactorMethod = formValue(formData, 'twoFactorMethod') || 'email';
+    if (!twoFactorCode) {
+      if (twoFactorMethod === 'sms') {
+        if (!user.mobileVerified || !user.mobileNumber) {
+          return 'Add and verify a mobile number first';
+        }
+        const sms = await createSmsVerificationCode(
+          user.id,
+          user.mobileNumber,
+          'login',
+        );
+        await sendSmsVerificationCode(sms);
+        return KEY_2FA_CODE_SENT;
+      }
+      if (twoFactorMethod === 'email') {
+        const code = await createVerificationCode(
+          user.id,
+          user.email,
+          'login',
+        );
+        await sendVerificationEmail({
+          email: user.email,
+          name: user.name,
+          code,
+          purpose: 'login',
+        });
+        return KEY_2FA_CODE_SENT;
+      }
+      return KEY_2FA_REQUIRED;
+    }
+    if (twoFactorMethod === 'sms') {
+      if (!user.mobileVerified || !user.mobileNumber) {
+        return 'Add and verify a mobile number first';
+      }
+      await verifySmsCode(user.id, user.mobileNumber, twoFactorCode, 'login');
+    } else if (twoFactorMethod === 'authenticator') {
+      if (!user.totpEnabled || !user.totpSecret) {
+        return 'Set up an authenticator app first';
+      }
+      const result = verifyTotpCodeWithCounter(user.totpSecret, twoFactorCode);
+      if (!result.valid || result.counter === null) {
+        return 'Authenticator code is invalid';
+      }
+      const used = await markTotpCounterUsed(user.id, result.counter);
+      if (!used) {
+        return 'Authenticator code was already used';
+      }
+    } else {
+      const verifiedUserId = await verifyCode(user.email, twoFactorCode, 'login');
+      if (verifiedUserId !== user.id) {
+        return 'Verification code is invalid';
+      }
+    }
+    await clearLoginVerificationChallenge(
+      user.id,
+      user.loginVerificationNonce,
+    );
+    redirect(PATH_ADMIN);
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    return errorMessage(error, 'Unable to complete login verification');
+  }
 };
 
 export const getUsersAction = async () =>

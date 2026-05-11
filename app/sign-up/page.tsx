@@ -9,8 +9,8 @@ export default async function SignUpPage() {
   if (session?.user) { redirect(PATH_ADMIN); }
   return (
     <div className={clsx(
-      'fixed top-0 left-0 right-0 bottom-0',
-      'flex items-center justify-center flex-col gap-8',
+      'min-h-screen px-3 py-24',
+      'flex items-center justify-center',
     )}>
       <SignUpForm />
     </div>

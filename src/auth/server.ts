@@ -1,10 +1,18 @@
-import { isPathProtected } from '@/app/path';
+import {
+  isPathProtected,
+  PATH_ADMIN,
+  PATH_SIGN_IN,
+  PATH_VERIFY_LOGIN,
+} from '@/app/path';
 import NextAuth, { User } from 'next-auth';
 import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import {
   AppUser,
+  clearLoginVerificationChallenge,
+  createLoginVerificationChallenge,
   ensureAuthTables,
+  findUserById,
   markTotpCounterUsed,
   upsertGoogleUser,
   verifyPassword,
@@ -12,7 +20,6 @@ import {
   verifySmsCode,
 } from './users';
 import { verifyTotpCodeWithCounter } from './totp';
-
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -22,6 +29,7 @@ const toAuthUser = (user: AppUser): User & {
   name: user.name,
   image: user.profileImageUrl,
   role: user.role,
+  twoFactorPending: false,
 });
 
 export const {
@@ -56,7 +64,8 @@ export const {
                 .then(() => true)
                 .catch(() => false);
               if (!verified) { return null; }
-            } else if (user.totpEnabled && user.totpSecret) {
+            } else if (twoFactorMethod === 'authenticator') {
+              if (!user.totpEnabled || !user.totpSecret) { return null; }
               const result = verifyTotpCodeWithCounter(
                 user.totpSecret,
                 twoFactorCode,
@@ -101,21 +110,16 @@ export const {
       if (account?.provider !== 'google') { return true; }
       const email = profile?.email;
       const googleSub = profile?.sub;
-      if (!email || !googleSub) { return false; }
-      await upsertGoogleUser({
-        googleSub,
-        email,
-        name: profile?.name ?? email.split('@')[0] ?? 'User',
-        profileImageUrl: 'picture' in profile
-          ? `${profile.picture ?? ''}` || undefined
-          : undefined,
-      });
-      return true;
+      return Boolean(email && googleSub);
     },
     async jwt({ token, user, account, profile }) {
       if (user) {
         token.id = user.id;
         token.role = 'role' in user ? user.role : 'admin';
+        token.twoFactorPending = 'twoFactorPending' in user
+          ? Boolean(user.twoFactorPending)
+          : false;
+        token.loginVerificationNonce = undefined;
       }
       if (account?.provider === 'google' && profile?.sub && profile.email) {
         const appUser = await upsertGoogleUser({
@@ -126,9 +130,34 @@ export const {
             ? `${profile.picture ?? ''}` || undefined
             : undefined,
         });
+        const loginVerificationNonce = appUser.twoFactorEnabled
+          ? await createLoginVerificationChallenge(appUser.id)
+          : undefined;
+        if (!loginVerificationNonce) {
+          await clearLoginVerificationChallenge(appUser.id);
+        }
         token.id = appUser.id;
         token.role = appUser.role;
         token.picture = appUser.profileImageUrl;
+        token.twoFactorPending = Boolean(loginVerificationNonce);
+        token.loginVerificationNonce = loginVerificationNonce;
+      }
+      if (token.id && token.id !== 'env-admin') {
+        const appUser = await findUserById(token.id as string);
+        if (!appUser) {
+          token.twoFactorPending = false;
+          token.loginVerificationNonce = undefined;
+          return token;
+        }
+        token.role = appUser.role;
+        token.picture = appUser.profileImageUrl;
+        token.twoFactorPending = Boolean(
+          token.loginVerificationNonce &&
+          appUser.loginVerificationNonce === token.loginVerificationNonce,
+        );
+        if (!token.twoFactorPending) {
+          token.loginVerificationNonce = undefined;
+        }
       }
       return token;
     },
@@ -137,6 +166,7 @@ export const {
         session.user.id = token.id as string;
         session.user.role = token.role as string;
         session.user.image = token.picture as string | null | undefined;
+        session.user.twoFactorPending = Boolean(token.twoFactorPending);
       }
       return session;
     },
@@ -145,7 +175,9 @@ export const {
 
       const isUrlProtected = isPathProtected(pathname);
       const isUserLoggedIn = !!auth?.user;
+      const isPendingTwoFactor = Boolean(auth?.user?.twoFactorPending);
       const isAdminPath = pathname.startsWith('/admin');
+      const isVerifyLoginPath = pathname.startsWith(PATH_VERIFY_LOGIN);
       const isAdmin =
         auth?.user?.role === 'admin' ||
         auth?.user?.role === 'superadmin' ||
@@ -153,6 +185,12 @@ export const {
           Boolean(process.env.ADMIN_EMAIL) &&
           auth?.user?.email === process.env.ADMIN_EMAIL
         );
+      if (isPendingTwoFactor && isUrlProtected && !isVerifyLoginPath) {
+        return Response.redirect(new URL(PATH_VERIFY_LOGIN, request.nextUrl));
+      }
+      if (isUserLoggedIn && !isPendingTwoFactor && isVerifyLoginPath) {
+        return Response.redirect(new URL(PATH_ADMIN, request.nextUrl));
+      }
       const isRequestAuthorized = !isUrlProtected ||
         (isAdminPath ? isAdmin : isUserLoggedIn);
 

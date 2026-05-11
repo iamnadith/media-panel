@@ -81,7 +81,7 @@ export default function NavClient({
       <button
         type="button"
         className={clsx(
-          'flex h-[28px] w-[36px] items-center justify-center',
+          'flex size-7 items-center justify-center overflow-hidden rounded-full',
           'text-gray-400 hover:text-gray-700 dark:text-gray-600',
           'dark:hover:text-gray-400',
         )}
@@ -89,9 +89,9 @@ export default function NavClient({
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
         <span className={clsx(
-          'inline-flex size-5 items-center justify-center overflow-hidden',
-          'rounded-full border border-medium bg-dim',
-          'text-[10px] font-bold text-main',
+          'inline-flex size-full items-center justify-center overflow-hidden',
+          'rounded-full border border-medium bg-dim text-main',
+          'text-[10px] font-bold leading-none',
         )}>
           {user?.profileImageUrl
             ? <img

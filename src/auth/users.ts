@@ -21,6 +21,7 @@ export type AppUser = {
   totpEnabled: boolean
   totpSecret?: string
   totpLastUsedCounter?: number
+  loginVerificationNonce?: string
   createdAt: Date
   updatedAt: Date
 };
@@ -43,6 +44,7 @@ type UserRow = {
   totp_enabled: boolean
   totp_secret: string | null
   totp_last_used_counter: number | null
+  login_verification_nonce: string | null
   created_at: Date
   updated_at: Date
 };
@@ -77,6 +79,7 @@ export const ensureAuthTables = async () => {
       totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       totp_secret TEXT,
       totp_last_used_counter INTEGER,
+      login_verification_nonce TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
@@ -88,7 +91,8 @@ export const ensureAuthTables = async () => {
       ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS totp_secret TEXT,
-      ADD COLUMN IF NOT EXISTS totp_last_used_counter INTEGER;
+      ADD COLUMN IF NOT EXISTS totp_last_used_counter INTEGER,
+      ADD COLUMN IF NOT EXISTS login_verification_nonce TEXT;
 
     CREATE TABLE IF NOT EXISTS ${AUTH_CODES_TABLE} (
       id UUID PRIMARY KEY,
@@ -134,6 +138,7 @@ const mapUser = (row: UserRow): AppUser => ({
   totpEnabled: row.totp_enabled,
   totpSecret: row.totp_secret ?? undefined,
   totpLastUsedCounter: row.totp_last_used_counter ?? undefined,
+  loginVerificationNonce: row.login_verification_nonce ?? undefined,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -178,6 +183,7 @@ const publicFields = `
   id, name, email, username, role, status, email_verified, google_linked,
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
+  login_verification_nonce,
   created_at, updated_at
 `;
 
@@ -340,6 +346,7 @@ export const updateUser = async (
     totpEnabled: boolean
     totpSecret: string | null
     totpLastUsedCounter: number | null
+    loginVerificationNonce: string | null
   }>,
 ) => {
   await ensureAuthTables();
@@ -371,6 +378,9 @@ export const updateUser = async (
   if (updates.totpSecret !== undefined) { add('totp_secret', updates.totpSecret); }
   if (updates.totpLastUsedCounter !== undefined) {
     add('totp_last_used_counter', updates.totpLastUsedCounter);
+  }
+  if (updates.loginVerificationNonce !== undefined) {
+    add('login_verification_nonce', updates.loginVerificationNonce);
   }
   if (setters.length === 0) { throw new Error('No user changes supplied'); }
   values.push(id);
@@ -508,6 +518,37 @@ export const markTotpCounterUsed = async (userId: string, counter: number) => {
     RETURNING *
   `, [userId, counter]);
   return Boolean(rows[0]);
+};
+
+export const createLoginVerificationChallenge = async (userId: string) => {
+  await ensureAuthTables();
+  const nonce = crypto.randomUUID();
+  await query(`
+    UPDATE ${AUTH_USERS_TABLE}
+    SET login_verification_nonce=$2, updated_at=now()
+    WHERE id=$1
+  `, [userId, nonce]);
+  return nonce;
+};
+
+export const clearLoginVerificationChallenge = async (
+  userId: string,
+  nonce?: string,
+) => {
+  await ensureAuthTables();
+  if (nonce) {
+    await query(`
+      UPDATE ${AUTH_USERS_TABLE}
+      SET login_verification_nonce=NULL, updated_at=now()
+      WHERE id=$1 AND login_verification_nonce=$2
+    `, [userId, nonce]);
+    return;
+  }
+  await query(`
+    UPDATE ${AUTH_USERS_TABLE}
+    SET login_verification_nonce=NULL, updated_at=now()
+    WHERE id=$1
+  `, [userId]);
 };
 
 export const createVerificationCode = async (

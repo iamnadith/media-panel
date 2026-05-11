@@ -78,8 +78,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
           <button
             type="button"
             className={clsx(
-              'size-20 overflow-hidden rounded-full border border-medium',
-              'bg-dim text-2xl font-bold text-main',
+              'size-20 overflow-hidden rounded-full p-0',
             )}
             onClick={() => fileRef.current?.click()}
             title="Upload avatar"
@@ -91,7 +90,12 @@ export default function ProfileClient({ user }: { user: AppUser }) {
                 alt="Profile"
                 className="size-full rounded-full object-cover"
               />
-              : initials(name, email)}
+              : <span className={clsx(
+                'inline-flex size-full items-center justify-center rounded-full',
+                'bg-dim text-2xl font-bold text-main',
+              )}>
+                {initials(name, email)}
+              </span>}
           </button>
           <div className="min-w-0 grow">
             <h1 className="text-2xl font-bold text-main">Profile</h1>

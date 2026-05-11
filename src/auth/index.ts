@@ -7,7 +7,7 @@ export const KEY_CREDENTIALS_CALLBACK_ROUTE_ERROR_URL =
   'https://errors.authjs.dev#callbackrouteerror';
 export const KEY_CREDENTIALS_SUCCESS = 'success';
 export const KEY_2FA_REQUIRED = '2FA_REQUIRED';
-export const KEY_2FA_SMS_SENT = '2FA_SMS_SENT';
+export const KEY_2FA_CODE_SENT = '2FA_CODE_SENT';
 export const KEY_CALLBACK_URL = 'callbackUrl';
 
 const KEY_AUTH_EMAIL = 'authjs.email';

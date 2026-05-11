@@ -18,7 +18,7 @@ import ErrorNote from '@/components/ErrorNote';
 import {
   KEY_CALLBACK_URL,
   KEY_2FA_REQUIRED,
-  KEY_2FA_SMS_SENT,
+  KEY_2FA_CODE_SENT,
   KEY_CREDENTIALS_SIGN_IN_ERROR,
   KEY_CREDENTIALS_SUCCESS,
 } from '.';
@@ -76,13 +76,13 @@ export default function SignInForm({
     password.length > 0 &&
     (
       response !== KEY_2FA_REQUIRED &&
-      response !== KEY_2FA_SMS_SENT ||
+      response !== KEY_2FA_CODE_SENT ||
       twoFactorCode.length >= 6 ||
       twoFactorMethod === 'sms' ||
       twoFactorMethod === 'email'
     );
   const needsTwoFactor =
-    response === KEY_2FA_REQUIRED || response === KEY_2FA_SMS_SENT;
+    response === KEY_2FA_REQUIRED || response === KEY_2FA_CODE_SENT;
 
   return (
     <Container
@@ -111,8 +111,8 @@ export default function SignInForm({
             </ErrorNote>}
           {needsTwoFactor &&
             <ErrorNote>
-              {response === KEY_2FA_SMS_SENT
-                ? 'Enter the SMS code sent to your mobile number.'
+              {response === KEY_2FA_CODE_SENT
+                ? 'Enter the verification code that was sent to you.'
                 : 'Enter your verification code, or request one by email/SMS.'}
             </ErrorNote>}
           <div className="space-y-4 w-full">
