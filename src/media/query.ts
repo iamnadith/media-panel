@@ -131,23 +131,32 @@ const sortMediaForOptions = (
     if (priorityA !== priorityB) { return priorityA - priorityB; }
   }
 
+  const newestFallback =
+    b.createdAt.getTime() - a.createdAt.getTime() ||
+    b.id.localeCompare(a.id);
+  const oldestFallback =
+    a.createdAt.getTime() - b.createdAt.getTime() ||
+    a.id.localeCompare(b.id);
+
   switch (sortBy) {
     case 'takenAtAsc':
-      return a.takenAt.getTime() - b.takenAt.getTime();
+      return a.takenAt.getTime() - b.takenAt.getTime() || oldestFallback;
     case 'createdAt':
-      return b.createdAt.getTime() - a.createdAt.getTime();
+      return newestFallback;
     case 'createdAtAsc':
-      return a.createdAt.getTime() - b.createdAt.getTime();
+      return oldestFallback;
     case 'color':
       return (b.colorSort ?? -1) - (a.colorSort ?? -1) ||
-        b.takenAt.getTime() - a.takenAt.getTime();
+        b.takenAt.getTime() - a.takenAt.getTime() ||
+        newestFallback;
     case 'colorAsc':
       return (a.colorSort ?? Number.MAX_SAFE_INTEGER) -
         (b.colorSort ?? Number.MAX_SAFE_INTEGER) ||
-        a.takenAt.getTime() - b.takenAt.getTime();
+        a.takenAt.getTime() - b.takenAt.getTime() ||
+        oldestFallback;
     case 'takenAt':
     default:
-      return b.takenAt.getTime() - a.takenAt.getTime();
+      return b.takenAt.getTime() - a.takenAt.getTime() || newestFallback;
   }
 });
 

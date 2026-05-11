@@ -227,15 +227,7 @@ export default function MediaDetailPage({
         contentMain={<MediaGrid
           photos={photosGrid ?? photos}
           selectedMedia={photo}
-          tag={tag}
-          category={category}
-          studio={studio}
-          performer={performer}
-          contentType={contentType}
-          camera={camera}
-          film={film}
-          focal={focal}
-          year={year}
+          {...categoryPathParams}
           animateOnFirstLoadOnly
         />}
       />

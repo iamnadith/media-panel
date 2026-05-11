@@ -66,6 +66,8 @@ export type MediaQueryOptions = {
 export const areOptionsSensitive = (options: MediaQueryOptions) =>
   options.hidden === 'include' || options.hidden === 'only';
 
+const orderBy = (...clauses: string[]) => `ORDER BY ${clauses.join(', ')}`;
+
 export const getJoinsFromOptions = (options: MediaQueryOptions) =>
   options.album
     ? 'JOIN album_media ap ON ap.media_id = p.id'
@@ -219,29 +221,61 @@ export const getOrderByFromOptions = (options: MediaQueryOptions) => {
   switch (sortBy) {
     case 'takenAt':
       return sortWithPriority
-        ? 'ORDER BY priority_order ASC, taken_at DESC'
-        : 'ORDER BY taken_at DESC';
+        ? orderBy(
+          'priority_order ASC',
+          'taken_at DESC',
+          'created_at DESC',
+          'id DESC',
+        )
+        : orderBy('taken_at DESC', 'created_at DESC', 'id DESC');
     case 'takenAtAsc':
       return sortWithPriority
-        ? 'ORDER BY priority_order ASC, taken_at ASC'
-        : 'ORDER BY taken_at ASC';
+        ? orderBy(
+          'priority_order ASC',
+          'taken_at ASC',
+          'created_at ASC',
+          'id ASC',
+        )
+        : orderBy('taken_at ASC', 'created_at ASC', 'id ASC');
     case 'createdAt':
       return sortWithPriority
-        ? 'ORDER BY priority_order ASC, created_at DESC'
-        : 'ORDER BY created_at DESC';
+        ? orderBy('priority_order ASC', 'created_at DESC', 'id DESC')
+        : orderBy('created_at DESC', 'id DESC');
     case 'createdAtAsc':
       return sortWithPriority
-        ? 'ORDER BY priority_order ASC, created_at ASC'
-        : 'ORDER BY created_at ASC';
+        ? orderBy('priority_order ASC', 'created_at ASC', 'id ASC')
+        : orderBy('created_at ASC', 'id ASC');
       // Add date sort to account for photos with same color sort
     case 'color':
       return sortWithPriority
-        ? 'ORDER BY priority_order ASC, color_sort DESC, taken_at DESC'
-        : 'ORDER BY color_sort DESC, taken_at DESC';
+        ? orderBy(
+          'priority_order ASC',
+          'color_sort DESC',
+          'taken_at DESC',
+          'created_at DESC',
+          'id DESC',
+        )
+        : orderBy(
+          'color_sort DESC',
+          'taken_at DESC',
+          'created_at DESC',
+          'id DESC',
+        );
     case 'colorAsc':
       return sortWithPriority
-        ? 'ORDER BY priority_order ASC, color_sort ASC, taken_at ASC'
-        : 'ORDER BY color_sort ASC, taken_at ASC';
+        ? orderBy(
+          'priority_order ASC',
+          'color_sort ASC',
+          'taken_at ASC',
+          'created_at ASC',
+          'id ASC',
+        )
+        : orderBy(
+          'color_sort ASC',
+          'taken_at ASC',
+          'created_at ASC',
+          'id ASC',
+        );
   }
 };
 
