@@ -795,9 +795,12 @@ export default function MediaLarge({
     }
     const touch = event.touches[0];
     const target = event.target as HTMLElement | null;
+    const isPlayOverlayTarget = Boolean(
+      target?.closest('[data-media-play-overlay="true"]'),
+    );
     const isInteractiveTarget = Boolean(
       target?.closest('button, a, input, textarea, select, [role="button"]'),
-    );
+    ) && !isPlayOverlayTarget;
     const videoElement = target?.closest('video');
     let ignoreSwipe = isInteractiveTarget;
 
@@ -1088,6 +1091,7 @@ export default function MediaLarge({
           {isVideo && !isFullVideoPlaying && (
             <button
               type="button"
+              data-media-play-overlay="true"
               aria-label="Play video"
               className={clsx(
                 'absolute inset-0 grid place-items-center',
