@@ -8,6 +8,7 @@ import {
   markTotpCounterUsed,
   upsertGoogleUser,
   verifyPassword,
+  verifyCode,
   verifySmsCode,
 } from './users';
 import { verifyTotpCodeWithCounter } from './totp';
@@ -42,7 +43,7 @@ export const {
 
         if (typeof email === 'string' && typeof password === 'string') {
           const user = await verifyPassword(email, password).catch(() => undefined);
-          if (user?.twoFactorEnabled) {
+          if (user) {
             if (typeof twoFactorCode !== 'string') { return null; }
             if (twoFactorMethod === 'sms') {
               if (!user.mobileVerified || !user.mobileNumber) { return null; }
@@ -63,6 +64,14 @@ export const {
               if (!result.valid || result.counter === null) { return null; }
               const used = await markTotpCounterUsed(user.id, result.counter);
               if (!used) { return null; }
+            } else if (twoFactorMethod === 'email') {
+              const verifiedUserId = await verifyCode(
+                  user.email,
+                  twoFactorCode,
+                  'login',
+                )
+                .catch(() => undefined);
+              if (verifiedUserId !== user.id) { return null; }
             } else {
               return null;
             }
@@ -138,7 +147,12 @@ export const {
       const isUserLoggedIn = !!auth?.user;
       const isAdminPath = pathname.startsWith('/admin');
       const isAdmin =
-        auth?.user?.role === 'admin' || auth?.user?.role === 'superadmin';
+        auth?.user?.role === 'admin' ||
+        auth?.user?.role === 'superadmin' ||
+        (
+          Boolean(process.env.ADMIN_EMAIL) &&
+          auth?.user?.email === process.env.ADMIN_EMAIL
+        );
       const isRequestAuthorized = !isUrlProtected ||
         (isAdminPath ? isAdmin : isUserLoggedIn);
 

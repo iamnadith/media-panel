@@ -16,7 +16,14 @@ import {
 import AdminAppMenu from '@/admin/AdminAppMenu';
 import Spinner from '@/components/Spinner';
 import clsx from 'clsx/lite';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import useKeydownHandler from '@/utility/useKeydownHandler';
 import { usePathname } from 'next/navigation';
 import { KEY_COMMANDS } from '@/media/key-commands';
@@ -37,10 +44,12 @@ export default function AppViewSwitcher({
   currentSelection,
   className,
   animate = true,
+  accessoryBeforeSearch,
 }: {
   currentSelection?: SwitcherSelection
   className?: string
   animate?: boolean
+  accessoryBeforeSearch?: ReactNode
 }) {
   const pathname = usePathname();
   
@@ -274,6 +283,7 @@ export default function AppViewSwitcher({
         </Switcher>
       </motion.div>
       <Switcher type="borderless">
+        {accessoryBeforeSearch}
         <SwitcherItem
           icon={<IconSearch includeTitle={false} />}
           onClick={() => setIsCommandKOpen?.(true)}

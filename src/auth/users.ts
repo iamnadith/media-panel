@@ -47,7 +47,7 @@ type UserRow = {
   updated_at: Date
 };
 
-type VerificationPurpose = 'signup' | 'password-reset';
+type VerificationPurpose = 'signup' | 'login' | 'password-reset';
 type SmsVerificationPurpose = 'mobile-setup' | 'login' | 'password-reset';
 
 const AUTH_USERS_TABLE = 'auth_users';
@@ -590,6 +590,8 @@ export const sendVerificationEmail = async ({
   const from = process.env.RESEND_FROM_EMAIL || process.env.RESEND_FROM;
   const subject = purpose === 'password-reset'
     ? 'Your Media Panel password reset code'
+    : purpose === 'login'
+      ? 'Your Media Panel sign-in code'
     : 'Verify your Media Panel account';
   const text = `Hello ${name || 'there'}, your Media Panel verification code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.`;
 

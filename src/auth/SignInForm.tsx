@@ -48,7 +48,7 @@ export default function SignInForm({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
-  const [twoFactorMethod, setTwoFactorMethod] = useState('authenticator');
+  const [twoFactorMethod, setTwoFactorMethod] = useState('email');
   const [response, action] = useActionState(signInAction, undefined);
 
   const emailRef = useRef<HTMLInputElement>(null);
@@ -78,7 +78,8 @@ export default function SignInForm({
       response !== KEY_2FA_REQUIRED &&
       response !== KEY_2FA_SMS_SENT ||
       twoFactorCode.length >= 6 ||
-      twoFactorMethod === 'sms'
+      twoFactorMethod === 'sms' ||
+      twoFactorMethod === 'email'
     );
   const needsTwoFactor =
     response === KEY_2FA_REQUIRED || response === KEY_2FA_SMS_SENT;
@@ -112,7 +113,7 @@ export default function SignInForm({
             <ErrorNote>
               {response === KEY_2FA_SMS_SENT
                 ? 'Enter the SMS code sent to your mobile number.'
-                : 'Enter your authenticator code, or request an SMS code.'}
+                : 'Enter your verification code, or request one by email/SMS.'}
             </ErrorNote>}
           <div className="space-y-4 w-full">
             <FieldsetWithStatus
@@ -144,6 +145,7 @@ export default function SignInForm({
                 selectOptions={[
                   { value: 'authenticator', label: 'Authenticator' },
                   { value: 'sms', label: 'SMS' },
+                  { value: 'email', label: 'Email' },
                 ]}
               />
             </>}
@@ -155,8 +157,8 @@ export default function SignInForm({
               />}
           </div>
           <SubmitButtonWithStatus disabled={!isFormValid}>
-            {needsTwoFactor && twoFactorMethod === 'sms' && twoFactorCode.length < 6
-              ? 'Send SMS code'
+            {needsTwoFactor && twoFactorCode.length < 6 && twoFactorMethod !== 'authenticator'
+              ? twoFactorMethod === 'sms' ? 'Send SMS code' : 'Send email code'
               : appText.auth.signIn}
           </SubmitButtonWithStatus>
         </div>

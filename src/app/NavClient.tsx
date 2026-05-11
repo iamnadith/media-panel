@@ -3,6 +3,7 @@
 import { clsx } from 'clsx/lite';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import AppGrid from '../components/AppGrid';
 import AppViewSwitcher, { SwitcherSelection } from '@/app/AppViewSwitcher';
 import {
@@ -22,6 +23,7 @@ import {
 import { useRef } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
+import { signOutAction } from '@/auth/actions';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
   ? 'min-h-[4rem] sm:min-h-[5rem]'
@@ -65,13 +67,74 @@ export default function NavClient({
       ? <Link href={linkOrAction}>{text}</Link>
       : <button onClick={linkOrAction} type="button">{text}</button>;
 
-  const avatarLabel = user?.name || user?.email || 'Profile';
+  const isSignedIn = Boolean(user?.email || user?.name);
+  const avatarLabel = user?.name || user?.email || 'Sign in';
   const avatarInitials = avatarLabel
     .split(/\s+|@/)
     .filter(Boolean)
     .slice(0, 2)
     .map(part => part[0]?.toUpperCase())
     .join('') || 'U';
+
+  const avatarDropdown = <DropdownMenu.Root>
+    <DropdownMenu.Trigger asChild>
+      <button
+        type="button"
+        className={clsx(
+          'flex h-[28px] w-[36px] items-center justify-center',
+          'text-gray-400 hover:text-gray-700 dark:text-gray-600',
+          'dark:hover:text-gray-400',
+        )}
+        title={avatarLabel}
+        aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
+      >
+        <span className={clsx(
+          'inline-flex size-5 items-center justify-center overflow-hidden',
+          'rounded-full border border-medium bg-dim',
+          'text-[10px] font-bold text-main',
+        )}>
+          {user?.profileImageUrl
+            ? <img
+              src={user.profileImageUrl}
+              alt=""
+              className="size-full rounded-full object-cover"
+            />
+            : isSignedIn ? avatarInitials : ''}
+        </span>
+      </button>
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content
+        align="start"
+        sideOffset={8}
+        className={clsx(
+          'z-50 min-w-36 rounded-lg border border-medium bg-main p-1',
+          'shadow-lg',
+        )}
+      >
+        {isSignedIn
+          ? <>
+            <DropdownMenu.Item asChild>
+              <Link href={PATH_PROFILE} className="block rounded-md px-3 py-2 hover:bg-dim">
+                Profile
+              </Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild>
+              <form action={signOutAction}>
+                <button type="submit" className="w-full rounded-md px-3 py-2 text-left hover:bg-dim">
+                  Sign out
+                </button>
+              </form>
+            </DropdownMenu.Item>
+          </>
+          : <DropdownMenu.Item asChild>
+            <Link href="/sign-in" className="block rounded-md px-3 py-2 hover:bg-dim">
+              Sign in
+            </Link>
+          </DropdownMenu.Item>}
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>;
 
   const switcherSelectionForPath = (): SwitcherSelection | undefined => {
     if (pathname === PATH_ROOT) {
@@ -109,27 +172,8 @@ export default function NavClient({
                 currentSelection={switcherSelectionForPath()}
                 className="translate-x-[-1px]"
                 animate={hasLoadedWithAnimations && isNavVisible}
+                accessoryBeforeSearch={avatarDropdown}
               />
-              {user &&
-                <Link
-                  href={PATH_PROFILE}
-                  className={clsx(
-                    'mr-2 inline-flex size-8 shrink-0 items-center justify-center',
-                    'overflow-hidden rounded-full border border-medium bg-dim',
-                    'text-sm font-bold text-main hover:bg-medium',
-                  )}
-                  title={avatarLabel}
-                  aria-label="Profile"
-                >
-                  {user.profileImageUrl
-                    // eslint-disable-next-line @next/next/no-img-element
-                    ? <img
-                      src={user.profileImageUrl}
-                      alt=""
-                      className="size-full object-cover"
-                    />
-                    : avatarInitials}
-                </Link>}
               <div className={clsx(
                 'grow text-right min-w-0',
                 'translate-y-[-1px]',

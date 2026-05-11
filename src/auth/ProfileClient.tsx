@@ -45,6 +45,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
   const [password, setPassword] = useState('');
   const [mobileNumber, setMobileNumber] = useState(user.mobileNumber ?? '');
   const [mobileCode, setMobileCode] = useState('');
+  const [isEditingMobile, setIsEditingMobile] = useState(!user.mobileVerified);
   const [totpCode, setTotpCode] = useState('');
   const [totpSetup, setTotpSetup] = useState<{
     secret: string
@@ -64,6 +65,11 @@ export default function ProfileClient({ user }: { user: AppUser }) {
 
   const showError = (response?: string) =>
     response && response !== 'SAVED' && !response.startsWith('SENT:');
+  const showMobileSetup =
+    !user.mobileVerified ||
+    isEditingMobile ||
+    mobileNumber !== (user.mobileNumber ?? '');
+  const showTotpSetup = !user.totpEnabled || Boolean(totpSetup);
 
   return (
     <div className="space-y-6">
@@ -80,7 +86,11 @@ export default function ProfileClient({ user }: { user: AppUser }) {
           >
             {profileImageUrl
               // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={profileImageUrl} alt="Profile" className="size-full object-cover" />
+              ? <img
+                src={profileImageUrl}
+                alt="Profile"
+                className="size-full rounded-full object-cover"
+              />
               : initials(name, email)}
           </button>
           <div className="min-w-0 grow">
@@ -120,28 +130,40 @@ export default function ProfileClient({ user }: { user: AppUser }) {
 
       <Container centered={false} className="items-stretch">
         <h2 className="font-bold text-main">Mobile verification</h2>
-        <p className="text-medium">
-          Add a Sri Lankan mobile number for SMS verification codes.
-        </p>
-        <form action={mobileRequestAction} className="flex flex-col gap-4 sm:flex-row">
-          {showError(mobileRequestResponse) && <ErrorNote>{mobileRequestResponse}</ErrorNote>}
-          <FieldsetWithStatus id="mobileNumber" label="Mobile number" value={mobileNumber} onChange={setMobileNumber} />
-          <SubmitButtonWithStatus>Send SMS code</SubmitButtonWithStatus>
-        </form>
-        <form action={mobileVerifyAction} className="flex flex-col gap-4 sm:flex-row">
-          {showError(mobileVerifyResponse) && <ErrorNote>{mobileVerifyResponse}</ErrorNote>}
-          <input type="hidden" name="mobileNumber" value={mobileNumber} />
-          <FieldsetWithStatus label="Code" value={mobileCode} onChange={setMobileCode} />
-          <SubmitButtonWithStatus disabled={mobileCode.length < 6}>
-            Verify mobile
-          </SubmitButtonWithStatus>
-        </form>
-        {user.mobileVerified &&
-          <form action={removeMobileAction}>
-            <SubmitButtonWithStatus styleAs="link">
-              Remove verified mobile
-            </SubmitButtonWithStatus>
-          </form>}
+        {user.mobileVerified && !showMobileSetup
+          ? <div className="space-y-3">
+            <p className="text-medium">
+              Verified mobile: {user.mobileNumber}
+            </p>
+            <div className="flex gap-3">
+              <LoaderButton onClick={() => setIsEditingMobile(true)}>
+                Change mobile
+              </LoaderButton>
+              <form action={removeMobileAction}>
+                <SubmitButtonWithStatus styleAs="link">
+                  Remove verified mobile
+                </SubmitButtonWithStatus>
+              </form>
+            </div>
+          </div>
+          : <div className="space-y-4">
+            <p className="text-medium">
+              Add a Sri Lankan mobile number for SMS verification codes.
+            </p>
+            <form action={mobileRequestAction} className="flex flex-col gap-4 sm:flex-row">
+              {showError(mobileRequestResponse) && <ErrorNote>{mobileRequestResponse}</ErrorNote>}
+              <FieldsetWithStatus id="mobileNumber" label="Mobile number" value={mobileNumber} onChange={setMobileNumber} />
+              <SubmitButtonWithStatus>Send SMS code</SubmitButtonWithStatus>
+            </form>
+            <form action={mobileVerifyAction} className="flex flex-col gap-4 sm:flex-row">
+              {showError(mobileVerifyResponse) && <ErrorNote>{mobileVerifyResponse}</ErrorNote>}
+              <input type="hidden" name="mobileNumber" value={mobileNumber} />
+              <FieldsetWithStatus label="Code" value={mobileCode} onChange={setMobileCode} />
+              <SubmitButtonWithStatus disabled={mobileCode.length < 6}>
+                Verify mobile
+              </SubmitButtonWithStatus>
+            </form>
+          </div>}
       </Container>
 
       <Container centered={false} className="items-stretch">
@@ -170,16 +192,16 @@ export default function ProfileClient({ user }: { user: AppUser }) {
               {user.totpEnabled ? 'Enabled' : 'Not enabled'}
             </div>
           </div>
-          <LoaderButton
-            isLoading={isPending}
-            onClick={() => startTransition(async () => {
-              setTotpSetup(await startTotpSetupAction());
-              setTotpCode('');
-            })}
-          >
-            Generate setup QR
-          </LoaderButton>
-          {totpSetup && <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+          {showTotpSetup && <LoaderButton
+              isLoading={isPending}
+              onClick={() => startTransition(async () => {
+                setTotpSetup(await startTotpSetupAction());
+                setTotpCode('');
+              })}
+            >
+              {user.totpEnabled ? 'Regenerate setup QR' : 'Generate setup QR'}
+            </LoaderButton>}
+          {showTotpSetup && totpSetup && <div className="grid gap-4 md:grid-cols-[220px_1fr]">
             <div className="rounded-2xl bg-white p-3">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img

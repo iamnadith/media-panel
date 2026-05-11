@@ -59,11 +59,11 @@ export const signInAction = async (
     const password = formValue(formData, 'password');
     const twoFactorCode = formValue(formData, 'twoFactorCode');
     const twoFactorMethod = formValue(formData, 'twoFactorMethod') ||
-      'authenticator';
+      'email';
     const dbUser = await verifyPassword(identifier, password);
-    if (dbUser?.twoFactorEnabled) {
+    if (dbUser) {
       if (!twoFactorCode) {
-        if (twoFactorMethod === 'sms' || !dbUser.totpEnabled) {
+        if (twoFactorMethod === 'sms') {
           if (!dbUser.mobileVerified || !dbUser.mobileNumber) {
             return KEY_2FA_REQUIRED;
           }
@@ -73,6 +73,20 @@ export const signInAction = async (
             'login',
           );
           await sendSmsVerificationCode(sms);
+          return KEY_2FA_SMS_SENT;
+        }
+        if (twoFactorMethod === 'email') {
+          const code = await createVerificationCode(
+            dbUser.id,
+            dbUser.email,
+            'login',
+          );
+          await sendVerificationEmail({
+            email: dbUser.email,
+            name: dbUser.name,
+            code,
+            purpose: 'login',
+          });
           return KEY_2FA_SMS_SENT;
         }
         return KEY_2FA_REQUIRED;
@@ -249,7 +263,8 @@ const runAsAdmin = async <T>(callback: () => Promise<T>) => {
   if (!session?.user) { throw new Error('Unauthorized'); }
   if (
     session.user.role !== 'admin' &&
-    session.user.role !== 'superadmin'
+    session.user.role !== 'superadmin' &&
+    session.user.email !== process.env.ADMIN_EMAIL
   ) {
     throw new Error('Insufficient permissions');
   }
