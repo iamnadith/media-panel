@@ -184,6 +184,15 @@ export const HAS_CLOUDFLARE_R2_STORAGE =
   Boolean(process.env.CLOUDFLARE_R2_ACCESS_KEY) &&
   Boolean(process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY);
 
+export const HAS_DRIVE_STORAGE_CLIENT =
+  Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL) &&
+  Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID) &&
+  Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET);
+export const HAS_DRIVE_STORAGE =
+  HAS_DRIVE_STORAGE_CLIENT &&
+  Boolean(process.env.DRIVE_STORAGE_BASE_URL) &&
+  Boolean(process.env.DRIVE_STORAGE_API_KEY);
+
 // STORAGE: AWS S3
 // Includes separate check for client-side usage, i.e., url construction
 export const HAS_AWS_S3_STORAGE_CLIENT =
@@ -206,6 +215,7 @@ export const HAS_MINIO_STORAGE =
 
 export const HAS_MULTIPLE_STORAGE_PROVIDERS = [
   HAS_VERCEL_BLOB_STORAGE,
+  HAS_DRIVE_STORAGE,
   HAS_CLOUDFLARE_R2_STORAGE,
   HAS_AWS_S3_STORAGE,
   HAS_MINIO_STORAGE,
@@ -217,6 +227,8 @@ export const CURRENT_STORAGE: StorageType =
   (process.env.NEXT_PUBLIC_STORAGE_PREFERENCE as StorageType | undefined) || (
     HAS_MINIO_STORAGE_CLIENT
       ? 'minio'
+      : HAS_DRIVE_STORAGE_CLIENT
+        ? 'drive'
       : HAS_CLOUDFLARE_R2_STORAGE_CLIENT
         ? 'cloudflare-r2'
         : HAS_AWS_S3_STORAGE_CLIENT

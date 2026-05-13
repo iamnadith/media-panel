@@ -13,6 +13,9 @@ const HOSTNAME_VERCEL_BLOB = VERCEL_BLOB_STORE_ID
 
 const HOSTNAME_CLOUDFLARE_R2 =
   process.env.NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN;
+const HOSTNAME_DRIVE_STORAGE = process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL
+  ? new URL(process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL).hostname
+  : undefined;
 
 const HOSTNAME_AWS_S3 =
   process.env.NEXT_PUBLIC_AWS_S3_BUCKET &&
@@ -46,6 +49,9 @@ if (HOSTNAME_VERCEL_BLOB) {
 }
 if (HOSTNAME_CLOUDFLARE_R2) {
   remotePatterns.push(generateRemotePattern(HOSTNAME_CLOUDFLARE_R2));
+}
+if (HOSTNAME_DRIVE_STORAGE) {
+  remotePatterns.push(generateRemotePattern(HOSTNAME_DRIVE_STORAGE));
 }
 if (HOSTNAME_AWS_S3) {
   remotePatterns.push(generateRemotePattern(HOSTNAME_AWS_S3));

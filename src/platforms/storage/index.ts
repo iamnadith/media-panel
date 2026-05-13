@@ -39,6 +39,17 @@ import {
   minioPut,
   isUrlFromMinio,
 } from './minio';
+import {
+  DRIVE_STORAGE_OBJECT_BASE_URL,
+  driveCopy,
+  driveDelete,
+  driveList,
+  driveMove,
+  drivePut,
+  driveUploadFromClient,
+  isUrlFromDrive,
+  isDriveStorageConfigured,
+} from './drive-gateway';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
 const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 30 * 1000;
@@ -91,6 +102,7 @@ export type StorageType =
   'vercel-blob' |
   'aws-s3' |
   'cloudflare-r2' |
+  'drive' |
   'minio';
 
 export const generateStorageId = () => generateNanoid(16);
@@ -149,6 +161,7 @@ export const labelForStorage = (type: StorageType): string => {
     case 'vercel-blob': return 'Vercel Blob';
     case 'cloudflare-r2': return 'Cloudflare R2';
     case 'aws-s3': return 'AWS S3';
+    case 'drive': return 'Drive';
     case 'minio': return 'MinIO';
   }
 };
@@ -158,6 +171,7 @@ export const baseUrlForStorage = (type: StorageType) => {
     case 'vercel-blob': return VERCEL_BLOB_BASE_URL;
     case 'cloudflare-r2': return CLOUDFLARE_R2_BASE_URL_PUBLIC;
     case 'aws-s3': return AWS_S3_BASE_URL;
+    case 'drive': return DRIVE_STORAGE_OBJECT_BASE_URL;
     case 'minio': return MINIO_BASE_URL;
   }
 };
@@ -165,6 +179,8 @@ export const baseUrlForStorage = (type: StorageType) => {
 export const storageTypeFromUrl = (url: string): StorageType => {
   if (isUrlFromCloudflareR2(url)) {
     return 'cloudflare-r2';
+  } else if (isUrlFromDrive(url)) {
+    return 'drive';
   } else if (isUrlFromAwsS3(url)) {
     return 'aws-s3';
   } else if (isUrlFromMinio(url)) {
@@ -312,6 +328,13 @@ export const uploadFileFromClient = async (
   );
   try {
     return await ((
+      CURRENT_STORAGE === 'drive'
+    ) ? driveUploadFromClient(
+      file,
+      `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
+      options?.onUploadProgress,
+      uploadTimeout.signal,
+    ) : (
       CURRENT_STORAGE === 'cloudflare-r2' ||
       CURRENT_STORAGE === 'aws-s3' ||
       CURRENT_STORAGE === 'minio'
@@ -347,6 +370,8 @@ export const putFile = (
       return cloudflareR2Put(file, fileName);
     case 'aws-s3':
       return awsS3Put(file, fileName);
+    case 'drive':
+      return drivePut(file, fileName);
     case 'minio':
       return minioPut(file, fileName);
   }
@@ -376,6 +401,8 @@ export const copyFile = (
         destinationFileName,
         false,
       );
+    case 'drive':
+      return driveCopy(originUrl, destinationFileName);
     case 'minio':
       return minioCopy(
         fileName,
@@ -394,6 +421,8 @@ export const deleteFile = (url: string) => {
       return cloudflareR2Delete(fileName);
     case 'aws-s3':
       return awsS3Delete(fileName);
+    case 'drive':
+      return driveDelete(url);
     case 'minio':
       return minioDelete(fileName);
   }
@@ -434,6 +463,9 @@ export const moveFile = async (
   destinationFileName: string,
 ) => {
   const storageType = storageTypeFromUrl(originUrl);
+  if (storageType === 'drive') {
+    return driveMove(originUrl, destinationFileName);
+  }
   let url: string;
   try {
     url = await copyFile(originUrl, destinationFileName);
@@ -475,6 +507,10 @@ export const getStorageUrlsForPrefix = async (prefix = '') => {
   }
   if (HAS_CLOUDFLARE_R2_STORAGE) {
     urls.push(...await cloudflareR2List(prefix)
+      .catch(() => []));
+  }
+  if (isDriveStorageConfigured()) {
+    urls.push(...await driveList(prefix)
       .catch(() => []));
   }
   if (HAS_MINIO_STORAGE) {

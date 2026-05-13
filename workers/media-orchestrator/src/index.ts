@@ -37,6 +37,11 @@ export interface Env {
   R2_BUCKET: string
   R2_ACCESS_KEY_ID: string
   R2_SECRET_ACCESS_KEY: string
+  DRIVE_STORAGE_BASE_URL?: string
+  DRIVE_STORAGE_API_KEY?: string
+  DRIVE_STORAGE_PROJECT_ID?: string
+  DRIVE_STORAGE_BUCKET?: string
+  DRIVE_STORAGE_OBJECT_BASE_URL?: string
   UNIQUE_MEDIA_NAMES?: string
   NEXT_PUBLIC_UNIQUE_MEDIA_NAMES?: string
   ORCHESTRATOR_SHARED_SECRET?: string
@@ -60,6 +65,22 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
 
 const encoder = new TextEncoder();
+
+const isDriveStorageEnabled = (env: Env) =>
+  Boolean(
+    env.DRIVE_STORAGE_BASE_URL &&
+    env.DRIVE_STORAGE_API_KEY &&
+    env.DRIVE_STORAGE_PROJECT_ID &&
+    env.DRIVE_STORAGE_BUCKET &&
+    env.DRIVE_STORAGE_OBJECT_BASE_URL,
+  );
+
+const driveHeaders = (env: Env, extras?: Record<string, string>) => ({
+  Authorization: `Bearer ${env.DRIVE_STORAGE_API_KEY}`,
+  'X-Drive-Project': env.DRIVE_STORAGE_PROJECT_ID || '',
+  'X-Drive-Bucket': env.DRIVE_STORAGE_BUCKET || '',
+  ...(extras ?? {}),
+});
 
 const getNumber = (
   value: string | undefined,
@@ -120,7 +141,39 @@ const getFileParts = (key: string) => {
 };
 
 const urlForKey = (env: Env, key: string) =>
-  `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${key}`;
+  isDriveStorageEnabled(env)
+    ? `${(env.DRIVE_STORAGE_OBJECT_BASE_URL || '').replace(/\/+$/, '')}/${key}`
+    : `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${key}`;
+
+const keyFromStorageUrl = (env: Env, url: string) => {
+  const base = isDriveStorageEnabled(env)
+    ? (env.DRIVE_STORAGE_OBJECT_BASE_URL || '').replace(/\/+$/, '')
+    : env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '');
+  if (!base || !url.startsWith(base)) {
+    return '';
+  }
+  return url.slice(base.length).replace(/^\/+/, '').split('/').map(decodeURIComponent).join('/');
+};
+
+const createDriveSignedDownloadUrl = async (env: Env, key: string) => {
+  const downloadUrl = new URL(`${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/files/download`);
+  downloadUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
+  downloadUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
+  downloadUrl.searchParams.set('key', key);
+  downloadUrl.searchParams.set('expiresInSeconds', '900');
+  const response = await fetch(downloadUrl.toString(), {
+    headers: driveHeaders(env),
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`Drive download sign failed (${response.status})${text ? `: ${text}` : ''}`);
+  }
+  const data = await response.json() as { url?: string };
+  if (!data.url) {
+    throw new Error('Drive download sign failed: missing signed URL');
+  }
+  return data.url;
+};
 
 const areUniqueMediaNamesEnabled = (env: Env) =>
   env.UNIQUE_MEDIA_NAMES === '1' ||
@@ -233,6 +286,26 @@ const r2Request = async (
 };
 
 const listAllObjects = async (env: Env) => {
+  if (isDriveStorageEnabled(env)) {
+    const listUrl = new URL(`${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/list`);
+    listUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
+    listUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
+    listUrl.searchParams.set('limit', '200000');
+    const response = await fetch(listUrl.toString(), {
+      headers: driveHeaders(env),
+    });
+    if (!response.ok) {
+      throw new Error(`Drive list failed (${response.status})`);
+    }
+    const data = await response.json() as {
+      objects?: Array<{ key: string, uploadedAt?: string | null }>
+    };
+    return (data.objects || []).map(object => ({
+      key: object.key,
+      uploaded: object.uploadedAt ? new Date(object.uploadedAt) : undefined,
+    }));
+  }
+
   const objects: R2ObjectLike[] = [];
   let continuationToken: string | undefined;
 
@@ -285,6 +358,23 @@ const putObject = async (
   value: ArrayBuffer,
   contentType: string,
 ) => {
+  if (isDriveStorageEnabled(env)) {
+    const response = await fetch(
+      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
+      {
+        method: 'PUT',
+        headers: driveHeaders(env, {
+          'Content-Type': contentType,
+        }),
+        body: value,
+      },
+    );
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`Drive put failed (${response.status})${text ? `: ${text}` : ''}`);
+    }
+    return;
+  }
   await r2Request(env, 'PUT', key, {
     body: value,
     headers: {
@@ -297,6 +387,20 @@ const deleteObject = async (
   env: Env,
   key: string,
 ) => {
+  if (isDriveStorageEnabled(env)) {
+    const response = await fetch(
+      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
+      {
+        method: 'DELETE',
+        headers: driveHeaders(env),
+      },
+    );
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`Drive delete failed (${response.status})${text ? `: ${text}` : ''}`);
+    }
+    return;
+  }
   await r2Request(env, 'DELETE', key);
 };
 
@@ -305,6 +409,28 @@ const copyObject = async (
   sourceKey: string,
   destinationKey: string,
 ) => {
+  if (isDriveStorageEnabled(env)) {
+    const response = await fetch(
+      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/copy`,
+      {
+        method: 'POST',
+        headers: driveHeaders(env, {
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          projectId: env.DRIVE_STORAGE_PROJECT_ID,
+          bucket: env.DRIVE_STORAGE_BUCKET,
+          fromKey: sourceKey,
+          toKey: destinationKey,
+        }),
+      },
+    );
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`Drive copy failed (${response.status})${text ? `: ${text}` : ''}`);
+    }
+    return;
+  }
   await r2Request(env, 'PUT', destinationKey, {
     headers: {
       'x-amz-copy-source':
@@ -319,6 +445,28 @@ const moveObject = async (
   destinationKey: string,
 ) => {
   if (sourceKey === destinationKey) { return; }
+  if (isDriveStorageEnabled(env)) {
+    const response = await fetch(
+      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/move`,
+      {
+        method: 'POST',
+        headers: driveHeaders(env, {
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          projectId: env.DRIVE_STORAGE_PROJECT_ID,
+          bucket: env.DRIVE_STORAGE_BUCKET,
+          fromKey: sourceKey,
+          toKey: destinationKey,
+        }),
+      },
+    );
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new Error(`Drive move failed (${response.status})${text ? `: ${text}` : ''}`);
+    }
+    return;
+  }
   await copyObject(env, sourceKey, destinationKey);
   await deleteObject(env, sourceKey);
 };
@@ -552,11 +700,17 @@ const claimVideoJobs = async (env: Env, limit: number) => {
     RETURNING p.id, p.url, p.extension
   `) as unknown as ClaimJobRow[];
 
-  return rows.map(row => ({
-    photoId: row.id,
-    sourceUrl: row.url,
-    fileNameBase: getFileParts(row.url).fileNameBase,
-    extension: row.extension,
+  return Promise.all(rows.map(async row => {
+    const sourceKey = keyFromStorageUrl(env, row.url);
+    const sourceUrl = isDriveStorageEnabled(env) && sourceKey
+      ? await createDriveSignedDownloadUrl(env, sourceKey)
+      : row.url;
+    return {
+      photoId: row.id,
+      sourceUrl,
+      fileNameBase: getFileParts(row.url).fileNameBase,
+      extension: row.extension,
+    };
   }));
 };
 
