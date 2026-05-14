@@ -44,80 +44,8 @@ import useSupportsHover from '@/utility/useSupportsHover';
 import ConfirmModal from '@/components/ConfirmModal';
 import { ConfirmDialogOptions } from './AppState';
 
-const CLIENT_UPLOADS_STORAGE_KEY = 'admin:clientUploads';
-const UPLOAD_METADATA_STORAGE_KEY = 'admin:uploadMetadataByUrl';
 const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
-const CLIENT_UPLOAD_STATE_TTL_MS = 24 * 60 * 60 * 1000;
-
-const shouldPersistClientUpload = (
-  upload: UploadState['clientUploads'][number],
-) =>
-  upload.status === 'queued' || upload.status === 'uploading';
-
-const isClientUploadFresh = (
-  upload: UploadState['clientUploads'][number],
-  now = Date.now(),
-) => {
-  const lastActivityAt = upload.updatedAt ?? upload.createdAt;
-  return now - lastActivityAt < CLIENT_UPLOAD_STATE_TTL_MS;
-};
-
-const normalizePersistentClientUpload = (
-  upload: UploadState['clientUploads'][number],
-): UploadState['clientUploads'][number] => ({
-  ...upload,
-  updatedAt: upload.updatedAt ?? upload.createdAt,
-  retryCount: upload.retryCount ?? 0,
-  previewUrl: upload.uploadedUrl
-    ? upload.previewUrl
-    : `client-upload:${upload.id}`,
-});
-
-const getPersistentClientUploads = (): UploadState['clientUploads'] => {
-  if (typeof window === 'undefined') { return []; }
-  try {
-    const stored = window.localStorage.getItem(CLIENT_UPLOADS_STORAGE_KEY);
-    if (!stored) { return []; }
-    const now = Date.now();
-    return (JSON.parse(stored) as UploadState['clientUploads'])
-      .filter(shouldPersistClientUpload)
-      .filter(upload => isClientUploadFresh(upload, now))
-      .map(normalizePersistentClientUpload);
-  } catch {
-    return [];
-  }
-};
-
-const getPersistentUploadMetadata = (
-  clientUploads: UploadState['clientUploads'],
-): UploadState['uploadMetadataByUrl'] => {
-  if (typeof window === 'undefined') { return {}; }
-  try {
-    const stored = window.localStorage.getItem(UPLOAD_METADATA_STORAGE_KEY);
-    if (!stored) { return {}; }
-    return JSON.parse(stored) as UploadState['uploadMetadataByUrl'];
-  } catch {
-    return {};
-  }
-};
-
-const getInitialUploadState = (): UploadState => {
-  const clientUploads = getPersistentClientUploads();
-  const uploadMetadataByUrl = getPersistentUploadMetadata(clientUploads);
-  if (
-    clientUploads.length === 0 &&
-    Object.keys(uploadMetadataByUrl).length === 0
-  ) {
-    return INITIAL_UPLOAD_STATE;
-  }
-  return {
-    ...INITIAL_UPLOAD_STATE,
-    clientUploads,
-    uploadMetadataByUrl,
-    isUploading: clientUploads.some(({ status }) =>
-      status === 'queued' || status === 'uploading'),
-  };
-};
+const getInitialUploadState = (): UploadState => INITIAL_UPLOAD_STATE;
 
 const getInitialWideGridState = () => {
   if (typeof window === 'undefined') { return false; }
@@ -353,21 +281,6 @@ export default function AppStateProvider({
   }, [isWideGrid]);
 
   useEffect(() => {
-    const persistentUploads = uploadState.clientUploads
-      .filter(shouldPersistClientUpload)
-      .filter(upload => isClientUploadFresh(upload))
-      .map(normalizePersistentClientUpload);
-    if (persistentUploads.length === 0) {
-      window.localStorage.removeItem(CLIENT_UPLOADS_STORAGE_KEY);
-      return;
-    }
-    window.localStorage.setItem(
-      CLIENT_UPLOADS_STORAGE_KEY,
-      JSON.stringify(persistentUploads),
-    );
-  }, [uploadState.clientUploads]);
-
-  useEffect(() => {
     const hasStaleClientUploads = uploadState.clientUploads.some(upload =>
       Boolean(upload.uploadedUrl) ||
       upload.status === 'finished' ||
@@ -383,18 +296,6 @@ export default function AppStateProvider({
       ),
     }));
   }, [uploadState.clientUploads]);
-
-  useEffect(() => {
-    const metadata = uploadState.uploadMetadataByUrl;
-    if (Object.keys(metadata).length === 0) {
-      window.localStorage.removeItem(UPLOAD_METADATA_STORAGE_KEY);
-      return;
-    }
-    window.localStorage.setItem(
-      UPLOAD_METADATA_STORAGE_KEY,
-      JSON.stringify(metadata),
-    );
-  }, [uploadState.uploadMetadataByUrl]);
 
   return (
     <AppStateContext.Provider

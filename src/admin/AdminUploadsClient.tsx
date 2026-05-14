@@ -243,8 +243,9 @@ export default function AdminUploadsClient({
           : undefined;
         if (clientUpload?.uploadedUrl) { return false; }
         return (
+          clientUpload?.status === 'queued' ||
+          clientUpload?.status === 'uploading' ||
           status.status === 'uploading' ||
-          status.statusMessage === 'Queued' ||
           status.status === 'error'
         );
       });

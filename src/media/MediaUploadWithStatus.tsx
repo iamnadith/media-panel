@@ -13,7 +13,7 @@ import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
-import { ClientUploadItem, UploadMetadata } from '@/admin/upload';
+import { ClientUploadItem } from '@/admin/upload';
 import {
   registerUploadAbortController,
   registerUploadRetryHandler,
@@ -94,13 +94,8 @@ export default function MediaUploadWithStatus({
 
   const shouldResetUploadStateAfterPending = useRef(false);
   const uploadFinishFallbackTimer = useRef<number | undefined>(undefined);
-  const uploadMetadataByUrlRef =
-    useRef<Record<string, UploadMetadata | undefined>>(uploadMetadataByUrl);
   const clientUploadsRef = useRef(clientUploads);
 
-  useEffect(() => {
-    uploadMetadataByUrlRef.current = uploadMetadataByUrl;
-  }, [uploadMetadataByUrl]);
   useEffect(() => {
     clientUploadsRef.current = clientUploads;
   }, [clientUploads]);
@@ -312,19 +307,6 @@ export default function MediaUploadWithStatus({
                   unregisterUploadRetryHandler(clientUploadId);
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
-                  });
-                  setUploadState?.(uploadState => {
-                    const updatedUploadMetadataByUrl = {
-                      ...uploadState.uploadMetadataByUrl,
-                      [url]: {
-                        title: deriveTitleFromFileName(resolvedOriginalFileName),
-                        originalFileName: resolvedOriginalFileName,
-                      },
-                    };
-                    uploadMetadataByUrlRef.current = updatedUploadMetadataByUrl;
-                    return {
-                      uploadMetadataByUrl: updatedUploadMetadataByUrl,
-                    };
                   });
                   setUploadState?.(uploadState => {
                     const remainingClientUploads = uploadState.clientUploads.filter(upload =>
