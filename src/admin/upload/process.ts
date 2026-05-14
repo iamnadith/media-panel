@@ -170,18 +170,14 @@ export const processUploadToMedia = async ({
         error?.message || 'Unable to trigger background processing';
       onUpdate?.({
         url,
-        status: 'waiting',
-        statusMessage: `${message}. Falling back to direct registration`,
-        progress: 0,
+        status: 'error',
+        statusMessage: message,
+        progress: 1,
       });
-      return registerUploadLocally({
-        url,
-        title,
-        originalFileName,
-        metadata,
-        isCancelled,
-        onUpdate,
-      });
+      return {
+        status: 'error',
+        statusMessage: message,
+      };
     } finally {
       clearAutoAddProcessingUrl(url);
     }

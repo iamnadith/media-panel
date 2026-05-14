@@ -1555,7 +1555,7 @@ export const deleteMediaItemsAction = async (photoIds: string[]) =>
     for (const photoId of photoIds) {
       const photo = await getMedia(photoId, true);
       if (photo) {
-        await deleteMediaAndFiles(photoId, photo.url);
+        await deleteMediaAndFiles(photoId, photo.url, photo.posterUrl, photo.previewUrl);
       }
     }
     revalidateAllKeysAndPaths();
@@ -1567,7 +1567,13 @@ export const deleteMediaAction = async (
   shouldRedirect?: boolean,
 ) =>
   runAuthenticatedAdminServerAction(async () => {
-    await deleteMediaAndFiles(photoId, photoUrl);
+    const photo = await getMedia(photoId, true);
+    await deleteMediaAndFiles(
+      photoId,
+      photo?.url ?? photoUrl,
+      photo?.posterUrl,
+      photo?.previewUrl,
+    );
     revalidateAllKeysAndPaths();
     if (shouldRedirect) {
       redirect(PATH_ROOT);

@@ -1,7 +1,9 @@
 import {
+  deleteFile,
   deleteFilesWithPrefix,
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
+import { getStorageUrlsForMedia } from './storage';
 import { convertFormDataToMediaDbInsert } from '@/media/form';
 import {
   FujifilmSimulation,
@@ -24,6 +26,7 @@ import {
   getRecipeTitleForData,
   updateAllMatchingRecipeTitles,
 } from '@/media/query';
+import type { Media } from '.';
 import { MediaDbInsert } from '.';
 import { convertExifToFormData } from './form/server';
 import { getColorFieldsForMediaForm } from './color/server';
@@ -367,9 +370,31 @@ export const propagateRecipeTitleIfNecessary = async (
 export const deleteMediaAndFiles = async (
   photoId: string,
   photoUrl: string,
-) =>
-  deleteMedia(photoId)
-    .then(() => {
-      const { fileNameBase } = getFileNamePartsFromStorageUrl(photoUrl);
-      return deleteFilesWithPrefix(fileNameBase);
-    });
+  photoPosterUrl?: string | null,
+  photoPreviewUrl?: string | null,
+) => {
+  const { fileNameBase } = getFileNamePartsFromStorageUrl(photoUrl);
+  const relatedUrls = await getStorageUrlsForMedia({
+    url: photoUrl,
+    posterUrl: photoPosterUrl ?? undefined,
+    previewUrl: photoPreviewUrl ?? undefined,
+  } as Media).catch(() => []);
+
+  const urlsToDelete = Array.from(new Set([
+    photoUrl,
+    photoPosterUrl ?? undefined,
+    photoPreviewUrl ?? undefined,
+    ...relatedUrls.map(({ url }) => url),
+  ].filter((url): url is string => Boolean(url))));
+
+  await deleteMedia(photoId);
+
+  if (urlsToDelete.length > 0) {
+    await Promise.all(urlsToDelete.map(url =>
+      deleteFile(url).catch(() => undefined)));
+  }
+
+  if (fileNameBase) {
+    await deleteFilesWithPrefix(fileNameBase).catch(() => undefined);
+  }
+};

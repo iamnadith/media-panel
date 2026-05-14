@@ -205,6 +205,8 @@ const areUniqueMediaNamesEnabled = (env: Env) =>
   env.UNIQUE_MEDIA_NAMES === '1' ||
   env.NEXT_PUBLIC_UNIQUE_MEDIA_NAMES === '1';
 
+const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
+
 const sqlForEnv = (env: Env) => neon(env.POSTGRES_URL);
 
 const stableMediaIdForUrl = async (url: string) => {
@@ -218,6 +220,14 @@ const stableMediaIdForUrl = async (url: string) => {
   return (
     BigInt(`0x${hashHex.slice(0, 16)}`) % BigInt('1000000000000')
   ).toString().padStart(12, '0');
+};
+
+const mediaIdForObject = async (env: Env, key: string) => {
+  const { fileNameBase } = getFileParts(key);
+  if (areUniqueMediaNamesEnabled(env) && GENERATED_MEDIA_ID_PATTERN.test(fileNameBase)) {
+    return fileNameBase;
+  }
+  return stableMediaIdForUrl(urlForKey(env, key));
 };
 
 const sha256Hex = async (input: string | Uint8Array | ArrayBuffer) => {
@@ -602,10 +612,16 @@ const upsertMediaRow = async (
       ${takenAt},
       ${takenAtNaive}
     )
-    ON CONFLICT (url) DO UPDATE SET
+    ON CONFLICT (id) DO UPDATE SET
+      url=EXCLUDED.url,
       extension=EXCLUDED.extension,
       media_type=EXCLUDED.media_type,
-      title=COALESCE(NULLIF(media.title, ''), EXCLUDED.title),
+      title=CASE
+        WHEN NULLIF(media.title, '') IS NOT NULL
+          AND media.title !~ '^[0-9]{12}(?:[-_].*)?$'
+          THEN media.title
+        ELSE EXCLUDED.title
+      END,
       transcode_status=EXCLUDED.transcode_status,
       transcode_error=EXCLUDED.transcode_error,
       aspect_ratio=EXCLUDED.aspect_ratio,
@@ -662,8 +678,7 @@ const scanAndRegister = async (env: Env) => {
     const batch = pending.slice(0, registerBatchSize);
     for (const object of batch) {
       const { fileName, fileNameBase, extension } = getFileParts(object.key);
-      const originalObjectUrl = urlForKey(env, object.key);
-      const mediaId = await stableMediaIdForUrl(originalObjectUrl);
+      const mediaId = await mediaIdForObject(env, object.key);
       const registrationKey = buildRegistrationKey(
         env,
         object.key,
