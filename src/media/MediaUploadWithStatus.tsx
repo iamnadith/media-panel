@@ -336,9 +336,7 @@ export default function MediaUploadWithStatus({
                     return {
                       clientUploads: remainingClientUploads,
                       isUploading: hasActiveBrowserUploads,
-                      uploadError: hasActiveBrowserUploads
-                        ? uploadState.uploadError
-                        : '',
+                      uploadError: '',
                       fileUploadName: hasActiveBrowserUploads
                         ? uploadState.fileUploadName
                         : '',
@@ -350,8 +348,16 @@ export default function MediaUploadWithStatus({
                         : 0,
                     };
                   });
+                  void fetch('/api/processing/trigger', {
+                    method: 'POST',
+                    cache: 'no-store',
+                  }).catch(error => {
+                    console.error('Immediate processing trigger failed', error);
+                  });
                   if (isLastBlob) {
-                    await onLastUpload?.();
+                    await onLastUpload?.().catch(error => {
+                      console.error('Upload completion callback failed', error);
+                    });
                   }
                 })
                 .catch(error => {

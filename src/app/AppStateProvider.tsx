@@ -95,15 +95,7 @@ const getPersistentUploadMetadata = (
   try {
     const stored = window.localStorage.getItem(UPLOAD_METADATA_STORAGE_KEY);
     if (!stored) { return {}; }
-    const parsed = JSON.parse(stored) as UploadState['uploadMetadataByUrl'];
-    const activeUploadedUrls = new Set(
-      clientUploads
-        .map(upload => upload.uploadedUrl)
-        .filter((url): url is string => Boolean(url)),
-    );
-    return Object.fromEntries(
-      Object.entries(parsed).filter(([url]) => activeUploadedUrls.has(url)),
-    );
+    return JSON.parse(stored) as UploadState['uploadMetadataByUrl'];
   } catch {
     return {};
   }
@@ -376,15 +368,24 @@ export default function AppStateProvider({
   }, [uploadState.clientUploads]);
 
   useEffect(() => {
-    const activeUploadedUrls = new Set(
-      uploadState.clientUploads
-        .map(upload => upload.uploadedUrl)
-        .filter((url): url is string => Boolean(url)),
+    const hasStaleClientUploads = uploadState.clientUploads.some(upload =>
+      Boolean(upload.uploadedUrl) ||
+      upload.status === 'finished' ||
+      upload.status === 'processing',
     );
-    const metadata = Object.fromEntries(
-      Object.entries(uploadState.uploadMetadataByUrl).filter(([url]) =>
-        activeUploadedUrls.has(url)),
-    );
+    if (!hasStaleClientUploads) { return; }
+    _setUploadState(currentState => ({
+      ...currentState,
+      clientUploads: currentState.clientUploads.filter(upload =>
+        !upload.uploadedUrl &&
+        upload.status !== 'finished' &&
+        upload.status !== 'processing',
+      ),
+    }));
+  }, [uploadState.clientUploads]);
+
+  useEffect(() => {
+    const metadata = uploadState.uploadMetadataByUrl;
     if (Object.keys(metadata).length === 0) {
       window.localStorage.removeItem(UPLOAD_METADATA_STORAGE_KEY);
       return;

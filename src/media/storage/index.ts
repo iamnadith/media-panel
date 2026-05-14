@@ -11,6 +11,7 @@ import {
 } from '@/platforms/storage';
 import type { OnUploadProgressCallback } from '@vercel/blob';
 import { MediaType, isVideoMedia, type Media } from '..';
+import { PROCESSING_ORCHESTRATOR_ENABLED } from '@/app/config';
 
 const PREFIX_POSTER = 'poster';
 const PREFIX_PREVIEW = 'preview';
@@ -148,9 +149,12 @@ export const uploadMediaFromClient = (
   )
     ? normalizedOriginalBase
     : generatedFallbackBase;
+  const uploadKeyBase = PROCESSING_ORCHESTRATOR_ENABLED
+    ? `${uploadBase}--upload-${generateMediaStorageId()}`
+    : uploadBase;
   return uploadFileFromClient(
     file,
-    uploadBase,
+    uploadKeyBase,
     extensionToUse,
     { addRandomSuffix: false, abortSignal, onUploadProgress },
   ).then(url => ({

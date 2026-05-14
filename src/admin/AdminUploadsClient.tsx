@@ -153,96 +153,6 @@ export default function AdminUploadsClient({
   useEffect(() => {
     urlAddStatusesRef.current = urlAddStatuses;
   }, [urlAddStatuses]);
-  useEffect(() => {
-    const completedClientUploads = clientUploads.filter(upload =>
-      Boolean(upload.uploadedUrl));
-    const storageItemsAvailableForRestoredRows = urls.slice();
-    const completedRestoredClientUploads = clientUploads
-      .flatMap(upload => {
-        if (
-          upload.uploadedUrl ||
-          upload.status === 'queued' ||
-          upload.status === 'uploading' ||
-          !upload.previewUrl.startsWith('client-upload:')
-        ) {
-          return [];
-        }
-        const matchedStorageItem = storageItemsAvailableForRestoredRows.find(
-          (item, index) => {
-          const uploadedAt = item.uploadedAt?.getTime();
-          if (!uploadedAt || uploadedAt < upload.createdAt - 60_000) {
-            return false;
-          }
-          if (getFileExtension(item.fileName) !== getFileExtension(upload.fileName)) {
-            return false;
-          }
-          storageItemsAvailableForRestoredRows.splice(index, 1);
-          return true;
-          },
-        );
-        return matchedStorageItem
-          ? [{ upload, storageItem: matchedStorageItem }]
-          : [];
-      });
-    const currentUrlSet = new Set(urlAddStatusesRef.current.map(({ url }) => url));
-    const hasCompletedClientUploadWork = completedClientUploads.some(upload =>
-      Boolean(upload.uploadedUrl) &&
-      (
-        !currentUrlSet.has(upload.uploadedUrl as string) ||
-        !uploadState.uploadMetadataByUrl?.[upload.uploadedUrl as string]
-      ));
-    if (
-      !hasCompletedClientUploadWork &&
-      completedRestoredClientUploads.length === 0
-    ) { return; }
-    const restoredMetadataByUrl = [
-      ...completedClientUploads
-        .filter(upload => upload.uploadedUrl)
-        .map(upload => ({
-          upload,
-          url: upload.uploadedUrl as string,
-        })),
-      ...completedRestoredClientUploads.map(({ upload, storageItem }) => ({
-        upload,
-        url: storageItem.url,
-      })),
-    ].reduce(
-      (metadata, { upload, url }) => ({
-        ...metadata,
-        [url]: {
-          ...metadata[url],
-          title: deriveTitleFromFileName(upload.fileName),
-          originalFileName: upload.fileName,
-        },
-      }),
-      uploadState.uploadMetadataByUrl ?? {},
-    );
-    const timeout = window.setTimeout(() => {
-      setUploadState?.(currentUploadState => ({
-        clientUploads: currentUploadState.clientUploads.map(upload => {
-          const restoredUpload = completedRestoredClientUploads.find(item =>
-            item.upload.id === upload.id);
-          if (!restoredUpload) { return upload; }
-          return {
-            ...upload,
-            uploadedUrl: restoredUpload.storageItem.url,
-            status: 'processing',
-            statusMessage: 'Detected',
-            updatedAt: Date.now(),
-          };
-        }),
-        uploadMetadataByUrl: restoredMetadataByUrl,
-        isUploading: currentUploadState.clientUploads.some(upload =>
-          upload.status === 'queued' || upload.status === 'uploading'),
-      }));
-    }, 0);
-    return () => window.clearTimeout(timeout);
-  }, [
-    clientUploads,
-    setUploadState,
-    uploadState.uploadMetadataByUrl,
-    urls,
-  ]);
 
   const clientUploadStatuses = useMemo<UrlAddStatus[]>(
     () => clientUploads.map(upload => ({
@@ -267,11 +177,15 @@ export default function AdminUploadsClient({
           : upload.status === 'processing'
             ? 'Detected'
             : 'Upload failed'),
-      draftTitle: deriveTitleFromFileName(upload.fileName),
+      draftTitle: titleForUpload(
+        upload.uploadedUrl ?? upload.previewUrl,
+        upload.fileName,
+        metadataByUrl,
+      ),
       progress: upload.progress,
       isClientUpload: true,
     })),
-    [clientUploads],
+    [clientUploads, metadataByUrl],
   );
   const clientUploadsById = useMemo(
     () => new Map(clientUploads.map(upload => [upload.id, upload])),

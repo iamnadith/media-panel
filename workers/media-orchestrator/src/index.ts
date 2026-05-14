@@ -143,6 +143,11 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const TEMP_UPLOAD_SUFFIX_REGEX = /--upload-\d{12}$/;
+
+const stripTemporaryUploadSuffix = (fileNameBase: string) =>
+  fileNameBase.replace(TEMP_UPLOAD_SUFFIX_REGEX, '');
+
 const toNaivePostgresString = (value: string) =>
   value.replace(
     /(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?Z?$/,
@@ -514,9 +519,15 @@ const buildRegistrationKey = (
   mediaId: string,
   extension: string,
 ) => {
-  if (!areUniqueMediaNamesEnabled(env)) { return sourceKey; }
-
   const segments = sourceKey.split('/');
+  const { fileNameBase } = getFileParts(segments[segments.length - 1] || '');
+  const normalizedBase = stripTemporaryUploadSuffix(fileNameBase);
+
+  if (!areUniqueMediaNamesEnabled(env)) {
+    segments[segments.length - 1] = `${normalizedBase}.${extension}`;
+    return segments.join('/');
+  }
+
   segments[segments.length - 1] = `${mediaId}.${extension}`;
   return segments.join('/');
 };
@@ -680,6 +691,7 @@ const scanAndRegister = async (env: Env) => {
     const batch = pending.slice(0, registerBatchSize);
     for (const object of batch) {
       const { fileName, fileNameBase, extension } = getFileParts(object.key);
+      const originalTitleBase = stripTemporaryUploadSuffix(fileNameBase);
       const mediaId = await mediaIdForObject(env, object.key);
       const registrationKey = buildRegistrationKey(
         env,
@@ -700,7 +712,7 @@ const scanAndRegister = async (env: Env) => {
         url: objectUrl,
         extension,
         mediaType,
-        title: deriveTitleFromFileName(fileName),
+        title: deriveTitleFromFileName(`${originalTitleBase}.${extension}`),
         transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
         transcodeError: mediaType === 'video'
           ? 'Queued for background processing'
