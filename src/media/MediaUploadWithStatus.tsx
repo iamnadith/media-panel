@@ -330,11 +330,24 @@ export default function MediaUploadWithStatus({
                     const remainingClientUploads = uploadState.clientUploads.filter(upload =>
                       upload.id !== clientUploadId);
                     clientUploadsRef.current = remainingClientUploads;
+                    const hasActiveBrowserUploads = remainingClientUploads.some(upload =>
+                      upload.status === 'queued' ||
+                      upload.status === 'uploading');
                     return {
                       clientUploads: remainingClientUploads,
-                      isUploading: remainingClientUploads.some(upload =>
-                        upload.status === 'queued' ||
-                        upload.status === 'uploading'),
+                      isUploading: hasActiveBrowserUploads,
+                      uploadError: hasActiveBrowserUploads
+                        ? uploadState.uploadError
+                        : '',
+                      fileUploadName: hasActiveBrowserUploads
+                        ? uploadState.fileUploadName
+                        : '',
+                      fileUploadIndex: hasActiveBrowserUploads
+                        ? uploadState.fileUploadIndex
+                        : 0,
+                      filesLength: hasActiveBrowserUploads
+                        ? uploadState.filesLength
+                        : 0,
                     };
                   });
                   if (isLastBlob) {

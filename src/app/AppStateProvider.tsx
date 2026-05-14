@@ -52,7 +52,7 @@ const CLIENT_UPLOAD_STATE_TTL_MS = 24 * 60 * 60 * 1000;
 const shouldPersistClientUpload = (
   upload: UploadState['clientUploads'][number],
 ) =>
-  upload.status !== 'error' || Boolean(upload.uploadedUrl);
+  upload.status === 'queued' || upload.status === 'uploading';
 
 const isClientUploadFresh = (
   upload: UploadState['clientUploads'][number],
