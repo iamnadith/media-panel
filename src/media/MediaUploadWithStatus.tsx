@@ -143,7 +143,7 @@ export default function MediaUploadWithStatus({
         return;
       }
       const nextProgress = Math.min(
-        0.9,
+        0.98,
         Math.max(upload.progress, upload.progress + 0.005),
       );
       if (nextProgress > upload.progress) {
@@ -298,10 +298,13 @@ export default function MediaUploadWithStatus({
                         const normalizedProgress = percentage > 1
                           ? percentage / 100
                           : percentage;
+                        const isFinalizingUpload = normalizedProgress >= 0.999;
                         updateClientUpload(clientUploadId, {
                           progress: normalizedProgress,
                           status: 'uploading',
-                          statusMessage: 'Uploading',
+                          statusMessage: isFinalizingUpload
+                            ? 'Finalizing upload'
+                            : 'Uploading',
                         });
                       },
                     },
