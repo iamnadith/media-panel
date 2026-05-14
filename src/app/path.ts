@@ -106,6 +106,7 @@ export const PATH_OG_SAMPLE             = `${PATH_OG}/sample`;
 export const PATH_API_STORAGE = `${PATH_API}/storage`;
 export const PATH_API_VERCEL_BLOB_UPLOAD = `${PATH_API_STORAGE}/vercel-blob`;
 export const PATH_API_PRESIGNED_URL = `${PATH_API_STORAGE}/presigned-url`;
+export const PATH_API_STORAGE_MULTIPART = `${PATH_API_STORAGE}/multipart`;
 
 // Modifiers
 const EDIT = 'edit';

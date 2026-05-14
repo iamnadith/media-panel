@@ -252,58 +252,61 @@ export default function MediaUploadWithStatus({
               return queuedUpload;
             };
             const runQueuedUpload = async () => {
-            if (!isClientUploadActive(clientUploadId)) {
-              return;
-            }
-            if (debug) {
-              setUploadState?.({
-                isUploading: false,
-                uploadError: '',
-                debugDownload: {
-                  href: URL.createObjectURL(blob),
-                  fileName: `debug.${extension}`,
-                },
-              });
-            } else {
-              const resolvedOriginalFileName = originalFileName;
-              const resolvedExtension = extension;
               if (!isClientUploadActive(clientUploadId)) {
                 return;
               }
-              updateClientUpload(clientUploadId, {
-                progress: 0.01,
-                status: 'uploading',
-                statusMessage: 'Uploading',
-              });
-              const stopUploadProgressTicker =
-                startUploadProgressTicker(clientUploadId);
-              return uploadMediaFromClient(
-                blob,
-                {
-                  extension: resolvedExtension,
-                  mediaType,
-                  originalFileName: resolvedOriginalFileName,
-                  abortSignal: (() => {
-                    const controller = new AbortController();
-                    registerUploadAbortController(clientUploadId, controller);
-                    return controller.signal;
-                  })(),
-                  onUploadProgress: ({ percentage }: UploadProgressEvent) => {
-                    if (!isClientUploadActive(clientUploadId)) {
-                      return;
-                    }
-                    const normalizedProgress = percentage > 1
-                      ? percentage / 100
-                      : percentage;
-                    updateClientUpload(clientUploadId, {
-                      progress: normalizedProgress,
-                      status: 'uploading',
-                      statusMessage: 'Uploading',
-                    });
+              if (debug) {
+                setUploadState?.({
+                  isUploading: false,
+                  uploadError: '',
+                  debugDownload: {
+                    href: URL.createObjectURL(blob),
+                    fileName: `debug.${extension}`,
                   },
-                },
-              )
-                .then(async ({ url }) => {
+                });
+                return;
+              }
+
+              const resolvedOriginalFileName = originalFileName;
+              const resolvedExtension = extension;
+
+              while (isClientUploadActive(clientUploadId)) {
+                updateClientUpload(clientUploadId, {
+                  progress: 0.01,
+                  status: 'uploading',
+                  statusMessage: 'Uploading',
+                });
+                const stopUploadProgressTicker =
+                  startUploadProgressTicker(clientUploadId);
+
+                try {
+                  const { url } = await uploadMediaFromClient(
+                    blob,
+                    {
+                      extension: resolvedExtension,
+                      mediaType,
+                      originalFileName: resolvedOriginalFileName,
+                      abortSignal: (() => {
+                        const controller = new AbortController();
+                        registerUploadAbortController(clientUploadId, controller);
+                        return controller.signal;
+                      })(),
+                      onUploadProgress: ({ percentage }: UploadProgressEvent) => {
+                        if (!isClientUploadActive(clientUploadId)) {
+                          return;
+                        }
+                        const normalizedProgress = percentage > 1
+                          ? percentage / 100
+                          : percentage;
+                        updateClientUpload(clientUploadId, {
+                          progress: normalizedProgress,
+                          status: 'uploading',
+                          statusMessage: 'Uploading',
+                        });
+                      },
+                    },
+                  );
+
                   unregisterUploadRetryHandler(clientUploadId);
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
@@ -330,6 +333,7 @@ export default function MediaUploadWithStatus({
                         : 0,
                     };
                   });
+                  void url;
                   void fetch('/api/processing/trigger', {
                     method: 'POST',
                     cache: 'no-store',
@@ -341,8 +345,8 @@ export default function MediaUploadWithStatus({
                       console.error('Upload completion callback failed', error);
                     });
                   }
-                })
-                .catch(error => {
+                  return;
+                } catch (error) {
                   console.error(error);
                   const currentUpload = clientUploadsRef.current.find(upload =>
                     upload.id === clientUploadId);
@@ -359,21 +363,18 @@ export default function MediaUploadWithStatus({
                       retryCount: nextRetryCount,
                       progress: Math.max(currentUpload?.progress ?? 0, 0.01),
                     });
-                    window.setTimeout(() => {
-                      if (!isClientUploadActive(clientUploadId)) {
-                        return;
-                      }
-                      setUploadState?.({
-                        isUploading: true,
-                        uploadError: '',
-                      });
-                      enqueueUpload(runQueuedUpload);
-                    }, nextRetryCount * 1200);
-                    return;
+                    setUploadState?.({
+                      isUploading: true,
+                      uploadError: '',
+                    });
+                    await new Promise(resolve => {
+                      window.setTimeout(resolve, nextRetryCount * 1200);
+                    });
+                    continue;
                   }
                   updateClientUpload(clientUploadId, {
                     status: 'error',
-                    statusMessage: error.message,
+                    statusMessage: error instanceof Error ? error.message : String(error),
                     retryCount,
                   });
                   setUploadState?.(uploadState => ({
@@ -383,14 +384,14 @@ export default function MediaUploadWithStatus({
                         upload.status === 'queued' ||
                         upload.status === 'uploading'
                       )),
-                    uploadError: error.message,
+                    uploadError: error instanceof Error ? error.message : String(error),
                   }));
-                })
-                .finally(() => {
+                  return;
+                } finally {
                   stopUploadProgressTicker?.();
                   unregisterUploadAbortController(clientUploadId);
-                });
-            }
+                }
+              }
             };
             registerUploadRetryHandler(clientUploadId, () => {
               updateClientUpload(clientUploadId, {

@@ -1,11 +1,13 @@
 import { formatBytes } from '@/utility/number';
 import type { OnUploadProgressCallback } from '@vercel/blob';
-import { PATH_API_PRESIGNED_URL } from '@/app/path';
+import { PATH_API_PRESIGNED_URL, PATH_API_STORAGE_MULTIPART } from '@/app/path';
 
 const DRIVE_LIST_TIMEOUT_MS = 2500;
-const DRIVE_UPLOAD_TIMEOUT_MS = 30000;
+const DRIVE_UPLOAD_REQUEST_TIMEOUT_MS = 30000;
 const DRIVE_MUTATION_TIMEOUT_MS = 30000;
-const DRIVE_UPLOAD_STALL_TIMEOUT_MS = 30000;
+const DRIVE_UPLOAD_STALL_TIMEOUT_MS = 90000;
+const DRIVE_MULTIPART_THRESHOLD_BYTES = 64 * 1024 * 1024;
+const DRIVE_MULTIPART_PART_SIZE_BYTES = 32 * 1024 * 1024;
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
@@ -70,6 +72,17 @@ const headers = () => ({
 
 const objectUrlForKey = (key: string) => `${DRIVE_OBJECT_BASE_URL}/${key.split('/').map(encodeURIComponent).join('/')}`;
 
+type DriveMultipartPart = {
+  partNumber: number;
+  etag: string;
+};
+
+type DriveMultipartBridgeResponse = {
+  uploadId?: string;
+  url?: string;
+  error?: string;
+};
+
 export const isUrlFromDrive = (url?: string) =>
   Boolean(DRIVE_STORAGE_OBJECT_BASE_URL && url?.startsWith(DRIVE_STORAGE_OBJECT_BASE_URL));
 
@@ -91,7 +104,7 @@ export const driveCreatePresignedUpload = async (key: string, contentType?: stri
   const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/presigned-url/${encodeURIComponent(key)}?${search.toString()}`, {
     headers: headers(),
     cache: 'no-store',
-  }, DRIVE_UPLOAD_TIMEOUT_MS);
+  }, DRIVE_UPLOAD_REQUEST_TIMEOUT_MS);
   if (!response.ok) {
     throw new Error(await readDriveError(response, 'Unable to create Drive upload URL.'));
   }
@@ -127,7 +140,7 @@ const driveObjectExists = async (key: string) => {
       headers: headers(),
       cache: 'no-store',
     },
-    DRIVE_UPLOAD_TIMEOUT_MS,
+    DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
   );
   if (!response.ok) {
     return false;
@@ -139,12 +152,186 @@ const driveObjectExists = async (key: string) => {
     item.key === key || item.fileName === key);
 };
 
+const driveMultipartRequest = async (body: Record<string, unknown>) => {
+  const response = await fetch(PATH_API_STORAGE_MULTIPART, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({} as DriveMultipartBridgeResponse));
+  if (!response.ok) {
+    throw new Error(data.error || 'Drive multipart request failed.');
+  }
+  return data;
+};
+
+const uploadDriveMultipartPart = async (
+  url: string,
+  blob: Blob,
+  uploadedBytesBeforePart: number,
+  totalBytes: number,
+  onUploadProgress?: OnUploadProgressCallback,
+  abortSignal?: AbortSignal,
+) => {
+  return new Promise<string>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    let stallTimer: number | undefined;
+
+    const clearStallTimer = () => {
+      if (stallTimer) {
+        window.clearTimeout(stallTimer);
+        stallTimer = undefined;
+      }
+    };
+    const rejectOnce = (error: Error | DOMException) => {
+      if (settled) { return; }
+      settled = true;
+      clearStallTimer();
+      reject(error);
+    };
+    const resolveOnce = (etag: string) => {
+      if (settled) { return; }
+      settled = true;
+      clearStallTimer();
+      resolve(etag);
+    };
+    const resetStallTimer = () => {
+      clearStallTimer();
+      stallTimer = window.setTimeout(() => {
+        rejectOnce(new Error('Multipart upload stalled before Drive-backed storage finished. Retry the upload.'));
+        xhr.abort();
+      }, DRIVE_UPLOAD_STALL_TIMEOUT_MS);
+    };
+
+    xhr.open('PUT', url);
+    xhr.timeout = 0;
+    resetStallTimer();
+    xhr.upload.onprogress = event => {
+      resetStallTimer();
+      if (!event.lengthComputable || totalBytes <= 0) {
+        return;
+      }
+      const loaded = uploadedBytesBeforePart + event.loaded;
+      onUploadProgress?.({
+        loaded,
+        total: totalBytes,
+        percentage: totalBytes > 0 ? loaded / totalBytes : 0,
+      });
+    };
+    xhr.onload = () => {
+      const etag = xhr.getResponseHeader('etag') || xhr.getResponseHeader('ETag') || '';
+      if (xhr.status < 200 || xhr.status >= 300) {
+        rejectOnce(new Error(xhr.responseText || `Multipart upload part failed with status ${xhr.status}.`));
+        return;
+      }
+      if (!etag) {
+        rejectOnce(new Error(
+          'Multipart upload part completed without an ETag response header. ' +
+          'Expose ETag in the bucket CORS config with Access-Control-Expose-Headers.',
+        ));
+        return;
+      }
+      resolveOnce(etag.replace(/^W\//, '').trim());
+    };
+    xhr.onerror = () => rejectOnce(new Error(
+      'Multipart upload failed before Drive-backed storage returned a response. ' +
+      'Check bucket CORS, network stability, and upload URL expiry.',
+    ));
+    xhr.ontimeout = () => rejectOnce(new Error(
+      'Multipart upload timed out before Drive-backed storage finished. Retry the upload.',
+    ));
+    xhr.onabort = () => rejectOnce(new DOMException('The upload was canceled.', 'AbortError'));
+    abortSignal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    if (abortSignal?.aborted) {
+      xhr.abort();
+      return;
+    }
+    xhr.send(blob);
+  });
+};
+
+const driveUploadMultipartFromClient = async (
+  file: File | Blob,
+  key: string,
+  onUploadProgress?: OnUploadProgressCallback,
+  abortSignal?: AbortSignal,
+) => {
+  const totalBytes = typeof file.size === 'number' ? file.size : 0;
+  const start = await driveMultipartRequest({
+    action: 'start',
+    key,
+    contentType: file.type || undefined,
+  });
+  const uploadId = start.uploadId;
+  if (!uploadId) {
+    throw new Error('Drive multipart upload did not return an uploadId.');
+  }
+
+  const parts: DriveMultipartPart[] = [];
+  let uploadedBytes = 0;
+
+  try {
+    const partCount = Math.max(1, Math.ceil(totalBytes / DRIVE_MULTIPART_PART_SIZE_BYTES));
+    for (let index = 0; index < partCount; index += 1) {
+      if (abortSignal?.aborted) {
+        throw new DOMException('The upload was canceled.', 'AbortError');
+      }
+      const partNumber = index + 1;
+      const partStart = index * DRIVE_MULTIPART_PART_SIZE_BYTES;
+      const partEnd = Math.min(totalBytes, partStart + DRIVE_MULTIPART_PART_SIZE_BYTES);
+      const partBlob = file.slice(partStart, partEnd);
+      const part = await driveMultipartRequest({
+        action: 'part',
+        key,
+        uploadId,
+        partNumber,
+      });
+      if (!part.url) {
+        throw new Error(`Drive multipart upload did not return a URL for part ${partNumber}.`);
+      }
+      const etag = await uploadDriveMultipartPart(
+        part.url,
+        partBlob,
+        uploadedBytes,
+        totalBytes,
+        onUploadProgress,
+        abortSignal,
+      );
+      uploadedBytes += partBlob.size;
+      parts.push({ partNumber, etag });
+    }
+
+    await driveMultipartRequest({
+      action: 'complete',
+      key,
+      uploadId,
+      parts,
+    });
+    return objectUrlForKey(key);
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === 'AbortError')) {
+      await driveMultipartRequest({
+        action: 'abort',
+        key,
+        uploadId,
+      }).catch(() => undefined);
+    }
+    throw error;
+  }
+};
+
 export const driveUploadFromClient = async (
   file: File | Blob,
   key: string,
   onUploadProgress?: OnUploadProgressCallback,
   abortSignal?: AbortSignal,
 ) => {
+  if (typeof file.size === 'number' && file.size >= DRIVE_MULTIPART_THRESHOLD_BYTES) {
+    return driveUploadMultipartFromClient(file, key, onUploadProgress, abortSignal);
+  }
+
   const triggerFinalizeUpload = () =>
     fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`, {
       method: 'POST',
@@ -198,7 +385,7 @@ export const driveUploadFromClient = async (
       };
 
       xhr.open('PUT', presignedUrl);
-      xhr.timeout = DRIVE_UPLOAD_TIMEOUT_MS;
+      xhr.timeout = 0;
       xhr.responseType = 'text';
       if (file.type) {
         xhr.setRequestHeader('Content-Type', file.type);
@@ -228,7 +415,7 @@ export const driveUploadFromClient = async (
         'Check bucket CORS, network stability, and upload URL expiry.',
       ));
       xhr.ontimeout = () => rejectOnce(new Error(
-        'Upload timed out before Drive-backed storage returned a response. Retry the upload.',
+        'Upload timed out before Drive-backed storage finished. Retry the upload.',
       ));
       xhr.onabort = () => rejectOnce(new DOMException('The upload was canceled.', 'AbortError'));
       abortSignal?.addEventListener('abort', () => xhr.abort(), { once: true });
