@@ -249,7 +249,7 @@ export default function MediaUploadWithStatus({
                 .catch(() => undefined)
                 .then(upload);
               clientUploadQueue = queuedUpload;
-              void queuedUpload;
+              return queuedUpload;
             };
             const runQueuedUpload = async () => {
             if (!isClientUploadActive(clientUploadId)) {
@@ -403,9 +403,9 @@ export default function MediaUploadWithStatus({
                 isUploading: true,
                 uploadError: '',
               });
-              enqueueUpload(runQueuedUpload);
+              void enqueueUpload(runQueuedUpload);
             });
-            enqueueUpload(runQueuedUpload);
+            return enqueueUpload(runQueuedUpload);
           }}
           showButton={showButton}
           debug={debug}
