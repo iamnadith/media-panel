@@ -5,6 +5,7 @@ import { PATH_API_PRESIGNED_URL } from '@/app/path';
 const DRIVE_LIST_TIMEOUT_MS = 2500;
 const DRIVE_UPLOAD_TIMEOUT_MS = 30000;
 const DRIVE_MUTATION_TIMEOUT_MS = 30000;
+const DRIVE_UPLOAD_STALL_TIMEOUT_MS = 30000;
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
@@ -113,6 +114,31 @@ export const driveFinalizeUpload = async (key: string) => {
   return response.json();
 };
 
+const driveObjectExists = async (key: string) => {
+  const search = new URLSearchParams({
+    projectId: DRIVE_PROJECT_ID,
+    bucket: DRIVE_BUCKET,
+    prefix: key,
+    limit: '5',
+  });
+  const response = await fetchWithTimeout(
+    `${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`,
+    {
+      headers: headers(),
+      cache: 'no-store',
+    },
+    DRIVE_UPLOAD_TIMEOUT_MS,
+  );
+  if (!response.ok) {
+    return false;
+  }
+  const data = await response.json().catch(() => ({} as {
+    objects?: Array<{ key?: string; fileName?: string }>
+  }));
+  return (data.objects || []).some((item: { key?: string; fileName?: string }) =>
+    item.key === key || item.fileName === key);
+};
+
 export const driveUploadFromClient = async (
   file: File | Blob,
   key: string,
@@ -132,31 +158,74 @@ export const driveUploadFromClient = async (
 
   try {
     uploadResponse = await new Promise<Response>((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('PUT', presignedUrl);
-    xhr.responseType = 'text';
-    if (file.type) {
-      xhr.setRequestHeader('Content-Type', file.type);
-    }
-    xhr.upload.onprogress = event => {
-      if (event.lengthComputable) {
-        onUploadProgress?.({
-          loaded: event.loaded,
-          total: event.total,
-          percentage: event.total > 0 ? event.loaded / event.total : 0,
-        });
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+      let stallTimer: number | undefined;
+      const clearStallTimer = () => {
+        if (stallTimer) {
+          window.clearTimeout(stallTimer);
+          stallTimer = undefined;
+        }
+      };
+      const rejectOnce = (error: Error | DOMException) => {
+        if (settled) { return; }
+        settled = true;
+        clearStallTimer();
+        reject(error);
+      };
+      const resolveOnce = (response: Response) => {
+        if (settled) { return; }
+        settled = true;
+        clearStallTimer();
+        resolve(response);
+      };
+      const resetStallTimer = () => {
+        clearStallTimer();
+        stallTimer = window.setTimeout(() => {
+          rejectOnce(new Error(
+            'Upload stalled before Drive-backed storage returned a response. Retry the upload.',
+          ));
+          xhr.abort();
+        }, DRIVE_UPLOAD_STALL_TIMEOUT_MS);
+      };
+
+      xhr.open('PUT', presignedUrl);
+      xhr.timeout = DRIVE_UPLOAD_TIMEOUT_MS;
+      xhr.responseType = 'text';
+      if (file.type) {
+        xhr.setRequestHeader('Content-Type', file.type);
       }
-    };
-    xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status, statusText: xhr.statusText }));
-    xhr.onerror = () => reject(new Error('Upload failed before Drive-backed storage returned a response.'));
-    xhr.ontimeout = () => reject(new Error('Upload timed out before Drive-backed storage returned a response.'));
-    xhr.onabort = () => reject(new DOMException('The upload was canceled.', 'AbortError'));
-    abortSignal?.addEventListener('abort', () => xhr.abort(), { once: true });
-    if (abortSignal?.aborted) {
-      xhr.abort();
-      return;
-    }
-    xhr.send(file);
+      resetStallTimer();
+      xhr.upload.onprogress = event => {
+        resetStallTimer();
+        if (event.lengthComputable) {
+          onUploadProgress?.({
+            loaded: event.loaded,
+            total: event.total,
+            percentage: event.total > 0 ? event.loaded / event.total : 0,
+          });
+        }
+      };
+      xhr.onload = () => {
+        resolveOnce(new Response(xhr.responseText, {
+          status: xhr.status,
+          statusText: xhr.statusText,
+        }));
+      };
+      xhr.onerror = () => rejectOnce(new Error(
+        'Upload failed before Drive-backed storage returned a response. ' +
+        'Check bucket CORS, network stability, and upload URL expiry.',
+      ));
+      xhr.ontimeout = () => rejectOnce(new Error(
+        'Upload timed out before Drive-backed storage returned a response. Retry the upload.',
+      ));
+      xhr.onabort = () => rejectOnce(new DOMException('The upload was canceled.', 'AbortError'));
+      abortSignal?.addEventListener('abort', () => xhr.abort(), { once: true });
+      if (abortSignal?.aborted) {
+        xhr.abort();
+        return;
+      }
+      xhr.send(file);
     });
   } catch (error) {
     uploadError = error;
@@ -168,9 +237,17 @@ export const driveUploadFromClient = async (
   });
 
   if (uploadResponse && !uploadResponse.ok && !finalizeResponse.ok) {
+    const exists = await driveObjectExists(key).catch(() => false);
+    if (exists) {
+      return objectUrlForKey(key);
+    }
     throw new Error(await uploadResponse.text() || 'Upload failed.');
   }
   if (!finalizeResponse.ok) {
+    const exists = await driveObjectExists(key).catch(() => false);
+    if (exists) {
+      return objectUrlForKey(key);
+    }
     const data = await finalizeResponse.json().catch(() => ({} as { error?: string }));
     if (uploadError) {
       throw uploadError;
