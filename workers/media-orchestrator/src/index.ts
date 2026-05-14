@@ -172,13 +172,14 @@ const urlForKey = (env: Env, key: string) =>
     : `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${key}`;
 
 const keyFromStorageUrl = (env: Env, url: string) => {
+  const [urlWithoutQuery] = url.split('?');
   const base = isDriveStorageEnabled(env)
     ? driveObjectBaseUrl(env)
     : env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '');
-  if (!base || !url.startsWith(base)) {
+  if (!base || !urlWithoutQuery.startsWith(base)) {
     return '';
   }
-  return url.slice(base.length).replace(/^\/+/, '').split('/').map(decodeURIComponent).join('/');
+  return urlWithoutQuery.slice(base.length).replace(/^\/+/, '').split('/').map(decodeURIComponent).join('/');
 };
 
 const createDriveSignedDownloadUrl = async (env: Env, key: string) => {
@@ -582,6 +583,7 @@ const upsertMediaRow = async (
   },
 ) => {
   const sql = sqlForEnv(env);
+  await sql`DELETE FROM media WHERE url=${url} AND id<>${id}`;
   await sql`
     INSERT INTO media (
       id,

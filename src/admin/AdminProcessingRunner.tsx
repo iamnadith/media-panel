@@ -28,23 +28,23 @@ export default function AdminProcessingRunner() {
   const { uploadState, processingCount, refreshAdminData } = useAppState();
   const clientUploads = uploadState.clientUploads;
   const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
-  const hasRegisteringUploads = useMemo(
-    () => clientUploads.some(upload => upload.uploadedUrl && upload.status !== 'error'),
+  const hasActiveBrowserUploads = useMemo(
+    () => clientUploads.some(upload => !upload.uploadedUrl && upload.status !== 'error'),
     [clientUploads],
   );
   const hasPendingClientWork = useMemo(() =>
-    hasRegisteringUploads ||
+    clientUploads.some(upload => upload.status !== 'error') ||
     Object.keys(metadataByUrl).length > 0 ||
     (processingCount ?? 0) > 0
-  , [hasRegisteringUploads, metadataByUrl, processingCount]);
-  const hasRegisteringUploadsRef = useRef(hasRegisteringUploads);
+  , [clientUploads, metadataByUrl, processingCount]);
+  const hasActiveBrowserUploadsRef = useRef(hasActiveBrowserUploads);
   const hasPendingClientWorkRef = useRef(hasPendingClientWork);
   const timerRef = useRef<number | undefined>(undefined);
   const isWorkerRunningRef = useRef(false);
 
   useEffect(() => {
-    hasRegisteringUploadsRef.current = hasRegisteringUploads;
-  }, [hasRegisteringUploads]);
+    hasActiveBrowserUploadsRef.current = hasActiveBrowserUploads;
+  }, [hasActiveBrowserUploads]);
 
   useEffect(() => {
     hasPendingClientWorkRef.current = hasPendingClientWork;
@@ -69,7 +69,7 @@ export default function AdminProcessingRunner() {
     const tick = async () => {
       if (isWorkerRunningRef.current) { return; }
 
-      if (hasRegisteringUploadsRef.current) {
+      if (hasActiveBrowserUploadsRef.current) {
         scheduleTick(WAITING_FOR_REGISTRATION_DELAY_MS);
         return;
       }

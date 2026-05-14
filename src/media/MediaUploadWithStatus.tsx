@@ -39,7 +39,6 @@ const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
   /unable to create presigned upload url/i,
   /unable to generate upload url/i,
 ];
-const DETECTED_STATUS_DELAY_MS = 400;
 
 const isRetryableUploadError = (error: unknown) => {
   if (error instanceof DOMException && error.name === 'AbortError') {
@@ -327,33 +326,17 @@ export default function MediaUploadWithStatus({
                       uploadMetadataByUrl: updatedUploadMetadataByUrl,
                     };
                   });
-                  updateClientUpload(clientUploadId, {
-                    progress: 1,
-                    status: 'finished',
-                    statusMessage: 'Finished',
-                    uploadedUrl: url,
-                    retryCount: 0,
-                  });
-                  window.setTimeout(() => {
-                    setClientUploads(currentClientUploads =>
-                      currentClientUploads.map(upload =>
-                        upload.id === clientUploadId
-                          ? {
-                            ...upload,
-                            status: 'processing',
-                            statusMessage: 'Detected',
-                            updatedAt: Date.now(),
-                          }
-                          : upload));
-                  }, DETECTED_STATUS_DELAY_MS);
-                  setUploadState?.(uploadState => ({
-                    isUploading: uploadState.clientUploads.some(upload =>
-                      upload.id !== clientUploadId &&
-                      (
+                  setUploadState?.(uploadState => {
+                    const remainingClientUploads = uploadState.clientUploads.filter(upload =>
+                      upload.id !== clientUploadId);
+                    clientUploadsRef.current = remainingClientUploads;
+                    return {
+                      clientUploads: remainingClientUploads,
+                      isUploading: remainingClientUploads.some(upload =>
                         upload.status === 'queued' ||
-                        upload.status === 'uploading'
-                      )),
-                  }));
+                        upload.status === 'uploading'),
+                    };
+                  });
                   if (isLastBlob) {
                     await onLastUpload?.();
                   }

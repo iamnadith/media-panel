@@ -1,6 +1,7 @@
 import {
   deleteFile,
   deleteFilesWithPrefix,
+  getCurrentStorageUrlsForPrefix,
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 import { getStorageUrlsForMedia } from './storage';
@@ -390,11 +391,23 @@ export const deleteMediaAndFiles = async (
   await deleteMedia(photoId);
 
   if (urlsToDelete.length > 0) {
-    await Promise.all(urlsToDelete.map(url =>
-      deleteFile(url).catch(() => undefined)));
+    await Promise.all(urlsToDelete.map(url => deleteFile(url)));
   }
 
   if (fileNameBase) {
-    await deleteFilesWithPrefix(fileNameBase).catch(() => undefined);
+    await deleteFilesWithPrefix(fileNameBase);
+    const remainingAfterPrefixDelete = await getCurrentStorageUrlsForPrefix(fileNameBase)
+      .catch(() => []);
+    if (remainingAfterPrefixDelete.length > 0) {
+      await Promise.all(remainingAfterPrefixDelete.map(({ url }) => deleteFile(url)));
+      const remainingAfterRetry = await getCurrentStorageUrlsForPrefix(fileNameBase)
+        .catch(() => []);
+      if (remainingAfterRetry.length > 0) {
+        throw new Error(
+          `Storage cleanup incomplete for ${fileNameBase}: ` +
+          `${remainingAfterRetry.length} file(s) still remain`,
+        );
+      }
+    }
   }
 };

@@ -108,16 +108,18 @@ export default function AdminProcessingClient({
     for (const upload of detectedUploads) {
       detectedByUrl.set(upload.url, upload);
     }
-    for (const upload of clientUploads) {
-      if (!upload.uploadedUrl) { continue; }
-      detectedByUrl.set(upload.uploadedUrl, {
-        url: upload.uploadedUrl,
-        fileName: upload.fileName,
-        uploadedAt: new Date(upload.createdAt),
+    for (const [url, metadata] of Object.entries(metadataByUrl)) {
+      if (!url || detectedByUrl.has(url)) { continue; }
+      const fileName = metadata?.originalFileName ||
+        getFileNamePartsFromStorageUrl(url).fileName ||
+        url;
+      detectedByUrl.set(url, {
+        url,
+        fileName,
       });
     }
     return Array.from(detectedByUrl.values());
-  }, [clientUploads, detectedUploads]);
+  }, [detectedUploads, metadataByUrl]);
   const [queuedPhotos, setQueuedPhotos] = useState(photos);
   const detectedStatuses = useMemo(() => allDetectedUploads.map(upload => {
     const { fileNameBase } = getFileNamePartsFromStorageUrl(upload.url);
