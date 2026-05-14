@@ -92,7 +92,11 @@ export async function GET(
   } catch (error) {
     console.error('Failed to generate presigned upload URL', error);
     return NextResponse.json(
-      { error: 'Unable to generate upload URL' },
+      {
+        error: error instanceof Error && error.message
+          ? error.message
+          : 'Unable to generate upload URL',
+      },
       { status: 500 },
     );
   }
@@ -122,6 +126,10 @@ export async function POST(
     return NextResponse.json(data, { status: 200, headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     console.error('Failed to finalize Drive upload', error);
-    return NextResponse.json({ error: 'Unable to finalize upload' }, { status: 500 });
+    return NextResponse.json({
+      error: error instanceof Error && error.message
+        ? error.message
+        : 'Unable to finalize upload',
+    }, { status: 500 });
   }
 }

@@ -14,7 +14,6 @@ import { UrlAddStatus } from './AdminUploadsClient';
 import { useAppState } from '@/app/AppState';
 import { useEffect, useMemo, useState } from 'react';
 import { LuScanLine } from 'react-icons/lu';
-import { isAutoAddProcessingUrl } from './upload/auto-add';
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -24,17 +23,6 @@ const deriveTitleFromFileName = (fileName?: string) =>
       .replace(/\s+/g, ' ')
       .trim()
     : '';
-
-const REGISTRATION_PENDING_STATUS_MESSAGES = new Set([
-  'Detected',
-  'Registering',
-  'Registering media',
-  'Queued',
-  'Queued for processing',
-  'Queued for background registration',
-  'Queued for background processing',
-  'Already added',
-]);
 
 const createDetectedUploadStatus = (
   upload: StorageListResponse[number],
@@ -114,10 +102,6 @@ export default function AdminProcessingClient({
   const metadataByUrl = useMemo(
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],
-  );
-  const detectedUploadUrlSet = useMemo(
-    () => new Set(detectedUploads.map(({ url }) => url)),
-    [detectedUploads],
   );
   const allDetectedUploads = useMemo(() => {
     const detectedByUrl = new Map<string, StorageListResponse[number]>();
@@ -199,15 +183,7 @@ export default function AdminProcessingClient({
           const matchesMedia =
             knownMediaKeys.has(uploadedUrl) ||
             (baseKey ? knownMediaKeys.has(baseKey) : false);
-          if (matchesMedia) { return true; }
-          if (detectedUploadUrlSet.has(uploadedUrl)) { return false; }
-          return (
-            upload.status === 'processing' &&
-            REGISTRATION_PENDING_STATUS_MESSAGES.has(
-              upload.statusMessage ?? 'Detected',
-            ) &&
-            !isAutoAddProcessingUrl(uploadedUrl)
-          );
+          return matchesMedia;
         })
         .map(upload => upload.id),
     );
@@ -223,7 +199,7 @@ export default function AdminProcessingClient({
       ) {
         return true;
       }
-      return !detectedUploadUrlSet.has(url) && !isAutoAddProcessingUrl(url);
+      return false;
     });
 
     if (staleClientUploadIds.size === 0 && staleMetadataUrls.length === 0) {
@@ -248,7 +224,6 @@ export default function AdminProcessingClient({
     });
   }, [
     clientUploads,
-    detectedUploadUrlSet,
     knownMediaKeys,
     metadataByUrl,
     setUploadState,

@@ -444,7 +444,7 @@ export const deleteFile = (url: string) => {
 };
 
 export const deleteFilesWithPrefix = async (prefix: string) => {
-  const urls = await getStorageUrlsForPrefix(prefix);
+  const urls = await getCurrentStorageUrlsForPrefix(prefix);
   return Promise.all(urls.map(({ url }) => deleteFile(url)));
 };
 

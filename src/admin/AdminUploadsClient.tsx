@@ -247,7 +247,7 @@ export default function AdminUploadsClient({
   const clientUploadStatuses = useMemo<UrlAddStatus[]>(
     () => clientUploads.map(upload => ({
       clientUploadId: upload.id,
-      url: upload.previewUrl,
+      url: upload.uploadedUrl ?? upload.previewUrl,
       fileName: upload.fileName,
       originalFileName: upload.fileName,
       status: upload.status === 'uploading'
@@ -327,9 +327,9 @@ export default function AdminUploadsClient({
         const clientUpload = status.clientUploadId
           ? clientUploadsById.get(status.clientUploadId)
           : undefined;
-        if (clientUpload?.uploadedUrl) { return false; }
         return (
           status.status === 'uploading' ||
+          clientUpload?.status === 'processing' ||
           status.statusMessage === 'Queued' ||
           status.status === 'error'
         );

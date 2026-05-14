@@ -3,8 +3,8 @@ import type { OnUploadProgressCallback } from '@vercel/blob';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
 const DRIVE_LIST_TIMEOUT_MS = 2500;
-const DRIVE_UPLOAD_TIMEOUT_MS = 10000;
-const DRIVE_MUTATION_TIMEOUT_MS = 15000;
+const DRIVE_UPLOAD_TIMEOUT_MS = 30000;
+const DRIVE_MUTATION_TIMEOUT_MS = 30000;
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
@@ -73,10 +73,11 @@ export const isUrlFromDrive = (url?: string) =>
   Boolean(DRIVE_STORAGE_OBJECT_BASE_URL && url?.startsWith(DRIVE_STORAGE_OBJECT_BASE_URL));
 
 export const driveKeyFromUrl = (url: string) => {
-  if (!DRIVE_OBJECT_BASE_URL || !url.startsWith(DRIVE_OBJECT_BASE_URL)) {
+  const [urlWithoutQuery] = url.split('?');
+  if (!DRIVE_OBJECT_BASE_URL || !urlWithoutQuery.startsWith(DRIVE_OBJECT_BASE_URL)) {
     throw new Error(`URL is not from configured Drive storage: ${url}`);
   }
-  const relative = url.slice(DRIVE_OBJECT_BASE_URL.length).replace(/^\/+/, '');
+  const relative = urlWithoutQuery.slice(DRIVE_OBJECT_BASE_URL.length).replace(/^\/+/, '');
   return relative.split('/').map(decodeURIComponent).join('/');
 };
 
