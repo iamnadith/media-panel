@@ -1,7 +1,7 @@
 import { Media } from '@/media';
 import {
   getFileNamePartsFromStorageUrl,
-  getStorageUrlsForPrefix,
+  getCurrentStorageUrlsForPrefix,
   StorageListItem,
 } from '@/platforms/storage';
 import { formatDateFromPostgresString } from '@/utility/date';
@@ -75,7 +75,7 @@ const storageItemToVirtualMedia = (item: StorageListItem): Media => {
 };
 
 export const getVirtualStorageVideoMediaItems = async () =>
-  getStorageUrlsForPrefix('')
+  getCurrentStorageUrlsForPrefix('')
     .then(items => items
       .filter(isMainStorageVideo)
       .map(storageItemToVirtualMedia));

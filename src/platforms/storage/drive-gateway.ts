@@ -2,6 +2,10 @@ import { formatBytes } from '@/utility/number';
 import type { OnUploadProgressCallback } from '@vercel/blob';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
+const DRIVE_LIST_TIMEOUT_MS = 2500;
+const DRIVE_UPLOAD_TIMEOUT_MS = 10000;
+const DRIVE_MUTATION_TIMEOUT_MS = 15000;
+
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
 const DRIVE_BUCKET = process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET || '';
@@ -23,6 +27,39 @@ export const DRIVE_STORAGE_OBJECT_BASE_URL = DRIVE_OBJECT_BASE_URL || undefined;
 
 export const isDriveStorageConfigured = () =>
   Boolean(DRIVE_BASE_URL && DRIVE_API_BASE_URL && DRIVE_OBJECT_BASE_URL && DRIVE_PROJECT_ID && DRIVE_BUCKET && DRIVE_API_KEY);
+
+const fetchWithTimeout = async (
+  input: string,
+  init: RequestInit,
+  timeoutMs: number,
+) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => {
+    controller.abort(new DOMException('Drive request timed out.', 'TimeoutError'));
+  }, timeoutMs);
+  const parentSignal = init.signal;
+  const abortFromParent = () => controller.abort(parentSignal?.reason);
+
+  parentSignal?.addEventListener('abort', abortFromParent, { once: true });
+  if (parentSignal?.aborted) {
+    abortFromParent();
+  }
+
+  try {
+    return await fetch(input, {
+      ...init,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+    parentSignal?.removeEventListener('abort', abortFromParent);
+  }
+};
+
+const readDriveError = async (response: Response, fallback: string) => {
+  const data = await response.json().catch(() => ({} as { error?: string }));
+  return data.error || fallback;
+};
 
 const headers = () => ({
   Authorization: `Bearer ${DRIVE_API_KEY}`,
@@ -49,19 +86,18 @@ export const driveCreatePresignedUpload = async (key: string, contentType?: stri
     bucket: DRIVE_BUCKET,
     ...(contentType ? { contentType } : {}),
   });
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/presigned-url/${encodeURIComponent(key)}?${search.toString()}`, {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/presigned-url/${encodeURIComponent(key)}?${search.toString()}`, {
     headers: headers(),
     cache: 'no-store',
-  });
+  }, DRIVE_UPLOAD_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to create Drive upload URL.');
+    throw new Error(await readDriveError(response, 'Unable to create Drive upload URL.'));
   }
   return response.json() as Promise<{ url: string }>;
 };
 
 export const driveFinalizeUpload = async (key: string) => {
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/finalize`, {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/finalize`, {
     method: 'POST',
     headers: {
       ...headers(),
@@ -69,10 +105,9 @@ export const driveFinalizeUpload = async (key: string) => {
     },
     body: JSON.stringify({ projectId: DRIVE_PROJECT_ID, bucket: DRIVE_BUCKET, key }),
     cache: 'no-store',
-  });
+  }, DRIVE_MUTATION_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to finalize Drive upload.');
+    throw new Error(await readDriveError(response, 'Unable to finalize Drive upload.'));
   }
   return response.json();
 };
@@ -132,20 +167,19 @@ export const driveUploadFromClient = async (
   return objectUrlForKey(key);
 };
 
-export const driveList = async (prefix: string, limit = 5000) => {
+export const driveList = async (prefix: string, limit = 1000) => {
   const search = new URLSearchParams({
     projectId: DRIVE_PROJECT_ID,
     bucket: DRIVE_BUCKET,
     prefix,
     limit: String(limit),
   });
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`, {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`, {
     headers: headers(),
     cache: 'no-store',
-  });
+  }, DRIVE_LIST_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to list Drive objects.');
+    throw new Error(await readDriveError(response, 'Unable to list Drive objects.'));
   }
   const data = await response.json() as {
     objects?: Array<{ url: string; fileName: string; uploadedAt?: string | null; size?: number }>
@@ -164,7 +198,7 @@ export const drivePut = async (file: Buffer, fileName: string) => {
     file.byteOffset,
     file.byteLength,
   );
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${fileName.split('/').map(encodeURIComponent).join('/')}`,
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${fileName.split('/').map(encodeURIComponent).join('/')}`,
     {
       method: 'PUT',
       headers: {
@@ -172,10 +206,9 @@ export const drivePut = async (file: Buffer, fileName: string) => {
         'Content-Type': 'application/octet-stream',
       },
       body: bytes,
-    });
+    }, DRIVE_MUTATION_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to upload Drive object.');
+    throw new Error(await readDriveError(response, 'Unable to upload Drive object.'));
   }
   const data = await response.json() as { url: string };
   return data.url;
@@ -183,18 +216,17 @@ export const drivePut = async (file: Buffer, fileName: string) => {
 
 export const driveDelete = async (url: string) => {
   const key = driveKeyFromUrl(url);
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`, {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`, {
     method: 'DELETE',
     headers: headers(),
-  });
+  }, DRIVE_MUTATION_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to delete Drive object.');
+    throw new Error(await readDriveError(response, 'Unable to delete Drive object.'));
   }
 };
 
 export const driveCopy = async (originUrl: string, destinationFileName: string) => {
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/copy`, {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/copy`, {
     method: 'POST',
     headers: {
       ...headers(),
@@ -206,17 +238,16 @@ export const driveCopy = async (originUrl: string, destinationFileName: string) 
       fromKey: driveKeyFromUrl(originUrl),
       toKey: destinationFileName,
     }),
-  });
+  }, DRIVE_MUTATION_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to copy Drive object.');
+    throw new Error(await readDriveError(response, 'Unable to copy Drive object.'));
   }
   const data = await response.json() as { url: string };
   return data.url;
 };
 
 export const driveMove = async (originUrl: string, destinationFileName: string) => {
-  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/move`, {
+  const response = await fetchWithTimeout(`${DRIVE_API_BASE_URL}/api/v1/storage/move`, {
     method: 'POST',
     headers: {
       ...headers(),
@@ -228,10 +259,9 @@ export const driveMove = async (originUrl: string, destinationFileName: string) 
       fromKey: driveKeyFromUrl(originUrl),
       toKey: destinationFileName,
     }),
-  });
+  }, DRIVE_MUTATION_TIMEOUT_MS);
   if (!response.ok) {
-    const data = await response.json().catch(() => ({} as { error?: string }));
-    throw new Error(data.error || 'Unable to move Drive object.');
+    throw new Error(await readDriveError(response, 'Unable to move Drive object.'));
   }
   const data = await response.json() as { url: string };
   return data.url;

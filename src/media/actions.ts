@@ -111,7 +111,7 @@ import { addMediaAlbumIds, getAlbumTitlesForMedia } from '@/album/query';
 import {
   copyFile,
   deleteFile,
-  getStorageUrlsForPrefix,
+  getCurrentStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
   getFileNamePartsFromStorageUrl,
   moveFile,
@@ -568,7 +568,7 @@ export const checkUploadConflictAction = async ({
     const candidateFileName = `${baseFromOriginal}.${extensionLower}`;
 
     const finalUrls =
-      await getStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
+      await getCurrentStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
 
     const findExistingMatch = async () => {
       const exactMatch = finalUrls.find(item =>
@@ -1776,9 +1776,8 @@ const processQueuedMedia = async (photo: Media) => {
   const mediaType = photo.mediaType === 'video'
     ? 'video'
     : mediaTypeFromExtension(extensionLower, photo.mediaType);
-  const originalFileNameFromExif = UNIQUE_MEDIA_NAMES
-    ? undefined
-    : typeof formDataFromExif.uploadOriginalFileName === 'string'
+  const originalFileNameFromExif =
+    typeof formDataFromExif.uploadOriginalFileName === 'string'
       ? formDataFromExif.uploadOriginalFileName
       : undefined;
 
@@ -1953,9 +1952,8 @@ export const syncMediaForAutomation = async (
           photo.mediaType === 'video' || isVideoByExtension
             ? 'video'
             : photo.mediaType;
-        const originalFileNameFromExif = UNIQUE_MEDIA_NAMES
-          ? undefined
-          : typeof formDataFromExif.uploadOriginalFileName === 'string'
+        const originalFileNameFromExif =
+          typeof formDataFromExif.uploadOriginalFileName === 'string'
             ? formDataFromExif.uploadOriginalFileName
             : undefined;
         const shouldForceVideoRefresh = inferredMediaType === 'video';
@@ -2080,11 +2078,11 @@ export const deleteSubtitleAction = async (formData: FormData) =>
     if (!photo) { return; }
     // Delete the subtitle file across all storages and rebuild manifest
     const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
-    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const all = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
     await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
     // Rebuild manifest from remaining files
-    const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const manifest = JSON.stringify({ tracks: remaining
       .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
       .map(({ fileName: fn, url }) => {
@@ -2113,7 +2111,7 @@ export const renameSubtitleAction = async (formData: FormData) =>
     const newFileName = `${fileNameBase}-subtitles.${newLang}.vtt`;
     if (fileName === newFileName) { return; }
 
-    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const all = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
     await Promise.all(targets.map(async ({ url }) => {
       try {
@@ -2125,7 +2123,7 @@ export const renameSubtitleAction = async (formData: FormData) =>
     }));
 
     // Rebuild manifest
-    const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const manifest = JSON.stringify({ tracks: remaining
       .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
       .map(({ fileName: fn, url }) => {
@@ -2171,12 +2169,12 @@ export const deleteStorageAssetAction = async (formData: FormData) =>
       throw new Error('Refusing to delete primary media file.');
     }
     // Delete this asset across all configured storages
-    const all = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+    const all = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const targets = all.filter(({ fileName }) => fileName.toLowerCase() === assetFileName.toLowerCase());
     await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
     // If deleting a subtitle, rebuild manifest
     if (/-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(assetFileName)) {
-      const remaining = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+      const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
       const manifest = JSON.stringify({ tracks: remaining
         .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
         .map(({ fileName: fn, url }) => {

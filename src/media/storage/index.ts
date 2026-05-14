@@ -5,7 +5,7 @@ import {
 import {
   generateMediaStorageId,
   getFileNamePartsFromStorageUrl,
-  getStorageUrlsForPrefix,
+  getCurrentStorageUrlsForPrefix,
   sanitizeStorageFileNameBase,
   uploadFileFromClient,
 } from '@/platforms/storage';
@@ -110,7 +110,7 @@ export const generateRandomFileNameForVideo = () =>
   generateRandomFileNameForMedia('video');
 
 export const getStorageMediaUrls = () =>
-  getStorageUrlsForPrefix('');
+  getCurrentStorageUrlsForPrefix('');
 
 export const uploadMediaFromClient = (
   file: File | Blob,
@@ -244,7 +244,7 @@ export const getStorageUrlsForMedia = async ({ url }: Media) => {
 
   const { fileNameBase } = getFileNamePartsFromStorageUrl(url);
 
-  return getStorageUrlsForPrefix(fileNameBase).then(urls =>
+  return getCurrentStorageUrlsForPrefix(fileNameBase).then(urls =>
     urls.sort((a, b) => getSortScoreForUrl(a.url) - getSortScoreForUrl(b.url)),
   );
 };

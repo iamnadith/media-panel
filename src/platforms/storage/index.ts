@@ -176,6 +176,21 @@ export const baseUrlForStorage = (type: StorageType) => {
   }
 };
 
+const listStorageForType = (type: StorageType, prefix: string, limit?: number) => {
+  switch (type) {
+    case 'vercel-blob':
+      return HAS_VERCEL_BLOB_STORAGE ? vercelBlobList(prefix).catch(() => []) : Promise.resolve([]);
+    case 'aws-s3':
+      return HAS_AWS_S3_STORAGE ? awsS3List(prefix).catch(() => []) : Promise.resolve([]);
+    case 'cloudflare-r2':
+      return HAS_CLOUDFLARE_R2_STORAGE ? cloudflareR2List(prefix).catch(() => []) : Promise.resolve([]);
+    case 'drive':
+      return isDriveStorageConfigured() ? driveList(prefix, limit).catch(() => []) : Promise.resolve([]);
+    case 'minio':
+      return HAS_MINIO_STORAGE ? minioList(prefix).catch(() => []) : Promise.resolve([]);
+  }
+};
+
 export const storageTypeFromUrl = (url: string): StorageType => {
   if (isUrlFromCloudflareR2(url)) {
     return 'cloudflare-r2';
@@ -495,28 +510,13 @@ export const moveFile = async (
 };
 
 export const getStorageUrlsForPrefix = async (prefix = '', limit?: number) => {
-  const urls: StorageListResponse = [];
-
-  if (HAS_VERCEL_BLOB_STORAGE) {
-    urls.push(...await vercelBlobList(prefix)
-      .catch(() => []));
-  }
-  if (HAS_AWS_S3_STORAGE) {
-    urls.push(...await awsS3List(prefix)
-      .catch(() => []));
-  }
-  if (HAS_CLOUDFLARE_R2_STORAGE) {
-    urls.push(...await cloudflareR2List(prefix)
-      .catch(() => []));
-  }
-  if (isDriveStorageConfigured()) {
-    urls.push(...await driveList(prefix, limit)
-      .catch(() => []));
-  }
-  if (HAS_MINIO_STORAGE) {
-    urls.push(...await minioList(prefix)
-      .catch(() => []));
-  }
+  const urls = (await Promise.all([
+    listStorageForType('vercel-blob', prefix, limit),
+    listStorageForType('aws-s3', prefix, limit),
+    listStorageForType('cloudflare-r2', prefix, limit),
+    listStorageForType('drive', prefix, limit),
+    listStorageForType('minio', prefix, limit),
+  ])).flat();
 
   const dedupedByFileName = new Map<string, StorageListItem>();
   for (const item of urls) {
@@ -544,6 +544,15 @@ export const getStorageUrlsForPrefix = async (prefix = '', limit?: number) => {
   return typeof limit === 'number' && Number.isFinite(limit)
     ? deduped.slice(0, Math.max(1, Math.floor(limit)))
     : deduped;
+};
+
+export const getCurrentStorageUrlsForPrefix = async (prefix = '', limit?: number) => {
+  const urls = await listStorageForType(CURRENT_STORAGE, prefix, limit);
+  return urls.slice().sort((a, b) => {
+    if (!a.uploadedAt) { return 1; }
+    if (!b.uploadedAt) { return -1; }
+    return b.uploadedAt.getTime() - a.uploadedAt.getTime();
+  });
 };
 
 export const testStorageConnection = () =>

@@ -6,7 +6,7 @@ import {
   putFile,
   sanitizeStorageFileNameBase,
   deleteFilesWithPrefix,
-  getStorageUrlsForPrefix,
+  getCurrentStorageUrlsForPrefix,
   generateMediaStorageId,
 } from '@/platforms/storage';
 import { removeGpsData, resizeImageToBytes } from '../server';
@@ -416,7 +416,7 @@ const generateVideoDerivatives = async ({
 
 // Build and store a JSON manifest of available subtitle sidecars for a given base
 const buildAndStoreSubtitlesManifest = async (fileNameBase: string) => {
-  const existing = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const existing = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
   const tracks = existing
     .filter(({ fileName }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName))
     .map(({ fileName, url }) => {
@@ -432,7 +432,7 @@ const buildAndStoreSubtitlesManifest = async (fileNameBase: string) => {
 };
 
 const getVideoSidecarUrls = async (fileNameBase: string) => {
-  const existing = await getStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const existing = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
   const posterUrl = existing.find(({ url }) => {
     const { fileName } = getFileNamePartsFromStorageUrl(url);
     return fileName.toLowerCase() === `${fileNameBase}-poster.jpg`.toLowerCase();
@@ -583,7 +583,7 @@ const convertUploadToMediaInternal = async ({
     !overwriteTargetFile?.fileNameBase
   ) {
     const existingSourceBaseFiles =
-      await getStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
+      await getCurrentStorageUrlsForPrefix(baseFromOriginal).catch(() => []);
     if (existingSourceBaseFiles.some(item => {
       if (item.url === uploadUrl) { return false; }
       const { fileNameBase } = getFileNamePartsFromStorageUrl(item.url);
@@ -616,7 +616,7 @@ const convertUploadToMediaInternal = async ({
     const normalizedBase = sanitizeStorageFileNameBase(base);
     const normalizedExtension = ext.toLowerCase();
     const isCandidateTaken = async (base: string, fileNameToCheck: string) => {
-      const existing = await getStorageUrlsForPrefix(base).catch(() => []);
+      const existing = await getCurrentStorageUrlsForPrefix(base).catch(() => []);
       const existingNames = new Set(
         existing.map(({ fileName }) => fileName.toLowerCase()),
       );
@@ -701,7 +701,7 @@ const convertUploadToMediaInternal = async ({
     const originBase = overwriteTargetFile?.fileNameBase ?? originFileNameBase;
     if (!originBase || originBase === fileNameBase) { return; }
 
-    const existing = await getStorageUrlsForPrefix(originBase).catch(() => []);
+    const existing = await getCurrentStorageUrlsForPrefix(originBase).catch(() => []);
     await Promise.all(existing.map(async ({ url: existingUrl }) => {
       const { fileName: existingFileName } =
         getFileNamePartsFromStorageUrl(existingUrl);

@@ -5,10 +5,34 @@ import { unstable_cache } from 'next/cache';
 
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
+const STORAGE_DETECTION_TIMEOUT_MS = 1500;
+
+const withFallbackTimeout = async <T>(
+  promise: Promise<T>,
+  fallback: T,
+  label: string,
+) => {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>(resolve => {
+        timeout = setTimeout(() => {
+          console.warn(`${label} timed out; returning fallback result`);
+          resolve(fallback);
+        }, STORAGE_DETECTION_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeout) {
+      clearTimeout(timeout);
+    }
+  }
+};
 
 export const getUnregisteredStorageUploads = async () => {
   const [detectedUploads, knownMediaReferences] = await Promise.all([
-    getStorageUploadUrlsNoStore(),
+    withFallbackTimeout(getStorageUploadUrlsNoStore(), [], 'Storage upload detection'),
     getAllMediaStorageReferences().catch(() => []),
   ]);
 

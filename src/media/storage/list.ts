@@ -1,6 +1,6 @@
 import {
   getFileNamePartsFromStorageUrl,
-  getStorageUrlsForPrefix,
+  getCurrentStorageUrlsForPrefix,
 } from '@/platforms/storage';
 import { getMedia } from '@/media/query';
 import type { Media } from '..';
@@ -20,7 +20,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const UPLOAD_DETECTION_LIMIT = 1000;
 
 const isStorageItemPendingMediaUpload = (
-  item: Awaited<ReturnType<typeof getStorageUrlsForPrefix>>[number],
+  item: Awaited<ReturnType<typeof getCurrentStorageUrlsForPrefix>>[number],
   knownStorageUrls: Set<string>,
   knownFileNameBases: Set<string>,
 ) => {
@@ -45,7 +45,7 @@ export const getStorageUploadUrls = async () => {
     allStorageUrls,
     photos,
   ] = await Promise.all([
-    getStorageUrlsForPrefix('', UPLOAD_DETECTION_LIMIT),
+    getCurrentStorageUrlsForPrefix('', UPLOAD_DETECTION_LIMIT),
     getMedia({ hidden: 'include' }).catch(() => [] as Media[]),
   ]);
 
@@ -89,4 +89,4 @@ export const getStorageUploadUrls = async () => {
 };
 
 export const getStorageMediaUrls = () =>
-  getStorageUrlsForPrefix('');
+  getCurrentStorageUrlsForPrefix('');
