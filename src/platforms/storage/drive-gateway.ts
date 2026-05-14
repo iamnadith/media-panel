@@ -380,13 +380,11 @@ const driveUploadMultipartFromClient = async (
     }
     return objectUrlForKey(key);
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) {
-      await driveMultipartRequest({
-        action: 'abort',
-        key,
-        uploadId,
-      }).catch(() => undefined);
-    }
+    await driveMultipartRequest({
+      action: 'abort',
+      key,
+      uploadId,
+    }).catch(() => undefined);
     throw error;
   }
 };

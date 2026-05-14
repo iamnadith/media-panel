@@ -344,7 +344,7 @@ export default function MediaUploadWithStatus({
                     console.error('Immediate processing trigger failed', error);
                   });
                   if (isLastBlob) {
-                    await onLastUpload?.().catch(error => {
+                    void onLastUpload?.().catch(error => {
                       console.error('Upload completion callback failed', error);
                     });
                   }
