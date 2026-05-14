@@ -185,12 +185,11 @@ export const HAS_CLOUDFLARE_R2_STORAGE =
   Boolean(process.env.CLOUDFLARE_R2_SECRET_ACCESS_KEY);
 
 export const HAS_DRIVE_STORAGE_CLIENT =
-  Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL) &&
+  Boolean(process.env.DRIVE_STORAGE_BASE_URL) &&
   Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID) &&
   Boolean(process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET);
 export const HAS_DRIVE_STORAGE =
   HAS_DRIVE_STORAGE_CLIENT &&
-  Boolean(process.env.DRIVE_STORAGE_BASE_URL) &&
   Boolean(process.env.DRIVE_STORAGE_API_KEY);
 
 // STORAGE: AWS S3

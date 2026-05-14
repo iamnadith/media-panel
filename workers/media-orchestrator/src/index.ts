@@ -32,6 +32,8 @@ type ClaimJobRow = {
 
 export interface Env {
   POSTGRES_URL: string
+  MEDIA_PANEL_BASE_URL?: string
+  AUTOMATION_API_SECRET?: string
   R2_PUBLIC_BASE_URL: string
   R2_ACCOUNT_ID: string
   R2_BUCKET: string
@@ -41,7 +43,6 @@ export interface Env {
   DRIVE_STORAGE_API_KEY?: string
   DRIVE_STORAGE_PROJECT_ID?: string
   DRIVE_STORAGE_BUCKET?: string
-  DRIVE_STORAGE_OBJECT_BASE_URL?: string
   UNIQUE_MEDIA_NAMES?: string
   NEXT_PUBLIC_UNIQUE_MEDIA_NAMES?: string
   ORCHESTRATOR_SHARED_SECRET?: string
@@ -71,9 +72,34 @@ const isDriveStorageEnabled = (env: Env) =>
     env.DRIVE_STORAGE_BASE_URL &&
     env.DRIVE_STORAGE_API_KEY &&
     env.DRIVE_STORAGE_PROJECT_ID &&
-    env.DRIVE_STORAGE_BUCKET &&
-    env.DRIVE_STORAGE_OBJECT_BASE_URL,
+    env.DRIVE_STORAGE_BUCKET,
   );
+
+const driveObjectBaseUrl = (env: Env) =>
+  `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/${encodeURIComponent(env.DRIVE_STORAGE_BUCKET || '')}`;
+
+const driveApiBaseUrl = (env: Env) => {
+  try {
+    return new URL(env.DRIVE_STORAGE_BASE_URL || '').origin;
+  } catch {
+    return '';
+  }
+};
+
+const revalidateMediaPanel = async (env: Env, photoId?: string) => {
+  const baseUrl = env.MEDIA_PANEL_BASE_URL?.trim().replace(/\/+$/, '');
+  const secret = env.AUTOMATION_API_SECRET?.trim();
+  if (!baseUrl || !secret) { return; }
+
+  await fetch(`${baseUrl}/api/processing/revalidate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(photoId ? { photoId } : {}),
+  }).catch(() => undefined);
+};
 
 const driveHeaders = (env: Env, extras?: Record<string, string>) => ({
   Authorization: `Bearer ${env.DRIVE_STORAGE_API_KEY}`,
@@ -142,12 +168,12 @@ const getFileParts = (key: string) => {
 
 const urlForKey = (env: Env, key: string) =>
   isDriveStorageEnabled(env)
-    ? `${(env.DRIVE_STORAGE_OBJECT_BASE_URL || '').replace(/\/+$/, '')}/${key}`
+    ? `${driveObjectBaseUrl(env)}/${key}`
     : `${env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '')}/${key}`;
 
 const keyFromStorageUrl = (env: Env, url: string) => {
   const base = isDriveStorageEnabled(env)
-    ? (env.DRIVE_STORAGE_OBJECT_BASE_URL || '').replace(/\/+$/, '')
+    ? driveObjectBaseUrl(env)
     : env.R2_PUBLIC_BASE_URL.replace(/\/+$/, '');
   if (!base || !url.startsWith(base)) {
     return '';
@@ -156,7 +182,7 @@ const keyFromStorageUrl = (env: Env, url: string) => {
 };
 
 const createDriveSignedDownloadUrl = async (env: Env, key: string) => {
-  const downloadUrl = new URL(`${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/files/download`);
+  const downloadUrl = new URL(`${driveApiBaseUrl(env)}/api/v1/files/download`);
   downloadUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
   downloadUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
   downloadUrl.searchParams.set('key', key);
@@ -287,7 +313,7 @@ const r2Request = async (
 
 const listAllObjects = async (env: Env) => {
   if (isDriveStorageEnabled(env)) {
-    const listUrl = new URL(`${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/list`);
+    const listUrl = new URL(`${driveApiBaseUrl(env)}/api/v1/storage/list`);
     listUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
     listUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
     listUrl.searchParams.set('limit', '200000');
@@ -360,7 +386,7 @@ const putObject = async (
 ) => {
   if (isDriveStorageEnabled(env)) {
     const response = await fetch(
-      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
+      `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
       {
         method: 'PUT',
         headers: driveHeaders(env, {
@@ -389,7 +415,7 @@ const deleteObject = async (
 ) => {
   if (isDriveStorageEnabled(env)) {
     const response = await fetch(
-      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
+      `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
       {
         method: 'DELETE',
         headers: driveHeaders(env),
@@ -411,7 +437,7 @@ const copyObject = async (
 ) => {
   if (isDriveStorageEnabled(env)) {
     const response = await fetch(
-      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/copy`,
+      `${driveApiBaseUrl(env)}/api/v1/storage/copy`,
       {
         method: 'POST',
         headers: driveHeaders(env, {
@@ -447,7 +473,7 @@ const moveObject = async (
   if (sourceKey === destinationKey) { return; }
   if (isDriveStorageEnabled(env)) {
     const response = await fetch(
-      `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/api/v1/storage/move`,
+      `${driveApiBaseUrl(env)}/api/v1/storage/move`,
       {
         method: 'POST',
         headers: driveHeaders(env, {
@@ -782,6 +808,8 @@ const completeVideoJob = async (
     WHERE id=${photoId}
   `;
 
+  await revalidateMediaPanel(env, photoId);
+
   return json(200, {
     success: true,
     posterUrl,
@@ -807,6 +835,8 @@ const failVideoJob = async (
       updated_at=now()
     WHERE id=${photoId}
   `;
+
+  await revalidateMediaPanel(env, photoId);
 
   return json(200, { success: true });
 };

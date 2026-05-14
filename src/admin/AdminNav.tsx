@@ -1,4 +1,4 @@
-import { getUnregisteredStorageUploads } from './processing/server';
+import { getUnregisteredStorageUploadsCountCached } from './processing/server';
 import {
   getMediaMetaCached,
   getUniqueCategoriesCached,
@@ -24,7 +24,7 @@ import {
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
-import { countMediaProcessing } from '@/media/query';
+import { countActiveMediaProcessing } from '@/media/query';
 import { getAllUsers } from '@/auth/users';
 
 export default async function AdminNav() {
@@ -45,10 +45,8 @@ export default async function AdminNav() {
       .then(({ count }) => count)
       .catch(() => 0),
     Promise.all([
-      countMediaProcessing().catch(() => 0),
-      getUnregisteredStorageUploads()
-        .then(urls => urls.length)
-        .catch(() => 0),
+      countActiveMediaProcessing().catch(() => 0),
+      getUnregisteredStorageUploadsCountCached().catch(() => 0),
     ]).then(([mediaProcessingCount, detectedUploadCount]) =>
       mediaProcessingCount + detectedUploadCount),
     getAlbumsWithMeta().then(albums => albums.length)

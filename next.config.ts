@@ -13,8 +13,8 @@ const HOSTNAME_VERCEL_BLOB = VERCEL_BLOB_STORE_ID
 
 const HOSTNAME_CLOUDFLARE_R2 =
   process.env.NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN;
-const HOSTNAME_DRIVE_STORAGE = process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL
-  ? new URL(process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL).hostname
+const HOSTNAME_DRIVE_STORAGE = process.env.DRIVE_STORAGE_BASE_URL
+  ? new URL(process.env.DRIVE_STORAGE_BASE_URL).hostname
   : undefined;
 
 const HOSTNAME_AWS_S3 =
@@ -74,6 +74,11 @@ const IMAGE_QUALITY =
     : 75;
 
 const nextConfig: NextConfig = {
+  env: {
+    DRIVE_STORAGE_BASE_URL: process.env.DRIVE_STORAGE_BASE_URL,
+    NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID: process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID,
+    NEXT_PUBLIC_DRIVE_STORAGE_BUCKET: process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET,
+  },
   serverExternalPackages: [
     'fluent-ffmpeg',
     'ffmpeg-static',

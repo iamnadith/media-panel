@@ -494,7 +494,7 @@ export const moveFile = async (
   return url;
 };
 
-export const getStorageUrlsForPrefix = async (prefix = '') => {
+export const getStorageUrlsForPrefix = async (prefix = '', limit?: number) => {
   const urls: StorageListResponse = [];
 
   if (HAS_VERCEL_BLOB_STORAGE) {
@@ -510,7 +510,7 @@ export const getStorageUrlsForPrefix = async (prefix = '') => {
       .catch(() => []));
   }
   if (isDriveStorageConfigured()) {
-    urls.push(...await driveList(prefix)
+    urls.push(...await driveList(prefix, limit)
       .catch(() => []));
   }
   if (HAS_MINIO_STORAGE) {
@@ -535,12 +535,15 @@ export const getStorageUrlsForPrefix = async (prefix = '') => {
     }
   }
 
-  return Array.from(dedupedByFileName.values())
+  const deduped = Array.from(dedupedByFileName.values())
     .sort((a, b) => {
       if (!a.uploadedAt) { return 1; }
       if (!b.uploadedAt) { return -1; }
       return b.uploadedAt.getTime() - a.uploadedAt.getTime();
     });
+  return typeof limit === 'number' && Number.isFinite(limit)
+    ? deduped.slice(0, Math.max(1, Math.floor(limit)))
+    : deduped;
 };
 
 export const testStorageConnection = () =>

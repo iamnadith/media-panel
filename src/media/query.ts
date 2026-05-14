@@ -1096,6 +1096,15 @@ export const countMediaProcessing = async () =>
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countMediaProcessing');
 
+export const countActiveMediaProcessing = async () =>
+  safelyQuery(async () => query<{ count: string }>(
+    `
+      SELECT COUNT(*)::text AS count
+      FROM media
+      WHERE transcode_status IN ('pending','processing')
+    `,
+  ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countActiveMediaProcessing');
+
 export const claimPendingVideoTranscodes = async (limit: number) =>
   safelyQuery(async () => query<{ id: string }>(
     `

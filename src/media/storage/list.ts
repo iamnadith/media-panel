@@ -17,6 +17,7 @@ const MEDIA_EXTENSIONS = new Set([
 ]);
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
+const UPLOAD_DETECTION_LIMIT = 1000;
 
 const isStorageItemPendingMediaUpload = (
   item: Awaited<ReturnType<typeof getStorageUrlsForPrefix>>[number],
@@ -44,7 +45,7 @@ export const getStorageUploadUrls = async () => {
     allStorageUrls,
     photos,
   ] = await Promise.all([
-    getStorageUrlsForPrefix(''),
+    getStorageUrlsForPrefix('', UPLOAD_DETECTION_LIMIT),
     getMedia({ hidden: 'include' }).catch(() => [] as Media[]),
   ]);
 

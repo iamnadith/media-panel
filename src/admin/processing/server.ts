@@ -1,6 +1,7 @@
 import { getStorageUploadUrlsNoStore } from '@/platforms/storage/cache';
 import { getFileNamePartsFromStorageUrl, type StorageListResponse } from '@/platforms/storage';
 import { getAllMediaStorageReferences } from '@/media/query';
+import { unstable_cache } from 'next/cache';
 
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
@@ -35,3 +36,15 @@ export const getUnregisteredStorageUploads = async () => {
     return true;
   }) satisfies StorageListResponse;
 };
+
+export const getUnregisteredStorageUploadsCached = unstable_cache(
+  () => getUnregisteredStorageUploads(),
+  ['unregistered-storage-uploads'],
+  { revalidate: 10 },
+);
+
+export const getUnregisteredStorageUploadsCountCached = unstable_cache(
+  () => getUnregisteredStorageUploads().then(uploads => uploads.length),
+  ['unregistered-storage-uploads-count'],
+  { revalidate: 3 },
+);

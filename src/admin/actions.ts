@@ -7,7 +7,10 @@ import { testDatabaseConnection } from '@/platforms/postgres';
 import { testStorageConnection } from '@/platforms/storage';
 import { testGooglePlacesConnection } from '@/platforms/google-places';
 import { APP_CONFIGURATION } from '@/app/config';
-import { getUnregisteredStorageUploads } from './processing/server';
+import {
+  getUnregisteredStorageUploads,
+  getUnregisteredStorageUploadsCountCached,
+} from './processing/server';
 import {
   getMediaMeta,
   getUniqueCategories,
@@ -15,7 +18,7 @@ import {
   getUniqueTags,
   getUniqueRecipes,
   getMediaInNeedOfUpdateCount,
-  countMediaProcessing,
+  countActiveMediaProcessing,
 } from '@/media/query';
 import {
   getGitHubMetaForCurrentApp,
@@ -48,17 +51,14 @@ export const getAdminDataAction = async () =>
         .catch(() => 0),
       getMediaInNeedOfUpdateCount(),
       getGitHubMetaForCurrentApp(),
-      getUnregisteredStorageUploads()
-        .then(urls => urls.length)
+      getUnregisteredStorageUploadsCountCached()
         .catch(e => {
           console.error(`Error getting blob upload urls: ${e}`);
           return 0;
         }),
       Promise.all([
-        countMediaProcessing().catch(() => 0),
-        getUnregisteredStorageUploads()
-          .then(urls => urls.length)
-          .catch(() => 0),
+        countActiveMediaProcessing().catch(() => 0),
+        getUnregisteredStorageUploadsCountCached().catch(() => 0),
       ]).then(([mediaProcessingCount, detectedUploadCount]) =>
         mediaProcessingCount + detectedUploadCount),
       getAlbumsWithMeta()

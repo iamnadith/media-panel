@@ -2,17 +2,27 @@ import { formatBytes } from '@/utility/number';
 import type { OnUploadProgressCallback } from '@vercel/blob';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 
-const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || process.env.NEXT_PUBLIC_DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
-const DRIVE_OBJECT_BASE_URL = (process.env.NEXT_PUBLIC_DRIVE_STORAGE_OBJECT_BASE_URL || '').replace(/\/+$/, '');
+const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
 const DRIVE_BUCKET = process.env.NEXT_PUBLIC_DRIVE_STORAGE_BUCKET || '';
 const DRIVE_API_KEY = process.env.DRIVE_STORAGE_API_KEY || '';
+const DRIVE_OBJECT_BASE_URL = DRIVE_BASE_URL && DRIVE_BUCKET
+  ? `${DRIVE_BASE_URL}/${encodeURIComponent(DRIVE_BUCKET)}`
+  : '';
+const DRIVE_API_BASE_URL = (() => {
+  if (!DRIVE_BASE_URL) { return ''; }
+  try {
+    return new URL(DRIVE_BASE_URL).origin;
+  } catch {
+    return '';
+  }
+})();
 
 export const DRIVE_STORAGE_BASE_URL = DRIVE_BASE_URL || undefined;
 export const DRIVE_STORAGE_OBJECT_BASE_URL = DRIVE_OBJECT_BASE_URL || undefined;
 
 export const isDriveStorageConfigured = () =>
-  Boolean(DRIVE_BASE_URL && DRIVE_OBJECT_BASE_URL && DRIVE_PROJECT_ID && DRIVE_BUCKET && DRIVE_API_KEY);
+  Boolean(DRIVE_BASE_URL && DRIVE_API_BASE_URL && DRIVE_OBJECT_BASE_URL && DRIVE_PROJECT_ID && DRIVE_BUCKET && DRIVE_API_KEY);
 
 const headers = () => ({
   Authorization: `Bearer ${DRIVE_API_KEY}`,
@@ -39,7 +49,7 @@ export const driveCreatePresignedUpload = async (key: string, contentType?: stri
     bucket: DRIVE_BUCKET,
     ...(contentType ? { contentType } : {}),
   });
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/presigned-url/${encodeURIComponent(key)}?${search.toString()}`, {
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/presigned-url/${encodeURIComponent(key)}?${search.toString()}`, {
     headers: headers(),
     cache: 'no-store',
   });
@@ -51,7 +61,7 @@ export const driveCreatePresignedUpload = async (key: string, contentType?: stri
 };
 
 export const driveFinalizeUpload = async (key: string) => {
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/finalize`, {
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/finalize`, {
     method: 'POST',
     headers: {
       ...headers(),
@@ -122,13 +132,14 @@ export const driveUploadFromClient = async (
   return objectUrlForKey(key);
 };
 
-export const driveList = async (prefix: string) => {
+export const driveList = async (prefix: string, limit = 5000) => {
   const search = new URLSearchParams({
     projectId: DRIVE_PROJECT_ID,
     bucket: DRIVE_BUCKET,
     prefix,
+    limit: String(limit),
   });
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/list?${search.toString()}`, {
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`, {
     headers: headers(),
     cache: 'no-store',
   });
@@ -153,7 +164,7 @@ export const drivePut = async (file: Buffer, fileName: string) => {
     file.byteOffset,
     file.byteLength,
   );
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/object/${fileName.split('/').map(encodeURIComponent).join('/')}`,
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${fileName.split('/').map(encodeURIComponent).join('/')}`,
     {
       method: 'PUT',
       headers: {
@@ -172,7 +183,7 @@ export const drivePut = async (file: Buffer, fileName: string) => {
 
 export const driveDelete = async (url: string) => {
   const key = driveKeyFromUrl(url);
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`, {
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`, {
     method: 'DELETE',
     headers: headers(),
   });
@@ -183,7 +194,7 @@ export const driveDelete = async (url: string) => {
 };
 
 export const driveCopy = async (originUrl: string, destinationFileName: string) => {
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/copy`, {
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/copy`, {
     method: 'POST',
     headers: {
       ...headers(),
@@ -205,7 +216,7 @@ export const driveCopy = async (originUrl: string, destinationFileName: string) 
 };
 
 export const driveMove = async (originUrl: string, destinationFileName: string) => {
-  const response = await fetch(`${DRIVE_BASE_URL}/api/v1/storage/move`, {
+  const response = await fetch(`${DRIVE_API_BASE_URL}/api/v1/storage/move`, {
     method: 'POST',
     headers: {
       ...headers(),
