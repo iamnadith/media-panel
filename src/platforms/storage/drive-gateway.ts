@@ -127,7 +127,11 @@ export const driveUploadFromClient = async (
     throw new Error(data.error || 'Unable to create Drive upload URL.');
   }
   const presignedUrl = (await presignResponse.text()).trim();
-  const uploadResponse = await new Promise<Response>((resolve, reject) => {
+  let uploadResponse: Response | undefined;
+  let uploadError: unknown;
+
+  try {
+    uploadResponse = await new Promise<Response>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('PUT', presignedUrl);
     xhr.responseType = 'text';
@@ -153,16 +157,24 @@ export const driveUploadFromClient = async (
       return;
     }
     xhr.send(file);
-  });
-  if (!uploadResponse.ok) {
-    throw new Error(await uploadResponse.text() || 'Upload failed.');
+    });
+  } catch (error) {
+    uploadError = error;
   }
+
   const finalizeResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`, {
     method: 'POST',
     signal: abortSignal,
   });
+
+  if (uploadResponse && !uploadResponse.ok && !finalizeResponse.ok) {
+    throw new Error(await uploadResponse.text() || 'Upload failed.');
+  }
   if (!finalizeResponse.ok) {
     const data = await finalizeResponse.json().catch(() => ({} as { error?: string }));
+    if (uploadError) {
+      throw uploadError;
+    }
     throw new Error(data.error || 'Unable to finalize Drive upload.');
   }
   return objectUrlForKey(key);
