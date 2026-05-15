@@ -32,6 +32,7 @@ import SelectMediaProvider from '@/admin/select/SelectMediaProvider';
 import AdminBatchEditPanel from '@/admin/select/AdminBatchEditPanel';
 import Script from 'next/script';
 import GlobalMediaUpload from '@/media/GlobalMediaUpload';
+import MobilePullGesture from '@/app/MobilePullGesture';
 
 import '../tailwind.css';
 
@@ -102,6 +103,7 @@ export default function RootLayout({
               <ThemeProvider attribute="class" defaultTheme={DEFAULT_THEME}>
                 <SwrConfigClient>
                   <SharedHoverProvider>
+                    <MobilePullGesture />
                     <GlobalMediaUpload
                       shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
                       onLastUpload={async () => {
