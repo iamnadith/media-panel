@@ -137,28 +137,16 @@ export const driveFinalizeUpload = async (key: string) => {
 };
 
 const driveObjectExists = async (key: string) => {
-  const search = new URLSearchParams({
-    projectId: DRIVE_PROJECT_ID,
-    bucket: DRIVE_BUCKET,
-    prefix: key,
-    limit: '5',
-  });
   const response = await fetchWithTimeout(
-    `${DRIVE_API_BASE_URL}/api/v1/storage/list?${search.toString()}`,
+    `${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
     {
+      method: 'HEAD',
       headers: headers(),
       cache: 'no-store',
     },
     DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
   );
-  if (!response.ok) {
-    return false;
-  }
-  const data = await response.json().catch(() => ({} as {
-    objects?: Array<{ key?: string; fileName?: string }>
-  }));
-  return (data.objects || []).some((item: { key?: string; fileName?: string }) =>
-    item.key === key || item.fileName === key);
+  return response.ok;
 };
 
 const driveMultipartRequest = async (body: Record<string, unknown>) => {
