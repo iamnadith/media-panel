@@ -55,6 +55,7 @@ export default function NavClient({
 
   const {
     hasLoadedWithAnimations,
+    isUserSignedIn,
     clearAuthStateAndRedirectIfNecessary,
   } = useAppState();
 
@@ -72,7 +73,7 @@ export default function NavClient({
       ? <Link href={linkOrAction}>{text}</Link>
       : <button onClick={linkOrAction} type="button">{text}</button>;
 
-  const effectiveUser = hasSignedOutLocally ? undefined : user;
+  const effectiveUser = (!isUserSignedIn || hasSignedOutLocally) ? undefined : user;
   const isSignedIn = Boolean(effectiveUser?.email || effectiveUser?.name);
   const avatarLabel = effectiveUser?.name || effectiveUser?.email || 'Sign in';
 
@@ -81,7 +82,7 @@ export default function NavClient({
       <button
         type="button"
         className={clsx(
-          'flex size-6 items-center justify-center rounded-full',
+          'flex size-7 items-center justify-center rounded-full',
           'text-main hover:text-main',
         )}
         title={avatarLabel}
@@ -91,8 +92,8 @@ export default function NavClient({
           name={effectiveUser?.name}
           email={effectiveUser?.email}
           profileImageUrl={effectiveUser?.profileImageUrl}
-          sizeClass="size-6"
-          textClassName="text-[9px]"
+          sizeClass="size-7"
+          textClassName="text-[10px]"
           showInitialsFallback={false}
         />
       </button>
