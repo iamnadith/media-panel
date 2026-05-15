@@ -20,7 +20,7 @@ import {
   GRID_HOMEPAGE_ENABLED,
   NAV_CAPTION,
 } from './config';
-import { useRef, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
 import { signOutAction } from '@/auth/actions';
@@ -76,6 +76,12 @@ export default function NavClient({
   const effectiveUser = (!isUserSignedIn || hasSignedOutLocally) ? undefined : user;
   const isSignedIn = Boolean(effectiveUser?.email || effectiveUser?.name);
   const avatarLabel = effectiveUser?.name || effectiveUser?.email || 'Sign in';
+
+  useEffect(() => {
+    if (isUserSignedIn) {
+      setHasSignedOutLocally(false);
+    }
+  }, [isUserSignedIn]);
 
   const avatarDropdown = <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>

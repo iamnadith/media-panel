@@ -7,13 +7,14 @@ import { IoRefresh } from 'react-icons/io5';
 import { useEffect, useRef, useState } from 'react';
 
 const SEARCH_PULL_THRESHOLD_PX = 96;
-const REFRESH_PULL_THRESHOLD_PX = 220;
+const REFRESH_PULL_THRESHOLD_PX = 330;
 const MAX_PULL_START_SCROLL_Y = 12;
-const MAX_PULL_VISUAL_PX = 240;
+const MAX_PULL_VISUAL_PX = 340;
+const VISUAL_PULL_DAMPING = 0.82;
 
 const triggerHaptic = (duration = 10) => {
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    navigator.vibrate(duration);
+    navigator.vibrate([duration]);
   }
 };
 
@@ -32,7 +33,7 @@ const isInteractiveElement = (target: EventTarget | null) =>
 export default function MobilePullGesture() {
   const { isCommandKOpen, setIsCommandKOpen } = useAppState();
   const startYRef = useRef<number | undefined>(undefined);
-  const maxDeltaYRef = useRef(0);
+  const currentDeltaYRef = useRef(0);
   const shouldHandleRef = useRef(false);
   const didTriggerSearchHapticRef = useRef(false);
   const didTriggerRefreshHapticRef = useRef(false);
@@ -54,7 +55,7 @@ export default function MobilePullGesture() {
         !isCommandKOpen &&
         !isInteractiveElement(event.target);
       startYRef.current = shouldHandleRef.current ? touch.clientY : undefined;
-      maxDeltaYRef.current = 0;
+      currentDeltaYRef.current = 0;
       didTriggerSearchHapticRef.current = false;
       didTriggerRefreshHapticRef.current = false;
       setPullDistance(0);
@@ -65,50 +66,59 @@ export default function MobilePullGesture() {
       const touch = event.touches[0];
       if (!touch) { return; }
       const deltaY = touch.clientY - startYRef.current;
+      const visualDeltaY = Math.min(MAX_PULL_VISUAL_PX, deltaY * VISUAL_PULL_DAMPING);
       if (deltaY <= 0) {
-        maxDeltaYRef.current = 0;
+        currentDeltaYRef.current = 0;
+        didTriggerSearchHapticRef.current = false;
+        didTriggerRefreshHapticRef.current = false;
         setPullDistance(0);
         return;
       }
       event.preventDefault();
-      maxDeltaYRef.current = Math.max(maxDeltaYRef.current, deltaY);
+      currentDeltaYRef.current = visualDeltaY;
       if (
-        maxDeltaYRef.current >= SEARCH_PULL_THRESHOLD_PX &&
+        currentDeltaYRef.current >= SEARCH_PULL_THRESHOLD_PX &&
         !didTriggerSearchHapticRef.current
       ) {
         triggerHaptic(12);
         didTriggerSearchHapticRef.current = true;
       }
+      if (currentDeltaYRef.current < SEARCH_PULL_THRESHOLD_PX) {
+        didTriggerSearchHapticRef.current = false;
+      }
       if (
-        maxDeltaYRef.current >= REFRESH_PULL_THRESHOLD_PX &&
+        currentDeltaYRef.current >= REFRESH_PULL_THRESHOLD_PX &&
         !didTriggerRefreshHapticRef.current
       ) {
         triggerHaptic(18);
         didTriggerRefreshHapticRef.current = true;
       }
-      setPullDistance(Math.min(MAX_PULL_VISUAL_PX, deltaY * 0.82));
+      if (currentDeltaYRef.current < REFRESH_PULL_THRESHOLD_PX) {
+        didTriggerRefreshHapticRef.current = false;
+      }
+      setPullDistance(visualDeltaY);
     };
 
     const onTouchEnd = () => {
       if (!shouldHandleRef.current) {
         startYRef.current = undefined;
-        maxDeltaYRef.current = 0;
+        currentDeltaYRef.current = 0;
         setPullDistance(0);
         return;
       }
-      const maxDeltaY = maxDeltaYRef.current;
+      const releasedDeltaY = currentDeltaYRef.current;
       shouldHandleRef.current = false;
       startYRef.current = undefined;
-      maxDeltaYRef.current = 0;
+      currentDeltaYRef.current = 0;
       didTriggerSearchHapticRef.current = false;
       didTriggerRefreshHapticRef.current = false;
       setPullDistance(0);
-      if (maxDeltaY >= REFRESH_PULL_THRESHOLD_PX) {
+      if (releasedDeltaY >= REFRESH_PULL_THRESHOLD_PX) {
         triggerHaptic(24);
         window.location.reload();
         return;
       }
-      if (maxDeltaY >= SEARCH_PULL_THRESHOLD_PX) {
+      if (releasedDeltaY >= SEARCH_PULL_THRESHOLD_PX) {
         triggerHaptic(16);
         setIsCommandKOpen?.(true);
       }

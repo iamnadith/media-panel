@@ -282,7 +282,7 @@ export default function AppViewSwitcher({
             />}
         </Switcher>
       </motion.div>
-      <Switcher type="borderless" className="divide-x-0 ml-0.5 sm:ml-1">
+      <Switcher type="borderless" className="divide-x-0 ml-0 sm:ml-0.5">
         <SwitcherItem
           icon={<IconSearch includeTitle={false} />}
           onClick={() => setIsCommandKOpen?.(true)}
