@@ -3,12 +3,19 @@
 import { useAppState } from '@/app/AppState';
 import IconSearch from '@/components/icons/IconSearch';
 import { clsx } from 'clsx/lite';
+import { IoRefresh } from 'react-icons/io5';
 import { useEffect, useRef, useState } from 'react';
 
-const SEARCH_PULL_THRESHOLD_PX = 88;
-const REFRESH_PULL_THRESHOLD_PX = 168;
-const MAX_PULL_START_SCROLL_Y = 4;
-const MAX_PULL_VISUAL_PX = 184;
+const SEARCH_PULL_THRESHOLD_PX = 96;
+const REFRESH_PULL_THRESHOLD_PX = 220;
+const MAX_PULL_START_SCROLL_Y = 12;
+const MAX_PULL_VISUAL_PX = 240;
+
+const triggerHaptic = (duration = 10) => {
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    navigator.vibrate(duration);
+  }
+};
 
 const isInteractiveElement = (target: EventTarget | null) =>
   target instanceof Element && Boolean(target.closest([
@@ -27,6 +34,8 @@ export default function MobilePullGesture() {
   const startYRef = useRef<number | undefined>(undefined);
   const maxDeltaYRef = useRef(0);
   const shouldHandleRef = useRef(false);
+  const didTriggerSearchHapticRef = useRef(false);
+  const didTriggerRefreshHapticRef = useRef(false);
   const [pullDistance, setPullDistance] = useState(0);
 
   useEffect(() => {
@@ -46,6 +55,8 @@ export default function MobilePullGesture() {
         !isInteractiveElement(event.target);
       startYRef.current = shouldHandleRef.current ? touch.clientY : undefined;
       maxDeltaYRef.current = 0;
+      didTriggerSearchHapticRef.current = false;
+      didTriggerRefreshHapticRef.current = false;
       setPullDistance(0);
     };
 
@@ -61,7 +72,21 @@ export default function MobilePullGesture() {
       }
       event.preventDefault();
       maxDeltaYRef.current = Math.max(maxDeltaYRef.current, deltaY);
-      setPullDistance(Math.min(MAX_PULL_VISUAL_PX, deltaY));
+      if (
+        maxDeltaYRef.current >= SEARCH_PULL_THRESHOLD_PX &&
+        !didTriggerSearchHapticRef.current
+      ) {
+        triggerHaptic(12);
+        didTriggerSearchHapticRef.current = true;
+      }
+      if (
+        maxDeltaYRef.current >= REFRESH_PULL_THRESHOLD_PX &&
+        !didTriggerRefreshHapticRef.current
+      ) {
+        triggerHaptic(18);
+        didTriggerRefreshHapticRef.current = true;
+      }
+      setPullDistance(Math.min(MAX_PULL_VISUAL_PX, deltaY * 0.82));
     };
 
     const onTouchEnd = () => {
@@ -75,12 +100,16 @@ export default function MobilePullGesture() {
       shouldHandleRef.current = false;
       startYRef.current = undefined;
       maxDeltaYRef.current = 0;
+      didTriggerSearchHapticRef.current = false;
+      didTriggerRefreshHapticRef.current = false;
       setPullDistance(0);
       if (maxDeltaY >= REFRESH_PULL_THRESHOLD_PX) {
+        triggerHaptic(24);
         window.location.reload();
         return;
       }
       if (maxDeltaY >= SEARCH_PULL_THRESHOLD_PX) {
+        triggerHaptic(16);
         setIsCommandKOpen?.(true);
       }
     };
@@ -104,27 +133,32 @@ export default function MobilePullGesture() {
   const isVisible = visualPull > 0;
   const isRefreshReady = visualPull >= REFRESH_PULL_THRESHOLD_PX;
   const isSearchReady = visualPull >= SEARCH_PULL_THRESHOLD_PX;
+  const ringProgress = Math.max(
+    0,
+    Math.min(1, visualPull / REFRESH_PULL_THRESHOLD_PX),
+  );
   const label = isRefreshReady
     ? 'Release to refresh'
     : isSearchReady
       ? 'Release to search'
       : 'Pull to search';
   const sublabel = isRefreshReady
-    ? 'Pull deeper for a full reload'
-    : 'Keep pulling to refresh';
+    ? 'Search ready'
+    : 'Pull more to refresh';
 
   return (
     <div
       className={clsx(
-        'pointer-events-none fixed inset-x-0 top-0 z-[80] flex justify-center',
-        'transition-opacity duration-150',
+        'pointer-events-none fixed inset-0 z-[80] transition-opacity duration-150',
         isVisible ? 'opacity-100' : 'opacity-0',
       )}
       aria-hidden="true"
     >
+      <div className="absolute inset-0 bg-white/18 backdrop-blur-md dark:bg-black/18" />
+      <div className="absolute inset-x-0 top-0 flex justify-center">
       <div
         className={clsx(
-          'mt-2 flex min-w-[13rem] items-center gap-3 rounded-full border border-medium px-3 py-2',
+          'mt-2 flex min-w-[15rem] items-center gap-3 rounded-full border border-medium px-4 py-2.5',
           'bg-white/85 text-main shadow-lg shadow-black/10 backdrop-blur-xl',
           'dark:bg-black/70 dark:shadow-black/30',
           isRefreshReady && 'ring-1 ring-main/20',
@@ -133,16 +167,47 @@ export default function MobilePullGesture() {
           transform: `translateY(${Math.max(0, visualPull * 0.55 - 20)}px) scale(${0.96 + Math.min(visualPull / 600, 0.06)})`,
         }}
       >
-        <div className={clsx(
-          'flex size-7 items-center justify-center rounded-full border border-medium',
-          isRefreshReady ? 'bg-main text-invert' : 'bg-dim',
-        )}>
-          <IconSearch includeTitle={false} />
+        <div className="flex size-7 items-center justify-center">
+          <span className="relative block size-7">
+            <svg
+              className="absolute inset-0 -rotate-90"
+              viewBox="0 0 28 28"
+            >
+              <circle
+                cx="14"
+                cy="14"
+                r="11"
+                fill="none"
+                className="stroke-main/20"
+                strokeWidth="1.5"
+              />
+              <circle
+                cx="14"
+                cy="14"
+                r="11"
+                fill="none"
+                className="stroke-main transition-all duration-100"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeDasharray={`${2 * Math.PI * 11}`}
+                strokeDashoffset={`${2 * Math.PI * 11 * (1 - ringProgress)}`}
+              />
+            </svg>
+            <span className={clsx(
+              'absolute inset-0 flex items-center justify-center text-main transition-transform duration-150',
+              isRefreshReady && 'scale-105',
+            )}>
+              {isRefreshReady
+                ? <IoRefresh size={14} />
+                : <IconSearch includeTitle={false} />}
+            </span>
+          </span>
         </div>
         <div className="min-w-0">
           <div className="text-sm font-medium leading-none">{label}</div>
           <div className="mt-1 text-[11px] leading-none text-dim">{sublabel}</div>
         </div>
+      </div>
       </div>
     </div>
   );
