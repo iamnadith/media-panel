@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
-import { triggerProcessingOrchestrator } from '@/processing/orchestrator';
+import { runProcessingOrchestrator } from '@/processing/orchestrator';
 
 export const runtime = 'nodejs';
 
@@ -11,14 +11,14 @@ export async function POST(_req: NextRequest) {
   }
 
   try {
-    const triggered = await triggerProcessingOrchestrator();
-    if (!triggered) {
+    const result = await runProcessingOrchestrator();
+    if (!result.triggered) {
       return NextResponse.json(
         { error: 'Processing orchestrator is not configured' },
         { status: 503 },
       );
     }
-    return NextResponse.json({ triggered });
+    return NextResponse.json(result);
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Processing trigger failed' },

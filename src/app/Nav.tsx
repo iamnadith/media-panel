@@ -28,9 +28,10 @@ export default async function Nav() {
       }
       : session?.user
         ? {
-          name: session.user.name ?? 'Admin',
-          email: session.user.email ?? undefined,
-        }
+            name: session.user.name ?? 'Admin',
+            email: session.user.email ?? undefined,
+            profileImageUrl: session.user.image ?? undefined,
+          }
         : undefined}
   />; 
 }

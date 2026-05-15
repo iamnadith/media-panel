@@ -280,23 +280,6 @@ export default function AppStateProvider({
     } catch {}
   }, [isWideGrid]);
 
-  useEffect(() => {
-    const hasStaleClientUploads = uploadState.clientUploads.some(upload =>
-      Boolean(upload.uploadedUrl) ||
-      upload.status === 'finished' ||
-      upload.status === 'processing',
-    );
-    if (!hasStaleClientUploads) { return; }
-    _setUploadState(currentState => ({
-      ...currentState,
-      clientUploads: currentState.clientUploads.filter(upload =>
-        !upload.uploadedUrl &&
-        upload.status !== 'finished' &&
-        upload.status !== 'processing',
-      ),
-    }));
-  }, [uploadState.clientUploads]);
-
   return (
     <AppStateContext.Provider
       value={{

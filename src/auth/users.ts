@@ -291,7 +291,24 @@ export const upsertGoogleUser = async ({
 }) => {
   await ensureAuthTables();
   const existingByGoogle = await findUserByGoogleSub(googleSub);
-  if (existingByGoogle) { return existingByGoogle; }
+  if (existingByGoogle) {
+    const { rows } = await query<UserRow>(`
+      UPDATE ${AUTH_USERS_TABLE}
+      SET email=$2,
+          name=COALESCE(NULLIF($3, ''), name),
+          email_verified=TRUE,
+          profile_image_url=COALESCE($4, profile_image_url),
+          updated_at=now()
+      WHERE id=$1
+      RETURNING ${publicFields}
+    `, [
+      existingByGoogle.id,
+      normalizeEmail(email),
+      name.trim(),
+      profileImageUrl ?? null,
+    ]);
+    return mapUser(rows[0]);
+  }
 
   const existingByEmail = await findUserByEmail(email);
   if (existingByEmail) {
@@ -300,7 +317,7 @@ export const upsertGoogleUser = async ({
       SET google_linked=TRUE,
           google_sub=$2,
           email_verified=TRUE,
-          profile_image_url=COALESCE(profile_image_url, $3),
+          profile_image_url=COALESCE($3, profile_image_url),
           updated_at=now()
       WHERE id=$1
       RETURNING ${publicFields}

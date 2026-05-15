@@ -393,6 +393,11 @@ export const driveUploadFromClient = async (
       signal: abortSignal,
       keepalive: true,
     }).catch(() => undefined);
+  let finalizeUploadPromise: Promise<Response | undefined> | undefined;
+  const startFinalizeUpload = () => {
+    finalizeUploadPromise ??= triggerFinalizeUpload();
+    return finalizeUploadPromise;
+  };
 
   const presignResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`, {
     signal: abortSignal,
@@ -451,6 +456,7 @@ export const driveUploadFromClient = async (
         if (event.lengthComputable) {
           if (event.total > 0 && event.loaded >= event.total) {
             didSendFullPayload = true;
+            void startFinalizeUpload();
           }
           onUploadProgress?.({
             loaded: event.loaded,
@@ -485,22 +491,19 @@ export const driveUploadFromClient = async (
   }
 
   if (uploadResponse?.ok) {
-    void triggerFinalizeUpload();
+    void startFinalizeUpload();
     return objectUrlForKey(key);
   }
 
   let finalizeResponse: Response | undefined;
   if (didSendFullPayload || uploadResponse) {
-    finalizeResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`, {
-      method: 'POST',
-      signal: abortSignal,
-    }).catch(() => undefined);
+    finalizeResponse = await startFinalizeUpload();
   }
 
   if (uploadResponse && !uploadResponse.ok && !finalizeResponse?.ok) {
     const exists = await driveObjectExists(key).catch(() => false);
     if (exists) {
-      void triggerFinalizeUpload();
+      void startFinalizeUpload();
       return objectUrlForKey(key);
     }
     throw new Error(await uploadResponse.text() || 'Upload failed.');
@@ -509,7 +512,7 @@ export const driveUploadFromClient = async (
   if (didSendFullPayload) {
     const exists = await driveObjectExists(key).catch(() => false);
     if (exists) {
-      void triggerFinalizeUpload();
+      void startFinalizeUpload();
       return objectUrlForKey(key);
     }
   }
@@ -517,7 +520,7 @@ export const driveUploadFromClient = async (
   if (!finalizeResponse?.ok) {
     const exists = await driveObjectExists(key).catch(() => false);
     if (exists) {
-      void triggerFinalizeUpload();
+      void startFinalizeUpload();
       return objectUrlForKey(key);
     }
     const data = await finalizeResponse?.json().catch(() => ({} as { error?: string }));

@@ -49,11 +49,13 @@ const createDetectedUploadStatus = (
 export default function AdminProcessingClient({
   photos,
   detectedUploads,
+  registeringUrls,
   knownMediaReferences,
   hasAiTextGeneration,
 }: {
   photos: Media[]
   detectedUploads: StorageListResponse
+  registeringUrls: string[]
   knownMediaReferences: {
     url: string
     posterUrl: string | null
@@ -103,25 +105,12 @@ export default function AdminProcessingClient({
     () => uploadState.uploadMetadataByUrl ?? {},
     [uploadState.uploadMetadataByUrl],
   );
-  const allDetectedUploads = useMemo(() => {
-    const detectedByUrl = new Map<string, StorageListResponse[number]>();
-    for (const upload of detectedUploads) {
-      detectedByUrl.set(upload.url, upload);
-    }
-    for (const [url, metadata] of Object.entries(metadataByUrl)) {
-      if (!url || detectedByUrl.has(url)) { continue; }
-      const fileName = metadata?.originalFileName ||
-        getFileNamePartsFromStorageUrl(url).fileName ||
-        url;
-      detectedByUrl.set(url, {
-        url,
-        fileName,
-      });
-    }
-    return Array.from(detectedByUrl.values());
-  }, [detectedUploads, metadataByUrl]);
+  const registeringUrlSet = useMemo(
+    () => new Set(registeringUrls),
+    [registeringUrls],
+  );
   const [queuedPhotos, setQueuedPhotos] = useState(photos);
-  const detectedStatuses = useMemo(() => allDetectedUploads.map(upload => {
+  const detectedStatuses = useMemo(() => detectedUploads.map(upload => {
     const { fileNameBase } = getFileNamePartsFromStorageUrl(upload.url);
     const uploadBaseKey = fileNameBase
       ? `base:${fileNameBase.toLowerCase()}`
@@ -134,32 +123,20 @@ export default function AdminProcessingClient({
     ) {
       return undefined;
     }
-    const matchingClientUpload = clientUploads.find(clientUpload =>
-      clientUpload.uploadedUrl === upload.url);
     const baseStatus = createDetectedUploadStatus(upload, metadataByUrl);
-    if (!matchingClientUpload) { return baseStatus; }
-    return {
-      ...baseStatus,
-      status:
-        matchingClientUpload.status === 'error'
-          ? 'error'
-          : (
-            matchingClientUpload.statusMessage === 'Registering media' ||
-            matchingClientUpload.statusMessage === 'Registering'
-          )
-            ? 'adding'
-            : 'waiting',
-      statusMessage: matchingClientUpload.statusMessage ??
-        baseStatus.statusMessage,
-      progress: matchingClientUpload.progress,
-      clientUploadId: matchingClientUpload.id,
-    } satisfies UrlAddStatus;
+    return registeringUrlSet.has(upload.url)
+      ? {
+        ...baseStatus,
+        status: 'adding',
+        statusMessage: 'Registering',
+      }
+      : baseStatus;
   }).filter(Boolean) as UrlAddStatus[], [
-    allDetectedUploads,
-    clientUploads,
+    detectedUploads,
     knownMediaKeys,
     metadataByUrl,
     pendingMediaKeys,
+    registeringUrlSet,
   ]);
   const displayedPhotos = queuedPhotos;
 

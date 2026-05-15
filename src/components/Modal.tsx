@@ -76,16 +76,22 @@ export default function Modal({
         anchor === 'top'
           ? 'items-start pt-4 sm:pt-12 lg:pt-24'
           : 'items-center',
-        'bg-white dark:bg-black',
+        'backdrop-blur-xl supports-[backdrop-filter]:backdrop-saturate-150',
       )}
       initial={!prefersReducedMotion
-        ? { backgroundColor: resolvedTheme === 'dark'
-          ? 'rgba(0, 0, 0, 0)'
-          : 'rgba(255, 255, 255, 0)' }
+        ? {
+          backgroundColor: resolvedTheme === 'dark'
+            ? 'rgba(0, 0, 0, 0)'
+            : 'rgba(255, 255, 255, 0)',
+          backdropFilter: 'blur(0px)',
+        }
         : false}
-      animate={{ backgroundColor: resolvedTheme === 'dark'
-        ? 'rgba(0, 0, 0, 0.80)'
-        : 'rgba(255, 255, 255, 0.90)' }}
+      animate={{
+        backgroundColor: resolvedTheme === 'dark'
+          ? 'rgba(0, 0, 0, 0.28)'
+          : 'rgba(255, 255, 255, 0.32)',
+        backdropFilter: 'blur(18px)',
+      }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
     >
       <AnimateItems

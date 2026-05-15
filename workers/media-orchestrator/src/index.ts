@@ -30,6 +30,19 @@ type ClaimJobRow = {
   extension: string
 };
 
+type RegistrationStatusRow = {
+  url: string
+  file_name?: string | null
+  uploaded_at?: string | null
+  status?: string | null
+};
+
+type UploadRegistrationHintRow = {
+  url: string
+  original_file_name: string | null
+  title: string | null
+};
+
 export interface Env {
   POSTGRES_URL: string
   MEDIA_PANEL_BASE_URL?: string
@@ -541,6 +554,184 @@ const countPendingVideos = async (env: Env) => {
   return rows[0]?.count ?? 0;
 };
 
+const ensureUploadRegistrationHintsTable = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    CREATE TABLE IF NOT EXISTS upload_registration_hints (
+      url VARCHAR(255) PRIMARY KEY,
+      original_file_name VARCHAR(255),
+      title VARCHAR(255),
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+};
+
+const getUploadRegistrationHints = async (env: Env, urls: string[]) => {
+  if (urls.length === 0) {
+    return new Map<string, UploadRegistrationHintRow>();
+  }
+  await ensureUploadRegistrationHintsTable(env);
+  const sql = sqlForEnv(env);
+  const rows = (await Promise.all(urls.map(url =>
+    sql`
+      SELECT url, original_file_name, title
+      FROM upload_registration_hints
+      WHERE url=${url}
+      LIMIT 1
+    `)))
+    .flat() as unknown as UploadRegistrationHintRow[];
+  return new Map(rows.map(row => [row.url, row]));
+};
+
+const replaceUploadRegistrationHintUrl = async (
+  env: Env,
+  previousUrl: string,
+  nextUrl: string,
+) => {
+  if (previousUrl === nextUrl) { return; }
+  await ensureUploadRegistrationHintsTable(env);
+  const sql = sqlForEnv(env);
+  await sql`
+    UPDATE upload_registration_hints
+    SET url=${nextUrl}, updated_at=now()
+    WHERE url=${previousUrl}
+  `;
+};
+
+const clearUploadRegistrationHint = async (env: Env, url: string) => {
+  await ensureUploadRegistrationHintsTable(env);
+  const sql = sqlForEnv(env);
+  await sql`
+    DELETE FROM upload_registration_hints
+    WHERE url=${url}
+  `;
+};
+
+const ensureRegistrationStatusTable = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    CREATE TABLE IF NOT EXISTS worker_registration_status (
+      url VARCHAR(255) PRIMARY KEY,
+      file_name VARCHAR(255),
+      uploaded_at TIMESTAMP WITH TIME ZONE,
+      status VARCHAR(32) NOT NULL,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+  await sql`
+    ALTER TABLE worker_registration_status
+    ADD COLUMN IF NOT EXISTS file_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS uploaded_at TIMESTAMP WITH TIME ZONE
+  `;
+};
+
+const clearStaleRegistrationStatuses = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    DELETE FROM worker_registration_status
+    WHERE status='registering'
+      AND updated_at < now() - interval '10 minutes'
+  `;
+};
+
+const getTrackedRegistrationStatuses = async (env: Env) => {
+  await ensureRegistrationStatusTable(env);
+  await clearStaleRegistrationStatuses(env);
+  const sql = sqlForEnv(env);
+  return (await sql`
+    SELECT url, file_name, uploaded_at, status
+    FROM worker_registration_status
+  `) as unknown as RegistrationStatusRow[];
+};
+
+const setRegistrationStatus = async (
+  env: Env,
+  {
+    url,
+    fileName,
+    uploadedAt,
+    status,
+  }: {
+    url: string
+    fileName?: string
+    uploadedAt?: string
+    status: 'detected' | 'registering'
+  },
+) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    INSERT INTO worker_registration_status (url, file_name, uploaded_at, status)
+    VALUES (${url}, ${fileName ?? null}, ${uploadedAt ?? null}, ${status})
+    ON CONFLICT (url) DO UPDATE SET
+      file_name=COALESCE(EXCLUDED.file_name, worker_registration_status.file_name),
+      uploaded_at=COALESCE(EXCLUDED.uploaded_at, worker_registration_status.uploaded_at),
+      status=EXCLUDED.status,
+      updated_at=now()
+  `;
+};
+
+const clearRegistrationStatus = async (env: Env, url: string) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    DELETE FROM worker_registration_status
+    WHERE url=${url}
+  `;
+};
+
+const replaceRegistrationStatusUrl = async (
+  env: Env,
+  previousUrl: string,
+  nextUrl: string,
+) => {
+  if (previousUrl === nextUrl) {
+    await setRegistrationStatus(env, { url: nextUrl, status: 'registering' });
+    return;
+  }
+  await Promise.all([
+    clearRegistrationStatus(env, previousUrl),
+    setRegistrationStatus(env, { url: nextUrl, status: 'registering' }),
+  ]);
+};
+
+const syncDetectedStatuses = async (
+  env: Env,
+  pending: R2ObjectLike[],
+) => {
+  const existingRows = await getTrackedRegistrationStatuses(env);
+  const pendingUrls = pending.map(object => urlForKey(env, object.key));
+  const hintsByUrl = await getUploadRegistrationHints(env, pendingUrls);
+  const pendingByUrl = new Map<string, {
+    fileName: string
+    uploadedAt?: string
+  }>();
+
+  pending.forEach(object => {
+    const pendingUrl = urlForKey(env, object.key);
+    const hint = hintsByUrl.get(pendingUrl);
+    pendingByUrl.set(pendingUrl, {
+      fileName: hint?.original_file_name || getFileParts(object.key).fileName,
+      uploadedAt: object.uploaded?.toISOString(),
+    });
+  });
+
+  await Promise.all(existingRows.map(async row => {
+    if (!pendingByUrl.has(row.url)) {
+      await clearRegistrationStatus(env, row.url);
+    }
+  }));
+
+  await Promise.all(Array.from(pendingByUrl.entries()).map(([url, pendingRow]) =>
+    setRegistrationStatus(env, {
+      url,
+      fileName: pendingRow.fileName,
+      uploadedAt: pendingRow.uploadedAt,
+      status: 'detected',
+    })),
+  );
+};
+
 const retryStaleProcessing = async (env: Env) => {
   const sql = sqlForEnv(env);
   const minutes = getNumber(env.STALE_PROCESSING_MINUTES, 15, {
@@ -634,6 +825,8 @@ const upsertMediaRow = async (
 };
 
 const scanAndRegister = async (env: Env) => {
+  await ensureRegistrationStatusTable(env);
+  await clearStaleRegistrationStatuses(env);
   await retryStaleProcessing(env);
 
   const registerBatchSize = getNumber(env.REGISTER_BATCH_SIZE, 5, {
@@ -675,45 +868,102 @@ const scanAndRegister = async (env: Env) => {
       return true;
     });
 
+    await syncDetectedStatuses(env, pending);
     registrationRemaining = pending.length;
     passes += 1;
     if (pending.length === 0) { break; }
 
     const batch = pending.slice(0, registerBatchSize);
+    const batchHintUrls = batch.map(object => urlForKey(env, object.key));
+    const hintsByUrl = await getUploadRegistrationHints(env, batchHintUrls);
+    await Promise.all(batch.map(object =>
+      setRegistrationStatus(env, {
+        url: urlForKey(env, object.key),
+        fileName:
+          hintsByUrl.get(urlForKey(env, object.key))?.original_file_name ||
+          getFileParts(object.key).fileName,
+        uploadedAt: object.uploaded?.toISOString(),
+        status: 'registering',
+      })));
     for (const object of batch) {
-      const { fileName, fileNameBase, extension } = getFileParts(object.key);
-      const mediaId = await mediaIdForObject(env, object.key);
-      const registrationKey = buildRegistrationKey(
-        env,
-        object.key,
-        mediaId,
-        extension,
-      );
-      if (registrationKey !== object.key) {
-        await moveObject(env, object.key, registrationKey);
+      const sourceUrl = urlForKey(env, object.key);
+      let registrationUrl = sourceUrl;
+      const sourceFileName = getFileParts(object.key).fileName;
+      const sourceUploadedAt = object.uploaded?.toISOString();
+      const uploadHint = hintsByUrl.get(sourceUrl);
+      let shouldClearRegistrationStatus = true;
+      try {
+        const { fileName, extension } = getFileParts(object.key);
+        const mediaId = await mediaIdForObject(env, object.key);
+        const registrationKey = buildRegistrationKey(
+          env,
+          object.key,
+          mediaId,
+          extension,
+        );
+        if (registrationKey !== object.key) {
+          await moveObject(env, object.key, registrationKey);
+          registrationUrl = urlForKey(env, registrationKey);
+          await replaceRegistrationStatusUrl(env, sourceUrl, registrationUrl);
+          await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl);
+        }
+        const objectUrl = urlForKey(env, registrationKey);
+        const { fileNameBase: registeredFileNameBase } =
+          getFileParts(registrationKey);
+        const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
+        const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
+        await upsertMediaRow(env, {
+          id: mediaId,
+          url: objectUrl,
+          extension,
+          mediaType,
+          title: uploadHint?.title ||
+            deriveTitleFromFileName(
+              uploadHint?.original_file_name || fileName,
+            ),
+          transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
+          transcodeError: mediaType === 'video'
+            ? 'Queued for background processing'
+            : undefined,
+          aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
+          takenAt: uploadedAt,
+          takenAtNaive: toNaivePostgresString(uploadedAt),
+        });
+        knownUrls.add(objectUrl);
+        knownBases.add(registeredFileNameBase.toLowerCase());
+        registered += 1;
+      } catch (error) {
+        console.error('Registration failed for object', {
+          sourceUrl,
+          registrationUrl,
+          error,
+        });
+        await setRegistrationStatus(env, {
+          url: registrationUrl,
+          fileName:
+            uploadHint?.original_file_name ||
+            getFileParts(registrationUrl).fileName ||
+            sourceFileName,
+          uploadedAt: sourceUploadedAt,
+          status: 'detected',
+        }).catch(() => undefined);
+        shouldClearRegistrationStatus = false;
+        if (registrationUrl !== sourceUrl) {
+          await clearRegistrationStatus(env, sourceUrl).catch(() => undefined);
+        }
+        continue;
+      } finally {
+        if (shouldClearRegistrationStatus) {
+          await clearRegistrationStatus(env, registrationUrl).catch(() => undefined);
+          if (registrationUrl !== sourceUrl) {
+            await clearRegistrationStatus(env, sourceUrl).catch(() => undefined);
+          }
+          await clearUploadRegistrationHint(env, registrationUrl).catch(() => undefined);
+          if (registrationUrl !== sourceUrl) {
+            await clearUploadRegistrationHint(env, sourceUrl).catch(() => undefined);
+          }
+        }
       }
-      const objectUrl = urlForKey(env, registrationKey);
-      const { fileNameBase: registeredFileNameBase } =
-        getFileParts(registrationKey);
-      const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
-      const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
-      await upsertMediaRow(env, {
-        id: mediaId,
-        url: objectUrl,
-        extension,
-        mediaType,
-        title: deriveTitleFromFileName(fileName),
-        transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
-        transcodeError: mediaType === 'video'
-          ? 'Queued for background processing'
-          : undefined,
-        aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
-        takenAt: uploadedAt,
-        takenAtNaive: toNaivePostgresString(uploadedAt),
-      });
-      knownUrls.add(objectUrl);
-      knownBases.add(registeredFileNameBase.toLowerCase());
-      registered += 1;
     }
 
     registrationRemaining = Math.max(pending.length - batch.length, 0);
@@ -886,7 +1136,7 @@ export default {
     ctx.waitUntil(scanAndRegister(env));
   },
 
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const url = new URL(request.url);
 
     if (url.pathname === '/health') {
@@ -905,7 +1155,17 @@ export default {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        return json(200, await scanAndRegister(env));
+        const trackedRegistrations = await getTrackedRegistrationStatuses(env);
+        const activeRegistrations = trackedRegistrations
+          .filter(({ status }) => status === 'registering');
+        if (activeRegistrations.length > 0) {
+          return json(200, {
+            triggered: true,
+            registeringUrls: activeRegistrations.map(({ url }) => url),
+          });
+        }
+        ctx.waitUntil(scanAndRegister(env));
+        return json(202, { triggered: true, registeringUrls: [] });
       } catch (error: any) {
         return json(500, { error: error?.message || 'Scan failed' });
       }

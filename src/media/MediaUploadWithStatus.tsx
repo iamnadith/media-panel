@@ -31,6 +31,7 @@ const deriveTitleFromFileName = (fileName?: string) =>
 
 let clientUploadQueue: Promise<unknown> = Promise.resolve();
 const MAX_CLIENT_UPLOAD_RETRIES = 2;
+const MAX_UPLOAD_HINT_RETRIES = 3;
 const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
   /timed out/i,
   /stalled/i,
@@ -49,6 +50,8 @@ const isRetryableUploadError = (error: unknown) => {
     : String(error ?? '');
   return RETRYABLE_UPLOAD_ERROR_PATTERNS.some(pattern => pattern.test(message));
 };
+
+const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
 
 export default function MediaUploadWithStatus({
   inputRef,
@@ -142,14 +145,11 @@ export default function MediaUploadWithStatus({
         window.clearInterval(interval);
         return;
       }
-      const nextProgress = Math.min(
-        0.98,
-        Math.max(upload.progress, upload.progress + 0.005),
-      );
+      const nextProgress = Math.min(0.9, upload.progress + 0.01);
       if (nextProgress > upload.progress) {
         updateClientUpload(id, { progress: nextProgress });
       }
-    }, 400);
+    }, 300);
     return () => window.clearInterval(interval);
   }, [updateClientUpload]);
 
@@ -300,7 +300,9 @@ export default function MediaUploadWithStatus({
                           : percentage;
                         const isFinalizingUpload = normalizedProgress >= 0.999;
                         updateClientUpload(clientUploadId, {
-                          progress: normalizedProgress,
+                          progress: isFinalizingUpload
+                            ? 0.99
+                            : normalizedProgress,
                           status: 'uploading',
                           statusMessage: isFinalizingUpload
                             ? 'Finalizing upload'
@@ -311,18 +313,59 @@ export default function MediaUploadWithStatus({
                   );
 
                   unregisterUploadRetryHandler(clientUploadId);
+                  for (let attempt = 0; attempt < MAX_UPLOAD_HINT_RETRIES; attempt += 1) {
+                    try {
+                      const response = await fetch('/api/processing/upload-hint', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({
+                          url,
+                          originalFileName: resolvedOriginalFileName,
+                          title: deriveTitleFromFileName(resolvedOriginalFileName),
+                        }),
+                      });
+                      if (!response.ok) {
+                        throw new Error('Unable to persist upload registration hint');
+                      }
+                      break;
+                    } catch (error) {
+                      if (attempt === MAX_UPLOAD_HINT_RETRIES - 1) {
+                        console.error('Failed to persist upload registration hint', error);
+                        break;
+                      }
+                      await sleep((attempt + 1) * 1000);
+                    }
+                  }
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
                   setUploadState?.(uploadState => {
-                    const remainingClientUploads = uploadState.clientUploads.filter(upload =>
-                      upload.id !== clientUploadId);
-                    clientUploadsRef.current = remainingClientUploads;
-                    const hasActiveBrowserUploads = remainingClientUploads.some(upload =>
+                    const updatedClientUploads = uploadState.clientUploads.map(upload =>
+                      upload.id === clientUploadId
+                        ? {
+                          ...upload,
+                          uploadedUrl: url,
+                          progress: 1,
+                          status: 'processing' as const,
+                          statusMessage: 'Queued for background registration',
+                          updatedAt: Date.now(),
+                        }
+                        : upload);
+                    clientUploadsRef.current = updatedClientUploads;
+                    const hasActiveBrowserUploads = updatedClientUploads.some(upload =>
                       upload.status === 'queued' ||
                       upload.status === 'uploading');
                     return {
-                      clientUploads: remainingClientUploads,
+                      clientUploads: updatedClientUploads,
+                      uploadMetadataByUrl: {
+                        ...(uploadState.uploadMetadataByUrl ?? {}),
+                        [url]: {
+                          title: deriveTitleFromFileName(resolvedOriginalFileName),
+                          originalFileName: resolvedOriginalFileName,
+                        },
+                      },
                       isUploading: hasActiveBrowserUploads,
                       uploadError: '',
                       fileUploadName: hasActiveBrowserUploads

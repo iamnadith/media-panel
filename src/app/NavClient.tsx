@@ -24,6 +24,7 @@ import { useRef } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
 import { signOutAction } from '@/auth/actions';
+import UserAvatar from '@/components/UserAvatar';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
   ? 'min-h-[4rem] sm:min-h-[5rem]'
@@ -69,38 +70,26 @@ export default function NavClient({
 
   const isSignedIn = Boolean(user?.email || user?.name);
   const avatarLabel = user?.name || user?.email || 'Sign in';
-  const avatarInitials = avatarLabel
-    .split(/\s+|@/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(part => part[0]?.toUpperCase())
-    .join('') || 'U';
 
   const avatarDropdown = <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>
       <button
         type="button"
         className={clsx(
-          'flex size-7 items-center justify-center overflow-hidden rounded-full',
-          'text-gray-400 hover:text-gray-700 dark:text-gray-600',
-          'dark:hover:text-gray-400',
+          'flex size-10 items-center justify-center rounded-full',
+          'text-main hover:text-main',
         )}
         title={avatarLabel}
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
-        <span className={clsx(
-          'inline-flex size-full items-center justify-center overflow-hidden',
-          'rounded-full border border-medium bg-dim text-main',
-          'text-[10px] font-bold leading-none',
-        )}>
-          {user?.profileImageUrl
-            ? <img
-              src={user.profileImageUrl}
-              alt=""
-              className="size-full rounded-full object-cover"
-            />
-            : isSignedIn ? avatarInitials : ''}
-        </span>
+        <UserAvatar
+          name={user?.name}
+          email={user?.email}
+          profileImageUrl={user?.profileImageUrl}
+          sizeClass="size-10"
+          textClassName="text-xs"
+          showInitialsFallback={false}
+        />
       </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>

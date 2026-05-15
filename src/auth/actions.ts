@@ -242,6 +242,10 @@ export const signInWithGoogleAction = async () => {
   await signIn('google', { redirectTo: '/admin/media' });
 };
 
+export const linkGoogleAccountAction = async () => {
+  await signIn('google', { redirectTo: PATH_PROFILE });
+};
+
 export const completePendingSignInVerificationAction = async (
   _prevState: string | undefined,
   formData: FormData,

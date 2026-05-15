@@ -9,8 +9,15 @@ export const hasProcessingOrchestrator = () =>
     PROCESSING_ORCHESTRATOR_SECRET,
   );
 
-export const triggerProcessingOrchestrator = async () => {
-  if (!hasProcessingOrchestrator()) { return false; }
+export type ProcessingOrchestratorRunResult = {
+  triggered: boolean
+  registeringUrls?: string[]
+};
+
+export const runProcessingOrchestrator = async () => {
+  if (!hasProcessingOrchestrator()) {
+    return { triggered: false } satisfies ProcessingOrchestratorRunResult;
+  }
 
   const baseUrl = PROCESSING_ORCHESTRATOR_BASE_URL!.replace(/\/+$/, '');
   const response = await fetch(`${baseUrl}/run`, {
@@ -26,5 +33,17 @@ export const triggerProcessingOrchestrator = async () => {
     );
   }
 
-  return true;
+  const data = await response.json().catch(() => ({})) as Omit<
+    ProcessingOrchestratorRunResult,
+    'triggered'
+  >;
+  return {
+    triggered: true,
+    ...data,
+  } satisfies ProcessingOrchestratorRunResult;
+};
+
+export const triggerProcessingOrchestrator = async () => {
+  const result = await runProcessingOrchestrator();
+  return result.triggered;
 };

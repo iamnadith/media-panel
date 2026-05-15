@@ -14,18 +14,12 @@ import {
   removeMobileAction,
   requestMobileVerificationAction,
   saveProfileAction,
+  linkGoogleAccountAction,
   setTwoFactorAction,
   startTotpSetupAction,
   verifyMobileAction,
 } from './actions';
-
-const initials = (name?: string, email?: string) =>
-  (name || email || 'User')
-    .split(/\s+|@/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(part => part[0]?.toUpperCase())
-    .join('') || 'U';
+import UserAvatar from '@/components/UserAvatar';
 
 const readFileAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader();
@@ -78,24 +72,19 @@ export default function ProfileClient({ user }: { user: AppUser }) {
           <button
             type="button"
             className={clsx(
-              'size-20 overflow-hidden rounded-full p-0',
+              'size-24 overflow-hidden rounded-full p-0',
             )}
             onClick={() => fileRef.current?.click()}
             title="Upload avatar"
           >
-            {profileImageUrl
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img
-                src={profileImageUrl}
-                alt="Profile"
-                className="size-full rounded-full object-cover"
-              />
-              : <span className={clsx(
-                'inline-flex size-full items-center justify-center rounded-full',
-                'bg-dim text-2xl font-bold text-main',
-              )}>
-                {initials(name, email)}
-              </span>}
+            <UserAvatar
+              name={name}
+              email={email}
+              profileImageUrl={profileImageUrl || undefined}
+              sizeClass="size-24"
+              textClassName="text-2xl"
+              showInitialsFallback
+            />
           </button>
           <div className="min-w-0 grow">
             <h1 className="text-2xl font-bold text-main">Profile</h1>
@@ -103,6 +92,15 @@ export default function ProfileClient({ user }: { user: AppUser }) {
             <p className="text-sm text-dim">
               {user.role} · {user.status} · {user.emailVerified ? 'email verified' : 'email not verified'}
             </p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <LoaderButton onClick={() => fileRef.current?.click()}>
+                {profileImageUrl ? 'Change profile image' : 'Add profile image'}
+              </LoaderButton>
+              {profileImageUrl &&
+                <LoaderButton onClick={() => setProfileImageUrl('')}>
+                  Remove profile image
+                </LoaderButton>}
+            </div>
           </div>
           <input
             ref={fileRef}
@@ -114,6 +112,22 @@ export default function ProfileClient({ user }: { user: AppUser }) {
               if (file) { setProfileImageUrl(await readFileAsDataUrl(file)); }
             }}
           />
+        </div>
+      </Container>
+
+      <Container centered={false} className="items-stretch">
+        <h2 className="font-bold text-main">Google account</h2>
+        <p className="text-medium">
+          {user.googleLinked
+            ? 'Google account linked. Signing in with Google keeps your profile image in sync.'
+            : 'Link your Google account to sign in with Google and sync your Google profile image.'}
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <form action={linkGoogleAccountAction}>
+            <SubmitButtonWithStatus>
+              {user.googleLinked ? 'Refresh from Google' : 'Link Google account'}
+            </SubmitButtonWithStatus>
+          </form>
         </div>
       </Container>
 

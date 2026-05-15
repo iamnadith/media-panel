@@ -6,7 +6,6 @@ import { useEffect, useMemo, useRef } from 'react';
 
 type RunResponse = {
   triggered?: boolean
-  remaining?: number
   error?: string
 };
 
@@ -87,7 +86,7 @@ export default function AdminProcessingRunner() {
           router.refresh();
         }
 
-        if (hasPendingClientWorkRef.current || (response.remaining ?? 0) > 0) {
+        if (hasPendingClientWorkRef.current) {
           scheduleTick(ACTIVE_DELAY_MS);
           return;
         }
