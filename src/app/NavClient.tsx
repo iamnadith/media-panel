@@ -81,7 +81,7 @@ export default function NavClient({
       <button
         type="button"
         className={clsx(
-          'flex size-7 items-center justify-center rounded-full',
+          'flex size-6 items-center justify-center rounded-full',
           'text-main hover:text-main',
         )}
         title={avatarLabel}
@@ -91,8 +91,8 @@ export default function NavClient({
           name={effectiveUser?.name}
           email={effectiveUser?.email}
           profileImageUrl={effectiveUser?.profileImageUrl}
-          sizeClass="size-7"
-          textClassName="text-[10px]"
+          sizeClass="size-6"
+          textClassName="text-[9px]"
           showInitialsFallback={false}
         />
       </button>
