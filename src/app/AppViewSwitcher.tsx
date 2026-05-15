@@ -282,11 +282,11 @@ export default function AppViewSwitcher({
             />}
         </Switcher>
       </motion.div>
-      <Switcher type="borderless" className="divide-x-0 ml-1.5 sm:ml-2">
+      <Switcher type="borderless" className="divide-x-0 ml-1 sm:ml-1.5">
         <SwitcherItem
           icon={<IconSearch includeTitle={false} />}
           onClick={() => setIsCommandKOpen?.(true)}
-          className="mr-[-2px]"
+          className="mr-[-2px] w-[38px]!"
           tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
             content: appText.nav.search,
             keyCommandModifier: KEY_COMMANDS.search[0],
