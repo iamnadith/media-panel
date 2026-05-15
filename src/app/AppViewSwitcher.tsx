@@ -283,7 +283,6 @@ export default function AppViewSwitcher({
         </Switcher>
       </motion.div>
       <Switcher type="borderless">
-        {accessoryBeforeSearch}
         <SwitcherItem
           icon={<IconSearch includeTitle={false} />}
           onClick={() => setIsCommandKOpen?.(true)}
@@ -294,6 +293,7 @@ export default function AppViewSwitcher({
           }}}
           width="narrow"
         />
+        {accessoryBeforeSearch}
       </Switcher>
     </div>
   );

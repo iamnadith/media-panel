@@ -1,7 +1,7 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import AppGrid from '../components/AppGrid';
@@ -20,7 +20,7 @@ import {
   GRID_HOMEPAGE_ENABLED,
   NAV_CAPTION,
 } from './config';
-import { useRef } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
 import { signOutAction } from '@/auth/actions';
@@ -46,12 +46,16 @@ export default function NavClient({
   }
 }) {
   const ref = useRef<HTMLElement>(null);
+  const router = useRouter();
+  const [isSigningOut, startSignOutTransition] = useTransition();
+  const [hasSignedOutLocally, setHasSignedOutLocally] = useState(false);
 
   const pathname = usePathname();
   const showNav = !isPathSignIn(pathname);
 
   const {
     hasLoadedWithAnimations,
+    clearAuthStateAndRedirectIfNecessary,
   } = useAppState();
 
   const {
@@ -68,26 +72,27 @@ export default function NavClient({
       ? <Link href={linkOrAction}>{text}</Link>
       : <button onClick={linkOrAction} type="button">{text}</button>;
 
-  const isSignedIn = Boolean(user?.email || user?.name);
-  const avatarLabel = user?.name || user?.email || 'Sign in';
+  const effectiveUser = hasSignedOutLocally ? undefined : user;
+  const isSignedIn = Boolean(effectiveUser?.email || effectiveUser?.name);
+  const avatarLabel = effectiveUser?.name || effectiveUser?.email || 'Sign in';
 
   const avatarDropdown = <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>
       <button
         type="button"
         className={clsx(
-          'flex size-10 items-center justify-center rounded-full',
+          'flex size-7 items-center justify-center rounded-full',
           'text-main hover:text-main',
         )}
         title={avatarLabel}
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
         <UserAvatar
-          name={user?.name}
-          email={user?.email}
-          profileImageUrl={user?.profileImageUrl}
-          sizeClass="size-10"
-          textClassName="text-xs"
+          name={effectiveUser?.name}
+          email={effectiveUser?.email}
+          profileImageUrl={effectiveUser?.profileImageUrl}
+          sizeClass="size-7"
+          textClassName="text-[10px]"
           showInitialsFallback={false}
         />
       </button>
@@ -109,11 +114,21 @@ export default function NavClient({
               </Link>
             </DropdownMenu.Item>
             <DropdownMenu.Item asChild>
-              <form action={signOutAction}>
-                <button type="submit" className="w-full rounded-md px-3 py-2 text-left hover:bg-dim">
-                  Sign out
-                </button>
-              </form>
+              <button
+                type="button"
+                className="w-full rounded-md px-3 py-2 text-left hover:bg-dim"
+                onClick={() => startSignOutTransition(async () => {
+                  setHasSignedOutLocally(true);
+                  await signOutAction();
+                  clearAuthStateAndRedirectIfNecessary?.();
+                  router.refresh();
+                  if (pathname !== PATH_ROOT) {
+                    router.push(PATH_ROOT);
+                  }
+                })}
+              >
+                {isSigningOut ? 'Signing out...' : 'Sign out'}
+              </button>
             </DropdownMenu.Item>
           </>
           : <DropdownMenu.Item asChild>
