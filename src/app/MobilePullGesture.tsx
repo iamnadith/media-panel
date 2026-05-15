@@ -168,7 +168,7 @@ export default function MobilePullGesture() {
       <div className="absolute inset-x-0 top-0 flex justify-center">
       <div
         className={clsx(
-          'mt-2 flex min-w-[15rem] items-center gap-3 rounded-full border border-medium px-4 py-2.5',
+          'relative mt-2 flex min-w-[15rem] items-center gap-3 rounded-full border border-medium px-4 py-2.5',
           'bg-white/85 text-main shadow-lg shadow-black/10 backdrop-blur-xl',
           'dark:bg-black/70 dark:shadow-black/30',
           isRefreshReady && 'ring-1 ring-main/20',
@@ -177,32 +177,19 @@ export default function MobilePullGesture() {
           transform: `translateY(${Math.max(0, visualPull * 0.55 - 20)}px) scale(${0.96 + Math.min(visualPull / 600, 0.06)})`,
         }}
       >
+        <span
+          className="pointer-events-none absolute inset-[-1px] rounded-full"
+          style={{
+            opacity: isVisible ? 1 : 0,
+            background: `conic-gradient(from -90deg, currentColor ${ringProgress * 360}deg, transparent 0deg)`,
+            WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
+            WebkitMaskComposite: 'xor',
+            maskComposite: 'exclude',
+            padding: '1.5px',
+          }}
+        />
         <div className="flex size-7 items-center justify-center">
           <span className="relative block size-7">
-            <svg
-              className="absolute inset-0 -rotate-90"
-              viewBox="0 0 28 28"
-            >
-              <circle
-                cx="14"
-                cy="14"
-                r="11"
-                fill="none"
-                className="stroke-main/20"
-                strokeWidth="1.5"
-              />
-              <circle
-                cx="14"
-                cy="14"
-                r="11"
-                fill="none"
-                className="stroke-main transition-all duration-100"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeDasharray={`${2 * Math.PI * 11}`}
-                strokeDashoffset={`${2 * Math.PI * 11 * (1 - ringProgress)}`}
-              />
-            </svg>
             <span className={clsx(
               'absolute inset-0 flex items-center justify-center text-main transition-transform duration-150',
               isRefreshReady && 'scale-105',
