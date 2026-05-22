@@ -24,7 +24,13 @@ const DRIVE_MULTIPART_CONCURRENCY = parsePositiveInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_CONCURRENCY,
   6,
 );
+const DRIVE_MULTIPART_PART_URL_LOOKAHEAD = parsePositiveInteger(
+  process.env.NEXT_PUBLIC_DRIVE_MULTIPART_PART_URL_LOOKAHEAD,
+  DRIVE_MULTIPART_CONCURRENCY + 1,
+);
 const DRIVE_MULTIPART_REQUEST_RETRIES = 2;
+const DRIVE_MULTIPART_MAX_PART_URL_LOOKAHEAD =
+  DRIVE_MULTIPART_CONCURRENCY + 2;
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_PROJECT_ID = process.env.NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID || '';
@@ -201,6 +207,7 @@ const uploadDriveMultipartPart = async (
   onPartProgress?: (loaded: number) => void,
   abortSignal?: AbortSignal,
 ) => {
+  const totalPartBytes = typeof blob.size === 'number' ? blob.size : 0;
   return new Promise<string>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let settled = false;
@@ -237,10 +244,11 @@ const uploadDriveMultipartPart = async (
     resetStallTimer();
     xhr.upload.onprogress = event => {
       resetStallTimer();
-      if (!event.lengthComputable) {
-        return;
-      }
-      onPartProgress?.(event.loaded);
+      const loaded = Math.min(
+        totalPartBytes || event.loaded,
+        event.loaded,
+      );
+      onPartProgress?.(loaded);
     };
     xhr.onload = () => {
       const etag = xhr.getResponseHeader('etag') || xhr.getResponseHeader('ETag') || '';
@@ -319,6 +327,58 @@ const driveUploadMultipartFromClient = async (
 
   try {
     let nextPartIndex = 0;
+    const partUrlRequests = new Map<number, Promise<string>>();
+
+    const requestPartUploadUrl = (partNumber: number) => {
+      const existing = partUrlRequests.get(partNumber);
+      if (existing) {
+        return existing;
+      }
+      const request = driveMultipartRequest({
+        action: 'part',
+        key,
+        uploadId,
+        partNumber,
+      })
+        .then(part => {
+          if (!part.url) {
+            throw new Error(
+              `Drive multipart upload did not return a URL for part ${partNumber}.`,
+            );
+          }
+          return part.url;
+        })
+        .catch(error => {
+          // Do not cache failed presign attempts, so workers can retry.
+          partUrlRequests.delete(partNumber);
+          throw error;
+        });
+      partUrlRequests.set(partNumber, request);
+      return request;
+    };
+
+    const prefetchPartUploadUrls = (fromPartIndex: number) => {
+      const lookahead = Math.min(
+        DRIVE_MULTIPART_MAX_PART_URL_LOOKAHEAD,
+        Math.max(
+          DRIVE_MULTIPART_CONCURRENCY,
+          DRIVE_MULTIPART_PART_URL_LOOKAHEAD,
+        ),
+      );
+      const endPartIndex = Math.min(plannedParts.length, fromPartIndex + lookahead);
+      for (let index = fromPartIndex; index < endPartIndex; index += 1) {
+        const partNumber = plannedParts[index]?.partNumber;
+        if (typeof partNumber !== 'number') {
+          continue;
+        }
+        if (!partUrlRequests.has(partNumber)) {
+          void requestPartUploadUrl(partNumber).catch(() => undefined);
+        }
+      }
+    };
+
+    prefetchPartUploadUrls(0);
+
     const runPartWorker = async () => {
       while (nextPartIndex < plannedParts.length) {
         if (abortSignal?.aborted) {
@@ -329,20 +389,14 @@ const driveUploadMultipartFromClient = async (
         if (!plan) {
           return;
         }
+        prefetchPartUploadUrls(nextPartIndex);
         const partBlob = file.slice(plan.start, plan.end);
-        const part = await driveMultipartRequest({
-          action: 'part',
-          key,
-          uploadId,
-          partNumber: plan.partNumber,
-        });
-        if (!part.url) {
-          throw new Error(`Drive multipart upload did not return a URL for part ${plan.partNumber}.`);
-        }
+        const partUrl = await requestPartUploadUrl(plan.partNumber);
+        partUrlRequests.delete(plan.partNumber);
         loadedBytesByPart.set(plan.partNumber, 0);
         emitAggregateProgress();
         const etag = await uploadDriveMultipartPart(
-          part.url,
+          partUrl,
           partBlob,
           loaded => {
             loadedBytesByPart.set(plan.partNumber, Math.min(plan.size, loaded));
@@ -398,6 +452,7 @@ export const driveUploadFromClient = async (
   onUploadProgress?: OnUploadProgressCallback,
   abortSignal?: AbortSignal,
 ) => {
+  const totalUploadBytes = typeof file.size === 'number' ? file.size : 0;
   if (typeof file.size === 'number' && file.size >= DRIVE_MULTIPART_THRESHOLD_BYTES) {
     return driveUploadMultipartFromClient(file, key, onUploadProgress, abortSignal);
   }
@@ -468,17 +523,19 @@ export const driveUploadFromClient = async (
       resetStallTimer();
       xhr.upload.onprogress = event => {
         resetStallTimer();
-        if (event.lengthComputable) {
-          if (event.total > 0 && event.loaded >= event.total) {
-            didSendFullPayload = true;
-            void startFinalizeUpload();
-          }
-          onUploadProgress?.({
-            loaded: event.loaded,
-            total: event.total,
-            percentage: event.total > 0 ? event.loaded / event.total : 0,
-          });
+        const totalBytes = event.lengthComputable
+          ? event.total
+          : totalUploadBytes;
+        const loadedBytes = Math.min(totalBytes || event.loaded, event.loaded);
+        if (totalBytes > 0 && loadedBytes >= totalBytes) {
+          didSendFullPayload = true;
+          void startFinalizeUpload();
         }
+        onUploadProgress?.({
+          loaded: loadedBytes,
+          total: totalBytes,
+          percentage: totalBytes > 0 ? loadedBytes / totalBytes : 0,
+        });
       };
       xhr.onload = () => {
         resolveOnce(new Response(xhr.responseText, {

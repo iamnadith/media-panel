@@ -155,7 +155,6 @@ export default function MediaInput({
                 });
                 onFilesSelected?.(selectedFiles);
                 setUploadState?.({ filesLength: files.length });
-                await new Promise(resolve => window.setTimeout(resolve, 0));
                 const jobs = selectedFiles.map(({ file, id: clientUploadId }) =>
                   async () => {
                     const normalizedMime = file.type?.toLowerCase() ?? '';

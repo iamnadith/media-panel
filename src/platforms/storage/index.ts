@@ -242,6 +242,7 @@ export const uploadFromClientViaPresignedUrl = async (
   const headers: Record<string, string> = {};
   if (CURRENT_STORAGE === 'aws-s3') headers['x-amz-acl'] = 'public-read';
 
+  const totalUploadBytes = typeof file.size === 'number' ? file.size : 0;
   const uploadResponse = await new Promise<Response>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let settled = false;
@@ -283,13 +284,15 @@ export const uploadFromClientViaPresignedUrl = async (
     resetStallTimer();
     xhr.upload.onprogress = event => {
       resetStallTimer();
-      if (event.lengthComputable) {
-        onUploadProgress?.({
-          loaded: event.loaded,
-          total: event.total,
-          percentage: event.total > 0 ? event.loaded / event.total : 0,
-        });
-      }
+      const totalBytes = event.lengthComputable
+        ? event.total
+        : totalUploadBytes;
+      const loadedBytes = Math.min(totalBytes || event.loaded, event.loaded);
+      onUploadProgress?.({
+        loaded: loadedBytes,
+        total: totalBytes,
+        percentage: totalBytes > 0 ? loadedBytes / totalBytes : 0,
+      });
     };
     xhr.onload = () => {
       resolveOnce(new Response(xhr.responseText, {
