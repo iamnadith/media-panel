@@ -4,6 +4,7 @@ import { query } from '@/platforms/postgres';
 import { unstable_cache } from 'next/cache';
 import {
   createUploadRegistrationHintsTable,
+  clearUploadRegistrationHintForUrl,
   ensureUploadRegistrationHintsColumnTypes,
 } from './upload-hints';
 
@@ -16,17 +17,6 @@ const STALE_REGISTRATION_MINUTES = (() => {
     return 2;
   }
   return Math.min(Math.max(parsed, 1), 24 * 60);
-})();
-
-const REGISTRATION_HISTORY_DAYS = (() => {
-  const parsed = Number.parseInt(
-    process.env.REGISTRATION_HISTORY_DAYS || '',
-    10,
-  );
-  if (!Number.isFinite(parsed)) {
-    return 14;
-  }
-  return Math.min(Math.max(parsed, 1), 365);
 })();
 
 const createWorkerRegistrationStatusTable = () => query(`
@@ -70,11 +60,10 @@ const clearStaleWorkerRegistrationStatuses = () => query(`
     AND updated_at < now() - ($1 || ' minutes')::interval
 `, [String(STALE_REGISTRATION_MINUTES)]);
 
-const clearOldCompletedWorkerRegistrationStatuses = () => query(`
+const clearCompletedWorkerRegistrationStatuses = () => query(`
   DELETE FROM worker_registration_status
   WHERE status IN ('registered', 'error')
-    AND updated_at < now() - ($1 || ' days')::interval
-`, [String(REGISTRATION_HISTORY_DAYS)]);
+`);
 
 type WorkerRegistrationStatus = 'detected' | 'registering' | 'registered' | 'error';
 
@@ -101,7 +90,7 @@ export const getUnregisteredStorageUploads = async () => {
     await createUploadRegistrationHintsTable();
     await ensureUploadRegistrationHintsColumnTypes();
     await clearStaleWorkerRegistrationStatuses();
-    await clearOldCompletedWorkerRegistrationStatuses();
+    await clearCompletedWorkerRegistrationStatuses();
     return query<{
       url: string
       file_name: string | null
@@ -195,7 +184,7 @@ export const getWorkerRegisteringUrls = async () =>
     await ensureWorkerRegistrationStatusColumns();
     await ensureWorkerRegistrationStatusColumnTypes();
     await clearStaleWorkerRegistrationStatuses();
-    await clearOldCompletedWorkerRegistrationStatuses();
+    await clearCompletedWorkerRegistrationStatuses();
     return query<{ url: string }>(`
       SELECT url
       FROM worker_registration_status
@@ -215,4 +204,5 @@ export const clearWorkerRegistrationStatusForUrl = async (url: string) =>
       `,
       [url],
     );
+    await clearUploadRegistrationHintForUrl(url);
   }, 'clearWorkerRegistrationStatusForUrl');

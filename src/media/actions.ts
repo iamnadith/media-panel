@@ -130,6 +130,7 @@ import {
   hasProcessingOrchestrator,
   triggerProcessingOrchestrator,
 } from '@/processing/orchestrator';
+import { clearWorkerRegistrationStatusForUrl } from '@/admin/processing/server';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -1737,6 +1738,7 @@ export const renameMediaRecipeGloballyAction = async (formData: FormData) =>
 export const deleteUploadsAction = async (urls: string[]) =>
   runAuthenticatedAdminServerAction(async () => {
     await Promise.all(urls.map(url => deleteFile(url)));
+    await Promise.all(urls.map(url => clearWorkerRegistrationStatusForUrl(url)));
     if (urls.length > 1) {
       // Only refresh state when deleting multiple uploads
       revalidateAdminPaths();

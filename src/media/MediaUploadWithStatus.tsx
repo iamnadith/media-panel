@@ -34,7 +34,7 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const MAX_CONCURRENT_CLIENT_UPLOADS = 4;
+const MAX_CONCURRENT_CLIENT_UPLOADS = 1;
 const LARGE_UPLOAD_SHARED_THRESHOLD_BYTES = 1024 * 1024 * 1024;
 let availableClientUploadSlots = MAX_CONCURRENT_CLIENT_UPLOADS;
 const pendingClientUploadStarts: Array<{
@@ -73,6 +73,7 @@ const acquireClientUploadSlots = (requestedSlots = 1) =>
 
 const MAX_CLIENT_UPLOAD_RETRIES = 2;
 const MAX_UPLOAD_HINT_RETRIES = 3;
+const MAX_PROCESSING_TRIGGER_RETRIES = 4;
 const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
   /timed out/i,
   /stalled/i,
@@ -113,6 +114,39 @@ const persistUploadRegistrationHint = async ({
   if (!response.ok) {
     throw new Error('Unable to persist upload registration hint');
   }
+};
+
+const triggerProcessingAfterUpload = async () => {
+  let lastError: Error | undefined;
+  for (let attempt = 0; attempt < MAX_PROCESSING_TRIGGER_RETRIES; attempt += 1) {
+    try {
+      const response = await fetch('/api/processing/trigger', {
+        method: 'POST',
+        cache: 'no-store',
+      });
+      const data = await response.json().catch(() => ({} as {
+        triggered?: boolean
+        error?: string
+      }));
+      if (response.ok && data.triggered) {
+        return;
+      }
+      lastError = new Error(
+        data.error ||
+        (!data.triggered
+          ? 'Processing orchestrator is not configured'
+          : 'Unable to trigger processing orchestrator'),
+      );
+    } catch (error) {
+      lastError = error instanceof Error
+        ? error
+        : new Error(String(error ?? 'Unable to trigger processing orchestrator'));
+    }
+    await new Promise(resolve => {
+      window.setTimeout(resolve, (attempt + 1) * 900);
+    });
+  }
+  throw lastError || new Error('Unable to trigger processing orchestrator');
 };
 
 export default function MediaUploadWithStatus({
@@ -486,11 +520,7 @@ export default function MediaUploadWithStatus({
                       }
                     }
                   })();
-                  void url;
-                  void fetch('/api/processing/trigger', {
-                    method: 'POST',
-                    cache: 'no-store',
-                  }).catch(error => {
+                  void triggerProcessingAfterUpload().catch(error => {
                     console.error('Immediate processing trigger failed', error);
                   });
                   return;

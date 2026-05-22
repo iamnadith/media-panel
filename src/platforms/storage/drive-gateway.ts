@@ -22,7 +22,7 @@ const DRIVE_MULTIPART_PART_SIZE_BYTES = parsePositiveInteger(
 );
 const DRIVE_MULTIPART_CONCURRENCY = parsePositiveInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_CONCURRENCY,
-  6,
+  8,
 );
 const DRIVE_MULTIPART_PART_URL_LOOKAHEAD = parsePositiveInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_PART_URL_LOOKAHEAD,
@@ -170,18 +170,26 @@ const driveObjectExists = async (key: string) => {
   return response.ok;
 };
 
-const driveMultipartRequest = async (body: Record<string, unknown>) => {
+const driveMultipartRequest = async (
+  body: Record<string, unknown>,
+  abortSignal?: AbortSignal,
+) => {
   const action = typeof body.action === 'string' ? body.action : 'multipart';
   const maxAttempts = action === 'abort' ? 1 : DRIVE_MULTIPART_REQUEST_RETRIES + 1;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
-      const response = await fetch(PATH_API_STORAGE_MULTIPART, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        cache: 'no-store',
-      });
+      const response = await fetchWithTimeout(
+        PATH_API_STORAGE_MULTIPART,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          cache: 'no-store',
+          signal: abortSignal,
+        },
+        DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
+      );
       const data = await response.json().catch(() => ({} as DriveMultipartBridgeResponse));
       if (!response.ok) {
         throw new Error(data.error || `Drive multipart ${action} request failed.`);
@@ -293,7 +301,7 @@ const driveUploadMultipartFromClient = async (
     action: 'start',
     key,
     contentType: file.type || undefined,
-  });
+  }, abortSignal);
   const uploadId = start.uploadId;
   if (!uploadId) {
     throw new Error('Drive multipart upload did not return an uploadId.');
@@ -339,7 +347,7 @@ const driveUploadMultipartFromClient = async (
         key,
         uploadId,
         partNumber,
-      })
+      }, abortSignal)
         .then(part => {
           if (!part.url) {
             throw new Error(
@@ -428,7 +436,7 @@ const driveUploadMultipartFromClient = async (
         key,
         uploadId,
         parts,
-      });
+      }, abortSignal);
     } catch (error) {
       const exists = await driveObjectExists(key).catch(() => false);
       if (!exists) {
@@ -469,9 +477,11 @@ export const driveUploadFromClient = async (
     return finalizeUploadPromise;
   };
 
-  const presignResponse = await fetch(`${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`, {
-    signal: abortSignal,
-  });
+  const presignResponse = await fetchWithTimeout(
+    `${PATH_API_PRESIGNED_URL}/${encodeURIComponent(key)}`,
+    { signal: abortSignal },
+    DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
+  );
   if (!presignResponse.ok) {
     const data = await presignResponse.json().catch(() => ({} as { error?: string }));
     throw new Error(data.error || 'Unable to create Drive upload URL.');

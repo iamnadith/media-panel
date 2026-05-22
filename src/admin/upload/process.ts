@@ -16,6 +16,27 @@ export type UploadProcessingResult = {
   statusMessage: string
 };
 
+const MAX_TRIGGER_RETRIES = 3;
+
+const triggerBackgroundProcessing = async () => {
+  const response = await fetch('/api/processing/trigger', {
+    method: 'POST',
+    cache: 'no-store',
+  });
+  const data = await response.json().catch(() => ({} as {
+    error?: string
+    triggered?: boolean
+  }));
+  if (!response.ok || !data.triggered) {
+    throw new Error(
+      data.error ||
+      (!data.triggered
+        ? 'Background processor is unavailable'
+        : 'Unable to trigger background processing'),
+    );
+  }
+};
+
 export const processUploadToMedia = async ({
   url,
   title: _title,
@@ -40,28 +61,28 @@ export const processUploadToMedia = async ({
   });
 
   try {
-    // Trigger processing asynchronously so uploads do not remain "stuck"
-    // at 100% while waiting for orchestrator response.
-    void fetch('/api/processing/trigger', {
-      method: 'POST',
-    })
-      .then(async response => {
-        const data = await response.json().catch(() => ({})) as {
-          error?: string
-          triggered?: boolean
+    for (let attempt = 0; attempt < MAX_TRIGGER_RETRIES; attempt += 1) {
+      try {
+        await triggerBackgroundProcessing();
+        onUpdate?.({
+          url,
+          status: 'added',
+          statusMessage: 'Queued for worker registration',
+          progress: 1,
+        });
+        return {
+          status: 'added',
+          statusMessage: 'Queued for worker registration',
         };
-        if (!response.ok || !data.triggered) {
-          throw new Error(
-            data.error ||
-            (!data.triggered
-              ? 'Background processor is unavailable'
-              : 'Unable to trigger background processing'),
-          );
+      } catch (error) {
+        if (attempt >= MAX_TRIGGER_RETRIES - 1) {
+          throw error;
         }
-      })
-      .catch(error => {
-        console.error('Background processing trigger failed', error);
-      });
+        await new Promise(resolve => {
+          window.setTimeout(resolve, 1200 * (attempt + 1));
+        });
+      }
+    }
 
     onUpdate?.({
       url,

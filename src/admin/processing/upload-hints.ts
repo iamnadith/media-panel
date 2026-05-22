@@ -40,3 +40,16 @@ export const upsertUploadRegistrationHint = async ({
         updated_at=now()
     `, [url, originalFileName ?? null, title ?? null]);
   }, 'upsertUploadRegistrationHint');
+
+export const clearUploadRegistrationHintForUrl = async (url: string) =>
+  safelyQuery(async () => {
+    await createUploadRegistrationHintsTable();
+    await ensureUploadRegistrationHintsColumnTypes();
+    await query(
+      `
+        DELETE FROM upload_registration_hints
+        WHERE url = $1
+      `,
+      [url],
+    );
+  }, 'clearUploadRegistrationHintForUrl');
