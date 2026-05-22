@@ -349,7 +349,7 @@ export default function MediaUploadWithStatus({
                           uploadedUrl: url,
                           progress: 1,
                           status: 'processing' as const,
-                          statusMessage: 'Queued for background registration',
+                          statusMessage: 'Queued for worker registration',
                           updatedAt: Date.now(),
                         }
                         : upload);

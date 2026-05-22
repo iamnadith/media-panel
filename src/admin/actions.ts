@@ -8,8 +8,7 @@ import { testStorageConnection } from '@/platforms/storage';
 import { testGooglePlacesConnection } from '@/platforms/google-places';
 import { APP_CONFIGURATION } from '@/app/config';
 import {
-  getUnregisteredStorageUploads,
-  getUnregisteredStorageUploadsCountCached,
+  getActiveWorkerRegistrationUploadsCountCached,
 } from './processing/server';
 import {
   getMediaMeta,
@@ -51,14 +50,14 @@ export const getAdminDataAction = async () =>
         .catch(() => 0),
       getMediaInNeedOfUpdateCount(),
       getGitHubMetaForCurrentApp(),
-      getUnregisteredStorageUploadsCountCached()
+      getActiveWorkerRegistrationUploadsCountCached()
         .catch(e => {
           console.error(`Error getting blob upload urls: ${e}`);
           return 0;
         }),
       Promise.all([
         countActiveMediaProcessing().catch(() => 0),
-        getUnregisteredStorageUploadsCountCached().catch(() => 0),
+        getActiveWorkerRegistrationUploadsCountCached().catch(() => 0),
       ]).then(([mediaProcessingCount, detectedUploadCount]) =>
         mediaProcessingCount + detectedUploadCount),
       getAlbumsWithMeta()

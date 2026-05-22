@@ -10,6 +10,8 @@ import {
 } from '@/media/query';
 
 export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export default async function AdminProcessingPage() {
   const [
@@ -18,10 +20,10 @@ export default async function AdminProcessingPage() {
     knownMediaReferences,
     registeringUrls,
   ] = await Promise.all([
-    getPendingMediaProcessing().catch(() => []),
-    getUnregisteredStorageUploads().catch(() => []),
-    getAllMediaStorageReferences().catch(() => []),
-    getWorkerRegisteringUrls().catch(() => []),
+    getPendingMediaProcessing(),
+    getUnregisteredStorageUploads(),
+    getAllMediaStorageReferences(),
+    getWorkerRegisteringUrls(),
   ]);
 
   return (

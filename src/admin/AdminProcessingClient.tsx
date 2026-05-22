@@ -7,13 +7,24 @@ import AdminChildPage from '@/components/AdminChildPage';
 import AdminMediaTable from './AdminMediaTable';
 import AdminUploadsTable from './AdminUploadsTable';
 import {
-  StorageListResponse,
+  StorageListItem,
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 import { UrlAddStatus } from './AdminUploadsClient';
 import { useAppState } from '@/app/AppState';
 import { useEffect, useMemo, useState } from 'react';
 import { LuScanLine } from 'react-icons/lu';
+
+type WorkerStatus = 'detected' | 'registering' | 'registered' | 'error';
+type WorkerRegistrationStatusItem = StorageListItem & {
+  status: WorkerStatus
+  sourceUrl?: string
+  originalFileName?: string
+  title?: string
+  mediaId?: string
+  extension?: string
+  errorMessage?: string
+};
 
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
@@ -25,7 +36,7 @@ const deriveTitleFromFileName = (fileName?: string) =>
     : '';
 
 const createDetectedUploadStatus = (
-  upload: StorageListResponse[number],
+  upload: WorkerRegistrationStatusItem,
   metadataByUrl: Record<
     string,
     { title?: string, originalFileName?: string } | undefined
@@ -36,13 +47,32 @@ const createDetectedUploadStatus = (
   return {
     ...upload,
     fileName,
-    originalFileName: metadataByUrl[upload.url]?.originalFileName,
+    originalFileName:
+      metadataByUrl[upload.url]?.originalFileName ||
+      upload.originalFileName,
     draftTitle: metadataByUrl[upload.url]?.title ??
+      upload.title ??
       deriveTitleFromFileName(
-        metadataByUrl[upload.url]?.originalFileName ?? fileName,
+        metadataByUrl[upload.url]?.originalFileName ??
+          upload.originalFileName ??
+          fileName,
       ),
-    status: 'waiting',
-    statusMessage: 'Detected',
+    status:
+      upload.status === 'registering'
+        ? 'adding'
+        : upload.status === 'error'
+          ? 'error'
+          : upload.status === 'registered'
+            ? 'added'
+            : 'waiting',
+    statusMessage:
+      upload.status === 'registering'
+        ? 'Registering'
+        : upload.status === 'error'
+          ? (upload.errorMessage || 'Registration failed')
+          : upload.status === 'registered'
+            ? 'Registered'
+            : 'Detected',
   };
 };
 
@@ -54,7 +84,7 @@ export default function AdminProcessingClient({
   hasAiTextGeneration,
 }: {
   photos: Media[]
-  detectedUploads: StorageListResponse
+  detectedUploads: WorkerRegistrationStatusItem[]
   registeringUrls: string[]
   knownMediaReferences: {
     url: string
@@ -124,7 +154,7 @@ export default function AdminProcessingClient({
       return undefined;
     }
     const baseStatus = createDetectedUploadStatus(upload, metadataByUrl);
-    return registeringUrlSet.has(upload.url)
+    return registeringUrlSet.has(upload.url) && baseStatus.status !== 'error'
       ? {
         ...baseStatus,
         status: 'adding',
@@ -209,7 +239,10 @@ export default function AdminProcessingClient({
   ]);
 
   const registeringStatuses = detectedStatuses.filter(({ status }) =>
-    status === 'waiting' || status === 'adding' || status === 'error');
+    status === 'waiting' ||
+    status === 'adding' ||
+    status === 'error' ||
+    status === 'added');
   const hasRegisteringStatuses = registeringStatuses.length > 0;
 
   return (

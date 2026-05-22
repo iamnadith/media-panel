@@ -3,12 +3,19 @@ import { query } from '@/platforms/postgres';
 
 export const createUploadRegistrationHintsTable = () => query(`
   CREATE TABLE IF NOT EXISTS upload_registration_hints (
-    url VARCHAR(255) PRIMARY KEY,
-    original_file_name VARCHAR(255),
-    title VARCHAR(255),
+    url TEXT PRIMARY KEY,
+    original_file_name TEXT,
+    title TEXT,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
   )
+`);
+
+export const ensureUploadRegistrationHintsColumnTypes = () => query(`
+  ALTER TABLE upload_registration_hints
+  ALTER COLUMN url TYPE TEXT USING url::text,
+  ALTER COLUMN original_file_name TYPE TEXT USING original_file_name::text,
+  ALTER COLUMN title TYPE TEXT USING title::text
 `);
 
 export const upsertUploadRegistrationHint = async ({
@@ -22,6 +29,7 @@ export const upsertUploadRegistrationHint = async ({
 }) =>
   safelyQuery(async () => {
     await createUploadRegistrationHintsTable();
+    await ensureUploadRegistrationHintsColumnTypes();
     await query(`
       INSERT INTO upload_registration_hints (url, original_file_name, title)
       VALUES ($1, $2, $3)

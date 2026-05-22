@@ -3,12 +3,40 @@ import { safelyQuery } from '@/db/query';
 import { query } from '@/platforms/postgres';
 import { unstable_cache } from 'next/cache';
 
+const STALE_REGISTRATION_MINUTES = (() => {
+  const parsed = Number.parseInt(
+    process.env.STALE_REGISTRATION_MINUTES || '',
+    10,
+  );
+  if (!Number.isFinite(parsed)) {
+    return 2;
+  }
+  return Math.min(Math.max(parsed, 1), 24 * 60);
+})();
+
+const REGISTRATION_HISTORY_DAYS = (() => {
+  const parsed = Number.parseInt(
+    process.env.REGISTRATION_HISTORY_DAYS || '',
+    10,
+  );
+  if (!Number.isFinite(parsed)) {
+    return 14;
+  }
+  return Math.min(Math.max(parsed, 1), 365);
+})();
+
 const createWorkerRegistrationStatusTable = () => query(`
   CREATE TABLE IF NOT EXISTS worker_registration_status (
-    url VARCHAR(255) PRIMARY KEY,
-    file_name VARCHAR(255),
+    url TEXT PRIMARY KEY,
+    file_name TEXT,
     uploaded_at TIMESTAMP WITH TIME ZONE,
     status VARCHAR(32) NOT NULL,
+    source_url TEXT,
+    original_file_name TEXT,
+    title TEXT,
+    media_id TEXT,
+    extension TEXT,
+    error_message TEXT,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
   )
@@ -16,40 +44,117 @@ const createWorkerRegistrationStatusTable = () => query(`
 
 const ensureWorkerRegistrationStatusColumns = () => query(`
   ALTER TABLE worker_registration_status
-  ADD COLUMN IF NOT EXISTS file_name VARCHAR(255),
-  ADD COLUMN IF NOT EXISTS uploaded_at TIMESTAMP WITH TIME ZONE
+  ADD COLUMN IF NOT EXISTS file_name TEXT,
+  ADD COLUMN IF NOT EXISTS uploaded_at TIMESTAMP WITH TIME ZONE,
+  ADD COLUMN IF NOT EXISTS source_url TEXT,
+  ADD COLUMN IF NOT EXISTS original_file_name TEXT,
+  ADD COLUMN IF NOT EXISTS title TEXT,
+  ADD COLUMN IF NOT EXISTS media_id TEXT,
+  ADD COLUMN IF NOT EXISTS extension TEXT,
+  ADD COLUMN IF NOT EXISTS error_message TEXT
+`);
+
+const ensureWorkerRegistrationStatusColumnTypes = () => query(`
+  ALTER TABLE worker_registration_status
+  ALTER COLUMN url TYPE TEXT USING url::text,
+  ALTER COLUMN file_name TYPE TEXT USING file_name::text
 `);
 
 const clearStaleWorkerRegistrationStatuses = () => query(`
   DELETE FROM worker_registration_status
   WHERE status='registering'
-    AND updated_at < now() - interval '10 minutes'
-`);
+    AND updated_at < now() - ($1 || ' minutes')::interval
+`, [String(STALE_REGISTRATION_MINUTES)]);
+
+const clearOldCompletedWorkerRegistrationStatuses = () => query(`
+  DELETE FROM worker_registration_status
+  WHERE status IN ('registered', 'error')
+    AND updated_at < now() - ($1 || ' days')::interval
+`, [String(REGISTRATION_HISTORY_DAYS)]);
+
+type WorkerRegistrationStatus = 'detected' | 'registering' | 'registered' | 'error';
+
+export type WorkerRegistrationStatusItem = StorageListResponse[number] & {
+  status: WorkerRegistrationStatus
+  sourceUrl?: string
+  originalFileName?: string
+  title?: string
+  mediaId?: string
+  extension?: string
+  errorMessage?: string
+};
+
+const ACTIVE_REGISTRATION_STATUSES: WorkerRegistrationStatus[] = [
+  'detected',
+  'registering',
+];
 
 export const getUnregisteredStorageUploads = async () => {
   return safelyQuery(async () => {
     await createWorkerRegistrationStatusTable();
     await ensureWorkerRegistrationStatusColumns();
+    await ensureWorkerRegistrationStatusColumnTypes();
     await clearStaleWorkerRegistrationStatuses();
+    await clearOldCompletedWorkerRegistrationStatuses();
     return query<{
       url: string
       file_name: string | null
       uploaded_at: Date | null
+      status: WorkerRegistrationStatus
+      source_url: string | null
+      original_file_name: string | null
+      title: string | null
+      media_id: string | null
+      extension: string | null
+      error_message: string | null
     }>(`
-      SELECT url, file_name, uploaded_at
+      SELECT
+        url,
+        file_name,
+        uploaded_at,
+        status,
+        source_url,
+        original_file_name,
+        title,
+        media_id,
+        extension,
+        error_message
       FROM worker_registration_status
-      WHERE status IN ('detected', 'registering')
+      WHERE status IN ('detected', 'registering', 'registered', 'error')
       ORDER BY
-        CASE status WHEN 'registering' THEN 0 ELSE 1 END,
+        CASE status
+          WHEN 'registering' THEN 0
+          WHEN 'detected' THEN 1
+          WHEN 'error' THEN 2
+          ELSE 3
+        END,
         uploaded_at DESC NULLS LAST,
         created_at DESC
     `).then(({ rows }) => rows.map(row => ({
       url: row.url,
       fileName: row.file_name || row.url.split('/').pop() || row.url,
       uploadedAt: row.uploaded_at ?? undefined,
-    } satisfies StorageListResponse[number])));
+      status: row.status,
+      sourceUrl: row.source_url ?? undefined,
+      originalFileName: row.original_file_name ?? undefined,
+      title: row.title ?? undefined,
+      mediaId: row.media_id ?? undefined,
+      extension: row.extension ?? undefined,
+      errorMessage: row.error_message ?? undefined,
+    } satisfies WorkerRegistrationStatusItem)));
   }, 'getUnregisteredStorageUploads');
 };
+
+export const getActiveWorkerRegistrationUploads = async () =>
+  getUnregisteredStorageUploads().then(uploads =>
+    uploads.filter(upload => ACTIVE_REGISTRATION_STATUSES.includes(upload.status)),
+  );
+
+export const getActiveWorkerRegistrationUploadsCountCached = unstable_cache(
+  () => getActiveWorkerRegistrationUploads().then(uploads => uploads.length),
+  ['active-worker-registration-uploads-count'],
+  { revalidate: 3 },
+);
 
 export const getUnregisteredStorageUploadsCached = unstable_cache(
   () => getUnregisteredStorageUploads(),
@@ -67,7 +172,9 @@ export const getWorkerRegisteringUrls = async () =>
   safelyQuery(async () => {
     await createWorkerRegistrationStatusTable();
     await ensureWorkerRegistrationStatusColumns();
+    await ensureWorkerRegistrationStatusColumnTypes();
     await clearStaleWorkerRegistrationStatuses();
+    await clearOldCompletedWorkerRegistrationStatuses();
     return query<{ url: string }>(`
       SELECT url
       FROM worker_registration_status
