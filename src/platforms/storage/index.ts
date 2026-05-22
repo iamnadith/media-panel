@@ -479,7 +479,26 @@ export const moveFile = async (
 ) => {
   const storageType = storageTypeFromUrl(originUrl);
   if (storageType === 'drive') {
-    return driveMove(originUrl, destinationFileName);
+    try {
+      return await driveMove(originUrl, destinationFileName);
+    } catch (error: any) {
+      const existingUrl = await getExistingStorageUrlForFileName(
+        storageType,
+        destinationFileName,
+      );
+      if (existingUrl) {
+        return existingUrl;
+      }
+      // Drive move can timeout on large objects; fall back to copy+delete.
+      const copiedUrl = await driveCopy(originUrl, destinationFileName);
+      await driveDelete(originUrl).catch(copyDeleteError => {
+        console.warn(
+          `Drive source cleanup failed for ${originUrl}: ` +
+          `${copyDeleteError?.message ?? copyDeleteError}`,
+        );
+      });
+      return copiedUrl;
+    }
   }
   let url: string;
   try {

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAutomationApiAuthorized } from '@/auth/api';
-import { getActiveWorkerRegistrationUploads } from '@/admin/processing/server';
+import {
+  clearWorkerRegistrationStatusForUrl,
+  getActiveWorkerRegistrationUploads,
+} from '@/admin/processing/server';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { registerUploadForAutomation } from '@/media/actions';
 import {
@@ -9,13 +12,27 @@ import {
 } from '@/utility/date';
 
 export const runtime = 'nodejs';
+const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
+
+const isGeneratedFileName = (fileName?: string) => {
+  const base = fileName
+    ?.replace(/\.[^/.]+$/, '')
+    .trim();
+  return Boolean(base && GENERATED_MEDIA_ID_PATTERN.test(base));
+};
 
 const deriveTitleFromFileName = (fileName?: string) =>
-  fileName
-    ?.replace(/\.[^/.]+$/, '')
-    .replace(/[-_]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  (() => {
+    const normalized = fileName
+      ?.replace(/\.[^/.]+$/, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!normalized || GENERATED_MEDIA_ID_PATTERN.test(normalized)) {
+      return undefined;
+    }
+    return normalized;
+  })();
 
 export async function GET(req: NextRequest) {
   if (!await isAutomationApiAuthorized(req)) {
@@ -41,20 +58,29 @@ export async function GET(req: NextRequest) {
     }[] = [];
 
     for (const upload of batch) {
-      const originalFileName =
+      const uploadFileName = getFileNamePartsFromStorageUrl(upload.url).fileName;
+      const originalFileNameCandidate =
+        upload.originalFileName ||
         upload.fileName ||
-        getFileNamePartsFromStorageUrl(upload.url).fileName;
-      const title = deriveTitleFromFileName(originalFileName);
+        uploadFileName;
+      const originalFileName = isGeneratedFileName(originalFileNameCandidate)
+        ? undefined
+        : originalFileNameCandidate;
+      const title =
+        upload.title?.trim() ||
+        deriveTitleFromFileName(originalFileNameCandidate) ||
+        deriveTitleFromFileName(uploadFileName);
 
       try {
         await registerUploadForAutomation({
           url: upload.url,
-          title,
-          originalFileName,
+          ...(title ? { title } : {}),
+          ...(originalFileName ? { originalFileName } : {}),
           takenAtLocal: generateLocalPostgresString(),
           takenAtNaiveLocal: generateLocalNaivePostgresString(),
           shouldRevalidateAllKeysAndPaths: true,
         });
+        await clearWorkerRegistrationStatusForUrl(upload.url);
         processed += 1;
         results.push({
           url: upload.url,
@@ -65,6 +91,9 @@ export async function GET(req: NextRequest) {
         const status = /already added/i.test(message)
           ? 'skipped'
           : 'error';
+        if (status === 'skipped') {
+          await clearWorkerRegistrationStatusForUrl(upload.url);
+        }
         results.push({
           url: upload.url,
           status,

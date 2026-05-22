@@ -29,7 +29,27 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-let clientUploadQueue: Promise<unknown> = Promise.resolve();
+const MAX_CONCURRENT_CLIENT_UPLOADS = 3;
+let activeClientUploads = 0;
+const pendingClientUploadStarts: Array<() => void> = [];
+
+const acquireClientUploadSlot = () =>
+  new Promise<() => void>(resolve => {
+    const tryStart = () => {
+      if (activeClientUploads < MAX_CONCURRENT_CLIENT_UPLOADS) {
+        activeClientUploads += 1;
+        resolve(() => {
+          activeClientUploads = Math.max(0, activeClientUploads - 1);
+          const next = pendingClientUploadStarts.shift();
+          next?.();
+        });
+        return;
+      }
+      pendingClientUploadStarts.push(tryStart);
+    };
+    tryStart();
+  });
+
 const MAX_CLIENT_UPLOAD_RETRIES = 2;
 const MAX_UPLOAD_HINT_RETRIES = 3;
 const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
@@ -51,7 +71,28 @@ const isRetryableUploadError = (error: unknown) => {
   return RETRYABLE_UPLOAD_ERROR_PATTERNS.some(pattern => pattern.test(message));
 };
 
-const sleep = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+const persistUploadRegistrationHint = async ({
+  url,
+  originalFileName,
+}: {
+  url: string
+  originalFileName?: string
+}) => {
+  const response = await fetch('/api/processing/upload-hint', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      url,
+      originalFileName,
+      title: deriveTitleFromFileName(originalFileName),
+    }),
+  });
+  if (!response.ok) {
+    throw new Error('Unable to persist upload registration hint');
+  }
+};
 
 export default function MediaUploadWithStatus({
   inputRef,
@@ -80,7 +121,6 @@ export default function MediaUploadWithStatus({
       fileUploadIndex,
       filesLength,
       debugDownload,
-      uploadMetadataByUrl,
       clientUploads,
     },
     setUploadState,
@@ -137,21 +177,6 @@ export default function MediaUploadWithStatus({
           }
           : upload));
   }, [setClientUploads]);
-
-  const startUploadProgressTicker = useCallback((id: string) => {
-    const interval = window.setInterval(() => {
-      const upload = clientUploadsRef.current.find(upload => upload.id === id);
-      if (!upload || upload.status !== 'uploading') {
-        window.clearInterval(interval);
-        return;
-      }
-      const nextProgress = Math.min(0.9, upload.progress + 0.01);
-      if (nextProgress > upload.progress) {
-        updateClientUpload(id, { progress: nextProgress });
-      }
-    }, 300);
-    return () => window.clearInterval(interval);
-  }, [updateClientUpload]);
 
   const isClientUploadActive = useCallback((id: string) =>
     clientUploadsRef.current.some(upload => upload.id === id),
@@ -244,12 +269,13 @@ export default function MediaUploadWithStatus({
             mediaType,
             originalFileName,
           }) => {
-            const enqueueUpload = (upload: () => Promise<unknown>) => {
-              const queuedUpload = clientUploadQueue
-                .catch(() => undefined)
-                .then(upload);
-              clientUploadQueue = queuedUpload;
-              return queuedUpload;
+            const enqueueUpload = async (upload: () => Promise<unknown>) => {
+              const releaseSlot = await acquireClientUploadSlot();
+              try {
+                return await upload();
+              } finally {
+                releaseSlot();
+              }
             };
             const runQueuedUpload = async () => {
               if (!isClientUploadActive(clientUploadId)) {
@@ -276,8 +302,6 @@ export default function MediaUploadWithStatus({
                   status: 'uploading',
                   statusMessage: 'Uploading',
                 });
-                const stopUploadProgressTicker =
-                  startUploadProgressTicker(clientUploadId);
 
                 try {
                   const { url } = await uploadMediaFromClient(
@@ -301,7 +325,7 @@ export default function MediaUploadWithStatus({
                         const isFinalizingUpload = normalizedProgress >= 0.999;
                         updateClientUpload(clientUploadId, {
                           progress: isFinalizingUpload
-                            ? 0.99
+                            ? 0.995
                             : normalizedProgress,
                           status: 'uploading',
                           statusMessage: isFinalizingUpload
@@ -313,30 +337,32 @@ export default function MediaUploadWithStatus({
                   );
 
                   unregisterUploadRetryHandler(clientUploadId);
-                  for (let attempt = 0; attempt < MAX_UPLOAD_HINT_RETRIES; attempt += 1) {
-                    try {
-                      const response = await fetch('/api/processing/upload-hint', {
-                        method: 'POST',
-                        headers: {
-                          'Content-Type': 'application/json',
-                        },
-                        body: JSON.stringify({
-                          url,
-                          originalFileName: resolvedOriginalFileName,
-                          title: deriveTitleFromFileName(resolvedOriginalFileName),
-                        }),
-                      });
-                      if (!response.ok) {
-                        throw new Error('Unable to persist upload registration hint');
+                  try {
+                    await persistUploadRegistrationHint({
+                      url,
+                      originalFileName: resolvedOriginalFileName,
+                    });
+                  } catch (error) {
+                    // Retry in the background so upload UI does not stall.
+                    void (async () => {
+                      for (let attempt = 1; attempt < MAX_UPLOAD_HINT_RETRIES; attempt += 1) {
+                        try {
+                          await new Promise(resolve => {
+                            window.setTimeout(resolve, attempt * 1000);
+                          });
+                          await persistUploadRegistrationHint({
+                            url,
+                            originalFileName: resolvedOriginalFileName,
+                          });
+                          return;
+                        } catch (retryError) {
+                          if (attempt === MAX_UPLOAD_HINT_RETRIES - 1) {
+                            console.error('Failed to persist upload registration hint', retryError);
+                          }
+                        }
                       }
-                      break;
-                    } catch (error) {
-                      if (attempt === MAX_UPLOAD_HINT_RETRIES - 1) {
-                        console.error('Failed to persist upload registration hint', error);
-                        break;
-                      }
-                      await sleep((attempt + 1) * 1000);
-                    }
+                    })();
+                    console.warn('Upload hint persistence delayed; proceeding with local metadata', error);
                   }
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
@@ -434,7 +460,6 @@ export default function MediaUploadWithStatus({
                   }));
                   return;
                 } finally {
-                  stopUploadProgressTicker?.();
                   unregisterUploadAbortController(clientUploadId);
                 }
               }

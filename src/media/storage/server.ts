@@ -779,13 +779,25 @@ const convertUploadToMediaInternal = async ({
       : copyFile(uploadUrl, fileName);
 
   if (registerOnly) {
-    const url = isUploadAlreadyAtDestination
-      ? uploadUrl
-      : await withRetry(
-        transferUploadToDestination,
-        { label: `transfer media upload ${fileName}` },
-      );
-    assertUniqueDestination(url);
+    let url = uploadUrl;
+    let transferFailed = false;
+    if (!isUploadAlreadyAtDestination) {
+      try {
+        url = await withRetry(
+          transferUploadToDestination,
+          { label: `transfer media upload ${fileName}` },
+        );
+      } catch (error) {
+        transferFailed = true;
+        console.warn(
+          `Storage transfer failed during register-only flow for ${fileName}: ` +
+          `${(error as Error)?.message ?? error}`,
+        );
+      }
+    }
+    if (!transferFailed) {
+      assertUniqueDestination(url);
+    }
     await renameExistingSidecars();
     await cleanupStalePrefixes();
     return {

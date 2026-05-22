@@ -40,21 +40,29 @@ export const processUploadToMedia = async ({
   });
 
   try {
-    const response = await fetch('/api/processing/trigger', {
+    // Trigger processing asynchronously so uploads do not remain "stuck"
+    // at 100% while waiting for orchestrator response.
+    void fetch('/api/processing/trigger', {
       method: 'POST',
-    });
-    const data = await response.json().catch(() => ({})) as {
-      error?: string
-      triggered?: boolean
-    };
-    if (!response.ok) {
-      throw new Error(
-        data.error || 'Unable to trigger background processing',
-      );
-    }
-    if (!data.triggered) {
-      throw new Error('Background processor is unavailable');
-    }
+    })
+      .then(async response => {
+        const data = await response.json().catch(() => ({})) as {
+          error?: string
+          triggered?: boolean
+        };
+        if (!response.ok || !data.triggered) {
+          throw new Error(
+            data.error ||
+            (!data.triggered
+              ? 'Background processor is unavailable'
+              : 'Unable to trigger background processing'),
+          );
+        }
+      })
+      .catch(error => {
+        console.error('Background processing trigger failed', error);
+      });
+
     onUpdate?.({
       url,
       status: 'added',

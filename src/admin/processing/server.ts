@@ -2,6 +2,10 @@ import { type StorageListResponse } from '@/platforms/storage';
 import { safelyQuery } from '@/db/query';
 import { query } from '@/platforms/postgres';
 import { unstable_cache } from 'next/cache';
+import {
+  createUploadRegistrationHintsTable,
+  ensureUploadRegistrationHintsColumnTypes,
+} from './upload-hints';
 
 const STALE_REGISTRATION_MINUTES = (() => {
   const parsed = Number.parseInt(
@@ -94,6 +98,8 @@ export const getUnregisteredStorageUploads = async () => {
     await createWorkerRegistrationStatusTable();
     await ensureWorkerRegistrationStatusColumns();
     await ensureWorkerRegistrationStatusColumnTypes();
+    await createUploadRegistrationHintsTable();
+    await ensureUploadRegistrationHintsColumnTypes();
     await clearStaleWorkerRegistrationStatuses();
     await clearOldCompletedWorkerRegistrationStatuses();
     return query<{
@@ -109,18 +115,33 @@ export const getUnregisteredStorageUploads = async () => {
       error_message: string | null
     }>(`
       SELECT
-        url,
-        file_name,
-        uploaded_at,
-        status,
-        source_url,
-        original_file_name,
-        title,
-        media_id,
-        extension,
-        error_message
-      FROM worker_registration_status
+        s.url,
+        s.file_name,
+        s.uploaded_at,
+        s.status,
+        s.source_url,
+        COALESCE(s.original_file_name, h.original_file_name) AS original_file_name,
+        COALESCE(s.title, h.title) AS title,
+        s.media_id,
+        s.extension,
+        s.error_message
+      FROM worker_registration_status s
+      LEFT JOIN upload_registration_hints h
+        ON h.url = s.url
       WHERE status IN ('detected', 'registering', 'registered', 'error')
+        AND NOT (
+          status = 'error'
+          AND EXISTS (
+            SELECT 1
+            FROM media
+            WHERE media.id = s.media_id
+              OR media.url = s.url
+              OR (
+                s.source_url IS NOT NULL
+                AND media.url = s.source_url
+              )
+          )
+        )
       ORDER BY
         CASE status
           WHEN 'registering' THEN 0
@@ -181,3 +202,17 @@ export const getWorkerRegisteringUrls = async () =>
       WHERE status='registering'
     `).then(({ rows }) => rows.map(row => row.url));
   }, 'getWorkerRegisteringUrls');
+
+export const clearWorkerRegistrationStatusForUrl = async (url: string) =>
+  safelyQuery(async () => {
+    await createWorkerRegistrationStatusTable();
+    await ensureWorkerRegistrationStatusColumns();
+    await ensureWorkerRegistrationStatusColumnTypes();
+    await query(
+      `
+        DELETE FROM worker_registration_status
+        WHERE url = $1 OR source_url = $1
+      `,
+      [url],
+    );
+  }, 'clearWorkerRegistrationStatusForUrl');
