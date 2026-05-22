@@ -66,7 +66,6 @@ export default function MediaInput({
     clientUploadId: string
     extension?: string
     hasMultipleUploads?: boolean
-    isLastBlob?: boolean
     mediaType: MediaType
     originalFileName: string
   }) => Promise<any>
@@ -157,7 +156,7 @@ export default function MediaInput({
                 onFilesSelected?.(selectedFiles);
                 setUploadState?.({ filesLength: files.length });
                 await new Promise(resolve => window.setTimeout(resolve, 0));
-                const jobs = selectedFiles.map(({ file, id: clientUploadId }, i) =>
+                const jobs = selectedFiles.map(({ file, id: clientUploadId }) =>
                   async () => {
                     const normalizedMime = file.type?.toLowerCase() ?? '';
                     const inputExtension = file.name
@@ -172,10 +171,6 @@ export default function MediaInput({
                       isVideoByMime || isVideoByExtension
                         ? 'video'
                         : 'photo';
-                    setUploadState?.({
-                      fileUploadIndex: i,
-                      fileUploadName: file.name,
-                    });
                     const isInputPng = inputExtension === 'png';
 
                     const outputExtension = (shouldResize && mediaType === 'photo')
@@ -186,7 +181,6 @@ export default function MediaInput({
                       extension: outputExtension,
                       clientUploadId,
                       hasMultipleUploads: files.length > 1,
-                      isLastBlob: i === files.length - 1,
                       mediaType,
                       originalFileName: file.name,
                     };

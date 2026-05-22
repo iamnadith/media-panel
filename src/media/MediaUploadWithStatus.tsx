@@ -22,6 +22,11 @@ import {
 } from '@/admin/upload/cancel';
 import type { UploadProgressEvent } from '@vercel/blob';
 
+const createUploadBatchId = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
 const deriveTitleFromFileName = (fileName?: string) =>
   fileName
     ?.replace(/\.[^/.]+$/, '')
@@ -154,27 +159,46 @@ export default function MediaUploadWithStatus({
   const shouldResetUploadStateAfterPending = useRef(false);
   const uploadFinishFallbackTimer = useRef<number | undefined>(undefined);
   const clientUploadsRef = useRef(clientUploads);
-  const pendingBatchCompletionCallback = useRef(false);
+  const uploadBatchByUploadIdRef = useRef(new Map<string, string>());
+  const uploadBatchStateRef = useRef(new Map<string, {
+    pendingUploadIds: Set<string>
+    hadSuccessfulUpload: boolean
+  }>());
 
   useEffect(() => {
     clientUploadsRef.current = clientUploads;
   }, [clientUploads]);
 
-  useEffect(() => {
-    if (!pendingBatchCompletionCallback.current) {
+  const markClientUploadSettled = useCallback((
+    clientUploadId: string,
+    wasSuccessful: boolean,
+  ) => {
+    const batchId = uploadBatchByUploadIdRef.current.get(clientUploadId);
+    if (!batchId) {
       return;
     }
-    const hasActiveBrowserUploads = clientUploads.some(upload =>
-      upload.status === 'queued' ||
-      upload.status === 'uploading');
-    if (hasActiveBrowserUploads) {
+    uploadBatchByUploadIdRef.current.delete(clientUploadId);
+    const batchState = uploadBatchStateRef.current.get(batchId);
+    if (!batchState) {
       return;
     }
-    pendingBatchCompletionCallback.current = false;
-    void onLastUpload?.().catch(error => {
-      console.error('Upload completion callback failed', error);
-    });
-  }, [clientUploads, onLastUpload]);
+
+    if (wasSuccessful) {
+      batchState.hadSuccessfulUpload = true;
+    }
+    batchState.pendingUploadIds.delete(clientUploadId);
+
+    if (batchState.pendingUploadIds.size > 0) {
+      return;
+    }
+
+    uploadBatchStateRef.current.delete(batchId);
+    if (batchState.hadSuccessfulUpload) {
+      void onLastUpload?.().catch(error => {
+        console.error('Upload completion callback failed', error);
+      });
+    }
+  }, [onLastUpload]);
 
   const setClientUploads = useCallback((
     clientUploadsUpdated:
@@ -235,10 +259,14 @@ export default function MediaUploadWithStatus({
   // Reset upload state when component unmounts
   // when not reset during route transition
   useEffect(() => {
+    const uploadBatchByUploadId = uploadBatchByUploadIdRef.current;
+    const uploadBatchState = uploadBatchStateRef.current;
     return () => {
       if (uploadFinishFallbackTimer.current) {
         window.clearTimeout(uploadFinishFallbackTimer.current);
       }
+      uploadBatchByUploadId.clear();
+      uploadBatchState.clear();
       if (shouldResetUploadStateAfterPending.current) {
         resetFinishedUploadState();
       }
@@ -273,7 +301,15 @@ export default function MediaUploadWithStatus({
             });
           }}
           onFilesSelected={files => {
-            pendingBatchCompletionCallback.current = files.length > 0;
+            const batchId = createUploadBatchId();
+            const uploadIds = files.map(({ id }) => id);
+            uploadBatchStateRef.current.set(batchId, {
+              pendingUploadIds: new Set(uploadIds),
+              hadSuccessfulUpload: false,
+            });
+            for (const uploadId of uploadIds) {
+              uploadBatchByUploadIdRef.current.set(uploadId, batchId);
+            }
             setClientUploads(currentClientUploads => [
               ...currentClientUploads,
               ...files.map(({ id, file, previewUrl }) => ({
@@ -302,6 +338,9 @@ export default function MediaUploadWithStatus({
             mediaType,
             originalFileName,
           }) => {
+            const requestedSlots = blob.size >= LARGE_UPLOAD_SHARED_THRESHOLD_BYTES
+              ? 2
+              : 1;
             const enqueueUpload = async (
               upload: () => Promise<unknown>,
               requestedSlots = 1,
@@ -315,9 +354,11 @@ export default function MediaUploadWithStatus({
             };
             const runQueuedUpload = async () => {
               if (!isClientUploadActive(clientUploadId)) {
+                markClientUploadSettled(clientUploadId, false);
                 return;
               }
               if (debug) {
+                markClientUploadSettled(clientUploadId, false);
                 setUploadState?.({
                   isUploading: false,
                   uploadError: '',
@@ -333,6 +374,16 @@ export default function MediaUploadWithStatus({
               const resolvedExtension = extension;
 
               while (isClientUploadActive(clientUploadId)) {
+                setUploadState?.(uploadState => {
+                  const uploadIndex = uploadState.clientUploads.findIndex(upload =>
+                    upload.id === clientUploadId);
+                  return uploadIndex >= 0
+                    ? {
+                      fileUploadIndex: uploadIndex,
+                      fileUploadName: resolvedOriginalFileName,
+                    }
+                    : {};
+                });
                 updateClientUpload(clientUploadId, {
                   progress: 0.01,
                   status: 'uploading',
@@ -373,6 +424,7 @@ export default function MediaUploadWithStatus({
                   );
 
                   unregisterUploadRetryHandler(clientUploadId);
+                  markClientUploadSettled(clientUploadId, true);
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
@@ -473,6 +525,7 @@ export default function MediaUploadWithStatus({
                     statusMessage: error instanceof Error ? error.message : String(error),
                     retryCount,
                   });
+                  markClientUploadSettled(clientUploadId, false);
                   setUploadState?.(uploadState => ({
                     isUploading: uploadState.clientUploads.some(upload =>
                       upload.id !== clientUploadId &&
@@ -499,11 +552,8 @@ export default function MediaUploadWithStatus({
                 isUploading: true,
                 uploadError: '',
               });
-              void enqueueUpload(runQueuedUpload);
+              void enqueueUpload(runQueuedUpload, requestedSlots);
             });
-            const requestedSlots = blob.size >= LARGE_UPLOAD_SHARED_THRESHOLD_BYTES
-              ? 2
-              : 1;
             return enqueueUpload(runQueuedUpload, requestedSlots);
           }}
           showButton={showButton}

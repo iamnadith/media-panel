@@ -149,8 +149,8 @@ export const getUnregisteredStorageUploads = async () => {
           WHEN 'error' THEN 2
           ELSE 3
         END,
-        uploaded_at DESC NULLS LAST,
-        created_at DESC
+        s.uploaded_at DESC NULLS LAST,
+        s.created_at DESC
     `).then(({ rows }) => rows.map(row => ({
       url: row.url,
       fileName: row.file_name || row.url.split('/').pop() || row.url,
