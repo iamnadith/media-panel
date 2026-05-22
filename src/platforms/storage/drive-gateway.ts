@@ -6,9 +6,24 @@ const DRIVE_LIST_TIMEOUT_MS = 2500;
 const DRIVE_UPLOAD_REQUEST_TIMEOUT_MS = 30000;
 const DRIVE_MUTATION_TIMEOUT_MS = 30000;
 const DRIVE_UPLOAD_STALL_TIMEOUT_MS = 90000;
-const DRIVE_MULTIPART_THRESHOLD_BYTES = 64 * 1024 * 1024;
-const DRIVE_MULTIPART_PART_SIZE_BYTES = 64 * 1024 * 1024;
-const DRIVE_MULTIPART_CONCURRENCY = 3;
+
+const parsePositiveInteger = (value: string | undefined, fallback: number) => {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+const DRIVE_MULTIPART_THRESHOLD_BYTES = parsePositiveInteger(
+  process.env.NEXT_PUBLIC_DRIVE_MULTIPART_THRESHOLD_BYTES,
+  32 * 1024 * 1024,
+);
+const DRIVE_MULTIPART_PART_SIZE_BYTES = parsePositiveInteger(
+  process.env.NEXT_PUBLIC_DRIVE_MULTIPART_PART_SIZE_BYTES,
+  32 * 1024 * 1024,
+);
+const DRIVE_MULTIPART_CONCURRENCY = parsePositiveInteger(
+  process.env.NEXT_PUBLIC_DRIVE_MULTIPART_CONCURRENCY,
+  6,
+);
 const DRIVE_MULTIPART_REQUEST_RETRIES = 2;
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');

@@ -19,6 +19,27 @@ const createClientUploadId = (index: number, fileName: string) =>
     ? crypto.randomUUID()
     : `${Date.now()}-${index}-${Math.random().toString(36).slice(2)}-${fileName}`;
 
+const MAX_CONCURRENT_BLOB_PREPARATION = 3;
+
+const runWithConcurrency = async (
+  jobs: Array<() => Promise<void>>,
+  maxConcurrency: number,
+) => {
+  const concurrency = Math.max(1, Math.min(maxConcurrency, jobs.length));
+  let nextIndex = 0;
+  const workers = Array.from({ length: concurrency }, async () => {
+    while (nextIndex < jobs.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      const job = jobs[currentIndex];
+      if (job) {
+        await job();
+      }
+    }
+  });
+  await Promise.all(workers);
+};
+
 export default function MediaInput({
   ref: inputRefExternal,
   id = 'file',
@@ -136,80 +157,74 @@ export default function MediaInput({
                 onFilesSelected?.(selectedFiles);
                 setUploadState?.({ filesLength: files.length });
                 await new Promise(resolve => window.setTimeout(resolve, 0));
-                for (let i = 0; i < selectedFiles.length; i++) {
-                  const { file, id: clientUploadId } = selectedFiles[i];
-                  const normalizedMime = file.type?.toLowerCase() ?? '';
-                  const inputExtension = file.name
-                    .split('.')
-                    .pop()?.toLowerCase();
-                  const isVideoByMime =
-                    normalizedMime.startsWith('video/') ||
-                    ACCEPTED_VIDEO_FILE_TYPES.some(type => type === normalizedMime);
-                  const isVideoByExtension = ['mp4', 'mov', 'webm', 'mkv']
-                    .includes((inputExtension ?? '').toLowerCase());
-                  const mediaType: MediaType =
-                    isVideoByMime || isVideoByExtension
-                      ? 'video'
-                      : 'photo';
-                  setUploadState?.({
-                    fileUploadIndex: i,
-                    fileUploadName: file.name,
-                  });
-                  const isInputPng = inputExtension === 'png';
-                  
-                  const outputExtension = (shouldResize && mediaType === 'photo')
-                    ? 'jpeg'
-                    : inputExtension;
-                  
-                  const callbackArgs = {
-                    extension: outputExtension,
-                    clientUploadId,
-                    hasMultipleUploads: files.length > 1,
-                    isLastBlob: i === files.length - 1,
-                    mediaType,
-                    originalFileName: file.name,
-                  };
-
-                  let blob: Blob | File = file;
-                  
-                  if (shouldResize && mediaType === 'photo') {
-                    if (isInputPng) {
-                      // Use specialized PNG <> JPEG converter
-                      // for EXIF preservation
-                      blob = await pngToJpegWithExif(
-                        file,
-                        { maxSize, quality },
-                      ).catch(() => file);
-                    } else {
-                      // Use specialized JPG <> JPEG converter
-                      // for EXIF preservation
-                      blob = await jpgToJpegWithExif(
-                        file,
-                        { maxSize, quality },
-                      ).catch(() => file);
-                    }
-
-                    await onBlobReady?.({
-                      ...callbackArgs,
-                      blob,
+                const jobs = selectedFiles.map(({ file, id: clientUploadId }, i) =>
+                  async () => {
+                    const normalizedMime = file.type?.toLowerCase() ?? '';
+                    const inputExtension = file.name
+                      .split('.')
+                      .pop()?.toLowerCase();
+                    const isVideoByMime =
+                      normalizedMime.startsWith('video/') ||
+                      ACCEPTED_VIDEO_FILE_TYPES.some(type => type === normalizedMime);
+                    const isVideoByExtension = ['mp4', 'mov', 'webm', 'mkv']
+                      .includes((inputExtension ?? '').toLowerCase());
+                    const mediaType: MediaType =
+                      isVideoByMime || isVideoByExtension
+                        ? 'video'
+                        : 'photo';
+                    setUploadState?.({
+                      fileUploadIndex: i,
+                      fileUploadName: file.name,
                     });
-                  } else {
-                    // No need to process
-                    await onBlobReady?.({
-                      ...callbackArgs,
-                      blob,
-                    });
-                    // Warn if unsupported type detected
-                    if (
+                    const isInputPng = inputExtension === 'png';
+
+                    const outputExtension = (shouldResize && mediaType === 'photo')
+                      ? 'jpeg'
+                      : inputExtension;
+
+                    const callbackArgs = {
+                      extension: outputExtension,
+                      clientUploadId,
+                      hasMultipleUploads: files.length > 1,
+                      isLastBlob: i === files.length - 1,
+                      mediaType,
+                      originalFileName: file.name,
+                    };
+
+                    let blob: Blob | File = file;
+
+                    if (shouldResize && mediaType === 'photo') {
+                      if (isInputPng) {
+                        // Use specialized PNG <> JPEG converter
+                        // for EXIF preservation
+                        blob = await pngToJpegWithExif(
+                          file,
+                          { maxSize, quality },
+                        ).catch(() => file);
+                      } else {
+                        // Use specialized JPG <> JPEG converter
+                        // for EXIF preservation
+                        blob = await jpgToJpegWithExif(
+                          file,
+                          { maxSize, quality },
+                        ).catch(() => file);
+                      }
+                    } else if (
                       mediaType === 'video' &&
                       !isVideoByMime
                     ) {
+                      // Warn if unsupported type detected
                       console.warn(
                         `Uploading video with non-whitelisted MIME type: ${file.type}`,
                       );
                     }
-                  }
-                }
+
+                    await onBlobReady?.({
+                      ...callbackArgs,
+                      blob,
+                    });
+                  });
+                await runWithConcurrency(jobs, MAX_CONCURRENT_BLOB_PREPARATION);
               } else {
                 resetUploadState?.();
               }

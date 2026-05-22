@@ -29,25 +29,41 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const MAX_CONCURRENT_CLIENT_UPLOADS = 3;
-let activeClientUploads = 0;
-const pendingClientUploadStarts: Array<() => void> = [];
+const MAX_CONCURRENT_CLIENT_UPLOADS = 4;
+const LARGE_UPLOAD_SHARED_THRESHOLD_BYTES = 1024 * 1024 * 1024;
+let availableClientUploadSlots = MAX_CONCURRENT_CLIENT_UPLOADS;
+const pendingClientUploadStarts: Array<{
+  slots: number
+  resolve: (release: () => void) => void
+}> = [];
 
-const acquireClientUploadSlot = () =>
-  new Promise<() => void>(resolve => {
-    const tryStart = () => {
-      if (activeClientUploads < MAX_CONCURRENT_CLIENT_UPLOADS) {
-        activeClientUploads += 1;
-        resolve(() => {
-          activeClientUploads = Math.max(0, activeClientUploads - 1);
-          const next = pendingClientUploadStarts.shift();
-          next?.();
-        });
-        return;
-      }
-      pendingClientUploadStarts.push(tryStart);
+const drainPendingClientUploadStarts = () => {
+  while (pendingClientUploadStarts.length > 0) {
+    const next = pendingClientUploadStarts[0];
+    if (!next || availableClientUploadSlots < next.slots) {
+      return;
+    }
+    pendingClientUploadStarts.shift();
+    availableClientUploadSlots -= next.slots;
+    const release = () => {
+      availableClientUploadSlots = Math.min(
+        MAX_CONCURRENT_CLIENT_UPLOADS,
+        availableClientUploadSlots + next.slots,
+      );
+      drainPendingClientUploadStarts();
     };
-    tryStart();
+    next.resolve(release);
+  }
+};
+
+const acquireClientUploadSlots = (requestedSlots = 1) =>
+  new Promise<() => void>(resolve => {
+    const slots = Math.max(
+      1,
+      Math.min(MAX_CONCURRENT_CLIENT_UPLOADS, Math.floor(requestedSlots)),
+    );
+    pendingClientUploadStarts.push({ slots, resolve });
+    drainPendingClientUploadStarts();
   });
 
 const MAX_CLIENT_UPLOAD_RETRIES = 2;
@@ -138,10 +154,27 @@ export default function MediaUploadWithStatus({
   const shouldResetUploadStateAfterPending = useRef(false);
   const uploadFinishFallbackTimer = useRef<number | undefined>(undefined);
   const clientUploadsRef = useRef(clientUploads);
+  const pendingBatchCompletionCallback = useRef(false);
 
   useEffect(() => {
     clientUploadsRef.current = clientUploads;
   }, [clientUploads]);
+
+  useEffect(() => {
+    if (!pendingBatchCompletionCallback.current) {
+      return;
+    }
+    const hasActiveBrowserUploads = clientUploads.some(upload =>
+      upload.status === 'queued' ||
+      upload.status === 'uploading');
+    if (hasActiveBrowserUploads) {
+      return;
+    }
+    pendingBatchCompletionCallback.current = false;
+    void onLastUpload?.().catch(error => {
+      console.error('Upload completion callback failed', error);
+    });
+  }, [clientUploads, onLastUpload]);
 
   const setClientUploads = useCallback((
     clientUploadsUpdated:
@@ -240,6 +273,7 @@ export default function MediaUploadWithStatus({
             });
           }}
           onFilesSelected={files => {
+            pendingBatchCompletionCallback.current = files.length > 0;
             setClientUploads(currentClientUploads => [
               ...currentClientUploads,
               ...files.map(({ id, file, previewUrl }) => ({
@@ -265,12 +299,14 @@ export default function MediaUploadWithStatus({
             blob,
             clientUploadId,
             extension, 
-            isLastBlob,
             mediaType,
             originalFileName,
           }) => {
-            const enqueueUpload = async (upload: () => Promise<unknown>) => {
-              const releaseSlot = await acquireClientUploadSlot();
+            const enqueueUpload = async (
+              upload: () => Promise<unknown>,
+              requestedSlots = 1,
+            ) => {
+              const releaseSlot = await acquireClientUploadSlots(requestedSlots);
               try {
                 return await upload();
               } finally {
@@ -337,33 +373,6 @@ export default function MediaUploadWithStatus({
                   );
 
                   unregisterUploadRetryHandler(clientUploadId);
-                  try {
-                    await persistUploadRegistrationHint({
-                      url,
-                      originalFileName: resolvedOriginalFileName,
-                    });
-                  } catch (error) {
-                    // Retry in the background so upload UI does not stall.
-                    void (async () => {
-                      for (let attempt = 1; attempt < MAX_UPLOAD_HINT_RETRIES; attempt += 1) {
-                        try {
-                          await new Promise(resolve => {
-                            window.setTimeout(resolve, attempt * 1000);
-                          });
-                          await persistUploadRegistrationHint({
-                            url,
-                            originalFileName: resolvedOriginalFileName,
-                          });
-                          return;
-                        } catch (retryError) {
-                          if (attempt === MAX_UPLOAD_HINT_RETRIES - 1) {
-                            console.error('Failed to persist upload registration hint', retryError);
-                          }
-                        }
-                      }
-                    })();
-                    console.warn('Upload hint persistence delayed; proceeding with local metadata', error);
-                  }
                   setUploadState?.({
                     fileUploadName: resolvedOriginalFileName,
                   });
@@ -405,6 +414,26 @@ export default function MediaUploadWithStatus({
                         : 0,
                     };
                   });
+                  void (async () => {
+                    for (let attempt = 0; attempt < MAX_UPLOAD_HINT_RETRIES; attempt += 1) {
+                      try {
+                        if (attempt > 0) {
+                          await new Promise(resolve => {
+                            window.setTimeout(resolve, attempt * 1000);
+                          });
+                        }
+                        await persistUploadRegistrationHint({
+                          url,
+                          originalFileName: resolvedOriginalFileName,
+                        });
+                        return;
+                      } catch (error) {
+                        if (attempt === MAX_UPLOAD_HINT_RETRIES - 1) {
+                          console.error('Failed to persist upload registration hint', error);
+                        }
+                      }
+                    }
+                  })();
                   void url;
                   void fetch('/api/processing/trigger', {
                     method: 'POST',
@@ -412,11 +441,6 @@ export default function MediaUploadWithStatus({
                   }).catch(error => {
                     console.error('Immediate processing trigger failed', error);
                   });
-                  if (isLastBlob) {
-                    void onLastUpload?.().catch(error => {
-                      console.error('Upload completion callback failed', error);
-                    });
-                  }
                   return;
                 } catch (error) {
                   console.error(error);
@@ -477,7 +501,10 @@ export default function MediaUploadWithStatus({
               });
               void enqueueUpload(runQueuedUpload);
             });
-            return enqueueUpload(runQueuedUpload);
+            const requestedSlots = blob.size >= LARGE_UPLOAD_SHARED_THRESHOLD_BYTES
+              ? 2
+              : 1;
+            return enqueueUpload(runQueuedUpload, requestedSlots);
           }}
           showButton={showButton}
           debug={debug}

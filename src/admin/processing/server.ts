@@ -128,9 +128,9 @@ export const getUnregisteredStorageUploads = async () => {
       FROM worker_registration_status s
       LEFT JOIN upload_registration_hints h
         ON h.url = s.url
-      WHERE status IN ('detected', 'registering', 'registered', 'error')
+      WHERE s.status IN ('detected', 'registering', 'registered', 'error')
         AND NOT (
-          status = 'error'
+          s.status = 'error'
           AND EXISTS (
             SELECT 1
             FROM media
@@ -143,7 +143,7 @@ export const getUnregisteredStorageUploads = async () => {
           )
         )
       ORDER BY
-        CASE status
+        CASE s.status
           WHEN 'registering' THEN 0
           WHEN 'detected' THEN 1
           WHEN 'error' THEN 2
