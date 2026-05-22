@@ -1,4 +1,4 @@
-import { getUnregisteredStorageUploadsCountCached } from './processing/server';
+import { getActiveWorkerRegistrationUploadsCountCached } from './processing/server';
 import {
   getMediaMetaCached,
   getUniqueCategoriesCached,
@@ -46,7 +46,7 @@ export default async function AdminNav() {
       .catch(() => 0),
     Promise.all([
       countActiveMediaProcessing().catch(() => 0),
-      getUnregisteredStorageUploadsCountCached().catch(() => 0),
+      getActiveWorkerRegistrationUploadsCountCached().catch(() => 0),
     ]).then(([mediaProcessingCount, detectedUploadCount]) =>
       mediaProcessingCount + detectedUploadCount),
     getAlbumsWithMeta().then(albums => albums.length)
