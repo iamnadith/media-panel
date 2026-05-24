@@ -7,28 +7,34 @@ const DRIVE_UPLOAD_REQUEST_TIMEOUT_MS = 30000;
 const DRIVE_MUTATION_TIMEOUT_MS = 30000;
 const DRIVE_UPLOAD_STALL_TIMEOUT_MS = 90000;
 
-const parsePositiveInteger = (value: string | undefined, fallback: number) => {
+const parseInteger = (
+  value: string | undefined,
+  fallback: number,
+  { min = 1 }: { min?: number } = {},
+) => {
   const parsed = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isFinite(parsed) && parsed >= min ? parsed : fallback;
 };
 
-const DRIVE_MULTIPART_THRESHOLD_BYTES = parsePositiveInteger(
+const DRIVE_MULTIPART_THRESHOLD_BYTES = parseInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_THRESHOLD_BYTES,
-  32 * 1024 * 1024,
+  0,
+  { min: 0 },
 );
-const DRIVE_MULTIPART_PART_SIZE_BYTES = parsePositiveInteger(
+const DRIVE_MULTIPART_PART_SIZE_BYTES = parseInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_PART_SIZE_BYTES,
-  32 * 1024 * 1024,
+  8 * 1024 * 1024,
 );
-const DRIVE_MULTIPART_CONCURRENCY = parsePositiveInteger(
+const DRIVE_MULTIPART_CONCURRENCY = parseInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_CONCURRENCY,
   8,
 );
-const DRIVE_MULTIPART_PART_URL_LOOKAHEAD = parsePositiveInteger(
+const DRIVE_MULTIPART_PART_URL_LOOKAHEAD = parseInteger(
   process.env.NEXT_PUBLIC_DRIVE_MULTIPART_PART_URL_LOOKAHEAD,
   DRIVE_MULTIPART_CONCURRENCY + 1,
 );
 const DRIVE_MULTIPART_REQUEST_RETRIES = 2;
+const DRIVE_MULTIPART_PART_UPLOAD_RETRIES = 2;
 const DRIVE_MULTIPART_MAX_PART_URL_LOOKAHEAD =
   DRIVE_MULTIPART_CONCURRENCY + 2;
 
@@ -112,6 +118,9 @@ type DriveMultipartBridgeResponse = {
   url?: string;
   error?: string;
 };
+
+const isAbortError = (error: unknown) =>
+  error instanceof DOMException && error.name === 'AbortError';
 
 export const isUrlFromDrive = (url?: string) =>
   Boolean(DRIVE_STORAGE_OBJECT_BASE_URL && url?.startsWith(DRIVE_STORAGE_OBJECT_BASE_URL));
@@ -307,7 +316,7 @@ const driveUploadMultipartFromClient = async (
     throw new Error('Drive multipart upload did not return an uploadId.');
   }
 
-  const parts: DriveMultipartPart[] = [];
+  const partsByNumber = new Map<number, DriveMultipartPart>();
   const partCount = Math.max(1, Math.ceil(totalBytes / DRIVE_MULTIPART_PART_SIZE_BYTES));
   const plannedParts: DriveMultipartPartPlan[] = Array.from({ length: partCount }, (_, index) => {
     const start = index * DRIVE_MULTIPART_PART_SIZE_BYTES;
@@ -387,6 +396,51 @@ const driveUploadMultipartFromClient = async (
 
     prefetchPartUploadUrls(0);
 
+    const uploadPlannedPart = async (plan: DriveMultipartPartPlan) => {
+      const partBlob = file.slice(plan.start, plan.end);
+      for (let attempt = 0; attempt <= DRIVE_MULTIPART_PART_UPLOAD_RETRIES; attempt += 1) {
+        if (abortSignal?.aborted) {
+          throw new DOMException('The upload was canceled.', 'AbortError');
+        }
+        try {
+          const partUrl = await requestPartUploadUrl(plan.partNumber);
+          partUrlRequests.delete(plan.partNumber);
+          loadedBytesByPart.set(plan.partNumber, 0);
+          emitAggregateProgress();
+          const etag = await uploadDriveMultipartPart(
+            partUrl,
+            partBlob,
+            loaded => {
+              loadedBytesByPart.set(plan.partNumber, Math.min(plan.size, loaded));
+              emitAggregateProgress();
+            },
+            abortSignal,
+          );
+          loadedBytesByPart.delete(plan.partNumber);
+          completedBytes += plan.size;
+          emitAggregateProgress();
+          const part = { partNumber: plan.partNumber, etag };
+          partsByNumber.set(plan.partNumber, part);
+          return part;
+        } catch (error) {
+          partUrlRequests.delete(plan.partNumber);
+          loadedBytesByPart.delete(plan.partNumber);
+          emitAggregateProgress();
+          if (
+            isAbortError(error) ||
+            attempt >= DRIVE_MULTIPART_PART_UPLOAD_RETRIES
+          ) {
+            throw error;
+          }
+          await new Promise(resolve => {
+            window.setTimeout(resolve, 500 * (attempt + 1));
+          });
+        }
+      }
+
+      throw new Error(`Drive multipart upload part ${plan.partNumber} failed.`);
+    };
+
     const runPartWorker = async () => {
       while (nextPartIndex < plannedParts.length) {
         if (abortSignal?.aborted) {
@@ -398,24 +452,7 @@ const driveUploadMultipartFromClient = async (
           return;
         }
         prefetchPartUploadUrls(nextPartIndex);
-        const partBlob = file.slice(plan.start, plan.end);
-        const partUrl = await requestPartUploadUrl(plan.partNumber);
-        partUrlRequests.delete(plan.partNumber);
-        loadedBytesByPart.set(plan.partNumber, 0);
-        emitAggregateProgress();
-        const etag = await uploadDriveMultipartPart(
-          partUrl,
-          partBlob,
-          loaded => {
-            loadedBytesByPart.set(plan.partNumber, Math.min(plan.size, loaded));
-            emitAggregateProgress();
-          },
-          abortSignal,
-        );
-        loadedBytesByPart.delete(plan.partNumber);
-        completedBytes += plan.size;
-        emitAggregateProgress();
-        parts.push({ partNumber: plan.partNumber, etag });
+        await uploadPlannedPart(plan);
       }
     };
 
@@ -430,12 +467,22 @@ const driveUploadMultipartFromClient = async (
       percentage: 1,
     });
 
+    const completedParts = plannedParts.map(({ partNumber }) => {
+      const part = partsByNumber.get(partNumber);
+      if (!part) {
+        throw new Error(
+          `Drive multipart upload is missing completed metadata for part ${partNumber}.`,
+        );
+      }
+      return part;
+    });
+
     try {
       await driveMultipartRequest({
         action: 'complete',
         key,
         uploadId,
-        parts,
+        parts: completedParts,
       }, abortSignal);
     } catch (error) {
       const exists = await driveObjectExists(key).catch(() => false);

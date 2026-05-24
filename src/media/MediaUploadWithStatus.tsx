@@ -152,7 +152,7 @@ const triggerProcessingAfterUpload = async () => {
 export default function MediaUploadWithStatus({
   inputRef,
   inputId,
-  shouldResize: _shouldResize,
+  shouldResize,
   onLastUpload,
   showStatusText = true,
   showButton = true,
@@ -325,7 +325,7 @@ export default function MediaUploadWithStatus({
         <MediaInput
           ref={inputRef}
           id={inputId}
-          shouldResize={false}
+          shouldResize={shouldResize}
           disabled={isFinishing}
           onStart={() => {
             setUploadState?.({
@@ -354,7 +354,7 @@ export default function MediaUploadWithStatus({
                 updatedAt: Date.now(),
                 progress: 0,
                 status: 'queued' as const,
-                statusMessage: 'Queued',
+                statusMessage: 'Preparing upload',
                 retryCount: 0,
               })),
             ]);
@@ -571,6 +571,10 @@ export default function MediaUploadWithStatus({
                 }
               }
             };
+            updateClientUpload(clientUploadId, {
+              status: 'queued',
+              statusMessage: 'Queued',
+            });
             registerUploadRetryHandler(clientUploadId, () => {
               updateClientUpload(clientUploadId, {
                 status: 'queued',

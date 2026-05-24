@@ -20,6 +20,7 @@ const REGISTRATION_PENDING_STATUS_MESSAGES = new Set([
   'Registering media',
   'Queued',
   'Queued for processing',
+  'Queued for worker registration',
   'Queued for background registration',
   'Queued for background processing',
   'Already added',

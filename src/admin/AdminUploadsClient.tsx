@@ -241,13 +241,10 @@ export default function AdminUploadsClient({
         const clientUpload = status.clientUploadId
           ? clientUploadsById.get(status.clientUploadId)
           : undefined;
-        if (clientUpload?.uploadedUrl) { return false; }
-        return (
-          clientUpload?.status === 'queued' ||
-          clientUpload?.status === 'uploading' ||
-          status.status === 'uploading' ||
-          status.status === 'error'
-        );
+        if (!clientUpload) {
+          return status.status === 'error';
+        }
+        return clientUpload.status !== 'finished';
       });
     },
     [clientUploadStatuses, clientUploadsById, urlAddStatuses],
