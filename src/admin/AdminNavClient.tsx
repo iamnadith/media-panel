@@ -30,6 +30,7 @@ import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
+import { isRecentWorkerQueuedClientUpload } from './upload';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -108,7 +109,13 @@ export default function AdminNavClient({
   const processingCountFromClient = useMemo(() => {
     const processingKeys = new Set<string>();
     clientUploads
-      .filter(upload => upload.status === 'processing' && upload.uploadedUrl)
+      .filter(upload =>
+        (
+          upload.status === 'processing' ||
+          isRecentWorkerQueuedClientUpload(upload)
+        ) &&
+        upload.uploadedUrl,
+      )
       .forEach(upload => processingKeys.add(upload.uploadedUrl as string));
     Object.keys(uploadMetadataByUrl).forEach(url => processingKeys.add(url));
     return processingKeys.size;

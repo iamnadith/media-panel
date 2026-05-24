@@ -351,7 +351,7 @@ export default function MediaUploadWithStatus({
                         uploadedUrl: url,
                         progress: 1,
                         status: 'processing' as const,
-                        statusMessage: 'Registering media',
+                        statusMessage: 'Queueing worker',
                         updatedAt: Date.now(),
                       }
                       : upload);
@@ -374,7 +374,7 @@ export default function MediaUploadWithStatus({
                     uploadedUrl: url,
                     progress: 1,
                     status: 'processing',
-                    statusMessage: 'Registering media',
+                    statusMessage: 'Queueing worker',
                   });
                   setUploadState?.({
                     isUploading: true,
@@ -397,7 +397,7 @@ export default function MediaUploadWithStatus({
                       uploadedUrl: url,
                       progress: 1,
                       status: update.status === 'error' ? 'error' : 'processing',
-                      statusMessage: update.statusMessage ?? 'Registering media',
+                      statusMessage: update.statusMessage ?? 'Queueing worker',
                     });
                   },
                 });
@@ -432,8 +432,17 @@ export default function MediaUploadWithStatus({
                     ...(uploadState.uploadMetadataByUrl ?? {}),
                   };
                   delete updatedUploadMetadataByUrl[url];
-                  const updatedClientUploads = uploadState.clientUploads.filter(upload =>
-                    upload.id !== clientUploadId);
+                  const updatedClientUploads = uploadState.clientUploads.map(upload =>
+                    upload.id === clientUploadId
+                      ? {
+                        ...upload,
+                        uploadedUrl: url,
+                        progress: 1,
+                        status: 'finished' as const,
+                        statusMessage: result.statusMessage,
+                        updatedAt: Date.now(),
+                      }
+                      : upload);
                   return {
                     ...finalizeClientUploadState(
                       uploadState,

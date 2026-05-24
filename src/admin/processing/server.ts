@@ -19,6 +19,17 @@ const STALE_REGISTRATION_MINUTES = (() => {
   return Math.min(Math.max(parsed, 1), 24 * 60);
 })();
 
+const REGISTRATION_HISTORY_DAYS = (() => {
+  const parsed = Number.parseInt(
+    process.env.REGISTRATION_HISTORY_DAYS || '',
+    10,
+  );
+  if (!Number.isFinite(parsed)) {
+    return 14;
+  }
+  return Math.min(Math.max(parsed, 1), 365);
+})();
+
 const createWorkerRegistrationStatusTable = () => query(`
   CREATE TABLE IF NOT EXISTS worker_registration_status (
     url TEXT PRIMARY KEY,
@@ -56,16 +67,17 @@ const ensureWorkerRegistrationStatusColumnTypes = () => query(`
 
 const clearStaleWorkerRegistrationStatuses = () => query(`
   DELETE FROM worker_registration_status
-  WHERE status='registering'
+  WHERE status IN ('detected', 'registering')
     AND updated_at < now() - ($1 || ' minutes')::interval
 `, [String(STALE_REGISTRATION_MINUTES)]);
 
 const clearCompletedWorkerRegistrationStatuses = () => query(`
   DELETE FROM worker_registration_status
   WHERE status IN ('registered', 'error')
-`);
+    AND updated_at < now() - ($1 || ' days')::interval
+`, [String(REGISTRATION_HISTORY_DAYS)]);
 
-type WorkerRegistrationStatus = 'detected' | 'registering' | 'registered' | 'error';
+export type WorkerRegistrationStatus = 'detected' | 'registering' | 'registered' | 'error';
 
 export type WorkerRegistrationStatusItem = StorageListResponse[number] & {
   status: WorkerRegistrationStatus
@@ -117,7 +129,7 @@ export const getUnregisteredStorageUploads = async () => {
       FROM worker_registration_status s
       LEFT JOIN upload_registration_hints h
         ON h.url = s.url
-      WHERE s.status IN ('detected', 'registering', 'registered', 'error')
+      WHERE s.status IN ('detected', 'registering', 'error')
         AND NOT (
           s.status = 'error'
           AND EXISTS (
@@ -191,6 +203,72 @@ export const getWorkerRegisteringUrls = async () =>
       WHERE status='registering'
     `).then(({ rows }) => rows.map(row => row.url));
   }, 'getWorkerRegisteringUrls');
+
+export const upsertWorkerRegistrationStatus = async ({
+  url,
+  fileName,
+  uploadedAt,
+  status,
+  sourceUrl,
+  originalFileName,
+  title,
+  mediaId,
+  extension,
+  errorMessage,
+}: {
+  url: string
+  fileName?: string
+  uploadedAt?: string
+  status: WorkerRegistrationStatus
+  sourceUrl?: string
+  originalFileName?: string
+  title?: string
+  mediaId?: string
+  extension?: string
+  errorMessage?: string
+}) =>
+  safelyQuery(async () => {
+    await createWorkerRegistrationStatusTable();
+    await ensureWorkerRegistrationStatusColumns();
+    await ensureWorkerRegistrationStatusColumnTypes();
+    await query(`
+      INSERT INTO worker_registration_status (
+        url,
+        file_name,
+        uploaded_at,
+        status,
+        source_url,
+        original_file_name,
+        title,
+        media_id,
+        extension,
+        error_message
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      ON CONFLICT (url) DO UPDATE SET
+        file_name=COALESCE(EXCLUDED.file_name, worker_registration_status.file_name),
+        uploaded_at=COALESCE(EXCLUDED.uploaded_at, worker_registration_status.uploaded_at),
+        source_url=COALESCE(EXCLUDED.source_url, worker_registration_status.source_url),
+        original_file_name=COALESCE(EXCLUDED.original_file_name, worker_registration_status.original_file_name),
+        title=COALESCE(EXCLUDED.title, worker_registration_status.title),
+        media_id=COALESCE(EXCLUDED.media_id, worker_registration_status.media_id),
+        extension=COALESCE(EXCLUDED.extension, worker_registration_status.extension),
+        error_message=EXCLUDED.error_message,
+        status=EXCLUDED.status,
+        updated_at=now()
+    `, [
+      url,
+      fileName ?? null,
+      uploadedAt ?? null,
+      status,
+      sourceUrl ?? null,
+      originalFileName ?? null,
+      title ?? null,
+      mediaId ?? null,
+      extension ?? null,
+      errorMessage ?? null,
+    ]);
+  }, 'upsertWorkerRegistrationStatus');
 
 export const clearWorkerRegistrationStatusForUrl = async (url: string) =>
   safelyQuery(async () => {

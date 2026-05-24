@@ -10,7 +10,6 @@ import {
   SITE_FEEDS_ENABLED,
   ADMIN_DEBUG_TOOLS_ENABLED,
   PAGE_SCRIPT_URLS,
-  PRESERVE_ORIGINAL_UPLOADS,
 } from '@/app/config';
 import AppStateProvider from '@/app/AppStateProvider';
 import ToasterWithThemes from '@/toast/ToasterWithThemes';
@@ -105,7 +104,7 @@ export default function RootLayout({
                   <SharedHoverProvider>
                     <MobilePullGesture />
                     <GlobalMediaUpload
-                      shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
+                      shouldResize={false}
                       onLastUpload={async () => {
                         'use server';
                         revalidatePath('/admin', 'layout');

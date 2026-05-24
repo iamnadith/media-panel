@@ -3,6 +3,10 @@
 import { useAppState } from '@/app/AppState';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef } from 'react';
+import {
+  isRecentWorkerQueuedClientUpload,
+  shouldPruneWorkerQueuedClientUpload,
+} from './upload';
 
 type RunResponse = {
   triggered?: boolean
@@ -18,25 +22,53 @@ const callWorker = (): Promise<RunResponse> =>
     .catch(() => ({ error: 'Network error' }));
 
 const ACTIVE_DELAY_MS = 1500;
+const WORKER_HANDOFF_DELAY_MS = 5000;
 const WAITING_FOR_REGISTRATION_DELAY_MS = 500;
 const IDLE_POLL_DELAY_MS = 10000;
 const ERROR_RETRY_DELAY_MS = 8000;
 
 export default function AdminProcessingRunner() {
   const router = useRouter();
-  const { uploadState, processingCount, refreshAdminData } = useAppState();
+  const {
+    uploadState,
+    processingCount,
+    refreshAdminData,
+    setUploadState,
+  } = useAppState();
   const clientUploads = uploadState.clientUploads;
-  const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
+  const metadataByUrl = useMemo(
+    () => uploadState.uploadMetadataByUrl ?? {},
+    [uploadState.uploadMetadataByUrl],
+  );
   const hasActiveBrowserUploads = useMemo(
-    () => clientUploads.some(upload => !upload.uploadedUrl && upload.status !== 'error'),
+    () => clientUploads.some(upload =>
+      !upload.uploadedUrl && upload.status !== 'error'),
     [clientUploads],
   );
-  const hasPendingClientWork = useMemo(() =>
-    clientUploads.some(upload => upload.status !== 'error') ||
-    Object.keys(metadataByUrl).length > 0 ||
-    (processingCount ?? 0) > 0
-  , [clientUploads, metadataByUrl, processingCount]);
+  const hasRecentWorkerQueuedUploads = useMemo(
+    () => clientUploads.some(upload =>
+      isRecentWorkerQueuedClientUpload(upload)),
+    [clientUploads],
+  );
+  const hasPendingClientWork = useMemo(
+    () => hasRecentWorkerQueuedUploads ||
+      clientUploads.some(upload =>
+        upload.status === 'queued' ||
+        upload.status === 'uploading' ||
+        upload.status === 'processing',
+      ) ||
+      Object.keys(metadataByUrl).length > 0 ||
+      (processingCount ?? 0) > 0,
+    [
+      clientUploads,
+      hasRecentWorkerQueuedUploads,
+      metadataByUrl,
+      processingCount,
+    ],
+  );
   const hasActiveBrowserUploadsRef = useRef(hasActiveBrowserUploads);
+  const hasRecentWorkerQueuedUploadsRef =
+    useRef(hasRecentWorkerQueuedUploads);
   const hasPendingClientWorkRef = useRef(hasPendingClientWork);
   const timerRef = useRef<number | undefined>(undefined);
   const isWorkerRunningRef = useRef(false);
@@ -46,8 +78,35 @@ export default function AdminProcessingRunner() {
   }, [hasActiveBrowserUploads]);
 
   useEffect(() => {
+    hasRecentWorkerQueuedUploadsRef.current = hasRecentWorkerQueuedUploads;
+  }, [hasRecentWorkerQueuedUploads]);
+
+  useEffect(() => {
     hasPendingClientWorkRef.current = hasPendingClientWork;
   }, [hasPendingClientWork]);
+
+  useEffect(() => {
+    const now = Date.now();
+    const staleClientUploadIds = new Set(
+      clientUploads
+        .filter(upload => shouldPruneWorkerQueuedClientUpload(upload, now))
+        .map(upload => upload.id),
+    );
+    if (staleClientUploadIds.size === 0) {
+      return;
+    }
+
+    setUploadState?.(currentState => {
+      const nextClientUploads = currentState.clientUploads.filter(upload =>
+        !staleClientUploadIds.has(upload.id));
+      if (nextClientUploads.length === currentState.clientUploads.length) {
+        return {};
+      }
+      return {
+        clientUploads: nextClientUploads,
+      };
+    });
+  }, [clientUploads, setUploadState]);
 
   useEffect(() => {
     const clearScheduledTick = () => {
@@ -84,6 +143,11 @@ export default function AdminProcessingRunner() {
         if (response.triggered) {
           void refreshAdminData?.();
           router.refresh();
+        }
+
+        if (hasRecentWorkerQueuedUploadsRef.current) {
+          scheduleTick(WORKER_HANDOFF_DELAY_MS);
+          return;
         }
 
         if (hasPendingClientWorkRef.current) {

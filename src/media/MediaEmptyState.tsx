@@ -2,7 +2,6 @@ import Container from '@/components/Container';
 import AppGrid from '@/components/AppGrid';
 import {
   IS_APP_READY,
-  PRESERVE_ORIGINAL_UPLOADS,
 } from '@/app/config';
 import AdminAppConfiguration from '@/admin/config/AdminAppConfiguration';
 import { clsx } from 'clsx/lite';
@@ -40,7 +39,7 @@ export default async function MediaEmptyState() {
             ? <AdminAppConfiguration simplifiedView />
             : <div className="max-w-md text-center space-y-6">
               <SignInOrUploadClient
-                shouldResize={!PRESERVE_ORIGINAL_UPLOADS}
+                shouldResize={false}
                 onLastUpload={async () => {
                   'use server';
                   // Update upload count in admin nav

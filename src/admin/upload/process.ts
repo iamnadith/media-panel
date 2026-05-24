@@ -42,18 +42,18 @@ const isRetryableRegisterError = (error: unknown) => {
   return RETRYABLE_REGISTER_ERROR_PATTERNS.some(pattern => pattern.test(message));
 };
 
-const registerUploadDirectly = async ({
+const queueUploadForWorker = async ({
   url,
   title,
   originalFileName,
-  metadata,
+  metadata: _metadata,
 }: {
   url: string
   title: string
   originalFileName?: string
   metadata?: UploadMetadata
 }) => {
-  const response = await fetch('/api/processing/register', {
+  const response = await fetch('/api/processing/queue', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -62,9 +62,6 @@ const registerUploadDirectly = async ({
       url,
       title,
       originalFileName,
-      overwriteMediaId: metadata?.overwriteMediaId,
-      overwriteTargetUrls: metadata?.overwriteTargetUrls,
-      preferredFileNameBase: metadata?.preferredFileNameBase,
     }),
     cache: 'no-store',
   });
@@ -79,7 +76,7 @@ const registerUploadDirectly = async ({
     const error = new Error(
       data.error ||
       data.statusMessage ||
-      'Unable to register media',
+      'Unable to queue upload for the worker',
     ) as Error & { status?: number };
     error.status = response.status;
     throw error;
@@ -89,7 +86,7 @@ const registerUploadDirectly = async ({
     statusMessage:
       typeof data.statusMessage === 'string' && data.statusMessage.trim()
         ? data.statusMessage.trim()
-        : 'Queued',
+        : 'Queued for worker registration',
   };
 };
 
@@ -112,7 +109,7 @@ export const processUploadToMedia = async ({
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Registering media',
+    statusMessage: 'Queueing worker',
     progress: 1,
   });
 
@@ -126,7 +123,7 @@ export const processUploadToMedia = async ({
       }
 
       try {
-        const result = await registerUploadDirectly({
+        const result = await queueUploadForWorker({
           url,
           title,
           originalFileName,
@@ -158,7 +155,7 @@ export const processUploadToMedia = async ({
         onUpdate?.({
           url,
           status: 'adding',
-          statusMessage: `Retrying registration (${attempt + 1}/${MAX_REGISTER_RETRIES - 1})`,
+          statusMessage: `Retrying worker handoff (${attempt + 1}/${MAX_REGISTER_RETRIES - 1})`,
           progress: 1,
         });
         await wait((attempt + 1) * 1200);
@@ -171,7 +168,7 @@ export const processUploadToMedia = async ({
     };
   } catch (error: any) {
     const message =
-      error?.message || 'Unable to register media';
+      error?.message || 'Unable to queue upload for the worker';
     onUpdate?.({
       url,
       status: 'error',

@@ -738,7 +738,7 @@ const clearStaleRegistrationStatuses = async (env: Env) => {
   });
   await sql`
     DELETE FROM worker_registration_status
-    WHERE status='registering'
+    WHERE status IN ('detected', 'registering')
       AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
   `;
 };
@@ -903,7 +903,6 @@ const syncDetectedStatuses = async (
   env: Env,
   pending: R2ObjectLike[],
 ) => {
-  const existingRows = await getTrackedRegistrationStatuses(env);
   const pendingUrls = pending.map(object => urlForKey(env, object.key));
   const hintsByUrl = await getUploadRegistrationHints(env, pendingUrls);
   const pendingByUrl = new Map<string, {
@@ -920,18 +919,6 @@ const syncDetectedStatuses = async (
       uploadedAt: object.uploaded?.toISOString(),
     });
   });
-
-  await Promise.all(existingRows.map(async row => {
-    if (
-      !pendingByUrl.has(row.url) &&
-      (
-        row.status === 'detected' ||
-        row.status === 'registering'
-      )
-    ) {
-      await clearRegistrationStatus(env, row.url);
-    }
-  }));
 
   await Promise.all(Array.from(pendingByUrl.entries()).map(([url, pendingRow]) =>
     setRegistrationStatus(env, {
@@ -1168,6 +1155,7 @@ const scanAndRegister = async (env: Env) => {
           extension,
           errorMessage: undefined,
         });
+        await revalidateMediaPanel(env, mediaId);
         knownUrls.add(objectUrl);
         knownBases.add(registeredFileNameBase.toLowerCase());
         registered += 1;

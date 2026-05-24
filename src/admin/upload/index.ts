@@ -30,6 +30,50 @@ export type ClientUploadItem = {
   retryCount?: number
 };
 
+export const WORKER_QUEUE_STATUS_MESSAGES = [
+  'Queued for worker registration',
+  'Queued for worker scan',
+] as const;
+
+export const WORKER_QUEUE_GRACE_MS = 3 * 60 * 1000;
+export const WORKER_QUEUE_PRUNE_MS = 10 * 60 * 1000;
+
+const workerQueueStatusMessageSet = new Set<string>(WORKER_QUEUE_STATUS_MESSAGES);
+
+export const isWorkerQueuedUploadStatusMessage = (statusMessage?: string) =>
+  Boolean(statusMessage && workerQueueStatusMessageSet.has(statusMessage.trim()));
+
+export const isWorkerQueuedClientUpload = (
+  upload: Pick<ClientUploadItem, 'status' | 'uploadedUrl' | 'statusMessage'>,
+) =>
+  upload.status === 'finished' &&
+  Boolean(upload.uploadedUrl) &&
+  isWorkerQueuedUploadStatusMessage(upload.statusMessage);
+
+const uploadTimestamp = (
+  upload: Pick<ClientUploadItem, 'createdAt' | 'updatedAt'>,
+) => upload.updatedAt ?? upload.createdAt;
+
+export const isRecentWorkerQueuedClientUpload = (
+  upload: Pick<
+    ClientUploadItem,
+    'status' | 'uploadedUrl' | 'statusMessage' | 'createdAt' | 'updatedAt'
+  >,
+  now = Date.now(),
+) =>
+  isWorkerQueuedClientUpload(upload) &&
+  now - uploadTimestamp(upload) < WORKER_QUEUE_GRACE_MS;
+
+export const shouldPruneWorkerQueuedClientUpload = (
+  upload: Pick<
+    ClientUploadItem,
+    'status' | 'uploadedUrl' | 'statusMessage' | 'createdAt' | 'updatedAt'
+  >,
+  now = Date.now(),
+) =>
+  isWorkerQueuedClientUpload(upload) &&
+  now - uploadTimestamp(upload) >= WORKER_QUEUE_PRUNE_MS;
+
 export interface UploadState {
   isUploading: boolean
   uploadError: string
