@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
 import { upsertUploadRegistrationHint } from '@/admin/processing/upload-hints';
 import { upsertWorkerRegistrationStatus } from '@/admin/processing/server';
+import {
+  isDatabaseQuotaExceededError,
+  normalizeDatabaseErrorMessage,
+} from '@/db/errors';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { runProcessingOrchestrator } from '@/processing/orchestrator';
 
@@ -46,24 +50,45 @@ export async function POST(req: NextRequest) {
     deriveTitleFromFileName(uploadFileParts.fileName);
   const uploadedAt = new Date().toISOString();
 
-  await upsertUploadRegistrationHint({
-    url,
-    originalFileName,
-    title,
-  });
+  try {
+    await upsertUploadRegistrationHint({
+      url,
+      originalFileName,
+      title,
+    });
 
-  await upsertWorkerRegistrationStatus({
-    url,
-    fileName: originalFileName,
-    uploadedAt,
-    status: 'detected',
-    sourceUrl: url,
-    originalFileName,
-    title,
-    extension:
-      uploadFileParts.fileExtension ||
-      originalFileName?.split('.').pop()?.toLowerCase(),
-  });
+    await upsertWorkerRegistrationStatus({
+      url,
+      fileName: originalFileName,
+      uploadedAt,
+      status: 'detected',
+      sourceUrl: url,
+      originalFileName,
+      title,
+      extension:
+        uploadFileParts.fileExtension ||
+        originalFileName?.split('.').pop()?.toLowerCase(),
+    });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        ok: true,
+        degraded: true,
+        status: 'queued',
+        statusMessage: isDatabaseQuotaExceededError(error)
+          ? 'Waiting for database recovery'
+          : 'Queued for worker scan',
+        warning: normalizeDatabaseErrorMessage(
+          error,
+          'Unable to update worker registration state',
+        ),
+        triggered: false,
+        registeringUrls: [],
+        url,
+      },
+      { status: 202 },
+    );
+  }
 
   try {
     const result = await runProcessingOrchestrator();
@@ -79,16 +104,22 @@ export async function POST(req: NextRequest) {
         : [],
       url,
     });
-  } catch (error: any) {
-    const message = error?.message || 'Worker handoff failed';
+  } catch (error) {
     return NextResponse.json(
       {
-        error: message,
-        status: 'error',
-        statusMessage: message,
+        ok: true,
+        degraded: true,
+        status: 'queued',
+        statusMessage: 'Queued for worker scan',
+        warning: normalizeDatabaseErrorMessage(
+          error,
+          'Worker handoff failed',
+        ),
+        triggered: false,
+        registeringUrls: [],
         url,
       },
-      { status: 502 },
+      { status: 202 },
     );
   }
 }

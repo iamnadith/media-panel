@@ -20,6 +20,10 @@ import {
   verifySmsCode,
 } from './users';
 import { verifyTotpCodeWithCounter } from './totp';
+import {
+  isDatabaseQuotaExceededError,
+  normalizeDatabaseErrorMessage,
+} from '@/db/errors';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -113,53 +117,66 @@ export const {
       return Boolean(email && googleSub);
     },
     async jwt({ token, user, account, profile }) {
-      if (user) {
-        token.id = user.id;
-        token.role = 'role' in user ? user.role : 'admin';
-        token.twoFactorPending = 'twoFactorPending' in user
-          ? Boolean(user.twoFactorPending)
-          : false;
-        token.loginVerificationNonce = undefined;
-      }
-      if (account?.provider === 'google' && profile?.sub && profile.email) {
-        const appUser = await upsertGoogleUser({
-          googleSub: profile.sub,
-          email: profile.email,
-          name: profile.name ?? profile.email.split('@')[0] ?? 'User',
-          profileImageUrl: 'picture' in profile
-            ? `${profile.picture ?? ''}` || undefined
-            : undefined,
-        });
-        const loginVerificationNonce = appUser.twoFactorEnabled
-          ? await createLoginVerificationChallenge(appUser.id)
-          : undefined;
-        if (!loginVerificationNonce) {
-          await clearLoginVerificationChallenge(appUser.id);
-        }
-        token.id = appUser.id;
-        token.role = appUser.role;
-        token.picture = appUser.profileImageUrl;
-        token.twoFactorPending = Boolean(loginVerificationNonce);
-        token.loginVerificationNonce = loginVerificationNonce;
-      }
-      if (token.id && token.id !== 'env-admin') {
-        const appUser = await findUserById(token.id as string);
-        if (!appUser) {
-          token.twoFactorPending = false;
-          token.loginVerificationNonce = undefined;
-          return token;
-        }
-        token.role = appUser.role;
-        token.picture = appUser.profileImageUrl;
-        token.twoFactorPending = Boolean(
-          token.loginVerificationNonce &&
-          appUser.loginVerificationNonce === token.loginVerificationNonce,
-        );
-        if (!token.twoFactorPending) {
+      try {
+        if (user) {
+          token.id = user.id;
+          token.role = 'role' in user ? user.role : 'admin';
+          token.twoFactorPending = 'twoFactorPending' in user
+            ? Boolean(user.twoFactorPending)
+            : false;
           token.loginVerificationNonce = undefined;
         }
+        if (account?.provider === 'google' && profile?.sub && profile.email) {
+          const appUser = await upsertGoogleUser({
+            googleSub: profile.sub,
+            email: profile.email,
+            name: profile.name ?? profile.email.split('@')[0] ?? 'User',
+            profileImageUrl: 'picture' in profile
+              ? `${profile.picture ?? ''}` || undefined
+              : undefined,
+          });
+          const loginVerificationNonce = appUser.twoFactorEnabled
+            ? await createLoginVerificationChallenge(appUser.id)
+            : undefined;
+          if (!loginVerificationNonce) {
+            await clearLoginVerificationChallenge(appUser.id);
+          }
+          token.id = appUser.id;
+          token.role = appUser.role;
+          token.picture = appUser.profileImageUrl;
+          token.twoFactorPending = Boolean(loginVerificationNonce);
+          token.loginVerificationNonce = loginVerificationNonce;
+        }
+        if (token.id && token.id !== 'env-admin') {
+          const appUser = await findUserById(token.id as string);
+          if (!appUser) {
+            token.twoFactorPending = false;
+            token.loginVerificationNonce = undefined;
+            return token;
+          }
+          token.role = appUser.role;
+          token.picture = appUser.profileImageUrl;
+          token.twoFactorPending = Boolean(
+            token.loginVerificationNonce &&
+            appUser.loginVerificationNonce === token.loginVerificationNonce,
+          );
+          if (!token.twoFactorPending) {
+            token.loginVerificationNonce = undefined;
+          }
+        }
+        return token;
+      } catch (error) {
+        if (isDatabaseQuotaExceededError(error)) {
+          if (token.id) {
+            return token;
+          }
+          throw new Error(normalizeDatabaseErrorMessage(
+            error,
+            'Sign in is temporarily unavailable',
+          ));
+        }
+        throw error;
       }
-      return token;
     },
     async session({ session, token }) {
       if (session.user) {

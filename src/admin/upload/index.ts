@@ -34,14 +34,25 @@ export const WORKER_QUEUE_STATUS_MESSAGES = [
   'Queued for worker registration',
   'Queued for worker scan',
 ] as const;
+export const DEFERRED_UPLOAD_STATUS_MESSAGES = [
+  'Waiting for database recovery',
+] as const;
 
 export const WORKER_QUEUE_GRACE_MS = 3 * 60 * 1000;
 export const WORKER_QUEUE_PRUNE_MS = 10 * 60 * 1000;
 
 const workerQueueStatusMessageSet = new Set<string>(WORKER_QUEUE_STATUS_MESSAGES);
+const deferredUploadStatusMessageSet =
+  new Set<string>(DEFERRED_UPLOAD_STATUS_MESSAGES);
 
 export const isWorkerQueuedUploadStatusMessage = (statusMessage?: string) =>
   Boolean(statusMessage && workerQueueStatusMessageSet.has(statusMessage.trim()));
+
+const isDeferredUploadStatusMessage = (statusMessage?: string) =>
+  Boolean(
+    statusMessage &&
+    deferredUploadStatusMessageSet.has(statusMessage.trim()),
+  );
 
 export const isWorkerQueuedClientUpload = (
   upload: Pick<ClientUploadItem, 'status' | 'uploadedUrl' | 'statusMessage'>,
@@ -71,7 +82,14 @@ export const shouldPruneWorkerQueuedClientUpload = (
   >,
   now = Date.now(),
 ) =>
-  isWorkerQueuedClientUpload(upload) &&
+  (
+    isWorkerQueuedClientUpload(upload) ||
+    (
+      upload.status === 'finished' &&
+      Boolean(upload.uploadedUrl) &&
+      isDeferredUploadStatusMessage(upload.statusMessage)
+    )
+  ) &&
   now - uploadTimestamp(upload) >= WORKER_QUEUE_PRUNE_MS;
 
 export interface UploadState {

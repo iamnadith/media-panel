@@ -52,6 +52,10 @@ import {
   generateTotpSecret,
   verifyTotpCodeWithCounter,
 } from './totp';
+import {
+  isDatabaseQuotaExceededError,
+  normalizeDatabaseErrorMessage,
+} from '@/db/errors';
 
 export const signInAction = async (
   _prevState: string | undefined,
@@ -105,6 +109,11 @@ export const signInAction = async (
     ) {
       // Return credentials error to display on sign-in page.
       return KEY_CREDENTIALS_SIGN_IN_ERROR;
+    } else if (isDatabaseQuotaExceededError(error)) {
+      return normalizeDatabaseErrorMessage(
+        error,
+        'Sign in is temporarily unavailable',
+      );
     } else if (!`${error}`.includes('NEXT_REDIRECT')) {
       console.log('Unknown sign in error:', {
         errorText: `${error}`,
@@ -134,7 +143,7 @@ const formValue = (formData: FormData, key: string) =>
   `${formData.get(key) ?? ''}`.trim();
 
 const errorMessage = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback;
+  normalizeDatabaseErrorMessage(error, fallback);
 
 export const signUpAction = async (
   _prevState: string | undefined,

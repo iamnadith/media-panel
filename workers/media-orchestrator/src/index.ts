@@ -1408,9 +1408,17 @@ export default {
         const trackedRegistrations = await getTrackedRegistrationStatuses(env);
         const activeRegistrations = trackedRegistrations
           .filter(({ status }) => status === 'registering');
-        const scanQueued = scheduleScan(env, ctx);
+        const hasPendingRegistrations = trackedRegistrations.some(({ status }) =>
+          status === 'detected' || status === 'registering');
+        const shouldScan =
+          url.pathname === '/scan' ||
+          url.searchParams.get('force') === '1' ||
+          hasPendingRegistrations;
+        const scanQueued = shouldScan
+          ? scheduleScan(env, ctx)
+          : false;
         return json(scanQueued ? 202 : 200, {
-          triggered: true,
+          triggered: shouldScan,
           registeringUrls: activeRegistrations.map(({ url }) => url),
         });
       } catch (error: any) {

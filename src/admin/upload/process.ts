@@ -2,6 +2,7 @@ import {
   clearAutoAddProcessingUrl,
   markAutoAddProcessingUrl,
 } from './auto-add';
+import { isDatabaseQuotaExceededError } from '@/db/errors';
 import type { UploadMetadata } from '.';
 
 export type UploadProcessingUpdate = {
@@ -90,6 +91,11 @@ const queueUploadForWorker = async ({
   };
 };
 
+const deferredUploadStatusMessage = (error: unknown) =>
+  isDatabaseQuotaExceededError(error)
+    ? 'Waiting for database recovery'
+    : 'Queued for worker scan';
+
 export const processUploadToMedia = async ({
   url,
   title,
@@ -166,17 +172,16 @@ export const processUploadToMedia = async ({
       status: 'error',
       statusMessage: 'Unable to register media',
     };
-  } catch (error: any) {
-    const message =
-      error?.message || 'Unable to queue upload for the worker';
+  } catch (error) {
+    const message = deferredUploadStatusMessage(error);
     onUpdate?.({
       url,
-      status: 'error',
+      status: 'added',
       statusMessage: message,
       progress: 1,
     });
     return {
-      status: 'error',
+      status: 'added',
       statusMessage: message,
     };
   } finally {

@@ -35,6 +35,8 @@ import { isRecentWorkerQueuedClientUpload } from './upload';
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
   .some(date => differenceInMinutes(new Date(), date) < 5);
+const ACTIVE_ADMIN_REFRESH_INTERVAL_MS = 15_000;
+const IDLE_ADMIN_REFRESH_INTERVAL_MS = 60_000;
 
 export default function AdminNavClient({
   items,
@@ -85,14 +87,6 @@ export default function AdminNavClient({
     return () => clearInterval(interval);
   }, [updateTimes]);
 
-  useEffect(() => {
-    void refreshAdminData?.();
-    const interval = window.setInterval(() => {
-      void refreshAdminData?.();
-    }, 10_000);
-    return () => window.clearInterval(interval);
-  }, [refreshAdminData]);
-
   const shouldShowBanner =
     hasRecentUpdates &&
     isPathTopLevelAdmin(pathname) &&
@@ -120,6 +114,29 @@ export default function AdminNavClient({
     Object.keys(uploadMetadataByUrl).forEach(url => processingKeys.add(url));
     return processingKeys.size;
   }, [clientUploads, uploadMetadataByUrl]);
+  const hasLiveAdminWork = hasRecentUpdates ||
+    activeUploadCountFromClient > 0 ||
+    processingCountFromClient > 0 ||
+    (processingCount ?? 0) > 0;
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      void refreshAdminData?.();
+    };
+
+    refresh();
+    const interval = window.setInterval(
+      refresh,
+      hasLiveAdminWork
+        ? ACTIVE_ADMIN_REFRESH_INTERVAL_MS
+        : IDLE_ADMIN_REFRESH_INTERVAL_MS,
+    );
+    return () => window.clearInterval(interval);
+  }, [hasLiveAdminWork, refreshAdminData]);
+
   const navItems = useMemo(() => {
     const liveCountsByHref = new Map<string, number | undefined>([
       [PATH_ADMIN_MEDIA, photosCountTotal ?? mediaCounts?.total],

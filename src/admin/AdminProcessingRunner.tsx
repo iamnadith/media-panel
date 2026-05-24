@@ -21,11 +21,11 @@ const callWorker = (): Promise<RunResponse> =>
     .then(res => res.json())
     .catch(() => ({ error: 'Network error' }));
 
-const ACTIVE_DELAY_MS = 1500;
-const WORKER_HANDOFF_DELAY_MS = 5000;
+const ACTIVE_REFRESH_DELAY_MS = 5000;
+const WORKER_HANDOFF_DELAY_MS = 15000;
 const WAITING_FOR_REGISTRATION_DELAY_MS = 500;
-const IDLE_POLL_DELAY_MS = 10000;
-const ERROR_RETRY_DELAY_MS = 8000;
+const IDLE_POLL_DELAY_MS = 30000;
+const ERROR_RETRY_DELAY_MS = 20000;
 
 export default function AdminProcessingRunner() {
   const router = useRouter();
@@ -117,7 +117,7 @@ export default function AdminProcessingRunner() {
     };
 
     const scheduleTick = (delayMs: number) => {
-      if (timerRef.current || isWorkerRunningRef.current) { return; }
+      if (timerRef.current) { return; }
       timerRef.current = window.setTimeout(() => {
         timerRef.current = undefined;
         void tick();
@@ -132,38 +132,45 @@ export default function AdminProcessingRunner() {
         return;
       }
 
-      isWorkerRunningRef.current = true;
-      try {
-        const response = await callWorker();
-        if (response.error) {
-          scheduleTick(ERROR_RETRY_DELAY_MS);
-          return;
-        }
+      if (hasRecentWorkerQueuedUploadsRef.current) {
+        isWorkerRunningRef.current = true;
+        try {
+          const response = await callWorker();
+          if (response.error) {
+            scheduleTick(ERROR_RETRY_DELAY_MS);
+            return;
+          }
 
-        if (response.triggered) {
+          void refreshAdminData?.();
+          router.refresh();
+          scheduleTick(WORKER_HANDOFF_DELAY_MS);
+          return;
+        } finally {
+          isWorkerRunningRef.current = false;
+        }
+      }
+
+      if (hasPendingClientWorkRef.current) {
+        if (document.visibilityState === 'visible') {
           void refreshAdminData?.();
           router.refresh();
         }
-
-        if (hasRecentWorkerQueuedUploadsRef.current) {
-          scheduleTick(WORKER_HANDOFF_DELAY_MS);
-          return;
-        }
-
-        if (hasPendingClientWorkRef.current) {
-          scheduleTick(ACTIVE_DELAY_MS);
-          return;
-        }
-
-        scheduleTick(IDLE_POLL_DELAY_MS);
-      } finally {
-        isWorkerRunningRef.current = false;
+        scheduleTick(ACTIVE_REFRESH_DELAY_MS);
+        return;
       }
+
+      scheduleTick(IDLE_POLL_DELAY_MS);
     };
 
     void tick();
     return clearScheduledTick;
-  }, [refreshAdminData, router]);
+  }, [
+    hasActiveBrowserUploads,
+    hasPendingClientWork,
+    hasRecentWorkerQueuedUploads,
+    refreshAdminData,
+    router,
+  ]);
 
   return null;
 }
