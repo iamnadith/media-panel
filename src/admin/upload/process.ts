@@ -16,33 +16,89 @@ export type UploadProcessingResult = {
   statusMessage: string
 };
 
-const MAX_TRIGGER_RETRIES = 3;
+const MAX_REGISTER_RETRIES = 3;
+const RETRYABLE_REGISTER_STATUS_CODES = new Set([408, 425, 429, 500, 502, 503, 504]);
+const RETRYABLE_REGISTER_ERROR_PATTERNS = [
+  /timed out/i,
+  /timeout/i,
+  /network/i,
+  /temporar/i,
+  /unavailable/i,
+  /rate limit/i,
+];
 
-const triggerBackgroundProcessing = async () => {
-  const response = await fetch('/api/processing/trigger', {
+const wait = (ms: number) =>
+  new Promise(resolve => {
+    window.setTimeout(resolve, ms);
+  });
+
+const isRetryableRegisterError = (error: unknown) => {
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return false;
+  }
+  const message = error instanceof Error
+    ? error.message
+    : String(error ?? '');
+  return RETRYABLE_REGISTER_ERROR_PATTERNS.some(pattern => pattern.test(message));
+};
+
+const registerUploadDirectly = async ({
+  url,
+  title,
+  originalFileName,
+  metadata,
+}: {
+  url: string
+  title: string
+  originalFileName?: string
+  metadata?: UploadMetadata
+}) => {
+  const response = await fetch('/api/processing/register', {
     method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      url,
+      title,
+      originalFileName,
+      overwriteMediaId: metadata?.overwriteMediaId,
+      overwriteTargetUrls: metadata?.overwriteTargetUrls,
+      preferredFileNameBase: metadata?.preferredFileNameBase,
+    }),
     cache: 'no-store',
   });
+
   const data = await response.json().catch(() => ({} as {
+    ok?: boolean
     error?: string
-    triggered?: boolean
+    statusMessage?: string
   }));
-  if (!response.ok || !data.triggered) {
-    throw new Error(
+
+  if (!response.ok || data.ok === false) {
+    const error = new Error(
       data.error ||
-      (!data.triggered
-        ? 'Background processor is unavailable'
-        : 'Unable to trigger background processing'),
-    );
+      data.statusMessage ||
+      'Unable to register media',
+    ) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
   }
+
+  return {
+    statusMessage:
+      typeof data.statusMessage === 'string' && data.statusMessage.trim()
+        ? data.statusMessage.trim()
+        : 'Queued',
+  };
 };
 
 export const processUploadToMedia = async ({
   url,
-  title: _title,
-  originalFileName: _originalFileName,
-  metadata: _metadata,
-  isCancelled: _isCancelled,
+  title,
+  originalFileName,
+  metadata,
+  isCancelled,
   onUpdate,
 }: {
   url: string
@@ -56,47 +112,66 @@ export const processUploadToMedia = async ({
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Queued for worker registration',
-    progress: 0,
+    statusMessage: 'Registering media',
+    progress: 1,
   });
 
   try {
-    for (let attempt = 0; attempt < MAX_TRIGGER_RETRIES; attempt += 1) {
+    for (let attempt = 0; attempt < MAX_REGISTER_RETRIES; attempt += 1) {
+      if (isCancelled?.()) {
+        return {
+          status: 'error',
+          statusMessage: 'Registration canceled',
+        };
+      }
+
       try {
-        await triggerBackgroundProcessing();
+        const result = await registerUploadDirectly({
+          url,
+          title,
+          originalFileName,
+          metadata,
+        });
         onUpdate?.({
           url,
           status: 'added',
-          statusMessage: 'Queued for worker registration',
+          statusMessage: result.statusMessage,
           progress: 1,
         });
         return {
           status: 'added',
-          statusMessage: 'Queued for worker registration',
+          statusMessage: result.statusMessage,
         };
       } catch (error) {
-        if (attempt >= MAX_TRIGGER_RETRIES - 1) {
+        const status = (error as { status?: number })?.status;
+        const canRetry =
+          attempt < MAX_REGISTER_RETRIES - 1 &&
+          (
+            (typeof status === 'number' && RETRYABLE_REGISTER_STATUS_CODES.has(status)) ||
+            isRetryableRegisterError(error)
+          );
+
+        if (!canRetry) {
           throw error;
         }
-        await new Promise(resolve => {
-          window.setTimeout(resolve, 1200 * (attempt + 1));
+
+        onUpdate?.({
+          url,
+          status: 'adding',
+          statusMessage: `Retrying registration (${attempt + 1}/${MAX_REGISTER_RETRIES - 1})`,
+          progress: 1,
         });
+        await wait((attempt + 1) * 1200);
       }
     }
 
-    onUpdate?.({
-      url,
-      status: 'added',
-      statusMessage: 'Queued for worker registration',
-      progress: 1,
-    });
     return {
-      status: 'added',
-      statusMessage: 'Queued for worker registration',
+      status: 'error',
+      statusMessage: 'Unable to register media',
     };
   } catch (error: any) {
     const message =
-      error?.message || 'Unable to trigger background processing';
+      error?.message || 'Unable to register media';
     onUpdate?.({
       url,
       status: 'error',

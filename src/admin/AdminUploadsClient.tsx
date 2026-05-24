@@ -392,14 +392,15 @@ export default function AdminUploadsClient({
           const remainingClientUploads = uploadState.clientUploads.filter(
             clientUpload => clientUpload.uploadedUrl !== upload.url,
           );
-          return {
-            clientUploads: remainingClientUploads,
-            uploadMetadataByUrl: remainingMetadata,
-            isUploading: remainingClientUploads.some(clientUpload =>
-              clientUpload.status === 'queued' ||
-              clientUpload.status === 'uploading'),
-          };
-        });
+            return {
+              clientUploads: remainingClientUploads,
+              uploadMetadataByUrl: remainingMetadata,
+              isUploading: remainingClientUploads.some(clientUpload =>
+                clientUpload.status === 'queued' ||
+                clientUpload.status === 'uploading' ||
+                clientUpload.status === 'processing'),
+            };
+          });
       }
     };
 

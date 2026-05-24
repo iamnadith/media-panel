@@ -34,6 +34,29 @@ const deriveTitleFromFileName = (fileName?: string) =>
     return normalized;
   })();
 
+const trimToUndefined = (value?: string | null) => {
+  const normalized = value?.trim();
+  return normalized ? normalized : undefined;
+};
+
+const normalizeOverwriteTargetUrls = (
+  value?: {
+    url?: string | null
+    posterUrl?: string | null
+    previewUrl?: string | null
+  } | null,
+) => {
+  const url = trimToUndefined(value?.url);
+  if (!url) {
+    return undefined;
+  }
+  return {
+    url,
+    posterUrl: trimToUndefined(value?.posterUrl),
+    previewUrl: trimToUndefined(value?.previewUrl),
+  };
+};
+
 export async function GET(req: NextRequest) {
   if (!await isAutomationApiAuthorized(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -113,6 +136,77 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     return NextResponse.json(
       { error: error?.message || 'Registration worker failed' },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(req: NextRequest) {
+  if (!await isAutomationApiAuthorized(req)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const body = await req.json().catch(() => ({} as {
+    url?: string
+    title?: string
+    originalFileName?: string
+    overwriteMediaId?: string
+    preferredFileNameBase?: string
+    overwriteTargetUrls?: {
+      url?: string | null
+      posterUrl?: string | null
+      previewUrl?: string | null
+    } | null
+  }));
+
+  const url = trimToUndefined(body.url);
+  if (!url) {
+    return NextResponse.json({ error: 'URL is required' }, { status: 400 });
+  }
+
+  const originalFileName = trimToUndefined(body.originalFileName);
+  const uploadFileName = getFileNamePartsFromStorageUrl(url).fileName;
+  const title =
+    trimToUndefined(body.title) ||
+    deriveTitleFromFileName(originalFileName) ||
+    deriveTitleFromFileName(uploadFileName);
+  const overwriteMediaId = trimToUndefined(body.overwriteMediaId);
+  const preferredFileNameBase = trimToUndefined(body.preferredFileNameBase);
+  const overwriteTargetUrls = normalizeOverwriteTargetUrls(body.overwriteTargetUrls);
+
+  let statusMessage = 'Queued';
+
+  try {
+    await registerUploadForAutomation({
+      url,
+      ...(title ? { title } : {}),
+      ...(originalFileName ? { originalFileName } : {}),
+      ...(overwriteMediaId ? { overwriteMediaId } : {}),
+      ...(preferredFileNameBase ? { preferredFileNameBase } : {}),
+      ...(overwriteTargetUrls ? { overwriteTargetUrls } : {}),
+      takenAtLocal: generateLocalPostgresString(),
+      takenAtNaiveLocal: generateLocalNaivePostgresString(),
+      shouldRevalidateAllKeysAndPaths: true,
+      onStreamUpdate: nextStatusMessage => {
+        const normalized = trimToUndefined(nextStatusMessage);
+        if (normalized) {
+          statusMessage = normalized;
+        }
+      },
+    });
+
+    await clearWorkerRegistrationStatusForUrl(url).catch(() => undefined);
+
+    return NextResponse.json({
+      ok: true,
+      status: 'added',
+      statusMessage,
+      url,
+    });
+  } catch (error: any) {
+    const message = error?.message || 'Registration failed';
+    return NextResponse.json(
+      { error: message, status: 'error', statusMessage: message, url },
       { status: 500 },
     );
   }

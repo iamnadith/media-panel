@@ -146,7 +146,9 @@ export default function AdminUploadsTableRow({
     setUploadState?.({
       clientUploads: remainingClientUploads,
       isUploading: remainingClientUploads.some(upload =>
-        upload.status === 'queued' || upload.status === 'uploading'),
+        upload.status === 'queued' ||
+        upload.status === 'uploading' ||
+        upload.status === 'processing'),
     });
   };
   const retryUpload = () => {
@@ -174,7 +176,9 @@ export default function AdminUploadsTableRow({
         clientUploads: remainingClientUploads,
         uploadMetadataByUrl: updatedMetadata,
         isUploading: remainingClientUploads.some(uploadItem =>
-          uploadItem.status === 'queued' || uploadItem.status === 'uploading'),
+          uploadItem.status === 'queued' ||
+          uploadItem.status === 'uploading' ||
+          uploadItem.status === 'processing'),
       };
     });
     setUrlAddStatuses?.(statuses =>

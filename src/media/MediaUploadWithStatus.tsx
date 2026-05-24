@@ -13,13 +13,14 @@ import Spinner from '@/components/Spinner';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import { uploadMediaFromClient } from './storage';
-import { ClientUploadItem } from '@/admin/upload';
+import type { ClientUploadItem, UploadMetadata } from '@/admin/upload';
 import {
   registerUploadAbortController,
   registerUploadRetryHandler,
   unregisterUploadAbortController,
   unregisterUploadRetryHandler,
 } from '@/admin/upload/cancel';
+import { processUploadToMedia } from '@/admin/upload/process';
 import type { UploadProgressEvent } from '@vercel/blob';
 
 const createUploadBatchId = () =>
@@ -34,46 +35,7 @@ const deriveTitleFromFileName = (fileName?: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-const MAX_CONCURRENT_CLIENT_UPLOADS = 1;
-const LARGE_UPLOAD_SHARED_THRESHOLD_BYTES = 1024 * 1024 * 1024;
-let availableClientUploadSlots = MAX_CONCURRENT_CLIENT_UPLOADS;
-const pendingClientUploadStarts: Array<{
-  slots: number
-  resolve: (release: () => void) => void
-}> = [];
-
-const drainPendingClientUploadStarts = () => {
-  while (pendingClientUploadStarts.length > 0) {
-    const next = pendingClientUploadStarts[0];
-    if (!next || availableClientUploadSlots < next.slots) {
-      return;
-    }
-    pendingClientUploadStarts.shift();
-    availableClientUploadSlots -= next.slots;
-    const release = () => {
-      availableClientUploadSlots = Math.min(
-        MAX_CONCURRENT_CLIENT_UPLOADS,
-        availableClientUploadSlots + next.slots,
-      );
-      drainPendingClientUploadStarts();
-    };
-    next.resolve(release);
-  }
-};
-
-const acquireClientUploadSlots = (requestedSlots = 1) =>
-  new Promise<() => void>(resolve => {
-    const slots = Math.max(
-      1,
-      Math.min(MAX_CONCURRENT_CLIENT_UPLOADS, Math.floor(requestedSlots)),
-    );
-    pendingClientUploadStarts.push({ slots, resolve });
-    drainPendingClientUploadStarts();
-  });
-
 const MAX_CLIENT_UPLOAD_RETRIES = 2;
-const MAX_UPLOAD_HINT_RETRIES = 3;
-const MAX_PROCESSING_TRIGGER_RETRIES = 4;
 const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
   /timed out/i,
   /stalled/i,
@@ -82,6 +44,12 @@ const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
   /unable to create presigned upload url/i,
   /unable to generate upload url/i,
 ];
+
+const ACTIVE_CLIENT_UPLOAD_STATUSES = new Set<ClientUploadItem['status']>([
+  'queued',
+  'uploading',
+  'processing',
+]);
 
 const isRetryableUploadError = (error: unknown) => {
   if (error instanceof DOMException && error.name === 'AbortError') {
@@ -93,61 +61,8 @@ const isRetryableUploadError = (error: unknown) => {
   return RETRYABLE_UPLOAD_ERROR_PATTERNS.some(pattern => pattern.test(message));
 };
 
-const persistUploadRegistrationHint = async ({
-  url,
-  originalFileName,
-}: {
-  url: string
-  originalFileName?: string
-}) => {
-  const response = await fetch('/api/processing/upload-hint', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      url,
-      originalFileName,
-      title: deriveTitleFromFileName(originalFileName),
-    }),
-  });
-  if (!response.ok) {
-    throw new Error('Unable to persist upload registration hint');
-  }
-};
-
-const triggerProcessingAfterUpload = async () => {
-  let lastError: Error | undefined;
-  for (let attempt = 0; attempt < MAX_PROCESSING_TRIGGER_RETRIES; attempt += 1) {
-    try {
-      const response = await fetch('/api/processing/trigger', {
-        method: 'POST',
-        cache: 'no-store',
-      });
-      const data = await response.json().catch(() => ({} as {
-        triggered?: boolean
-        error?: string
-      }));
-      if (response.ok && data.triggered) {
-        return;
-      }
-      lastError = new Error(
-        data.error ||
-        (!data.triggered
-          ? 'Processing orchestrator is not configured'
-          : 'Unable to trigger processing orchestrator'),
-      );
-    } catch (error) {
-      lastError = error instanceof Error
-        ? error
-        : new Error(String(error ?? 'Unable to trigger processing orchestrator'));
-    }
-    await new Promise(resolve => {
-      window.setTimeout(resolve, (attempt + 1) * 900);
-    });
-  }
-  throw lastError || new Error('Unable to trigger processing orchestrator');
-};
+const hasActiveClientUploads = (uploads: ClientUploadItem[]) =>
+  uploads.some(upload => ACTIVE_CLIENT_UPLOAD_STATUSES.has(upload.status));
 
 export default function MediaUploadWithStatus({
   inputRef,
@@ -273,6 +188,37 @@ export default function MediaUploadWithStatus({
     clientUploadsRef.current.some(upload => upload.id === id),
   []);
 
+  const finalizeClientUploadState = useCallback((
+    uploadState: {
+      clientUploads: ClientUploadItem[]
+      uploadMetadataByUrl?: Record<string, UploadMetadata | undefined>
+      uploadError: string
+      fileUploadName: string
+      fileUploadIndex: number
+      filesLength: number
+    },
+    updatedClientUploads: ClientUploadItem[],
+    updatedUploadMetadataByUrl = uploadState.uploadMetadataByUrl ?? {},
+  ) => {
+    clientUploadsRef.current = updatedClientUploads;
+    const hasActiveBrowserUploads = hasActiveClientUploads(updatedClientUploads);
+    return {
+      clientUploads: updatedClientUploads,
+      uploadMetadataByUrl: updatedUploadMetadataByUrl,
+      isUploading: hasActiveBrowserUploads,
+      uploadError: hasActiveBrowserUploads ? uploadState.uploadError : '',
+      fileUploadName: hasActiveBrowserUploads
+        ? uploadState.fileUploadName
+        : '',
+      fileUploadIndex: hasActiveBrowserUploads
+        ? uploadState.fileUploadIndex
+        : 0,
+      filesLength: hasActiveBrowserUploads
+        ? uploadState.filesLength
+        : 0,
+    };
+  }, []);
+
   const resetFinishedUploadState = useCallback(() => {
     setUploadState?.({
       isUploading: false,
@@ -315,321 +261,366 @@ export default function MediaUploadWithStatus({
   return (
     <>
       <div className={clsx(
-      'flex items-center gap-4',
-      className,
-    )}>
-      <div className={clsx(
-        showButton ? 'flex' : 'hidden',
-        'items-center',
+        'flex items-center gap-4',
+        className,
       )}>
-        <MediaInput
-          ref={inputRef}
-          id={inputId}
-          shouldResize={shouldResize}
-          disabled={isFinishing}
-          onStart={() => {
-            setUploadState?.({
-              isUploading: true,
-              uploadError: '',
-              hideUploadPanel: showButton,
-            });
-          }}
-          onFilesSelected={files => {
-            const batchId = createUploadBatchId();
-            const uploadIds = files.map(({ id }) => id);
-            uploadBatchStateRef.current.set(batchId, {
-              pendingUploadIds: new Set(uploadIds),
-              hadSuccessfulUpload: false,
-            });
-            for (const uploadId of uploadIds) {
-              uploadBatchByUploadIdRef.current.set(uploadId, batchId);
-            }
-            setClientUploads(currentClientUploads => [
-              ...currentClientUploads,
-              ...files.map(({ id, file, previewUrl }) => ({
-                id,
-                fileName: file.name,
-                previewUrl,
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-                progress: 0,
-                status: 'queued' as const,
-                statusMessage: 'Preparing upload',
-                retryCount: 0,
-              })),
-            ]);
-            setUploadState?.({
-              isUploading: true,
-              uploadError: '',
-              filesLength: files.length,
-              hideUploadPanel: showButton,
-            });
-          }}
-          onBlobReady={async ({
-            blob,
-            clientUploadId,
-            extension, 
-            mediaType,
-            originalFileName,
-          }) => {
-            const requestedSlots = blob.size >= LARGE_UPLOAD_SHARED_THRESHOLD_BYTES
-              ? 2
-              : 1;
-            const enqueueUpload = async (
-              upload: () => Promise<unknown>,
-              requestedSlots = 1,
-            ) => {
-              const releaseSlot = await acquireClientUploadSlots(requestedSlots);
-              try {
-                return await upload();
-              } finally {
-                releaseSlot();
+        <div className={clsx(
+          showButton ? 'flex' : 'hidden',
+          'items-center',
+        )}>
+          <MediaInput
+            ref={inputRef}
+            id={inputId}
+            shouldResize={shouldResize}
+            disabled={isFinishing}
+            onStart={() => {
+              setUploadState?.({
+                isUploading: true,
+                uploadError: '',
+                hideUploadPanel: showButton,
+              });
+            }}
+            onFilesSelected={files => {
+              const batchId = createUploadBatchId();
+              const uploadIds = files.map(({ id }) => id);
+              uploadBatchStateRef.current.set(batchId, {
+                pendingUploadIds: new Set(uploadIds),
+                hadSuccessfulUpload: false,
+              });
+              for (const uploadId of uploadIds) {
+                uploadBatchByUploadIdRef.current.set(uploadId, batchId);
               }
-            };
-            const runQueuedUpload = async () => {
-              if (!isClientUploadActive(clientUploadId)) {
-                markClientUploadSettled(clientUploadId, false);
-                return;
-              }
-              if (debug) {
-                markClientUploadSettled(clientUploadId, false);
-                setUploadState?.({
-                  isUploading: false,
-                  uploadError: '',
-                  debugDownload: {
-                    href: URL.createObjectURL(blob),
-                    fileName: `debug.${extension}`,
-                  },
-                });
-                return;
-              }
-
+              setClientUploads(currentClientUploads => [
+                ...currentClientUploads,
+                ...files.map(({ id, file, previewUrl }) => ({
+                  id,
+                  fileName: file.name,
+                  previewUrl,
+                  createdAt: Date.now(),
+                  updatedAt: Date.now(),
+                  progress: 0,
+                  status: 'queued' as const,
+                  statusMessage: 'Preparing upload',
+                  retryCount: 0,
+                })),
+              ]);
+              setUploadState?.({
+                isUploading: true,
+                uploadError: '',
+                filesLength: files.length,
+                hideUploadPanel: showButton,
+              });
+            }}
+            onBlobReady={async ({
+              blob,
+              clientUploadId,
+              extension,
+              mediaType,
+              originalFileName,
+            }) => {
               const resolvedOriginalFileName = originalFileName;
               const resolvedExtension = extension;
+              const resolvedUploadTitle = deriveTitleFromFileName(
+                resolvedOriginalFileName,
+              );
+              const uploadMetadata: UploadMetadata = {
+                ...(resolvedUploadTitle ? { title: resolvedUploadTitle } : {}),
+                ...(resolvedOriginalFileName
+                  ? { originalFileName: resolvedOriginalFileName }
+                  : {}),
+              };
 
-              while (isClientUploadActive(clientUploadId)) {
-                setUploadState?.(uploadState => {
-                  const uploadIndex = uploadState.clientUploads.findIndex(upload =>
-                    upload.id === clientUploadId);
-                  return uploadIndex >= 0
-                    ? {
-                      fileUploadIndex: uploadIndex,
-                      fileUploadName: resolvedOriginalFileName,
-                    }
-                    : {};
-                });
-                updateClientUpload(clientUploadId, {
-                  progress: 0.01,
-                  status: 'uploading',
-                  statusMessage: 'Uploading',
-                });
-
-                try {
-                  const { url } = await uploadMediaFromClient(
-                    blob,
-                    {
-                      extension: resolvedExtension,
-                      mediaType,
-                      originalFileName: resolvedOriginalFileName,
-                      abortSignal: (() => {
-                        const controller = new AbortController();
-                        registerUploadAbortController(clientUploadId, controller);
-                        return controller.signal;
-                      })(),
-                      onUploadProgress: ({ percentage }: UploadProgressEvent) => {
-                        if (!isClientUploadActive(clientUploadId)) {
-                          return;
-                        }
-                        const normalizedProgress = percentage > 1
-                          ? percentage / 100
-                          : percentage;
-                        const isFinalizingUpload = normalizedProgress >= 0.999;
-                        updateClientUpload(clientUploadId, {
-                          progress: isFinalizingUpload
-                            ? 0.995
-                            : normalizedProgress,
-                          status: 'uploading',
-                          statusMessage: isFinalizingUpload
-                            ? 'Finalizing upload'
-                            : 'Uploading',
-                        });
-                      },
-                    },
-                  );
-
-                  unregisterUploadRetryHandler(clientUploadId);
-                  markClientUploadSettled(clientUploadId, true);
-                  setUploadState?.({
-                    fileUploadName: resolvedOriginalFileName,
-                  });
-                  setUploadState?.(uploadState => {
-                    const updatedClientUploads = uploadState.clientUploads.map(upload =>
-                      upload.id === clientUploadId
-                        ? {
-                          ...upload,
-                          uploadedUrl: url,
-                          progress: 1,
-                          status: 'processing' as const,
-                          statusMessage: 'Queued for worker registration',
-                          updatedAt: Date.now(),
-                        }
-                        : upload);
-                    clientUploadsRef.current = updatedClientUploads;
-                    const hasActiveBrowserUploads = updatedClientUploads.some(upload =>
-                      upload.status === 'queued' ||
-                      upload.status === 'uploading');
-                    return {
-                      clientUploads: updatedClientUploads,
-                      uploadMetadataByUrl: {
-                        ...(uploadState.uploadMetadataByUrl ?? {}),
-                        [url]: {
-                          title: deriveTitleFromFileName(resolvedOriginalFileName),
-                          originalFileName: resolvedOriginalFileName,
-                        },
-                      },
-                      isUploading: hasActiveBrowserUploads,
-                      uploadError: '',
-                      fileUploadName: hasActiveBrowserUploads
-                        ? uploadState.fileUploadName
-                        : '',
-                      fileUploadIndex: hasActiveBrowserUploads
-                        ? uploadState.fileUploadIndex
-                        : 0,
-                      filesLength: hasActiveBrowserUploads
-                        ? uploadState.filesLength
-                        : 0,
-                    };
-                  });
-                  void (async () => {
-                    for (let attempt = 0; attempt < MAX_UPLOAD_HINT_RETRIES; attempt += 1) {
-                      try {
-                        if (attempt > 0) {
-                          await new Promise(resolve => {
-                            window.setTimeout(resolve, attempt * 1000);
-                          });
-                        }
-                        await persistUploadRegistrationHint({
-                          url,
-                          originalFileName: resolvedOriginalFileName,
-                        });
-                        return;
-                      } catch (error) {
-                        if (attempt === MAX_UPLOAD_HINT_RETRIES - 1) {
-                          console.error('Failed to persist upload registration hint', error);
-                        }
-                      }
-                    }
-                  })();
-                  void triggerProcessingAfterUpload().catch(error => {
-                    console.error('Immediate processing trigger failed', error);
-                  });
+              const registerUploadedMedia = async (url: string) => {
+                if (!isClientUploadActive(clientUploadId)) {
+                  markClientUploadSettled(clientUploadId, false);
                   return;
-                } catch (error) {
-                  console.error(error);
-                  const currentUpload = clientUploadsRef.current.find(upload =>
-                    upload.id === clientUploadId);
-                  const retryCount = currentUpload?.retryCount ?? 0;
-                  if (
-                    isRetryableUploadError(error) &&
-                    retryCount < MAX_CLIENT_UPLOAD_RETRIES
-                  ) {
-                    const nextRetryCount = retryCount + 1;
-                    updateClientUpload(clientUploadId, {
-                      status: 'queued',
-                      statusMessage:
-                        `Retrying upload (${nextRetryCount}/${MAX_CLIENT_UPLOAD_RETRIES})`,
-                      retryCount: nextRetryCount,
-                      progress: Math.max(currentUpload?.progress ?? 0, 0.01),
-                    });
-                    setUploadState?.({
-                      isUploading: true,
-                      uploadError: '',
-                    });
-                    await new Promise(resolve => {
-                      window.setTimeout(resolve, nextRetryCount * 1200);
-                    });
-                    continue;
-                  }
+                }
+
+                setUploadState?.(uploadState => {
+                  const updatedUploadMetadataByUrl = {
+                    ...(uploadState.uploadMetadataByUrl ?? {}),
+                    [url]: {
+                      ...(uploadState.uploadMetadataByUrl?.[url] ?? {}),
+                      ...uploadMetadata,
+                    },
+                  };
+                  const updatedClientUploads = uploadState.clientUploads.map(upload =>
+                    upload.id === clientUploadId
+                      ? {
+                        ...upload,
+                        uploadedUrl: url,
+                        progress: 1,
+                        status: 'processing' as const,
+                        statusMessage: 'Registering media',
+                        updatedAt: Date.now(),
+                      }
+                      : upload);
+                  return {
+                    ...finalizeClientUploadState(
+                      uploadState,
+                      updatedClientUploads,
+                      updatedUploadMetadataByUrl,
+                    ),
+                    isUploading: true,
+                    uploadError: '',
+                    fileUploadName:
+                    resolvedOriginalFileName ?? uploadState.fileUploadName,
+                  };
+                });
+
+                unregisterUploadRetryHandler(clientUploadId);
+                registerUploadRetryHandler(clientUploadId, () => {
                   updateClientUpload(clientUploadId, {
+                    uploadedUrl: url,
+                    progress: 1,
+                    status: 'processing',
+                    statusMessage: 'Registering media',
+                  });
+                  setUploadState?.({
+                    isUploading: true,
+                    uploadError: '',
+                  });
+                  void registerUploadedMedia(url);
+                });
+
+                const result = await processUploadToMedia({
+                  url,
+                  title: resolvedUploadTitle ?? '',
+                  originalFileName: resolvedOriginalFileName,
+                  metadata: uploadMetadata,
+                  isCancelled: () => !isClientUploadActive(clientUploadId),
+                  onUpdate: update => {
+                    if (!isClientUploadActive(clientUploadId)) {
+                      return;
+                    }
+                    updateClientUpload(clientUploadId, {
+                      uploadedUrl: url,
+                      progress: 1,
+                      status: update.status === 'error' ? 'error' : 'processing',
+                      statusMessage: update.statusMessage ?? 'Registering media',
+                    });
+                  },
+                });
+
+                if (!isClientUploadActive(clientUploadId)) {
+                  markClientUploadSettled(clientUploadId, false);
+                  return;
+                }
+
+                if (result.status === 'error') {
+                  updateClientUpload(clientUploadId, {
+                    uploadedUrl: url,
+                    progress: 1,
                     status: 'error',
-                    statusMessage: error instanceof Error ? error.message : String(error),
-                    retryCount,
+                    statusMessage: result.statusMessage,
                   });
                   markClientUploadSettled(clientUploadId, false);
                   setUploadState?.(uploadState => ({
                     isUploading: uploadState.clientUploads.some(upload =>
                       upload.id !== clientUploadId &&
-                      (
-                        upload.status === 'queued' ||
-                        upload.status === 'uploading'
-                      )),
-                    uploadError: error instanceof Error ? error.message : String(error),
+                    ACTIVE_CLIENT_UPLOAD_STATUSES.has(upload.status),
+                    ),
+                    uploadError: result.statusMessage,
                   }));
                   return;
-                } finally {
-                  unregisterUploadAbortController(clientUploadId);
                 }
-              }
-            };
-            updateClientUpload(clientUploadId, {
-              status: 'queued',
-              statusMessage: 'Queued',
-            });
-            registerUploadRetryHandler(clientUploadId, () => {
+
+                unregisterUploadRetryHandler(clientUploadId);
+                markClientUploadSettled(clientUploadId, true);
+                setUploadState?.(uploadState => {
+                  const updatedUploadMetadataByUrl = {
+                    ...(uploadState.uploadMetadataByUrl ?? {}),
+                  };
+                  delete updatedUploadMetadataByUrl[url];
+                  const updatedClientUploads = uploadState.clientUploads.filter(upload =>
+                    upload.id !== clientUploadId);
+                  return {
+                    ...finalizeClientUploadState(
+                      uploadState,
+                      updatedClientUploads,
+                      updatedUploadMetadataByUrl,
+                    ),
+                    uploadError: '',
+                  };
+                });
+              };
+
+              const runUpload = async () => {
+                while (isClientUploadActive(clientUploadId)) {
+                  if (!isClientUploadActive(clientUploadId)) {
+                    markClientUploadSettled(clientUploadId, false);
+                    return;
+                  }
+
+                  if (debug) {
+                    markClientUploadSettled(clientUploadId, false);
+                    setUploadState?.({
+                      isUploading: false,
+                      uploadError: '',
+                      debugDownload: {
+                        href: URL.createObjectURL(blob),
+                        fileName: `debug.${extension}`,
+                      },
+                    });
+                    return;
+                  }
+
+                  setUploadState?.(uploadState => {
+                    const uploadIndex = uploadState.clientUploads.findIndex(upload =>
+                      upload.id === clientUploadId);
+                    return uploadIndex >= 0
+                      ? {
+                        fileUploadIndex: uploadIndex,
+                        fileUploadName: resolvedOriginalFileName,
+                      }
+                      : {};
+                  });
+                  updateClientUpload(clientUploadId, {
+                    progress: 0.01,
+                    status: 'uploading',
+                    statusMessage: 'Uploading',
+                  });
+
+                  try {
+                    const controller = new AbortController();
+                    registerUploadAbortController(clientUploadId, controller);
+                    const { url } = await uploadMediaFromClient(
+                      blob,
+                      {
+                        extension: resolvedExtension,
+                        mediaType,
+                        originalFileName: resolvedOriginalFileName,
+                        abortSignal: controller.signal,
+                        onUploadProgress: ({ percentage }: UploadProgressEvent) => {
+                          if (!isClientUploadActive(clientUploadId)) {
+                            return;
+                          }
+                          const normalizedProgress = percentage > 1
+                            ? percentage / 100
+                            : percentage;
+                          const isFinalizingUpload = normalizedProgress >= 0.999;
+                          updateClientUpload(clientUploadId, {
+                            progress: isFinalizingUpload
+                              ? 0.995
+                              : normalizedProgress,
+                            status: 'uploading',
+                            statusMessage: isFinalizingUpload
+                              ? 'Finalizing upload'
+                              : 'Uploading',
+                          });
+                        },
+                      },
+                    );
+
+                    setUploadState?.({
+                      fileUploadName: resolvedOriginalFileName,
+                    });
+                    await registerUploadedMedia(url);
+                    return;
+                  } catch (error) {
+                    console.error(error);
+                    const currentUpload = clientUploadsRef.current.find(upload =>
+                      upload.id === clientUploadId);
+                    const retryCount = currentUpload?.retryCount ?? 0;
+                    if (
+                      isRetryableUploadError(error) &&
+                    retryCount < MAX_CLIENT_UPLOAD_RETRIES
+                    ) {
+                      const nextRetryCount = retryCount + 1;
+                      updateClientUpload(clientUploadId, {
+                        status: 'queued',
+                        statusMessage:
+                        `Retrying upload (${nextRetryCount}/${MAX_CLIENT_UPLOAD_RETRIES})`,
+                        retryCount: nextRetryCount,
+                        progress: Math.max(currentUpload?.progress ?? 0, 0.01),
+                      });
+                      setUploadState?.({
+                        isUploading: true,
+                        uploadError: '',
+                      });
+                      await new Promise(resolve => {
+                        window.setTimeout(resolve, nextRetryCount * 1200);
+                      });
+                      continue;
+                    }
+                    updateClientUpload(clientUploadId, {
+                      status: 'error',
+                      statusMessage: error instanceof Error ? error.message : String(error),
+                      retryCount,
+                    });
+                    markClientUploadSettled(clientUploadId, false);
+                    setUploadState?.(uploadState => ({
+                      isUploading: uploadState.clientUploads.some(upload =>
+                        upload.id !== clientUploadId &&
+                      ACTIVE_CLIENT_UPLOAD_STATUSES.has(upload.status),
+                      ),
+                      uploadError: error instanceof Error ? error.message : String(error),
+                    }));
+                    return;
+                  } finally {
+                    unregisterUploadAbortController(clientUploadId);
+                  }
+                }
+              };
               updateClientUpload(clientUploadId, {
                 status: 'queued',
                 statusMessage: 'Queued',
-                retryCount: 0,
-                progress: 0,
               });
-              setUploadState?.({
-                isUploading: true,
-                uploadError: '',
+              registerUploadRetryHandler(clientUploadId, () => {
+                updateClientUpload(clientUploadId, {
+                  status: 'queued',
+                  statusMessage: 'Queued',
+                  retryCount: 0,
+                  progress: 0,
+                });
+                setUploadState?.({
+                  isUploading: true,
+                  uploadError: '',
+                });
+                void runUpload();
               });
-              void enqueueUpload(runQueuedUpload, requestedSlots);
-            });
-            return enqueueUpload(runQueuedUpload, requestedSlots);
-          }}
-          showButton={showButton}
-          debug={debug}
-        />
-      </div>
-      {showStatusText && <div className={clsx(
-        'flex items-center gap-4 overflow-hidden',
-      )}>
-        {isUploading && !showButton &&
+              void runUpload();
+            }}
+            showButton={showButton}
+            debug={debug}
+          />
+        </div>
+        {showStatusText && <div className={clsx(
+          'flex items-center gap-4 overflow-hidden',
+        )}>
+          {isUploading && !showButton &&
           <Spinner
             className="text-dim translate-y-[1px]"
             color="text"
             size={14}
           />}
-        {uploadError
-          ? <span className="text-error">
-            {uploadError}
-          </span>
-          : <span className="truncate">
-            {isUploading
-              ? isFinishing
-                ? <>
-                  {appText.utility.finishing}
-                </>
-                : <>
-                  {!showButton && uploadStatusText
-                    ? <>
-                      <ResponsiveText shortText={uploadStatusText}>
-                        {appText.utility.uploading} {uploadStatusText}
-                      </ResponsiveText>
-                      {': '}
-                      {fileUploadName}
-                    </>
-                    : <ResponsiveText shortText={fileUploadName}>
-                      {appText.utility.uploading} {fileUploadName}
-                    </ResponsiveText>}
-                </>
-              : !showButton && <>Initializing</>}
-          </span>}
-      </div>}
-      {debug && debugDownload &&
+          {uploadError
+            ? <span className="text-error">
+              {uploadError}
+            </span>
+            : <span className="truncate">
+              {isUploading
+                ? isFinishing
+                  ? <>
+                    {appText.utility.finishing}
+                  </>
+                  : <>
+                    {!showButton && uploadStatusText
+                      ? <>
+                        <ResponsiveText shortText={uploadStatusText}>
+                          {appText.utility.uploading} {uploadStatusText}
+                        </ResponsiveText>
+                        {': '}
+                        {fileUploadName}
+                      </>
+                      : <ResponsiveText shortText={fileUploadName}>
+                        {appText.utility.uploading} {fileUploadName}
+                      </ResponsiveText>}
+                  </>
+                : !showButton && <>Initializing</>}
+            </span>}
+        </div>}
+        {debug && debugDownload &&
         <a
           className="block"
           href={debugDownload.href}

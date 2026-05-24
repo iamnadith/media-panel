@@ -68,7 +68,7 @@ export default function MediaInput({
     hasMultipleUploads?: boolean
     mediaType: MediaType
     originalFileName: string
-  }) => Promise<any>
+  }) => Promise<any> | void
   shouldResize?: boolean
   maxSize?: number
   quality?: number
@@ -212,10 +212,14 @@ export default function MediaInput({
                       );
                     }
 
-                    await onBlobReady?.({
-                      ...callbackArgs,
-                      blob,
-                    });
+                    void Promise.resolve()
+                      .then(() => onBlobReady?.({
+                        ...callbackArgs,
+                        blob,
+                      }))
+                      .catch(error => {
+                        console.error('Failed to start client upload', error);
+                      });
                   });
                 await runWithConcurrency(jobs, MAX_CONCURRENT_BLOB_PREPARATION);
               } else {
