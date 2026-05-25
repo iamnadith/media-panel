@@ -87,7 +87,8 @@ const clearCompletedWorkerRegistrationStatuses = () => query(`
     AND updated_at < now() - ($1 || ' days')::interval
 `, [String(REGISTRATION_HISTORY_DAYS)]);
 
-export type WorkerRegistrationStatus = 'detected' | 'registering' | 'registered' | 'error';
+export type WorkerRegistrationStatus =
+  'detected' | 'registering' | 'registered' | 'error';
 
 export type WorkerRegistrationStatusItem = StorageListResponse[number] & {
   status: WorkerRegistrationStatus
@@ -139,7 +140,7 @@ export const getUnregisteredStorageUploads = async () => {
       FROM worker_registration_status s
       LEFT JOIN upload_registration_hints h
         ON h.url = s.url
-      WHERE s.status IN ('detected', 'registering', 'error')
+      WHERE s.status IN ('detected', 'registering', 'registered', 'error')
         AND NOT (
           s.status = 'error'
           AND EXISTS (
@@ -285,6 +286,24 @@ export const clearWorkerRegistrationStatusForUrl = async (url: string) =>
     await createWorkerRegistrationStatusTable();
     await ensureWorkerRegistrationStatusColumns();
     await ensureWorkerRegistrationStatusColumnTypes();
+    await createUploadRegistrationHintsTable();
+    await ensureUploadRegistrationHintsColumnTypes();
+    const matchingRows = await query<{
+      url: string | null
+      source_url: string | null
+    }>(
+      `
+        SELECT url, source_url
+        FROM worker_registration_status
+        WHERE url = $1 OR source_url = $1
+      `,
+      [url],
+    ).then(({ rows }) => rows);
+    const hintUrls = Array.from(new Set([
+      url,
+      ...matchingRows.flatMap(row =>
+        [row.url, row.source_url].filter((value): value is string => Boolean(value))),
+    ]));
     await query(
       `
         DELETE FROM worker_registration_status
@@ -292,5 +311,9 @@ export const clearWorkerRegistrationStatusForUrl = async (url: string) =>
       `,
       [url],
     );
-    await clearUploadRegistrationHintForUrl(url);
+    if (hintUrls.length > 0) {
+      await Promise.all(hintUrls.map(clearUploadRegistrationHintForUrl));
+    } else {
+      await clearUploadRegistrationHintForUrl(url);
+    }
   }, 'clearWorkerRegistrationStatusForUrl');

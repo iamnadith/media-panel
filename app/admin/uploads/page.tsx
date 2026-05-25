@@ -20,16 +20,18 @@ const registrationRowToStatus = (
   fileName: upload.fileName,
   originalFileName: upload.originalFileName,
   uploadedAt: upload.uploadedAt,
-  status: upload.status === 'error'
-    ? 'error'
-    : upload.status === 'registering'
-      ? 'adding'
-      : 'waiting',
-  statusMessage: upload.status === 'error'
-    ? upload.errorMessage || 'Registration failed'
-    : upload.status === 'registering'
-      ? 'Registering in database'
-      : 'Detected by worker',
+  status:
+    upload.status === 'error' ? 'error' :
+      upload.status === 'registered' ? 'added' :
+        upload.status === 'registering' ? 'adding' : 'waiting',
+  statusMessage:
+    upload.status === 'error'
+      ? upload.errorMessage || 'Registration failed'
+      : upload.status === 'registered'
+        ? 'Registered in database'
+        : upload.status === 'registering'
+          ? 'Registering in database'
+          : 'Detected by worker',
   draftTitle: upload.title,
   mediaId: upload.mediaId,
 });

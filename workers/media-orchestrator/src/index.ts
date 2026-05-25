@@ -89,6 +89,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
+const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
 
 const encoder = new TextEncoder();
 
@@ -335,11 +336,6 @@ const isGeneratedMediaName = (fileName?: string | null) => {
   );
 };
 
-const isGeneratedMediaTitle = (title?: string | null) => {
-  const normalized = trimToUndefined(title);
-  return Boolean(normalized && GENERATED_MEDIA_ID_PATTERN.test(normalized));
-};
-
 const getOriginalFileNameFromSourceUrl = (
   statusRow?: RegistrationStatusRow,
 ) => {
@@ -386,28 +382,16 @@ const resolveRegistrationOriginalFileName = ({
 };
 
 const resolveRegistrationTitle = ({
-  hint,
-  statusRow,
   originalFileName,
   fallbackFileName,
 }: {
-  hint?: UploadRegistrationHintRow
-  statusRow?: RegistrationStatusRow
   originalFileName?: string
   fallbackFileName?: string
 }) => {
-  const hintTitle = trimToUndefined(hint?.title);
-  if (hintTitle) { return hintTitle; }
-
-  const statusTitle = trimToUndefined(statusRow?.title);
-  if (statusTitle && !isGeneratedMediaTitle(statusTitle)) {
-    return statusTitle;
-  }
-
-  return deriveTitleFromFileName(
-    originalFileName ||
-      getOriginalFileNameFromSourceUrl(statusRow) ||
-      fallbackFileName,
+  return (
+    trimToUndefined(originalFileName) ||
+    trimToUndefined(fallbackFileName) ||
+    deriveTitleFromFileName(fallbackFileName)
   );
 };
 
@@ -925,6 +909,32 @@ const clearUploadRegistrationHint = async (env: Env, url: string) => {
   `;
 };
 
+const clearTrackedRegistration = async (
+  env: Env,
+  urls: Array<string | undefined>,
+) => {
+  const trackedUrls = Array.from(new Set(
+    urls
+      .map(url => trimToUndefined(url))
+      .filter((url): url is string => Boolean(url)),
+  ));
+  if (trackedUrls.length === 0) { return; }
+
+  await ensureRegistrationStatusTable(env);
+  await ensureUploadRegistrationHintsTable(env);
+  await ensureUploadRegistrationHintsColumnTypes(env);
+  const sql = sqlForEnv(env);
+  await sql`
+    DELETE FROM worker_registration_status
+    WHERE url = ANY(${trackedUrls})
+      OR source_url = ANY(${trackedUrls})
+  `;
+  await sql`
+    DELETE FROM upload_registration_hints
+    WHERE url = ANY(${trackedUrls})
+  `;
+};
+
 const ensureRegistrationStatusTable = async (env: Env) => {
   const sql = sqlForEnv(env);
   await sql`
@@ -1178,8 +1188,6 @@ const syncDetectedStatuses = async (
       uploadedAt: object.uploaded?.toISOString(),
       sourceUrl: resolveRegistrationSourceUrl(statusRow, pendingUrl),
       title: resolveRegistrationTitle({
-        hint,
-        statusRow,
         originalFileName,
         fallbackFileName: getFileParts(object.key).fileName,
       }),
@@ -1214,6 +1222,63 @@ const retryStaleProcessing = async (env: Env) => {
       updated_at=now()
     WHERE transcode_status='processing'
       AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
+  `;
+};
+
+const ensureRegisteredUploadFileMapTable = async (env: Env) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    CREATE TABLE IF NOT EXISTS registered_upload_file_map (
+      media_id TEXT PRIMARY KEY,
+      original_file_name TEXT NOT NULL,
+      stored_file_name TEXT NOT NULL,
+      stored_url TEXT NOT NULL,
+      source_url TEXT NOT NULL,
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+};
+
+const upsertRegisteredUploadFileMap = async (
+  env: Env,
+  {
+    mediaId,
+    originalFileName,
+    storedFileName,
+    storedUrl,
+    sourceUrl,
+  }: {
+    mediaId: string
+    originalFileName: string
+    storedFileName: string
+    storedUrl: string
+    sourceUrl: string
+  },
+) => {
+  const sql = sqlForEnv(env);
+  await ensureRegisteredUploadFileMapTable(env);
+  await sql`
+    INSERT INTO registered_upload_file_map (
+      media_id,
+      original_file_name,
+      stored_file_name,
+      stored_url,
+      source_url
+    )
+    VALUES (
+      ${mediaId},
+      ${originalFileName},
+      ${storedFileName},
+      ${storedUrl},
+      ${sourceUrl}
+    )
+    ON CONFLICT (media_id) DO UPDATE SET
+      original_file_name=EXCLUDED.original_file_name,
+      stored_file_name=EXCLUDED.stored_file_name,
+      stored_url=EXCLUDED.stored_url,
+      source_url=EXCLUDED.source_url,
+      updated_at=now()
   `;
 };
 
@@ -1293,6 +1358,7 @@ const upsertMediaRow = async (
 };
 
 const scanAndRegister = async (env: Env) => {
+  await ensureRegisteredUploadFileMapTable(env);
   await ensureRegistrationStatusTable(env);
   await clearStaleRegistrationStatuses(env);
   await clearOldCompletedRegistrationStatuses(env);
@@ -1383,8 +1449,6 @@ const scanAndRegister = async (env: Env) => {
           fallbackFileName: fileName,
         }) || fileName;
       const title = resolveRegistrationTitle({
-        hint,
-        statusRow: existingRegistration,
         originalFileName,
         fallbackFileName: fileName,
       });
@@ -1394,18 +1458,11 @@ const scanAndRegister = async (env: Env) => {
       );
 
       if (knownUrls.has(canonicalHintUrl)) {
-        await clearUploadRegistrationHint(env, canonicalHintUrl)
-          .catch(() => undefined);
-        if (canonicalHintUrl !== hint.url) {
-          await clearUploadRegistrationHint(env, hint.url)
-            .catch(() => undefined);
-        }
-        await clearRegistrationStatus(env, canonicalHintUrl)
-          .catch(() => undefined);
-        if (canonicalHintUrl !== hint.url) {
-          await clearRegistrationStatus(env, hint.url)
-            .catch(() => undefined);
-        }
+        await clearTrackedRegistration(env, [
+          canonicalHintUrl,
+          hint.url,
+          sourceUrl,
+        ]).catch(() => undefined);
         continue;
       }
 
@@ -1478,6 +1535,14 @@ const scanAndRegister = async (env: Env) => {
       const shouldMarkError = uploadedAtDate
         ? now - uploadedAtDate.getTime() >= staleRegistrationMinutes * 60 * 1000
         : true;
+      if (shouldMarkError && existingRegistration?.status === 'error') {
+        await clearTrackedRegistration(env, [
+          canonicalHintUrl,
+          hint.url,
+          sourceUrl,
+        ]).catch(() => undefined);
+        continue;
+      }
       await setRegistrationStatus(env, {
         url: canonicalHintUrl,
         fileName: originalFileName,
@@ -1490,8 +1555,8 @@ const scanAndRegister = async (env: Env) => {
         errorMessage: shouldMarkError
           ? (
             finalizeErrorMessage
-              ? `Upload not found in storage after finalize attempt: ${finalizeErrorMessage}`
-              : 'Upload not found in storage; finalize or re-upload the file'
+              ? `${MISSING_UPLOAD_ERROR_PREFIX} after finalize attempt: ${finalizeErrorMessage}`
+              : `${MISSING_UPLOAD_ERROR_PREFIX}; finalize or re-upload the file`
           )
           : undefined,
       });
@@ -1529,8 +1594,6 @@ const scanAndRegister = async (env: Env) => {
         ),
         originalFileName,
         title: resolveRegistrationTitle({
-          hint: uploadHint,
-          statusRow: existingRegistration,
           originalFileName,
           fallbackFileName: fileParts.fileName,
         }),
@@ -1557,12 +1620,9 @@ const scanAndRegister = async (env: Env) => {
           fallbackFileName: sourceFileName,
         }) || sourceFileName;
       const registrationTitle = resolveRegistrationTitle({
-        hint: uploadHint,
-        statusRow: existingRegistration,
         originalFileName,
         fallbackFileName: sourceFileName,
       });
-      let shouldClearRegistrationStatus = true;
       try {
         const mediaId = await mediaIdForObject(env, object.key);
         const registrationKey = buildRegistrationKey(
@@ -1578,6 +1638,7 @@ const scanAndRegister = async (env: Env) => {
           await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl);
         }
         const objectUrl = urlForKey(env, registrationKey);
+        const registeredFileName = getFileParts(registrationKey).fileName;
         const { fileNameBase: registeredFileNameBase } =
           getFileParts(registrationKey);
         const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
@@ -1596,10 +1657,17 @@ const scanAndRegister = async (env: Env) => {
           takenAt: uploadedAt,
           takenAtNaive: toNaivePostgresString(uploadedAt),
         });
+        await upsertRegisteredUploadFileMap(env, {
+          mediaId,
+          originalFileName,
+          storedFileName: registeredFileName,
+          storedUrl: objectUrl,
+          sourceUrl,
+        });
         await setRegistrationStatus(env, {
           url: registrationUrl,
           fileName: originalFileName,
-          uploadedAt,
+          uploadedAt: sourceUploadedAt,
           status: 'registered',
           sourceUrl: persistedSourceUrl,
           originalFileName,
@@ -1608,7 +1676,21 @@ const scanAndRegister = async (env: Env) => {
           extension,
           errorMessage: undefined,
         });
-        await revalidateMediaPanel(env, mediaId);
+        if (registrationUrl !== sourceUrl) {
+          await clearRegistrationStatus(env, sourceUrl).catch(() => undefined);
+        }
+        await clearUploadRegistrationHint(env, registrationUrl).catch(() => undefined);
+        if (registrationUrl !== sourceUrl) {
+          await clearUploadRegistrationHint(env, sourceUrl).catch(() => undefined);
+        }
+        await revalidateMediaPanel(env, mediaId).catch(error => {
+          console.error('Media panel revalidation failed after registration', {
+            mediaId,
+            sourceUrl,
+            registrationUrl,
+            error,
+          });
+        });
         knownUrls.add(objectUrl);
         knownBases.add(registeredFileNameBase.toLowerCase());
         registered += 1;
@@ -1631,18 +1713,11 @@ const scanAndRegister = async (env: Env) => {
             ? error.message
             : String(error ?? 'Registration failed'),
         }).catch(() => undefined);
-        shouldClearRegistrationStatus = false;
         if (registrationUrl !== sourceUrl) {
           await clearRegistrationStatus(env, sourceUrl).catch(() => undefined);
+          await clearUploadRegistrationHint(env, sourceUrl).catch(() => undefined);
         }
         continue;
-      } finally {
-        if (shouldClearRegistrationStatus) {
-          await clearUploadRegistrationHint(env, registrationUrl).catch(() => undefined);
-          if (registrationUrl !== sourceUrl) {
-            await clearUploadRegistrationHint(env, sourceUrl).catch(() => undefined);
-          }
-        }
       }
     }
 

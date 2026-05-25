@@ -1737,8 +1737,18 @@ export const renameMediaRecipeGloballyAction = async (formData: FormData) =>
 
 export const deleteUploadsAction = async (urls: string[]) =>
   runAuthenticatedAdminServerAction(async () => {
-    await Promise.all(urls.map(url => deleteFile(url)));
-    await Promise.all(urls.map(url => clearWorkerRegistrationStatusForUrl(url)));
+    await Promise.all(urls.map(async url => {
+      try {
+        await deleteFile(url);
+      } catch (error) {
+        console.warn('Upload storage delete failed during cleanup', {
+          url,
+          error,
+        });
+      } finally {
+        await clearWorkerRegistrationStatusForUrl(url);
+      }
+    }));
     if (urls.length > 1) {
       // Only refresh state when deleting multiple uploads
       revalidateAdminPaths();
