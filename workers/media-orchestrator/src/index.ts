@@ -47,6 +47,8 @@ type UploadRegistrationHintRow = {
   url: string
   original_file_name: string | null
   title: string | null
+  updated_at?: string | Date | null
+  created_at?: string | Date | null
 };
 
 export interface Env {
@@ -170,6 +172,12 @@ const toNaivePostgresString = (value: string) =>
     '$1 $2',
   );
 
+const parseDateValue = (value?: string | Date | null) => {
+  if (!value) { return undefined; }
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : undefined;
+};
+
 const getFileParts = (key: string) => {
   const normalized = key.split('?')[0] || '';
   const fileName = normalized.split('/').pop() || normalized;
@@ -237,6 +245,53 @@ const keyFromStorageUrl = (env: Env, url: string) => {
     return '';
   }
   return urlWithoutQuery.slice(base.length).replace(/^\/+/, '').split('/').map(decodeURIComponent).join('/');
+};
+
+const driveObjectExists = async (env: Env, key: string) => {
+  const response = await fetch(
+    `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
+    {
+      method: 'HEAD',
+      headers: driveHeaders(env),
+    },
+  );
+  return response.ok;
+};
+
+const finalizeDriveUpload = async (env: Env, key: string) => {
+  const response = await fetch(
+    `${driveApiBaseUrl(env)}/api/v1/storage/finalize`,
+    {
+      method: 'POST',
+      headers: driveHeaders(env, {
+        'Content-Type': 'application/json',
+      }),
+      body: JSON.stringify({
+        projectId: env.DRIVE_STORAGE_PROJECT_ID,
+        bucket: env.DRIVE_STORAGE_BUCKET,
+        key,
+      }),
+    },
+  );
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(
+      `Drive finalize failed (${response.status})${text ? `: ${text}` : ''}`,
+    );
+  }
+};
+
+const storageObjectExists = async (env: Env, key: string) => {
+  if (isDriveStorageEnabled(env)) {
+    return driveObjectExists(env, key);
+  }
+
+  try {
+    await r2Request(env, 'HEAD', key);
+    return true;
+  } catch {
+    return false;
+  }
 };
 
 const createDriveSignedDownloadUrl = async (env: Env, key: string) => {
@@ -540,26 +595,57 @@ const moveObject = async (
 ) => {
   if (sourceKey === destinationKey) { return; }
   if (isDriveStorageEnabled(env)) {
-    const response = await fetch(
-      `${driveApiBaseUrl(env)}/api/v1/storage/move`,
-      {
-        method: 'POST',
-        headers: driveHeaders(env, {
-          'Content-Type': 'application/json',
-        }),
-        body: JSON.stringify({
-          projectId: env.DRIVE_STORAGE_PROJECT_ID,
-          bucket: env.DRIVE_STORAGE_BUCKET,
-          fromKey: sourceKey,
-          toKey: destinationKey,
-        }),
-      },
-    );
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(`Drive move failed (${response.status})${text ? `: ${text}` : ''}`);
+    try {
+      const response = await fetch(
+        `${driveApiBaseUrl(env)}/api/v1/storage/move`,
+        {
+          method: 'POST',
+          headers: driveHeaders(env, {
+            'Content-Type': 'application/json',
+          }),
+          body: JSON.stringify({
+            projectId: env.DRIVE_STORAGE_PROJECT_ID,
+            bucket: env.DRIVE_STORAGE_BUCKET,
+            fromKey: sourceKey,
+            toKey: destinationKey,
+          }),
+        },
+      );
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(
+          `Drive move failed (${response.status})${text ? `: ${text}` : ''}`,
+        );
+      }
+      return;
+    } catch (error) {
+      const destinationExists = await driveObjectExists(
+        env,
+        destinationKey,
+      ).catch(() => false);
+      if (destinationExists) {
+        return;
+      }
+
+      await copyObject(env, sourceKey, destinationKey).catch(async copyError => {
+        const copiedDestinationExists = await driveObjectExists(
+          env,
+          destinationKey,
+        ).catch(() => false);
+        if (copiedDestinationExists) {
+          return;
+        }
+        throw copyError instanceof Error ? copyError : error;
+      });
+      await deleteObject(env, sourceKey).catch(cleanupError => {
+        console.warn('Drive source cleanup failed after move fallback', {
+          sourceKey,
+          destinationKey,
+          cleanupError,
+        });
+      });
+      return;
     }
-    return;
   }
   await copyObject(env, sourceKey, destinationKey);
   await deleteObject(env, sourceKey);
@@ -596,6 +682,25 @@ const countPendingVideos = async (env: Env) => {
     WHERE transcode_status='pending'
   `) as unknown as { count: number }[];
   return rows[0]?.count ?? 0;
+};
+
+const getExpectedRegistrationKeyForHint = async (
+  env: Env,
+  hintKey: string,
+) => {
+  const { extension } = getFileParts(hintKey);
+  if (!MEDIA_EXTENSIONS.has(extension)) {
+    return undefined;
+  }
+
+  const mediaId = await mediaIdForObject(env, hintKey);
+  const registrationKey = buildRegistrationKey(
+    env,
+    hintKey,
+    mediaId,
+    extension,
+  );
+  return registrationKey === hintKey ? undefined : registrationKey;
 };
 
 const ensureUploadRegistrationHintsTable = async (env: Env) => {
@@ -666,6 +771,17 @@ const getUploadRegistrationHints = async (env: Env, urls: string[]) => {
     }
   });
   return resolved;
+};
+
+const getPendingUploadRegistrationHints = async (env: Env) => {
+  await ensureUploadRegistrationHintsTable(env);
+  await ensureUploadRegistrationHintsColumnTypes(env);
+  const sql = sqlForEnv(env);
+  return (await sql`
+    SELECT url, original_file_name, title, updated_at, created_at
+    FROM upload_registration_hints
+    ORDER BY updated_at DESC
+  `) as unknown as UploadRegistrationHintRow[];
 };
 
 const replaceUploadRegistrationHintUrl = async (
@@ -1040,15 +1156,20 @@ const scanAndRegister = async (env: Env) => {
     min: 1,
     max: 20,
   });
+  const staleRegistrationMinutes = getNumber(env.STALE_REGISTRATION_MINUTES, 2, {
+    min: 1,
+    max: 24 * 60,
+  });
 
   let registered = 0;
   let registrationRemaining = 0;
   let passes = 0;
 
   for (let pass = 0; pass < maxRegisterPasses; pass += 1) {
-    const [objects, rows] = await Promise.all([
+    const [objects, rows, hintRows] = await Promise.all([
       listAllObjects(env),
       getMediaRows(env),
+      getPendingUploadRegistrationHints(env),
     ]);
 
     const knownUrls = new Set<string>();
@@ -1071,12 +1192,150 @@ const scanAndRegister = async (env: Env) => {
       return true;
     });
 
-    await syncDetectedStatuses(env, pending);
-    registrationRemaining = pending.length;
-    passes += 1;
-    if (pending.length === 0) { break; }
+    const pendingObjectByKey = new Map<string, R2ObjectLike>();
+    pending.forEach(object => {
+      pendingObjectByKey.set(object.key, object);
+    });
 
-    const batch = pending.slice(0, registerBatchSize);
+    const now = Date.now();
+    for (const hint of hintRows) {
+      const hintKey = keyFromStorageUrl(env, hint.url);
+      if (!hintKey) { continue; }
+
+      const canonicalHintUrl = urlForKey(env, hintKey);
+      if (canonicalHintUrl !== hint.url) {
+        await replaceUploadRegistrationHintUrl(
+          env,
+          hint.url,
+          canonicalHintUrl,
+        ).catch(() => undefined);
+      }
+
+      const { fileName, fileNameBase, extension } = getFileParts(hintKey);
+      if (!MEDIA_EXTENSIONS.has(extension)) { continue; }
+      if (GENERATED_MEDIA_SUFFIX_REGEX.test(fileNameBase)) { continue; }
+
+      const uploadedAtDate =
+        parseDateValue(hint.updated_at) ??
+        parseDateValue(hint.created_at);
+      const uploadedAt = uploadedAtDate?.toISOString();
+      const originalFileName = hint.original_file_name || fileName;
+      const title =
+        hint.title ||
+        deriveTitleFromFileName(originalFileName || fileName);
+
+      if (knownUrls.has(canonicalHintUrl)) {
+        await clearUploadRegistrationHint(env, canonicalHintUrl)
+          .catch(() => undefined);
+        if (canonicalHintUrl !== hint.url) {
+          await clearUploadRegistrationHint(env, hint.url)
+            .catch(() => undefined);
+        }
+        await clearRegistrationStatus(env, canonicalHintUrl)
+          .catch(() => undefined);
+        if (canonicalHintUrl !== hint.url) {
+          await clearRegistrationStatus(env, hint.url)
+            .catch(() => undefined);
+        }
+        continue;
+      }
+
+      if (knownBases.has(fileNameBase.toLowerCase())) {
+        await setRegistrationStatus(env, {
+          url: canonicalHintUrl,
+          fileName: originalFileName,
+          uploadedAt,
+          status: 'error',
+          sourceUrl: canonicalHintUrl,
+          originalFileName,
+          title,
+          extension,
+          errorMessage:
+            `Existing media already uses the "${fileNameBase}" storage name`,
+        });
+        continue;
+      }
+
+      if (pendingObjectByKey.has(hintKey)) {
+        continue;
+      }
+
+      const recoveredRegistrationKey = await getExpectedRegistrationKeyForHint(
+        env,
+        hintKey,
+      );
+      if (
+        recoveredRegistrationKey &&
+        await storageObjectExists(env, recoveredRegistrationKey)
+      ) {
+        const recoveredRegistrationUrl = urlForKey(env, recoveredRegistrationKey);
+        await replaceRegistrationStatusUrl(
+          env,
+          canonicalHintUrl,
+          recoveredRegistrationUrl,
+        ).catch(() => undefined);
+        await replaceUploadRegistrationHintUrl(
+          env,
+          canonicalHintUrl,
+          recoveredRegistrationUrl,
+        ).catch(() => undefined);
+        pendingObjectByKey.set(recoveredRegistrationKey, {
+          key: recoveredRegistrationKey,
+          uploaded: uploadedAtDate,
+        });
+        continue;
+      }
+
+      let finalizeErrorMessage: string | undefined;
+      if (isDriveStorageEnabled(env)) {
+        try {
+          await finalizeDriveUpload(env, hintKey);
+        } catch (error) {
+          finalizeErrorMessage =
+            error instanceof Error
+              ? error.message
+              : String(error ?? 'Drive finalize failed');
+        }
+      }
+
+      if (await storageObjectExists(env, hintKey)) {
+        pendingObjectByKey.set(hintKey, {
+          key: hintKey,
+          uploaded: uploadedAtDate,
+        });
+        continue;
+      }
+
+      const shouldMarkError = uploadedAtDate
+        ? now - uploadedAtDate.getTime() >= staleRegistrationMinutes * 60 * 1000
+        : true;
+      await setRegistrationStatus(env, {
+        url: canonicalHintUrl,
+        fileName: originalFileName,
+        uploadedAt,
+        status: shouldMarkError ? 'error' : 'detected',
+        sourceUrl: canonicalHintUrl,
+        originalFileName,
+        title,
+        extension,
+        errorMessage: shouldMarkError
+          ? (
+            finalizeErrorMessage
+              ? `Upload not found in storage after finalize attempt: ${finalizeErrorMessage}`
+              : 'Upload not found in storage; finalize or re-upload the file'
+          )
+          : undefined,
+      });
+    }
+
+    const pendingUploads = Array.from(pendingObjectByKey.values());
+
+    await syncDetectedStatuses(env, pendingUploads);
+    registrationRemaining = pendingUploads.length;
+    passes += 1;
+    if (pendingUploads.length === 0) { break; }
+
+    const batch = pendingUploads.slice(0, registerBatchSize);
     const batchHintUrls = batch.map(object => urlForKey(env, object.key));
     const hintsByUrl = await getUploadRegistrationHints(env, batchHintUrls);
     await Promise.all(batch.map(object =>
@@ -1103,11 +1362,11 @@ const scanAndRegister = async (env: Env) => {
       let registrationUrl = sourceUrl;
       const sourceFileName = getFileParts(object.key).fileName;
       const sourceUploadedAt = object.uploaded?.toISOString();
-        const uploadHint = hintsByUrl.get(sourceUrl);
-        let shouldClearRegistrationStatus = true;
-        try {
-          const { fileName, extension } = getFileParts(object.key);
-          const mediaId = await mediaIdForObject(env, object.key);
+      const uploadHint = hintsByUrl.get(sourceUrl);
+      let shouldClearRegistrationStatus = true;
+      try {
+        const { fileName, extension } = getFileParts(object.key);
+        const mediaId = await mediaIdForObject(env, object.key);
         const registrationKey = buildRegistrationKey(
           env,
           object.key,
@@ -1203,7 +1462,7 @@ const scanAndRegister = async (env: Env) => {
       }
     }
 
-    registrationRemaining = Math.max(pending.length - batch.length, 0);
+    registrationRemaining = Math.max(pendingUploads.length - batch.length, 0);
     if (batch.length === 0) { break; }
   }
 
@@ -1405,15 +1664,23 @@ export default {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        const trackedRegistrations = await getTrackedRegistrationStatuses(env);
+        const [
+          trackedRegistrations,
+          pendingHints,
+        ] = await Promise.all([
+          getTrackedRegistrationStatuses(env),
+          getPendingUploadRegistrationHints(env),
+        ]);
         const activeRegistrations = trackedRegistrations
           .filter(({ status }) => status === 'registering');
         const hasPendingRegistrations = trackedRegistrations.some(({ status }) =>
           status === 'detected' || status === 'registering');
+        const hasPendingHints = pendingHints.length > 0;
         const shouldScan =
           url.pathname === '/scan' ||
           url.searchParams.get('force') === '1' ||
-          hasPendingRegistrations;
+          hasPendingRegistrations ||
+          hasPendingHints;
         const scanQueued = shouldScan
           ? scheduleScan(env, ctx)
           : false;
