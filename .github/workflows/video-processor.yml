@@ -1,0 +1,90 @@
+name: Video Processor
+
+on:
+  push:
+    paths:
+      - .github/workflows/video-processor.yml
+      - workers/video-processor/**
+  pull_request:
+    paths:
+      - .github/workflows/video-processor.yml
+      - workers/video-processor/**
+  workflow_dispatch:
+    inputs:
+      run_minutes:
+        description: Max runtime in minutes for the processor job
+        required: false
+        default: '55'
+  schedule:
+    - cron: '0 * * * *'
+
+concurrency:
+  group: video-processor-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/video-processor
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: workers/video-processor/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+  run:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: workers/video-processor
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: workers/video-processor/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Write worker env
+        shell: bash
+        run: |
+          cat > .env <<'EOF'
+          ORCHESTRATOR_BASE_URL=${{ vars.ORCHESTRATOR_BASE_URL }}
+          PROCESSOR_SHARED_SECRET=${{ secrets.PROCESSOR_SHARED_SECRET }}
+          POLL_INTERVAL_MS=${{ vars.POLL_INTERVAL_MS || '5000' }}
+          IDLE_INTERVAL_MS=${{ vars.IDLE_INTERVAL_MS || '5000' }}
+          CLAIM_LIMIT=${{ vars.CLAIM_LIMIT || '1' }}
+          HEARTBEAT_INTERVAL_MS=${{ vars.HEARTBEAT_INTERVAL_MS || '5000' }}
+          EOF
+          chmod 600 .env
+
+      - name: Run processor
+        shell: bash
+        run: timeout "${RUN_MINUTES}m" npm run start
+        env:
+          RUN_MINUTES: ${{ inputs.run_minutes || '55' }}
