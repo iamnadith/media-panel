@@ -183,7 +183,7 @@ export default function MediaMedium({
                   poster={posterSrc}
                   playsInline
                   muted
-                  loop={!isUsingPlaybackFallback}
+                  loop
                   autoPlay
                   preload={isUsingPlaybackFallback ? 'none' : 'metadata'}
                   src={activeVideoSrc}
@@ -210,7 +210,8 @@ export default function MediaMedium({
                       video.currentTime >=
                       clipStart + FALLBACK_PLAYBACK_PREVIEW_SECONDS
                     ) {
-                      video.pause();
+                      video.currentTime = clipStart;
+                      video.play().catch(() => {});
                     }
                   }}
                   onError={() => setVideoFailedMediaId(photo.id)}

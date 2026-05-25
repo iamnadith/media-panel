@@ -960,7 +960,7 @@ export default function MediaLarge({
                   playsInline
                   autoPlay={!isFullVideoPlaying}
                   muted={!isFullVideoPlaying}
-                  loop={!isFullVideoPlaying && !isUsingPlaybackFallback}
+                  loop={!isFullVideoPlaying}
                   controls={isFullVideoPlaying}
                   controlsList="nodownload noplaybackrate"
                   onContextMenu={(e) => e.preventDefault()}
@@ -970,7 +970,8 @@ export default function MediaLarge({
                       isUsingPlaybackFallback &&
                       event.currentTarget.currentTime >= VIDEO_FALLBACK_PREVIEW_SECONDS
                     ) {
-                      event.currentTarget.pause();
+                      event.currentTarget.currentTime = 0;
+                      event.currentTarget.play().catch(() => {});
                     }
                   }}
                   onPlay={event => {
@@ -1083,7 +1084,7 @@ export default function MediaLarge({
               playsInline
               autoPlay
               muted
-              loop={!isUsingPlaybackFallback}
+              loop
               controlsList="nodownload noplaybackrate"
               onContextMenu={(e) => e.preventDefault()}
               preload="metadata"

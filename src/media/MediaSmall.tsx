@@ -136,7 +136,7 @@ export default function MediaSmall({
               )}
               playsInline
               muted
-              loop={!isUsingPlaybackFallback}
+              loop
               autoPlay
               preload={isUsingPlaybackFallback ? 'none' : 'metadata'}
               onLoadedData={() => setVideoReadyMediaId(photo.id)}
@@ -160,7 +160,8 @@ export default function MediaSmall({
                   video.currentTime >=
                   clipStart + FALLBACK_PLAYBACK_PREVIEW_SECONDS
                 ) {
-                  video.pause();
+                  video.currentTime = clipStart;
+                  video.play().catch(() => {});
                 }
               }}
               onError={() => setVideoFailedMediaId(photo.id)}
