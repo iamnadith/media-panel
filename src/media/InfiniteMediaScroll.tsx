@@ -1,7 +1,7 @@
 'use client';
 
 import useSwrInfinite from 'swr/infinite';
-import { ReactNode, useCallback, useMemo, useRef } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
 import { getMediaCachedAction, getMediaAction } from '@/media/actions';
@@ -123,6 +123,7 @@ export default function InfiniteMediaScroll({
     );
 
   const buttonContainerRef = useRef<HTMLDivElement>(null);
+  const [isMoreButtonVisible, setIsMoreButtonVisible] = useState(false);
   
   const isLoadingOrValidating = isLoading || isValidating;
 
@@ -147,7 +148,17 @@ export default function InfiniteMediaScroll({
     },
   } as any), [data, mutate]);
 
-  useVisibility({ ref: buttonContainerRef, onVisible: advance });
+  useVisibility({
+    ref: buttonContainerRef,
+    onVisible: () => setIsMoreButtonVisible(true),
+    onHidden: () => setIsMoreButtonVisible(false),
+  });
+
+  useEffect(() => {
+    if (isMoreButtonVisible && !isFinished && !isLoadingOrValidating) {
+      advance();
+    }
+  }, [advance, isFinished, isLoadingOrValidating, isMoreButtonVisible]);
 
   const renderMoreButton =
     <div ref={buttonContainerRef}>
