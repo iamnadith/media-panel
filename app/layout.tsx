@@ -34,6 +34,10 @@ import GlobalMediaUpload from '@/media/GlobalMediaUpload';
 import MobilePullGesture from '@/app/MobilePullGesture';
 
 import '../tailwind.css';
+import { Geist } from "next/font/google";
+import { cn } from "@/lib/utils";
+
+const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
 export const metadata: Metadata = {
   title: META_TITLE,
@@ -89,7 +93,7 @@ export default function RootLayout({
     <html
       lang={HTML_LANG}
       // Suppress hydration errors due to next-themes behavior
-      suppressHydrationWarning
+      suppressHydrationWarning className={cn("font-sans", geist.variable)}
     >
       <body className={clsx(
         // Center on large screens

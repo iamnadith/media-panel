@@ -18,6 +18,7 @@ const registrationRowToStatus = (
   url: upload.url,
   fileName: upload.fileName,
   originalFileName: upload.originalFileName,
+  extension: upload.extension,
   uploadedAt: upload.uploadedAt,
   status: upload.status === 'registering' ? 'registering' : 'detected',
   statusMessage: upload.status === 'registering'

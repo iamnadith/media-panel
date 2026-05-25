@@ -1897,6 +1897,12 @@ const processQueuedMedia = async (photo: Media) => {
   if (convertedMediaResult.transcodeStatus === 'ready') {
     photoFormDbInsert.transcodeStatus = 'ready';
     photoFormDbInsert.transcodeError = undefined;
+  } else if (
+    convertedMediaResult.transcodeStatus === 'pending' ||
+    convertedMediaResult.transcodeStatus === 'processing'
+  ) {
+    photoFormDbInsert.transcodeStatus = convertedMediaResult.transcodeStatus;
+    photoFormDbInsert.transcodeError = convertedMediaResult.transcodeError;
   } else {
     photoFormDbInsert.transcodeStatus = 'failed';
     photoFormDbInsert.transcodeError =

@@ -28,7 +28,11 @@ import {
 } from '@/auth';
 import { useRouter, usePathname } from 'next/navigation';
 import { isPathProtected, PATH_ROOT } from '@/app/path';
-import { INITIAL_UPLOAD_STATE, UploadState } from '@/admin/upload';
+import {
+  INITIAL_UPLOAD_STATE,
+  shouldPruneWorkerQueuedClientUpload,
+  UploadState,
+} from '@/admin/upload';
 import { RecipeProps } from '@/recipe';
 import { nanoid } from 'nanoid';
 import { toastSuccess } from '@/toast';
@@ -285,6 +289,47 @@ export default function AppStateProvider({
       }
     } catch {}
   }, [isWideGrid]);
+
+  useEffect(() => {
+    const pruneFinishedWorkerQueuedUploads = () => {
+      _setUploadState(current => {
+        const prunedUploads = current.clientUploads.filter(upload =>
+          !shouldPruneWorkerQueuedClientUpload(upload),
+        );
+        if (prunedUploads.length === current.clientUploads.length) {
+          return current;
+        }
+
+        const prunedUrls = new Set(
+          current.clientUploads
+            .filter(upload => shouldPruneWorkerQueuedClientUpload(upload))
+            .map(upload => upload.uploadedUrl)
+            .filter((url): url is string => Boolean(url)),
+        );
+        const nextMetadata = { ...current.uploadMetadataByUrl };
+        prunedUrls.forEach(url => {
+          delete nextMetadata[url];
+        });
+
+        return {
+          ...current,
+          clientUploads: prunedUploads,
+          uploadMetadataByUrl: nextMetadata,
+          isUploading: prunedUploads.some(upload =>
+            upload.status === 'queued' ||
+            upload.status === 'uploading' ||
+            upload.status === 'processing'),
+        };
+      });
+    };
+
+    pruneFinishedWorkerQueuedUploads();
+    const interval = window.setInterval(
+      pruneFinishedWorkerQueuedUploads,
+      60_000,
+    );
+    return () => window.clearInterval(interval);
+  }, []);
 
   return (
     <AppStateContext.Provider

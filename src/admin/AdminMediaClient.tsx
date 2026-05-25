@@ -3,9 +3,9 @@
 import { clsx } from 'clsx/lite';
 import AppGrid from '@/components/AppGrid';
 import AdminMediaTable from '@/admin/AdminMediaTable';
-import AdminMediaTableInfinite from '@/admin/AdminMediaTableInfinite';
 import PathLoaderButton from '@/components/primitives/PathLoaderButton';
-import { PATH_ADMIN_MEDIA_UPDATES } from '@/app/path';
+import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
+import { PATH_ADMIN_MEDIA, PATH_ADMIN_MEDIA_UPDATES } from '@/app/path';
 import { Media } from '@/media';
 import { Timezone } from '@/utility/timezone';
 import { useAppState } from '@/app/AppState';
@@ -15,13 +15,18 @@ import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import SyncColorButton from '@/media/color/SyncColorButton';
 
+const pathForAdminMediaPage = (pageNumber: number) =>
+  pageNumber <= 1
+    ? PATH_ADMIN_MEDIA
+    : `${PATH_ADMIN_MEDIA}?page=${pageNumber}`;
+
 export default function AdminMediaClient({
   photos,
   photosCount,
   photosCountNeedsSync,
   hasAiTextGeneration,
-  infiniteScrollInitial,
-  infiniteScrollMultiple,
+  pageNumber,
+  pageSize,
   timezone,
   debugColorData,
 }: {
@@ -29,14 +34,17 @@ export default function AdminMediaClient({
   photosCount: number
   photosCountNeedsSync: number
   hasAiTextGeneration: boolean
-  infiniteScrollInitial: number
-  infiniteScrollMultiple: number
+  pageNumber: number
+  pageSize: number
   timezone: Timezone
   debugColorData?: boolean
 }) {
   const { uploadState: { isUploading } } = useAppState();
 
   const appText = useAppText();
+  const pageCount = Math.max(1, Math.ceil(photosCount / pageSize));
+  const hasPreviousPage = pageNumber > 1;
+  const hasNextPage = pageNumber < pageCount;
 
   return (
     <AppGrid
@@ -89,14 +97,39 @@ export default function AdminMediaClient({
               timezone={timezone}
               debugColorData={debugColorData}
             />
-            {photosCount > photos.length &&
-              <AdminMediaTableInfinite
-                initialOffset={infiniteScrollInitial}
-                itemsPerPage={infiniteScrollMultiple}
-                hasAiTextGeneration={hasAiTextGeneration}
-                timezone={timezone}
-                debugColorData={debugColorData}
-              />}
+            {photosCount > 0 &&
+              <div className={clsx(
+                'flex items-center justify-between gap-3',
+                'text-sm text-dim',
+              )}>
+                <div>
+                  {appText.utility.paginate(pageNumber, pageCount)}
+                </div>
+                <div className="flex items-center gap-2">
+                  {hasPreviousPage
+                    ? <LinkWithLoaderBackground
+                      href={pathForAdminMediaPage(pageNumber - 1)}
+                      className="text-main"
+                      prefetch={false}
+                    >
+                      Previous
+                    </LinkWithLoaderBackground>
+                    : <span className="px-1 py-0.5 opacity-40">
+                      Previous
+                    </span>}
+                  {hasNextPage
+                    ? <LinkWithLoaderBackground
+                      href={pathForAdminMediaPage(pageNumber + 1)}
+                      className="text-main"
+                      prefetch={false}
+                    >
+                      Next
+                    </LinkWithLoaderBackground>
+                    : <span className="px-1 py-0.5 opacity-40">
+                      Next
+                    </span>}
+                </div>
+              </div>}
           </div>
         </div>}
     />

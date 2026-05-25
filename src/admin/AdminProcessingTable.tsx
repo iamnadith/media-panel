@@ -10,10 +10,12 @@ import { pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
 import MediaSyncButton from './MediaSyncButton';
 import { useRouter } from 'next/navigation';
+import { LuPlay } from 'react-icons/lu';
 export type RegistrationItem = {
   url: string
   fileName: string
   originalFileName?: string
+  extension?: string
   uploadedAt?: Date
   status: 'detected' | 'registering' | 'error'
   statusMessage: string
@@ -34,10 +36,15 @@ const statusBadgeClassName = (status: string) =>
 function RegistrationThumb({
   url,
   title,
+  extension,
 }: {
   url: string
   title: string
+  extension?: string
 }) {
+  const isVideoUpload = ['mp4', 'mov', 'webm', 'mkv']
+    .includes((extension || '').toLowerCase());
+
   return (
     <div
       className={clsx(
@@ -47,11 +54,22 @@ function RegistrationThumb({
       style={{ aspectRatio: 16 / 9 }}
       title={title}
     >
-      <img
-        src={url}
-        alt={title}
-        className="absolute inset-0 h-full w-full object-cover"
-      />
+      {isVideoUpload
+        ? <div
+          className={clsx(
+            'absolute inset-0 flex items-center justify-center',
+            'bg-black text-white',
+          )}
+        >
+          <LuPlay size={16} className="drop-shadow" />
+        </div>
+        : <img
+          src={url}
+          alt={title}
+          loading="lazy"
+          decoding="async"
+          className="absolute inset-0 h-full w-full object-cover"
+        />}
     </div>
   );
 }
@@ -79,6 +97,7 @@ function RegisteringTable({
               key={`${item.url}-thumb`}
               url={item.url}
               title={title}
+              extension={item.extension}
             />
             <div
               key={`${item.url}-main`}

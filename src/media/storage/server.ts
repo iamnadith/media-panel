@@ -20,6 +20,8 @@ import path from 'path';
 import sleep from '@/utility/sleep';
 import {
   GENERATE_STREAM_DERIVATIVES,
+  PROCESSING_ORCHESTRATOR_BASE_URL,
+  PROCESSING_ORCHESTRATOR_SECRET,
   UNIQUE_MEDIA_NAMES,
 } from '@/app/config';
 
@@ -28,6 +30,10 @@ const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
 const PREVIEW_MAX_WIDTH = 720;
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
+const HAS_PROCESSING_ORCHESTRATOR = Boolean(
+  PROCESSING_ORCHESTRATOR_BASE_URL &&
+  PROCESSING_ORCHESTRATOR_SECRET,
+);
 
 type FfmpegModule = typeof import('fluent-ffmpeg');
 
@@ -869,14 +875,28 @@ const convertUploadToMediaInternal = async ({
 
   const videoTooling = await getVideoTooling();
   const canProcessVideo = videoTooling.canProcess && Boolean(videoTooling.ffmpeg);
+  const shouldQueueForExternalProcessor =
+    !canProcessVideo && HAS_PROCESSING_ORCHESTRATOR;
   const shouldTranscodeNow = !deferTranscode && canProcessVideo;
 
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
   let transcodeStatus: ConvertUploadToMediaResult['transcodeStatus'] =
-    shouldTranscodeNow ? 'processing' : (canProcessVideo ? 'pending' : 'failed');
+    shouldTranscodeNow
+      ? 'processing'
+      : ((canProcessVideo || shouldQueueForExternalProcessor) ? 'pending' : 'failed');
   let transcodeError: string | undefined =
-    shouldTranscodeNow ? undefined : (canProcessVideo ? 'Transcoding deferred' : 'Video processing unavailable');
+    shouldTranscodeNow
+      ? undefined
+      : (
+        canProcessVideo
+          ? 'Transcoding deferred'
+          : (
+            shouldQueueForExternalProcessor
+              ? 'Queued for background processing'
+              : 'Video processing unavailable'
+          )
+      );
   let metadata: VideoMetadata = {};
 
   if (canProcessVideo && videoTooling.ffmpeg) {

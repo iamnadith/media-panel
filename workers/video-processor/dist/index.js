@@ -9,9 +9,18 @@ const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '15000', 10);
 const IDLE_INTERVAL_MS = parseInt(process.env.IDLE_INTERVAL_MS || '30000', 10);
 const CLAIM_LIMIT = parseInt(process.env.CLAIM_LIMIT || '1', 10);
+const HEARTBEAT_INTERVAL_MS = parseInt(process.env.HEARTBEAT_INTERVAL_MS || '5000', 10);
 const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
 const PREVIEW_MAX_WIDTH = 720;
+const log = (event, details) => {
+    const timestamp = new Date().toISOString();
+    if (!details || Object.keys(details).length === 0) {
+        console.log(`[${timestamp}] ${event}`);
+        return;
+    }
+    console.log(`[${timestamp}] ${event}`, details);
+};
 const ffmpegPath = typeof ffmpegStatic === 'string'
     ? ffmpegStatic
     : null;
@@ -189,29 +198,79 @@ const failJob = async (job, error) => {
         }),
     }).catch(() => undefined);
 };
+const heartbeatJob = async (job, note) => orchestratorRequest('/jobs/heartbeat', {
+    method: 'POST',
+    headers: {
+        'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+        photoId: job.photoId,
+        note,
+    }),
+}).catch(() => undefined);
 const processJob = async (job) => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'video-job-'));
     const inputPath = path.join(tempDir, `${job.fileNameBase}.${job.extension || 'mp4'}`);
+    let heartbeat;
     try {
+        log('job:start', {
+            photoId: job.photoId,
+            fileNameBase: job.fileNameBase,
+            sourceUrl: job.sourceUrl,
+        });
+        await heartbeatJob(job, 'Downloading source video');
+        heartbeat = setInterval(() => {
+            void heartbeatJob(job, 'Video processing in progress');
+        }, HEARTBEAT_INTERVAL_MS);
         const response = await fetch(job.sourceUrl);
         if (!response.ok) {
             throw new Error(`Failed to download source video (${response.status})`);
         }
         await fs.writeFile(inputPath, Buffer.from(await response.arrayBuffer()));
+        log('job:downloaded', {
+            photoId: job.photoId,
+            inputPath,
+        });
+        await heartbeatJob(job, 'Probing source video');
         const metadata = await probeVideo(inputPath);
+        log('job:metadata', {
+            photoId: job.photoId,
+            ...metadata,
+        });
+        await heartbeatJob(job, 'Generating poster and preview');
         const { posterBuffer, previewBuffer } = await generateDerivatives(inputPath, job.fileNameBase, metadata.durationSeconds);
+        log('job:derivatives-ready', {
+            photoId: job.photoId,
+            posterBytes: posterBuffer.byteLength,
+            previewBytes: previewBuffer.byteLength,
+        });
+        await heartbeatJob(job, 'Uploading processed files');
         await completeJob(job, metadata, posterBuffer, previewBuffer);
+        log('job:complete', {
+            photoId: job.photoId,
+        });
     }
     catch (error) {
+        log('job:failed', {
+            photoId: job.photoId,
+            error: error instanceof Error ? error.message : String(error),
+        });
         await failJob(job, error);
         throw error;
     }
     finally {
+        if (heartbeat) {
+            clearInterval(heartbeat);
+        }
         await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
     }
 };
 const runOnce = async () => {
     const jobs = await claimJobs();
+    log('poll:claimed', {
+        count: jobs.length,
+        photoIds: jobs.map(job => job.photoId),
+    });
     let processed = 0;
     for (const job of jobs) {
         await processJob(job);
@@ -220,13 +279,27 @@ const runOnce = async () => {
     return processed;
 };
 const main = async () => {
+    log('processor:start', {
+        orchestrator: ORCHESTRATOR_BASE_URL_NORMALIZED,
+        pollIntervalMs: POLL_INTERVAL_MS,
+        idleIntervalMs: IDLE_INTERVAL_MS,
+        heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
+        claimLimit: CLAIM_LIMIT,
+        ffmpegPath,
+        ffprobePath,
+    });
     while (true) {
         try {
             const processed = await runOnce();
+            if (processed === 0) {
+                log('poll:idle');
+            }
             await sleep(processed > 0 ? POLL_INTERVAL_MS : IDLE_INTERVAL_MS);
         }
         catch (error) {
-            console.error(error);
+            log('processor:error', {
+                error: error instanceof Error ? error.message : String(error),
+            });
             await sleep(IDLE_INTERVAL_MS);
         }
     }

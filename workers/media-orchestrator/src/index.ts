@@ -1484,14 +1484,8 @@ const scanAndRegister = async (env: Env) => {
   await clearOldCompletedRegistrationStatuses(env);
   await retryStaleProcessing(env);
 
-  const registerBatchSize = getNumber(env.REGISTER_BATCH_SIZE, 5, {
-    min: 1,
-    max: 20,
-  });
-  const maxRegisterPasses = getNumber(env.MAX_REGISTER_PASSES, 3, {
-    min: 1,
-    max: 20,
-  });
+  const registerBatchSize = 1;
+  const maxRegisterPasses = 1;
   const staleRegistrationMinutes = getNumber(env.STALE_REGISTRATION_MINUTES, 15, {
     min: 1,
     max: 24 * 60,
