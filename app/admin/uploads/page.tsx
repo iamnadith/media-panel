@@ -8,6 +8,7 @@ import {
 import { getPendingMediaProcessing } from '@/media/query';
 import { getDisplayTranscodeStatus } from '@/media';
 import type { UrlAddStatus } from '@/admin/upload';
+import clsx from 'clsx/lite';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -20,18 +21,17 @@ const registrationRowToStatus = (
   fileName: upload.fileName,
   originalFileName: upload.originalFileName,
   uploadedAt: upload.uploadedAt,
-  status:
-    upload.status === 'error' ? 'error' :
-      upload.status === 'registered' ? 'added' :
-        upload.status === 'registering' ? 'adding' : 'waiting',
+  status: upload.status === 'error'
+    ? 'error'
+    : upload.status === 'registering'
+      ? 'adding'
+      : 'waiting',
   statusMessage:
     upload.status === 'error'
       ? upload.errorMessage || 'Registration failed'
-      : upload.status === 'registered'
-        ? 'Registered in database'
-        : upload.status === 'registering'
-          ? 'Registering in database'
-          : 'Detected by worker',
+      : upload.status === 'registering'
+        ? 'Registering in database'
+        : 'Detected by worker',
   draftTitle: upload.title,
   mediaId: upload.mediaId,
 });
@@ -71,23 +71,46 @@ export default async function AdminUploadsPage() {
     getPendingMediaProcessing().catch(() => []),
   ]);
 
-  const urls = [
-    ...registrationUploads.map(registrationRowToStatus),
-    ...videoProcessingUploads
-      .map(processingRowToStatus)
-      .filter((upload): upload is UrlAddStatus => Boolean(upload)),
-  ];
+  const registeringUrls = registrationUploads.map(registrationRowToStatus);
+  const processingUrls = videoProcessingUploads
+    .map(processingRowToStatus)
+    .filter((upload): upload is UrlAddStatus => Boolean(upload));
 
   return (
     <AppGrid
       contentMain={
-        <AdminUploadsClient {...{
-          urls,
-          uniqueAlbums,
-          uniqueTags,
-          hideManualActions: true,
-          showPersistedUploads: true,
-        }} />}
+        <div className="space-y-4">
+          <div className={clsx(
+            'text-[10px] uppercase tracking-wide text-dim',
+            'px-0.5',
+          )}>
+            Registering
+          </div>
+          <AdminUploadsClient {...{
+            urls: registeringUrls,
+            uniqueAlbums,
+            uniqueTags,
+            hideManualActions: true,
+            showPersistedUploads: true,
+          }} />
+
+          <div className="h-px w-full bg-medium" />
+
+          <div className={clsx(
+            'text-[10px] uppercase tracking-wide text-dim',
+            'px-0.5',
+          )}>
+            Processing
+          </div>
+          <AdminUploadsClient {...{
+            urls: processingUrls,
+            uniqueAlbums,
+            uniqueTags,
+            hideManualActions: true,
+            showPersistedUploads: true,
+          }} />
+        </div>
+      }
     />
   );
 }

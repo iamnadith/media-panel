@@ -13,6 +13,7 @@ import {
   PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_MEDIA,
+  PATH_ADMIN_UPLOADS,
   PATH_ADMIN_PERFORMERS,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_STUDIOS,
@@ -23,6 +24,8 @@ import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
 import { getAllUsers } from '@/auth/users';
+import { getUnregisteredStorageUploadsCountCached } from './processing/server';
+import { getPendingMediaProcessing } from '@/media/query';
 
 export default async function AdminNav() {
   const [
@@ -35,6 +38,8 @@ export default async function AdminNav() {
     countTags,
     countRecipes,
     countUsers,
+    countRegistering,
+    countVideoProcessing,
     mostRecentMediaUpdateTime,
   ] = await Promise.all([
     getMediaMetaCached({ hidden: 'include' })
@@ -56,6 +61,10 @@ export default async function AdminNav() {
       .catch(() => 0),
     getAllUsers().then(users => users.length)
       .catch(() => 0),
+    getUnregisteredStorageUploadsCountCached().catch(() => 0),
+    getPendingMediaProcessing()
+      .then(items => items.length)
+      .catch(() => 0),
     getMediaMostRecentUpdateCached().catch(() => undefined),
   ]);
 
@@ -68,6 +77,10 @@ export default async function AdminNav() {
     label: appText.photo.photoPlural,
     href: PATH_ADMIN_MEDIA,
     count: countMedia,
+  }, {
+    label: appText.admin.uploadPlural,
+    href: PATH_ADMIN_UPLOADS,
+    count: countRegistering + countVideoProcessing,
   }];
 
   // Albums

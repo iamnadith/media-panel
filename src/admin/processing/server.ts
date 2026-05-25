@@ -140,7 +140,7 @@ export const getUnregisteredStorageUploads = async () => {
       FROM worker_registration_status s
       LEFT JOIN upload_registration_hints h
         ON h.url = s.url
-      WHERE s.status IN ('detected', 'registering', 'registered', 'error')
+      WHERE s.status IN ('detected', 'registering', 'error')
         AND NOT (
           s.status = 'error'
           AND EXISTS (

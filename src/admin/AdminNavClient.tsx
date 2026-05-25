@@ -130,11 +130,7 @@ export default function AdminNavClient({
       .map(item => ({
         ...item,
         count: liveCountsByHref.get(item.href) ?? item.count,
-      }))
-      .filter(({ href, count }) =>
-        href !== PATH_ADMIN_UPLOADS ||
-        count > 0 ||
-        checkPathPrefix(pathname, PATH_ADMIN_UPLOADS));
+      }));
     const hasUploadsLink = itemsWithLiveCounts.some(({ href }) =>
       href === PATH_ADMIN_UPLOADS);
     if (
