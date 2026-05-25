@@ -1,7 +1,7 @@
 'use client';
 
 import { Dispatch, SetStateAction } from 'react';
-import { UrlAddStatus } from './AdminUploadsClient';
+import { UrlAddStatus } from './upload';
 import AdminUploadsTableRow from './AdminUploadsTableRow';
 
 export default function AdminUploadsTable({

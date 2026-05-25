@@ -16,7 +16,7 @@ import { IoArrowDown, IoArrowUp } from 'react-icons/io5';
 import { clsx } from 'clsx/lite';
 import AdminAppInfoIcon from './AdminAppInfoIcon';
 import { signOutAction } from '@/auth/actions';
-import { ComponentProps, useMemo, useState } from 'react';
+import { ComponentProps, useMemo } from 'react';
 import useIsKeyBeingPressed from '@/utility/useIsKeyBeingPressed';
 import IconMedia from '@/components/icons/IconMedia';
 import IconFolder from '@/components/icons/IconFolder';
@@ -33,7 +33,6 @@ import { MoreMenuSection } from '@/components/more/MoreMenu';
 import { FiXSquare } from 'react-icons/fi';
 import { useSelectMediaState } from './select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
-import AdminTranscodeModal from './transcode/AdminTranscodeModal';
 
 export default function AdminAppMenu({
   isOpen,
@@ -42,7 +41,6 @@ export default function AdminAppMenu({
   isOpen?: boolean
   setIsOpen?: (isOpen: boolean) => void
 }) {
-  const [isTranscodeOpen, setIsTranscodeOpen] = useState(false);
   const {
     photosCountTotal = 0,
     photosCountNeedSync = 0,
@@ -115,14 +113,6 @@ export default function AdminAppMenu({
       />,
       href: PATH_ADMIN_MEDIA,
     });
-    if (photosCountTotal) {
-      // Insert Background Preview Generation entry after Manage Media
-      items.push({
-        label: 'Generate previews',
-        icon: <IconBroom size={18} className="translate-y-[-0.5px]" />,
-        action: () => { setIsOpen?.(false); setIsTranscodeOpen(true); },
-      });
-    }
     if (albumsCount) {
       items.push({
         label: appText.admin.manageAlbums,
@@ -209,8 +199,6 @@ export default function AdminAppMenu({
     photosCountNeedSync,
     photosCountTotal,
     recipesCount,
-    setIsOpen,
-    setIsTranscodeOpen,
     showAppInsightsLink,
     albumsCount,
     categoriesCount,
@@ -231,29 +219,28 @@ export default function AdminAppMenu({
 
   return (
     <>
-    <SwitcherItemMenu
-      {...{ isOpen, setIsOpen }}
-      icon={<div className="w-[28px] h-[28px] overflow-hidden">
-        <div className={clsx(
-          'relative flex flex-col items-center justify-center gap-2',
-          'translate-y-[-18px]',
-        )}>
-          <IoArrowDown size={16} className="shrink-0" />
-          <IoArrowUp size={16} className="shrink-0" />
-        </div>
-      </div>}
-      align="start"
-      sideOffset={12}
-      alignOffset={-84}
-      onOpen={refreshAdminData}
-      sections={sections}
-      ariaLabel="Admin Menu"
-      classNameButtonOpen={clsx(
-        '[&>*>*]:translate-y-[6px]',
-        '[&>*>*]:duration-300',
-      )}
-    />
-    <AdminTranscodeModal open={isTranscodeOpen} setOpen={setIsTranscodeOpen} />
+      <SwitcherItemMenu
+        {...{ isOpen, setIsOpen }}
+        icon={<div className="w-[28px] h-[28px] overflow-hidden">
+          <div className={clsx(
+            'relative flex flex-col items-center justify-center gap-2',
+            'translate-y-[-18px]',
+          )}>
+            <IoArrowDown size={16} className="shrink-0" />
+            <IoArrowUp size={16} className="shrink-0" />
+          </div>
+        </div>}
+        align="start"
+        sideOffset={12}
+        alignOffset={-84}
+        onOpen={refreshAdminData}
+        sections={sections}
+        ariaLabel="Admin Menu"
+        classNameButtonOpen={clsx(
+          '[&>*>*]:translate-y-[6px]',
+          '[&>*>*]:duration-300',
+        )}
+      />
     </>
   );
 }

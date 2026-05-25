@@ -87,7 +87,7 @@ import {
   convertUploadToMedia,
   type ConvertUploadToMediaResult,
 } from './storage/server';
-import { UrlAddStatus } from '@/admin/AdminUploadsClient';
+import { UrlAddStatus } from '@/admin/upload';
 import { convertStringToArray } from '@/utility/string';
 import { generateMediaNanoid } from '@/utility/nanoid';
 import {

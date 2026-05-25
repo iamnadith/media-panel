@@ -84,14 +84,14 @@ const queueUploadForWorker = async ({
   }
 
   return {
-    statusMessage: 'Queued for worker scan',
+    statusMessage: data.statusMessage || 'Queued for worker scan',
   };
 };
 
 const deferredUploadStatusMessage = (error: unknown) =>
   isDatabaseQuotaExceededError(error)
     ? 'Waiting for database recovery'
-    : 'Queued for worker scan';
+    : undefined;
 
 export const processUploadToMedia = async ({
   url,
@@ -170,15 +170,31 @@ export const processUploadToMedia = async ({
       statusMessage: 'Unable to register media',
     };
   } catch (error) {
-    const message = deferredUploadStatusMessage(error);
+    const deferredMessage = deferredUploadStatusMessage(error);
+    if (deferredMessage) {
+      onUpdate?.({
+        url,
+        status: 'added',
+        statusMessage: deferredMessage,
+        progress: 1,
+      });
+      return {
+        status: 'added',
+        statusMessage: deferredMessage,
+      };
+    }
+
+    const message = error instanceof Error
+      ? error.message
+      : 'Unable to register media';
     onUpdate?.({
       url,
-      status: 'added',
+      status: 'error',
       statusMessage: message,
       progress: 1,
     });
     return {
-      status: 'added',
+      status: 'error',
       statusMessage: message,
     };
   } finally {

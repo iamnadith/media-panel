@@ -1,6 +1,6 @@
 import ImageMedium from '@/components/image/ImageMedium';
 import ImageSmall from '@/components/image/ImageSmall';
-import { UrlAddStatus } from './AdminUploadsClient';
+import { UrlAddStatus } from './upload';
 import clsx from 'clsx/lite';
 import ResponsiveDate from '@/components/ResponsiveDate';
 import Spinner from '@/components/Spinner';
@@ -210,7 +210,9 @@ export default function AdminUploadsTableRow({
   const clientUploadStatusText = status === 'uploading'
     ? 'Uploading'
     : statusMessage ?? 'Uploading';
-  const rowStatusText = status === 'added'
+  const rowStatusText = isError
+    ? statusMessage ?? 'Failed'
+    : status === 'added'
     ? statusMessage ?? 'Added'
     : isClientUpload
       ? clientUploadStatusText

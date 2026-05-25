@@ -322,6 +322,95 @@ const areUniqueMediaNamesEnabled = (env: Env) =>
 
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 
+const trimToUndefined = (value?: string | null) => {
+  const normalized = value?.trim();
+  return normalized ? normalized : undefined;
+};
+
+const isGeneratedMediaName = (fileName?: string | null) => {
+  const normalized = trimToUndefined(fileName);
+  return Boolean(
+    normalized &&
+    GENERATED_MEDIA_ID_PATTERN.test(getFileParts(normalized).fileNameBase),
+  );
+};
+
+const isGeneratedMediaTitle = (title?: string | null) => {
+  const normalized = trimToUndefined(title);
+  return Boolean(normalized && GENERATED_MEDIA_ID_PATTERN.test(normalized));
+};
+
+const getOriginalFileNameFromSourceUrl = (
+  statusRow?: RegistrationStatusRow,
+) => {
+  const sourceUrl = trimToUndefined(statusRow?.source_url);
+  if (!sourceUrl) { return undefined; }
+  const sourceFileName = trimToUndefined(getFileParts(sourceUrl).fileName);
+  if (!sourceFileName || isGeneratedMediaName(sourceFileName)) {
+    return undefined;
+  }
+  return sourceFileName;
+};
+
+const resolveRegistrationSourceUrl = (
+  statusRow: RegistrationStatusRow | undefined,
+  fallbackUrl: string,
+) => trimToUndefined(statusRow?.source_url) || fallbackUrl;
+
+const resolveRegistrationOriginalFileName = ({
+  hint,
+  statusRow,
+  fallbackFileName,
+}: {
+  hint?: UploadRegistrationHintRow
+  statusRow?: RegistrationStatusRow
+  fallbackFileName?: string
+}) => {
+  const hintFileName = trimToUndefined(hint?.original_file_name);
+  if (hintFileName) { return hintFileName; }
+
+  const statusOriginalFileName = trimToUndefined(statusRow?.original_file_name);
+  if (statusOriginalFileName && !isGeneratedMediaName(statusOriginalFileName)) {
+    return statusOriginalFileName;
+  }
+
+  const statusFileName = trimToUndefined(statusRow?.file_name);
+  if (statusFileName && !isGeneratedMediaName(statusFileName)) {
+    return statusFileName;
+  }
+
+  const sourceFileName = getOriginalFileNameFromSourceUrl(statusRow);
+  if (sourceFileName) { return sourceFileName; }
+
+  return trimToUndefined(fallbackFileName) || fallbackFileName;
+};
+
+const resolveRegistrationTitle = ({
+  hint,
+  statusRow,
+  originalFileName,
+  fallbackFileName,
+}: {
+  hint?: UploadRegistrationHintRow
+  statusRow?: RegistrationStatusRow
+  originalFileName?: string
+  fallbackFileName?: string
+}) => {
+  const hintTitle = trimToUndefined(hint?.title);
+  if (hintTitle) { return hintTitle; }
+
+  const statusTitle = trimToUndefined(statusRow?.title);
+  if (statusTitle && !isGeneratedMediaTitle(statusTitle)) {
+    return statusTitle;
+  }
+
+  return deriveTitleFromFileName(
+    originalFileName ||
+      getOriginalFileNameFromSourceUrl(statusRow) ||
+      fallbackFileName,
+  );
+};
+
 const sqlForEnv = (env: Env) => neon(env.POSTGRES_URL);
 
 const stableMediaIdForUrl = async (url: string) => {
@@ -795,9 +884,33 @@ const replaceUploadRegistrationHintUrl = async (
   await ensureUploadRegistrationHintsTable(env);
   await ensureUploadRegistrationHintsColumnTypes(env);
   const sql = sqlForEnv(env);
+  const rows = (await sql`
+    SELECT url, original_file_name, title
+    FROM upload_registration_hints
+    WHERE url = ANY(${[previousUrl, nextUrl]})
+  `) as unknown as UploadRegistrationHintRow[];
+  const previousRow = rows.find(row => row.url === previousUrl);
+  if (!previousRow) { return; }
+  const nextRow = rows.find(row => row.url === nextUrl);
+  const originalFileName =
+    trimToUndefined(previousRow.original_file_name) ||
+    trimToUndefined(nextRow?.original_file_name);
+  const title =
+    trimToUndefined(previousRow.title) ||
+    trimToUndefined(nextRow?.title);
   await sql`
-    UPDATE upload_registration_hints
-    SET url=${nextUrl}, updated_at=now()
+    INSERT INTO upload_registration_hints (url, original_file_name, title)
+    VALUES (${nextUrl}, ${originalFileName ?? null}, ${title ?? null})
+    ON CONFLICT (url) DO UPDATE SET
+      original_file_name=COALESCE(
+        EXCLUDED.original_file_name,
+        upload_registration_hints.original_file_name
+      ),
+      title=COALESCE(EXCLUDED.title, upload_registration_hints.title),
+      updated_at=now()
+  `;
+  await sql`
+    DELETE FROM upload_registration_hints
     WHERE url=${previousUrl}
   `;
 };
@@ -878,15 +991,30 @@ const clearOldCompletedRegistrationStatuses = async (env: Env) => {
   `;
 };
 
+const getRegistrationStatusRows = async (env: Env) => {
+  await ensureRegistrationStatusTable(env);
+  const sql = sqlForEnv(env);
+  return (await sql`
+    SELECT
+      url,
+      file_name,
+      uploaded_at,
+      status,
+      source_url,
+      original_file_name,
+      title,
+      media_id,
+      extension,
+      error_message
+    FROM worker_registration_status
+  `) as unknown as RegistrationStatusRow[];
+};
+
 const getTrackedRegistrationStatuses = async (env: Env) => {
   await ensureRegistrationStatusTable(env);
   await clearStaleRegistrationStatuses(env);
   await clearOldCompletedRegistrationStatuses(env);
-  const sql = sqlForEnv(env);
-  return (await sql`
-    SELECT url, file_name, uploaded_at, status
-    FROM worker_registration_status
-  `) as unknown as RegistrationStatusRow[];
+  return getRegistrationStatusRows(env);
 };
 
 const setRegistrationStatus = async (
@@ -1024,21 +1152,37 @@ const replaceRegistrationStatusUrl = async (
 const syncDetectedStatuses = async (
   env: Env,
   pending: R2ObjectLike[],
+  registrationRowsByUrl: Map<string, RegistrationStatusRow>,
 ) => {
   const pendingUrls = pending.map(object => urlForKey(env, object.key));
   const hintsByUrl = await getUploadRegistrationHints(env, pendingUrls);
   const pendingByUrl = new Map<string, {
     fileName: string
     uploadedAt?: string
+    sourceUrl: string
+    title?: string
   }>();
 
   pending.forEach(object => {
     const pendingUrl = urlForKey(env, object.key);
     const hint = hintsByUrl.get(pendingUrl);
-    const originalFileName = hint?.original_file_name || getFileParts(object.key).fileName;
+    const statusRow = registrationRowsByUrl.get(pendingUrl);
+    const originalFileName =
+      resolveRegistrationOriginalFileName({
+        hint,
+        statusRow,
+        fallbackFileName: getFileParts(object.key).fileName,
+      }) || getFileParts(object.key).fileName;
     pendingByUrl.set(pendingUrl, {
       fileName: originalFileName,
       uploadedAt: object.uploaded?.toISOString(),
+      sourceUrl: resolveRegistrationSourceUrl(statusRow, pendingUrl),
+      title: resolveRegistrationTitle({
+        hint,
+        statusRow,
+        originalFileName,
+        fallbackFileName: getFileParts(object.key).fileName,
+      }),
     });
   });
 
@@ -1048,9 +1192,9 @@ const syncDetectedStatuses = async (
       fileName: pendingRow.fileName,
       uploadedAt: pendingRow.uploadedAt,
       status: 'detected',
-      sourceUrl: url,
+      sourceUrl: pendingRow.sourceUrl,
       originalFileName: pendingRow.fileName,
-      title: deriveTitleFromFileName(pendingRow.fileName),
+      title: pendingRow.title,
       errorMessage: undefined,
     })),
   );
@@ -1172,11 +1316,15 @@ const scanAndRegister = async (env: Env) => {
   let passes = 0;
 
   for (let pass = 0; pass < maxRegisterPasses; pass += 1) {
-    const [objects, rows, hintRows] = await Promise.all([
+    const [objects, rows, hintRows, registrationRows] = await Promise.all([
       listAllObjects(env),
       getMediaRows(env),
       getPendingUploadRegistrationHints(env),
+      getRegistrationStatusRows(env),
     ]);
+    const registrationRowsByUrl = new Map<string, RegistrationStatusRow>(
+      registrationRows.map(row => [row.url, row]),
+    );
 
     const knownUrls = new Set<string>();
     const knownBases = new Set<string>();
@@ -1225,10 +1373,25 @@ const scanAndRegister = async (env: Env) => {
         parseDateValue(hint.updated_at) ??
         parseDateValue(hint.created_at);
       const uploadedAt = uploadedAtDate?.toISOString();
-      const originalFileName = hint.original_file_name || fileName;
-      const title =
-        hint.title ||
-        deriveTitleFromFileName(originalFileName || fileName);
+      const existingRegistration =
+        registrationRowsByUrl.get(canonicalHintUrl) ||
+        registrationRowsByUrl.get(hint.url);
+      const originalFileName =
+        resolveRegistrationOriginalFileName({
+          hint,
+          statusRow: existingRegistration,
+          fallbackFileName: fileName,
+        }) || fileName;
+      const title = resolveRegistrationTitle({
+        hint,
+        statusRow: existingRegistration,
+        originalFileName,
+        fallbackFileName: fileName,
+      });
+      const sourceUrl = resolveRegistrationSourceUrl(
+        existingRegistration,
+        canonicalHintUrl,
+      );
 
       if (knownUrls.has(canonicalHintUrl)) {
         await clearUploadRegistrationHint(env, canonicalHintUrl)
@@ -1252,7 +1415,7 @@ const scanAndRegister = async (env: Env) => {
           fileName: originalFileName,
           uploadedAt,
           status: 'error',
-          sourceUrl: canonicalHintUrl,
+          sourceUrl,
           originalFileName,
           title,
           extension,
@@ -1320,7 +1483,7 @@ const scanAndRegister = async (env: Env) => {
         fileName: originalFileName,
         uploadedAt,
         status: shouldMarkError ? 'error' : 'detected',
-        sourceUrl: canonicalHintUrl,
+        sourceUrl,
         originalFileName,
         title,
         extension,
@@ -1336,7 +1499,7 @@ const scanAndRegister = async (env: Env) => {
 
     const pendingUploads = Array.from(pendingObjectByKey.values());
 
-    await syncDetectedStatuses(env, pendingUploads);
+    await syncDetectedStatuses(env, pendingUploads, registrationRowsByUrl);
     registrationRemaining = pendingUploads.length;
     passes += 1;
     if (pendingUploads.length === 0) { break; }
@@ -1344,34 +1507,63 @@ const scanAndRegister = async (env: Env) => {
     const batch = pendingUploads.slice(0, registerBatchSize);
     const batchHintUrls = batch.map(object => urlForKey(env, object.key));
     const hintsByUrl = await getUploadRegistrationHints(env, batchHintUrls);
-    await Promise.all(batch.map(object =>
-      setRegistrationStatus(env, {
-        url: urlForKey(env, object.key),
-        fileName:
-          hintsByUrl.get(urlForKey(env, object.key))?.original_file_name ||
-          getFileParts(object.key).fileName,
+    await Promise.all(batch.map(object => {
+      const currentUrl = urlForKey(env, object.key);
+      const uploadHint = hintsByUrl.get(currentUrl);
+      const existingRegistration = registrationRowsByUrl.get(currentUrl);
+      const fileParts = getFileParts(object.key);
+      const originalFileName =
+        resolveRegistrationOriginalFileName({
+          hint: uploadHint,
+          statusRow: existingRegistration,
+          fallbackFileName: fileParts.fileName,
+        }) || fileParts.fileName;
+      return setRegistrationStatus(env, {
+        url: currentUrl,
+        fileName: originalFileName,
         uploadedAt: object.uploaded?.toISOString(),
         status: 'registering',
-        sourceUrl: urlForKey(env, object.key),
-        originalFileName:
-          hintsByUrl.get(urlForKey(env, object.key))?.original_file_name ||
-          getFileParts(object.key).fileName,
-        title: deriveTitleFromFileName(
-          hintsByUrl.get(urlForKey(env, object.key))?.original_file_name ||
-            getFileParts(object.key).fileName,
+        sourceUrl: resolveRegistrationSourceUrl(
+          existingRegistration,
+          currentUrl,
         ),
-        extension: getFileParts(object.key).extension,
+        originalFileName,
+        title: resolveRegistrationTitle({
+          hint: uploadHint,
+          statusRow: existingRegistration,
+          originalFileName,
+          fallbackFileName: fileParts.fileName,
+        }),
+        extension: fileParts.extension,
         errorMessage: undefined,
-      })));
+      });
+    }));
     for (const object of batch) {
       const sourceUrl = urlForKey(env, object.key);
       let registrationUrl = sourceUrl;
-      const sourceFileName = getFileParts(object.key).fileName;
+      const { fileName, extension } = getFileParts(object.key);
+      const sourceFileName = fileName;
       const sourceUploadedAt = object.uploaded?.toISOString();
       const uploadHint = hintsByUrl.get(sourceUrl);
+      const existingRegistration = registrationRowsByUrl.get(sourceUrl);
+      const persistedSourceUrl = resolveRegistrationSourceUrl(
+        existingRegistration,
+        sourceUrl,
+      );
+      const originalFileName =
+        resolveRegistrationOriginalFileName({
+          hint: uploadHint,
+          statusRow: existingRegistration,
+          fallbackFileName: sourceFileName,
+        }) || sourceFileName;
+      const registrationTitle = resolveRegistrationTitle({
+        hint: uploadHint,
+        statusRow: existingRegistration,
+        originalFileName,
+        fallbackFileName: sourceFileName,
+      });
       let shouldClearRegistrationStatus = true;
       try {
-        const { fileName, extension } = getFileParts(object.key);
         const mediaId = await mediaIdForObject(env, object.key);
         const registrationKey = buildRegistrationKey(
           env,
@@ -1390,10 +1582,6 @@ const scanAndRegister = async (env: Env) => {
           getFileParts(registrationKey);
         const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
         const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
-        const registrationTitle = uploadHint?.title ||
-          deriveTitleFromFileName(
-            uploadHint?.original_file_name || fileName,
-          );
         await upsertMediaRow(env, {
           id: mediaId,
           url: objectUrl,
@@ -1410,11 +1598,11 @@ const scanAndRegister = async (env: Env) => {
         });
         await setRegistrationStatus(env, {
           url: registrationUrl,
-          fileName: uploadHint?.original_file_name || fileName,
+          fileName: originalFileName,
           uploadedAt,
           status: 'registered',
-          sourceUrl,
-          originalFileName: uploadHint?.original_file_name || fileName,
+          sourceUrl: persistedSourceUrl,
+          originalFileName,
           title: registrationTitle,
           mediaId,
           extension,
@@ -1432,23 +1620,13 @@ const scanAndRegister = async (env: Env) => {
         });
         await setRegistrationStatus(env, {
           url: registrationUrl,
-          fileName:
-            uploadHint?.original_file_name ||
-            getFileParts(registrationUrl).fileName ||
-            sourceFileName,
+          fileName: originalFileName,
           uploadedAt: sourceUploadedAt,
           status: 'error',
-          sourceUrl,
-          originalFileName:
-            uploadHint?.original_file_name ||
-            getFileParts(registrationUrl).fileName ||
-            sourceFileName,
-          title: deriveTitleFromFileName(
-            uploadHint?.original_file_name ||
-            getFileParts(registrationUrl).fileName ||
-            sourceFileName,
-          ),
-          extension: getFileParts(registrationUrl).extension,
+          sourceUrl: persistedSourceUrl,
+          originalFileName,
+          title: registrationTitle,
+          extension,
           errorMessage: error instanceof Error
             ? error.message
             : String(error ?? 'Registration failed'),
@@ -1662,7 +1840,11 @@ export default {
       if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
-      return json(200, await status(env));
+      try {
+        return json(200, await status(env));
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Status failed' });
+      }
     }
 
     if (url.pathname === '/run' || url.pathname === '/scan') {
@@ -1670,28 +1852,12 @@ export default {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        const [
-          trackedRegistrations,
-          pendingHints,
-        ] = await Promise.all([
-          getTrackedRegistrationStatuses(env),
-          getPendingUploadRegistrationHints(env),
-        ]);
+        const trackedRegistrations = await getTrackedRegistrationStatuses(env);
         const activeRegistrations = trackedRegistrations
           .filter(({ status }) => status === 'registering');
-        const hasPendingRegistrations = trackedRegistrations.some(({ status }) =>
-          status === 'detected' || status === 'registering');
-        const hasPendingHints = pendingHints.length > 0;
-        const shouldScan =
-          url.pathname === '/scan' ||
-          url.searchParams.get('force') === '1' ||
-          hasPendingRegistrations ||
-          hasPendingHints;
-        const scanQueued = shouldScan
-          ? scheduleScan(env, ctx)
-          : false;
+        const scanQueued = scheduleScan(env, ctx);
         return json(scanQueued ? 202 : 200, {
-          triggered: shouldScan,
+          triggered: true,
           registeringUrls: activeRegistrations.map(({ url }) => url),
         });
       } catch (error: any) {

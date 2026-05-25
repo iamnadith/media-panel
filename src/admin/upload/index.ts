@@ -1,3 +1,5 @@
+import type { StorageListItem } from '@/platforms/storage';
+
 export type UploadMetadata = {
   title?: string
   originalFileName?: string
@@ -16,6 +18,24 @@ export type ClientUploadStatus =
   'finished' |
   'processing' |
   'error';
+
+export type UploadDisplayStatus =
+  'uploading' |
+  'waiting' |
+  'adding' |
+  'added' |
+  'error';
+
+export type UrlAddStatus = StorageListItem & {
+  clientUploadId?: string
+  originalFileName?: string
+  status?: UploadDisplayStatus
+  statusMessage?: string
+  draftTitle?: string
+  progress?: number
+  isClientUpload?: boolean
+  mediaId?: string
+};
 
 export type ClientUploadItem = {
   id: string

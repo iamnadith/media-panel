@@ -2,8 +2,6 @@
 
 import {
   getFileNamePartsFromStorageUrl,
-  StorageListItem,
-  StorageListResponse,
 } from '@/platforms/storage';
 import AdminBatchUploadActions from './AdminBatchUploadActions';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,21 +10,12 @@ import AdminUploadsTable from './AdminUploadsTable';
 import { Albums } from '@/album';
 import sleep from '@/utility/sleep';
 import { useAppState } from '@/app/AppState';
-import { UploadState } from './upload';
+import { UploadState, UrlAddStatus } from './upload';
 import {
   isAutoAddProcessingUrl,
 } from './upload/auto-add';
 import { processUploadToMedia } from './upload/process';
-
-export type UrlAddStatus = StorageListItem & {
-  clientUploadId?: string
-  originalFileName?: string
-  status?: 'uploading' | 'waiting' | 'adding' | 'added' | 'error'
-  statusMessage?: string
-  draftTitle?: string
-  progress?: number
-  isClientUpload?: boolean
-};
+import { useRouter } from 'next/navigation';
 
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const deriveTitleFromFileName = (fileName?: string) =>
@@ -40,9 +29,6 @@ const deriveTitleFromFileName = (fileName?: string) =>
 
 const getDisplayFileName = (url: string, fileName?: string) =>
   getFileNamePartsFromStorageUrl(url).fileName || fileName || '';
-
-const getFileExtension = (fileName?: string) =>
-  fileName?.split('.').pop()?.toLowerCase();
 
 const titleForUpload = (
   url: string,
@@ -103,8 +89,8 @@ const mergeUploadStatusWithDefaults = (
     !current.originalFileName;
 
   return {
-    ...upload,
     ...current,
+    ...upload,
     originalFileName: shouldReplaceCurrentOriginalFileName
       ? upload.originalFileName
       : current.originalFileName,
@@ -119,19 +105,27 @@ export default function AdminUploadsClient({
   uniqueTags,
   uniqueAlbums,
   autoAdd = false,
+  hideManualActions = false,
+  showPersistedUploads = false,
 }: {
-  urls: StorageListResponse
+  urls: UrlAddStatus[]
   uniqueTags: Tags
   uniqueAlbums: Albums
   autoAdd?: boolean
+  hideManualActions?: boolean
+  showPersistedUploads?: boolean
 }) {
   const { uploadState, setUploadState } = useAppState();
+  const router = useRouter();
   const { clientUploads } = uploadState;
   const clientUploadsRef = useRef(clientUploads);
   useEffect(() => {
     clientUploadsRef.current = clientUploads;
   }, [clientUploads]);
-  const metadataByUrl = uploadState.uploadMetadataByUrl ?? {};
+  const metadataByUrl = useMemo(
+    () => uploadState.uploadMetadataByUrl ?? {},
+    [uploadState.uploadMetadataByUrl],
+  );
   const urlsWithDefaults = useMemo(() => urls.map(item => ({
     ...item,
     fileName: getDisplayFileName(item.url, item.fileName),
@@ -143,7 +137,21 @@ export default function AdminUploadsClient({
     ),
   })), [metadataByUrl, urls]);
   const urlsWithDefaultsSignature = useMemo(
-    () => urlsWithDefaults.map(({ url }) => url).join('|'),
+    () => urlsWithDefaults.map(({
+      url,
+      status,
+      statusMessage,
+      draftTitle,
+      originalFileName,
+      uploadedAt,
+    }) => [
+      url,
+      status ?? '',
+      statusMessage ?? '',
+      draftTitle ?? '',
+      originalFileName ?? '',
+      uploadedAt?.toISOString() ?? '',
+    ].join('|')).join('||'),
     [urlsWithDefaults],
   );
 
@@ -237,7 +245,9 @@ export default function AdminUploadsClient({
       }
 
       return Array.from(byKey.values()).filter(status => {
-        if (!status.isClientUpload) { return false; }
+        if (!status.isClientUpload) {
+          return showPersistedUploads;
+        }
         const clientUpload = status.clientUploadId
           ? clientUploadsById.get(status.clientUploadId)
           : undefined;
@@ -247,8 +257,29 @@ export default function AdminUploadsClient({
         return clientUpload.status !== 'finished';
       });
     },
-    [clientUploadStatuses, clientUploadsById, urlAddStatuses],
+    [
+      clientUploadStatuses,
+      clientUploads,
+      clientUploadsById,
+      showPersistedUploads,
+      urlAddStatuses,
+    ],
   );
+
+  useEffect(() => {
+    if (!showPersistedUploads) { return; }
+    const hasActivePersistedStatus = visibleUploadStatuses.some(status =>
+      !status.isClientUpload &&
+      status.status !== 'added' &&
+      status.status !== 'error',
+    );
+    if (!hasActivePersistedStatus) { return; }
+
+    const interval = window.setInterval(() => {
+      router.refresh();
+    }, 4000);
+    return () => window.clearInterval(interval);
+  }, [router, showPersistedUploads, visibleUploadStatuses]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -294,7 +325,7 @@ export default function AdminUploadsClient({
     let cancelled = false;
 
     const runAutoAdd = async () => {
-      const upload = urlAddStatusesRef.current.find(({ status, url }) =>
+      const upload = urlAddStatusesRef.current.find(({ status }) =>
         status !== 'adding' &&
         status !== 'added' &&
         status !== 'error');
@@ -392,15 +423,15 @@ export default function AdminUploadsClient({
           const remainingClientUploads = uploadState.clientUploads.filter(
             clientUpload => clientUpload.uploadedUrl !== upload.url,
           );
-            return {
-              clientUploads: remainingClientUploads,
-              uploadMetadataByUrl: remainingMetadata,
-              isUploading: remainingClientUploads.some(clientUpload =>
-                clientUpload.status === 'queued' ||
-                clientUpload.status === 'uploading' ||
-                clientUpload.status === 'processing'),
-            };
-          });
+          return {
+            clientUploads: remainingClientUploads,
+            uploadMetadataByUrl: remainingMetadata,
+            isUploading: remainingClientUploads.some(clientUpload =>
+              clientUpload.status === 'queued' ||
+              clientUpload.status === 'uploading' ||
+              clientUpload.status === 'processing'),
+          };
+        });
       }
     };
 
@@ -440,7 +471,7 @@ export default function AdminUploadsClient({
         <div className="text-sm text-dim">
           {autoAddStatusText}
         </div>}
-      {!autoAdd && (urls.length > 1 || isAdding) &&
+      {!autoAdd && !hideManualActions && (urls.length > 1 || isAdding) &&
       <AdminBatchUploadActions {...{
         uploadUrls,
         uploadTitles,
@@ -455,7 +486,7 @@ export default function AdminUploadsClient({
       }} />}
       {visibleUploadStatuses.length > 0
         ? <AdminUploadsTable {...{
-          hideManualActions: true,
+          hideManualActions,
           isAdding,
           urlAddStatuses: visibleUploadStatuses,
           setUrlAddStatuses,
