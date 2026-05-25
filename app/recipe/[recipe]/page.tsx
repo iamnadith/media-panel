@@ -18,6 +18,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueRecipes,
   recipes => recipes.map(({ recipe }) => ({ recipe })),
 );
+export const dynamicParams = true;
 
 interface RecipeProps {
   params: Promise<{ recipe: string }>

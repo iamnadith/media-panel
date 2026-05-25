@@ -16,6 +16,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueRecipes,
   recipes => recipes.map(({ recipe }) => ({ recipe })),
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

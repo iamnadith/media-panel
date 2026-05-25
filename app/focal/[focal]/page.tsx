@@ -23,6 +23,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   focalLengths => focalLengths
     .map(({ focal }) => ({ focal: focal.toString() })),
 );
+export const dynamicParams = true;
 
 interface FocalLengthProps {
   params: Promise<{ focal: string }>

@@ -19,6 +19,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueTags,
   tags => tags.map(({ tag }) => ({ tag })),
 );
+export const dynamicParams = true;
 
 interface TagProps {
   params: Promise<{ tag: string }>

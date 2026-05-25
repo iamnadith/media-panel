@@ -9,6 +9,7 @@ import { safeMediaImageResponse } from '@/platforms/safe-photo-image-response';
 export const generateStaticParams = staticallyGenerateMediaIfConfigured(
   'image',
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

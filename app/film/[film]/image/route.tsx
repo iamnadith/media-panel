@@ -16,6 +16,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueFilms,
   films => films.map(({ film }) => ({ film })),
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

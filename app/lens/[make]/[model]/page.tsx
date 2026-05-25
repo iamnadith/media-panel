@@ -30,6 +30,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueLenses,
   safelyGenerateLensStaticParams,
 );
+export const dynamicParams = true;
 
 export async function generateMetadata({
   params,

@@ -24,6 +24,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getAlbumsWithMeta,
   albums => albums.map(({ album }) => ({ album: album.slug })),
 );
+export const dynamicParams = true;
 
 interface AlbumProps {
   params: Promise<{ album: string }>

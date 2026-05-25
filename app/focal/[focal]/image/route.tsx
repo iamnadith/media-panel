@@ -18,6 +18,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   focalLengths => focalLengths
     .map(({ focal }) => ({ focal: formatFocalLength(focal) })),
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

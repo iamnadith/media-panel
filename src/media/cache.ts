@@ -115,6 +115,19 @@ const getMediaCacheKeys = (options: MediaQueryOptions = {}) => {
   return tags;
 };
 
+const getMediaCacheTags = (options: MediaQueryOptions = {}) => [
+  KEY_MEDIA,
+  ...getMediaCacheKeys(options),
+];
+
+const getCacheOptions = (
+  tags: string[],
+  revalidate?: number,
+) => ({
+  tags: Array.from(new Set(tags)),
+  ...(revalidate === undefined ? {} : { revalidate }),
+});
+
 export const revalidateMediaKey = () =>
   revalidateTag(KEY_MEDIA, 'max');
 
@@ -181,6 +194,7 @@ export const revalidateAllKeysAndPaths = () => {
 
 export const revalidateMedia = (photoId: string) => {
   // Tags
+  revalidateMediaKey();
   revalidateTag(photoId, 'max');
   revalidateYearsKey();
   revalidateCamerasKey();
@@ -196,6 +210,7 @@ export const revalidateMedia = (photoId: string) => {
   revalidateFocalLengthsKey();
   // Paths
   revalidatePath(pathForMedia({ photo: photoId }), 'layout');
+  revalidatePath(`/p/${photoId}`, 'layout');
   revalidatePath(PATH_ROOT, 'layout');
   revalidatePath(PATH_GRID, 'layout');
   revalidatePath(PATH_FULL, 'layout');
@@ -222,12 +237,14 @@ export function getMediaCached(
     return unstable_cache(
       () => getMedia(arg, includeHidden),
       [KEY_MEDIA, KEY_MEDIA_ITEM, arg],
+      getCacheOptions([KEY_MEDIA, KEY_MEDIA_ITEM, arg]),
     )().then(photo => photo ? parseCachedMediaDates(photo) : undefined);
   }
   const options = arg ?? {};
   return unstable_cache(
     () => getMedia(options),
     [KEY_MEDIA, ...getMediaCacheKeys(options)],
+    getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaItemsDates);
 }
 
@@ -236,6 +253,7 @@ export const getMediaNearIdCached = (
 ) => unstable_cache(
   getMediaNearId,
   [KEY_MEDIA, ...getMediaCacheKeys(args[1])],
+  getCacheOptions([KEY_MEDIA, args[0], ...getMediaCacheKeys(args[1])]),
 )(...args).then(({ photos, indexNumber }) => {
   const [photoId] = args;
   const photo = photos.find(({ id }) => id === photoId);
@@ -253,97 +271,112 @@ export const getMediaNearIdCached = (
 export const getMediaMetaCached = unstable_cache(
   getMediaMeta,
   [KEY_MEDIA, KEY_COUNT, KEY_DATE_RANGE],
+  getCacheOptions([KEY_MEDIA]),
 );
 
 export const getMediaMostRecentUpdateCached =
   unstable_cache(
     () => getMediaMostRecentUpdate(),
     [KEY_MEDIA, KEY_COUNT, KEY_DATE_RANGE],
+    getCacheOptions([KEY_MEDIA]),
   );
 
 export const countMediaProcessingCached =
   unstable_cache(
     () => countMediaProcessing(),
     [KEY_MEDIA, 'processing-count'],
+    getCacheOptions([KEY_MEDIA]),
   );
 
 export const getPendingMediaProcessingCached = () =>
   unstable_cache(
     () => getPendingMediaProcessing(),
     [KEY_MEDIA, 'processing-list'],
-    { revalidate: 5 },
+    getCacheOptions([KEY_MEDIA], 5),
   )().then(parseCachedMediaItemsDates);
 
 export const getMediaInNeedOfUpdateCountCached =
   unstable_cache(
     () => getMediaInNeedOfUpdateCount(),
     [KEY_MEDIA, 'needs-update-count'],
+    getCacheOptions([KEY_MEDIA]),
   );
 
 export const getUniqueTagsCached =
   unstable_cache(
     getUniqueTags,
     [KEY_MEDIA, KEY_TAGS],
+    getCacheOptions([KEY_MEDIA, KEY_TAGS]),
   );
 
 export const getUniqueCategoriesCached =
   unstable_cache(
     getUniqueCategories,
     [KEY_MEDIA, KEY_CATEGORIES],
+    getCacheOptions([KEY_MEDIA, KEY_CATEGORIES]),
   );
 
 export const getUniqueStudiosCached =
   unstable_cache(
     getUniqueStudios,
     [KEY_MEDIA, KEY_STUDIOS],
+    getCacheOptions([KEY_MEDIA, KEY_STUDIOS]),
   );
 
 export const getUniquePerformersCached =
   unstable_cache(
     getUniquePerformers,
     [KEY_MEDIA, KEY_PERFORMERS],
+    getCacheOptions([KEY_MEDIA, KEY_PERFORMERS]),
   );
 
 export const getUniqueVideoContentTypesCached =
   unstable_cache(
     getUniqueVideoContentTypes,
     [KEY_MEDIA, KEY_CONTENT_TYPES],
+    getCacheOptions([KEY_MEDIA, KEY_CONTENT_TYPES]),
   );
 
 export const getUniqueCamerasCached =
   unstable_cache(
     getUniqueCameras,
     [KEY_MEDIA, KEY_CAMERAS],
+    getCacheOptions([KEY_MEDIA, KEY_CAMERAS]),
   );
 
 export const getUniqueLensesCached =
   unstable_cache(
     getUniqueLenses,
     [KEY_MEDIA, KEY_LENSES],
+    getCacheOptions([KEY_MEDIA, KEY_LENSES]),
   );
 
 export const getUniqueFilmsCached =
   unstable_cache(
     getUniqueFilms,
     [KEY_MEDIA, KEY_FILMS],
+    getCacheOptions([KEY_MEDIA, KEY_FILMS]),
   );
 
 export const getUniqueRecipesCached =
   unstable_cache(
     getUniqueRecipes,
     [KEY_MEDIA, KEY_RECIPES],
+    getCacheOptions([KEY_MEDIA, KEY_RECIPES]),
   );
 
 export const getUniqueFocalLengthsCached =
   unstable_cache(
     getUniqueFocalLengths,
     [KEY_MEDIA, KEY_FOCAL_LENGTHS],
+    getCacheOptions([KEY_MEDIA, KEY_FOCAL_LENGTHS]),
   );
 
 export const getUniqueYearsCached =
   unstable_cache(
     getUniqueYears,
     [KEY_MEDIA, KEY_YEARS],
+    getCacheOptions([KEY_MEDIA, KEY_YEARS]),
   );
 
 // No store

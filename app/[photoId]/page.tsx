@@ -38,6 +38,7 @@ const getMediaNearIdCachedCached = cache(async (photoId: string) => {
 export const generateStaticParams = staticallyGenerateMediaIfConfigured(
   'page',
 );
+export const dynamicParams = true;
 
 interface MediaProps {
   params: Promise<{ photoId: string }>

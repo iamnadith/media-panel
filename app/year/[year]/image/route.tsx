@@ -16,6 +16,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueYears,
   years => years.map(({ year }) => ({ year })),
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

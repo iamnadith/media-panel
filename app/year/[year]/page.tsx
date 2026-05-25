@@ -19,6 +19,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueYears,
   years => years.map(({ year }) => ({ year })),
 );
+export const dynamicParams = true;
 
 interface YearProps {
   params: Promise<{ year: string }>

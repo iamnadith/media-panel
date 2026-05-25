@@ -16,6 +16,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueTags,
   tags => tags.map(({ tag }) => ({ tag })),
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

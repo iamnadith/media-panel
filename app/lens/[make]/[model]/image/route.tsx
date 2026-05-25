@@ -21,6 +21,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueLenses,
   safelyGenerateLensStaticParams,
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,

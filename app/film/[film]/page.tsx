@@ -19,6 +19,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueFilms,
   films => films.map(({ film }) => ({ film })),
 );
+export const dynamicParams = true;
 
 interface FilmProps {
   params: Promise<{ film: string }>

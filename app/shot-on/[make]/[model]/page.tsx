@@ -24,6 +24,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getUniqueCameras,
   cameras => cameras.map(({ camera }) => formatCameraParams(camera)),
 );
+export const dynamicParams = true;
 
 export async function generateMetadata({
   params,

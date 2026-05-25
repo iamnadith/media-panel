@@ -16,6 +16,7 @@ export const generateStaticParams = staticallyGenerateCategoryIfConfigured(
   getAlbumsWithMeta,
   albums => albums.map(({ album }) => ({ album: album.slug })),
 );
+export const dynamicParams = true;
 
 export async function GET(
   _: Request,
