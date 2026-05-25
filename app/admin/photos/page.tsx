@@ -10,10 +10,21 @@ import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 
 export const maxDuration = 60;
 
-const INFINITE_SCROLL_INITIAL_ADMIN_MEDIA = 25;
-const INFINITE_SCROLL_MULTIPLE_ADMIN_MEDIA = 50;
+const ADMIN_MEDIA_PAGE_SIZE = 15;
 
-export default async function AdminMediaPage() {
+const getPageNumber = (page?: string | string[]) => {
+  const value = Array.isArray(page) ? page[0] : page;
+  const parsed = Number.parseInt(value || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+};
+
+export default async function AdminMediaPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const pageNumber = getPageNumber((await searchParams).page);
+  const offset = (pageNumber - 1) * ADMIN_MEDIA_PAGE_SIZE;
   const timezone = (await cookies()).get(TIMEZONE_COOKIE_NAME)?.value;
 
   const [
@@ -24,7 +35,8 @@ export default async function AdminMediaPage() {
     getMedia({
       hidden: 'include',
       sortBy: 'createdAt',
-      limit: INFINITE_SCROLL_INITIAL_ADMIN_MEDIA,
+      limit: ADMIN_MEDIA_PAGE_SIZE,
+      offset,
       includeMissingStorageStatus: true,
     }).catch(() => []),
     getMediaMetaCached({ hidden: 'include'})
@@ -40,8 +52,8 @@ export default async function AdminMediaPage() {
       photosCount,
       photosCountNeedsSync,
       hasAiTextGeneration: AI_CONTENT_GENERATION_ENABLED,
-      infiniteScrollInitial: INFINITE_SCROLL_INITIAL_ADMIN_MEDIA,
-      infiniteScrollMultiple: INFINITE_SCROLL_MULTIPLE_ADMIN_MEDIA,
+      pageNumber,
+      pageSize: ADMIN_MEDIA_PAGE_SIZE,
       timezone,
     }} />
   );
