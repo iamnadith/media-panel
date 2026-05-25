@@ -37,7 +37,6 @@ export default async function AdminMediaPage({
       sortBy: 'createdAt',
       limit: ADMIN_MEDIA_PAGE_SIZE,
       offset,
-      includeMissingStorageStatus: true,
     }).catch(() => []),
     getMediaMetaCached({ hidden: 'include'})
       .then(({ count }) => count)
