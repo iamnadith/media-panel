@@ -195,7 +195,12 @@ function ProcessingTable({
                   'lg:w-auto lg:max-w-[30%] lg:shrink-0 uppercase text-dim',
                 )}
               >
-                <MediaDate photo={photo} dateType="createdAt" className="truncate" />
+                <MediaDate
+                  photo={photo}
+                  dateType="createdAt"
+                  className="truncate"
+                  timezone={undefined}
+                />
               </div>
             </div>
             <div
