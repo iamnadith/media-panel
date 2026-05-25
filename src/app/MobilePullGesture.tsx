@@ -40,12 +40,25 @@ const triggerHaptic = (duration = 10) => {
       });
       return;
     }
-    if (typeof actuator?.pulse === 'function') {
-      void actuator.pulse(1, duration);
+
+    const pulseActuator = actuator as
+      | (GamepadHapticActuator & {
+        pulse?: (value: number, duration: number) => Promise<boolean>;
+      })
+      | undefined;
+
+    if (typeof pulseActuator?.pulse === 'function') {
+      void pulseActuator.pulse(1, duration);
       return;
     }
 
-    const hapticActuator = gamepad?.hapticActuators?.[0];
+    const hapticActuator = (
+      gamepad as Gamepad & {
+        hapticActuators?: Array<{
+          pulse?: (value: number, duration: number) => Promise<boolean>;
+        }>;
+      }
+    )?.hapticActuators?.[0];
     if (typeof hapticActuator?.pulse === 'function') {
       void hapticActuator.pulse(1, duration);
       return;
