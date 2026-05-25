@@ -21,7 +21,7 @@ import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import MediaColors from './color/MediaColors';
 
-const VIDEO_FALLBACK_PREVIEW_SECONDS = 30;
+const FALLBACK_PLAYBACK_PREVIEW_SECONDS = 60;
 
 export default function MediaMedium({
   photo,
@@ -31,6 +31,8 @@ export default function MediaMedium({
   className,
   onVisible,
   debugColor,
+  enableVideoPreview = true,
+  allowPlaybackFallback = true,
   ...categories
 }: {
   photo: Media
@@ -40,9 +42,12 @@ export default function MediaMedium({
   className?: string
   onVisible?: () => void
   debugColor?: boolean
+  enableVideoPreview?: boolean
+  allowPlaybackFallback?: boolean
 } & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [canInlinePreview, setCanInlinePreview] = useState(false);
   const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
   const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
@@ -53,20 +58,44 @@ export default function MediaMedium({
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
   const playbackSrc = getMediaPlaybackUrl(photo);
-  const [playbackFallbackMediaId, setPlaybackFallbackMediaId] = useState<string>();
-  const activeVideoSrc = playbackFallbackMediaId === photo.id && playbackSrc
-    ? playbackSrc
-    : (previewSrc ?? playbackSrc);
-  const isUsingPlaybackFallback =
-    Boolean(playbackSrc) &&
-    playbackFallbackMediaId === photo.id &&
-    playbackSrc !== previewSrc;
+  const shouldUsePlaybackFallback = Boolean(
+    allowPlaybackFallback &&
+    playbackSrc &&
+    !previewSrc &&
+    !posterSrc,
+  );
+  const activeVideoSrc = (
+    enableVideoPreview &&
+    canInlinePreview
+  )
+    ? previewSrc || (shouldUsePlaybackFallback ? playbackSrc : undefined)
+    : undefined;
+  const isUsingPlaybackFallback = Boolean(
+    activeVideoSrc &&
+    playbackSrc &&
+    activeVideoSrc === playbackSrc,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') { return; }
+    const reducedMotionQuery = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    );
+    const update = () => {
+      setCanInlinePreview(!reducedMotionQuery.matches);
+    };
+    update();
+    reducedMotionQuery.addEventListener('change', update);
+    return () => {
+      reducedMotionQuery.removeEventListener('change', update);
+    };
+  }, []);
 
   useVisibility({
     ref,
     onVisible: () => {
       onVisible?.();
-      if (isVideoMedia(photo)) {
+      if (isVideoMedia(photo) && activeVideoSrc) {
         setShouldShowVideo(true);
         if (videoRef.current) {
           videoRef.current.play().catch(() => {});
@@ -88,7 +117,7 @@ export default function MediaMedium({
     if (shouldShowVideo && isVideoMedia(photo) && videoRef.current) {
       videoRef.current.play().catch(() => {});
     }
-  }, [shouldShowVideo, photo]);
+  }, [activeVideoSrc, shouldShowVideo, photo]);
 
   return (
     <LinkWithStatus
@@ -156,37 +185,35 @@ export default function MediaMedium({
                   muted
                   loop={!isUsingPlaybackFallback}
                   autoPlay
-                  preload="metadata"
+                  preload={isUsingPlaybackFallback ? 'none' : 'metadata'}
                   src={activeVideoSrc}
                   onLoadedData={() => {
                     setVideoReadyMediaId(photo.id);
                   }}
+                  onLoadedMetadata={event => {
+                    if (!isUsingPlaybackFallback) { return; }
+                    const video = event.currentTarget;
+                    const duration = Number.isFinite(video.duration)
+                      ? video.duration
+                      : 0;
+                    const clipStart = Math.max((duration / 2) - 30, 0);
+                    video.currentTime = clipStart;
+                  }}
                   onTimeUpdate={event => {
+                    if (!isUsingPlaybackFallback) { return; }
+                    const video = event.currentTarget;
+                    const duration = Number.isFinite(video.duration)
+                      ? video.duration
+                      : 0;
+                    const clipStart = Math.max((duration / 2) - 30, 0);
                     if (
-                      isUsingPlaybackFallback &&
-                      event.currentTarget.currentTime >= VIDEO_FALLBACK_PREVIEW_SECONDS
+                      video.currentTime >=
+                      clipStart + FALLBACK_PLAYBACK_PREVIEW_SECONDS
                     ) {
-                      event.currentTarget.pause();
+                      video.pause();
                     }
                   }}
-                  onPlay={event => {
-                    if (isUsingPlaybackFallback) {
-                      event.currentTarget.currentTime = 0;
-                    }
-                  }}
-                  onError={() => {
-                    if (
-                      playbackFallbackMediaId !== photo.id &&
-                      activeVideoSrc === previewSrc &&
-                      playbackSrc &&
-                      playbackSrc !== previewSrc
-                    ) {
-                      setPlaybackFallbackMediaId(photo.id);
-                      setVideoReadyMediaId(undefined);
-                      return;
-                    }
-                    setVideoFailedMediaId(photo.id);
-                  }}
+                  onError={() => setVideoFailedMediaId(photo.id)}
                 />
               )}
               <div

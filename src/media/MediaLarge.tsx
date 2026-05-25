@@ -316,7 +316,7 @@ export default function MediaLarge({
     ? (playbackUrl || photo.url)
     : (
       previewFallbackSrc ||
-      (hasPreviewFailed ? '' : (previewSrc || fallbackPlaybackSrc || ''))
+      (hasPreviewFailed ? '' : (previewSrc || ''))
     );
   const isUsingPlaybackFallback =
     !isFullVideoPlaying &&
@@ -983,7 +983,8 @@ export default function MediaLarge({
                       !isFullVideoPlaying &&
                       previewFallbackMediaId !== photo.id &&
                       fallbackPlaybackSrc &&
-                      fallbackPlaybackSrc !== previewSrc
+                      fallbackPlaybackSrc !== previewSrc &&
+                      Boolean(previewSrc)
                     ) {
                       setPreviewFallbackMediaId(photo.id);
                       setHasPreviewFailed(false);
@@ -1071,14 +1072,14 @@ export default function MediaLarge({
               priority={priority}
             />}
           {/* Removed top-left video label */}
-          {isVideo && isPiPLocked && !isFullVideoPlaying && (
+          {isVideo && isPiPLocked && !isFullVideoPlaying && currentVideoUrl && (
             <video
               className={clsx(
                 'absolute inset-0 w-full h-full',
                 areMediaMatted ? 'object-contain' : 'object-cover',
                 'rounded-md bg-black pointer-events-none',
               )}
-              src={currentVideoUrl || photo.url}
+              src={currentVideoUrl}
               playsInline
               autoPlay
               muted

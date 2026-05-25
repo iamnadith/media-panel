@@ -146,6 +146,8 @@ function ProcessingTable({
               key={`${photo.id}-thumb`}
               photo={photo}
               thumbnailAspectRatio={16 / 9}
+              enableVideoPreview={false}
+              allowPlaybackFallback={false}
             />
             <div
               key={`${photo.id}-main`}
