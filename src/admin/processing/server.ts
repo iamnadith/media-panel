@@ -246,6 +246,12 @@ export const getActiveWorkerRegistrationUploads = async () =>
     uploads.filter(upload => ACTIVE_REGISTRATION_STATUSES.includes(upload.status)),
   );
 
+export const getActiveWorkerRegistrationUploadsCached = unstable_cache(
+  () => getActiveWorkerRegistrationUploads(),
+  ['active-worker-registration-uploads'],
+  { revalidate: 5 },
+);
+
 export const getActiveWorkerRegistrationUploadsCountCached = unstable_cache(
   () => getActiveWorkerRegistrationUploads().then(uploads => uploads.length),
   ['active-worker-registration-uploads-count'],

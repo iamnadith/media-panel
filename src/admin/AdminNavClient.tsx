@@ -34,8 +34,8 @@ import { useAppText } from '@/i18n/state/client';
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
   .some(date => differenceInMinutes(new Date(), date) < 5);
-const ACTIVE_ADMIN_REFRESH_INTERVAL_MS = 15_000;
-const IDLE_ADMIN_REFRESH_INTERVAL_MS = 60_000;
+const ACTIVE_ADMIN_REFRESH_INTERVAL_MS = 30_000;
+const IDLE_ADMIN_REFRESH_INTERVAL_MS = 180_000;
 
 export default function AdminNavClient({
   items,
@@ -108,7 +108,6 @@ export default function AdminNavClient({
       void refreshAdminData?.();
     };
 
-    refresh();
     const interval = window.setInterval(
       refresh,
       hasLiveAdminWork
@@ -246,7 +245,7 @@ export default function AdminNavClient({
           </div>
           {shouldShowBanner &&
             <Note icon={<FaRegClock className="shrink-0" />}>
-              Media updates detected—they may take several minutes to show up
+              Media updates detected - they may take several minutes to show up
               for visitors
             </Note>}
           {isPathAdminInfo(pathname) &&

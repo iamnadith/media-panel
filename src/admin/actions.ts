@@ -1,6 +1,7 @@
 'use server';
 
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
+import { unstable_cache } from 'next/cache';
 import { testRedisConnection } from '@/platforms/redis';
 import { testOpenAiConnection } from '@/platforms/openai';
 import { testDatabaseConnection } from '@/platforms/postgres';
@@ -8,18 +9,52 @@ import { testStorageConnection } from '@/platforms/storage';
 import { testGooglePlacesConnection } from '@/platforms/google-places';
 import { APP_CONFIGURATION } from '@/app/config';
 import {
-  getMediaMeta,
   getUniqueCategories,
   getMediaTypeCounts,
   getUniqueTags,
   getUniqueRecipes,
-  getMediaInNeedOfUpdateCount,
 } from '@/media/query';
+import {
+  getMediaMetaCached,
+  getMediaInNeedOfUpdateCountCached,
+} from '@/media/cache';
 import {
   getGitHubMetaForCurrentApp,
   indicatorStatusForSignificantInsights,
 } from './insights';
 import { getAlbumsWithMeta } from '@/album/query';
+
+const getAlbumsCountCached = unstable_cache(
+  () => getAlbumsWithMeta()
+    .then(albums => albums.length)
+    .catch(() => 0),
+  ['admin-albums-count'],
+  { revalidate: 60 },
+);
+
+const getCategoriesCountCached = unstable_cache(
+  () => getUniqueCategories()
+    .then(categories => categories.length)
+    .catch(() => 0),
+  ['admin-categories-count'],
+  { revalidate: 60 },
+);
+
+const getTagsCountCached = unstable_cache(
+  () => getUniqueTags()
+    .then(tags => tags.length)
+    .catch(() => 0),
+  ['admin-tags-count'],
+  { revalidate: 60 },
+);
+
+const getRecipesCountCached = unstable_cache(
+  () => getUniqueRecipes()
+    .then(recipes => recipes.length)
+    .catch(() => 0),
+  ['admin-recipes-count'],
+  { revalidate: 60 },
+);
 
 export type AdminData = Awaited<ReturnType<typeof getAdminDataAction>>;
 
@@ -36,26 +71,19 @@ export const getAdminDataAction = async () =>
       recipesCount,
       mediaTypeCounts,
     ] = await Promise.all([
-      getMediaMeta()
+      getMediaMetaCached()
         .then(({ count }) => count)
         .catch(() => 0),
-      getMediaMeta({ hidden: 'only' })
+      getMediaMetaCached({ hidden: 'only' })
         .then(({ count }) => count)
         .catch(() => 0),
-      getMediaInNeedOfUpdateCount(),
+      getMediaInNeedOfUpdateCountCached()
+        .catch(() => 0),
       getGitHubMetaForCurrentApp(),
-      getAlbumsWithMeta()
-        .then(albums => albums.length)
-        .catch(() => 0),
-      getUniqueCategories()
-        .then(categories => categories.length)
-        .catch(() => 0),
-      getUniqueTags()
-        .then(tags => tags.length)
-        .catch(() => 0),
-      getUniqueRecipes()
-        .then(recipes => recipes.length)
-        .catch(() => 0),
+      getAlbumsCountCached(),
+      getCategoriesCountCached(),
+      getTagsCountCached(),
+      getRecipesCountCached(),
       getMediaTypeCounts({ hidden: 'include' })
         .catch(() => ({ photos: 0, videos: 0, total: 0 })),
     ]);

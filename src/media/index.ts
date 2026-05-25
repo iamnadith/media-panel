@@ -706,9 +706,17 @@ export const getMediaAspectRatio = (photo: Media) =>
       ? photo.aspectRatio || 16 / 9
       : photo.aspectRatio || DEFAULT_ASPECT_RATIO;
 
+export const hasResolvedVideoProcessing = (photo: Media) =>
+  isVideoMedia(photo) &&
+  Boolean(photo.posterUrl) &&
+  Boolean(photo.previewUrl);
+
 export const getDisplayTranscodeStatus = (photo: Media) => {
   if (!isVideoMedia(photo)) { return undefined; }
   if (!photo.transcodeStatus || photo.transcodeStatus === 'ready') {
+    return undefined;
+  }
+  if (hasResolvedVideoProcessing(photo)) {
     return undefined;
   }
   if (photo.transcodeStatus === 'failed') {

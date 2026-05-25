@@ -1,5 +1,8 @@
-import { getMedia, getMediaInNeedOfUpdateCount } from '@/media/query';
-import { getMediaMetaCached } from '@/media/cache';
+import { getMedia } from '@/media/query';
+import {
+  getMediaMetaCached,
+  getMediaInNeedOfUpdateCountCached,
+} from '@/media/cache';
 import AdminMediaClient from '@/admin/AdminMediaClient';
 import { cookies } from 'next/headers';
 import { TIMEZONE_COOKIE_NAME } from '@/utility/timezone';
@@ -27,7 +30,7 @@ export default async function AdminMediaPage() {
     getMediaMetaCached({ hidden: 'include'})
       .then(({ count }) => count)
       .catch(() => 0),
-    getMediaInNeedOfUpdateCount()
+    getMediaInNeedOfUpdateCountCached()
       .catch(() => 0),
   ]);
 

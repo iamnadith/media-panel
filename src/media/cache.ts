@@ -20,6 +20,9 @@ import {
   getUniqueStudios,
   getUniqueVideoContentTypes,
   getUniqueYears,
+  countMediaProcessing,
+  getPendingMediaProcessing,
+  getMediaInNeedOfUpdateCount,
 } from '@/media/query';
 import { MediaQueryOptions } from '@/db';
 import {
@@ -256,6 +259,25 @@ export const getMediaMostRecentUpdateCached =
   unstable_cache(
     () => getMediaMostRecentUpdate(),
     [KEY_MEDIA, KEY_COUNT, KEY_DATE_RANGE],
+  );
+
+export const countMediaProcessingCached =
+  unstable_cache(
+    () => countMediaProcessing(),
+    [KEY_MEDIA, 'processing-count'],
+  );
+
+export const getPendingMediaProcessingCached = () =>
+  unstable_cache(
+    () => getPendingMediaProcessing(),
+    [KEY_MEDIA, 'processing-list'],
+    { revalidate: 5 },
+  )().then(parseCachedMediaItemsDates);
+
+export const getMediaInNeedOfUpdateCountCached =
+  unstable_cache(
+    () => getMediaInNeedOfUpdateCount(),
+    [KEY_MEDIA, 'needs-update-count'],
   );
 
 export const getUniqueTagsCached =

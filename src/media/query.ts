@@ -13,6 +13,7 @@ import {
   Media,
   MediaDateRangePostgres,
   normalizeStoredArray,
+  hasResolvedVideoProcessing,
 } from '@/media';
 import { Cameras, createCameraKey } from '@/camera';
 import { Tags } from '@/tag';
@@ -216,13 +217,48 @@ const getMissingStorageErrorForMedia = async (photo: Media) => {
   return undefined;
 };
 
+const clearResolvedProcessingErrors = async (photos: Media[]) => {
+  const resolvedIds = photos
+    .filter(photo =>
+      hasResolvedVideoProcessing(photo) &&
+      photo.transcodeStatus === 'failed')
+    .map(photo => photo.id);
+
+  if (resolvedIds.length === 0) {
+    return photos;
+  }
+
+  const uniqueResolvedIds = Array.from(new Set(resolvedIds));
+  await query(
+    `
+      UPDATE media
+      SET
+        transcode_status='ready',
+        transcode_error=NULL,
+        updated_at=now()
+      WHERE id = ANY($1)
+    `,
+    [convertArrayToPostgresString(uniqueResolvedIds)],
+  ).catch(() => undefined);
+
+  return photos.map<Media>(photo =>
+    uniqueResolvedIds.includes(photo.id) && photo.transcodeStatus === 'failed'
+      ? {
+        ...photo,
+        transcodeStatus: 'ready' as const,
+        transcodeError: undefined,
+      }
+      : photo);
+};
+
 const attachMissingStorageStatus = async (photos: Media[]) =>
-  Promise.all(photos.map(async photo => {
-    const missingStorageError = await getMissingStorageErrorForMedia(photo);
-    return missingStorageError
-      ? { ...photo, missingStorageError }
-      : photo;
-  }));
+  clearResolvedProcessingErrors(photos)
+    .then(reconciledPhotos => Promise.all(reconciledPhotos.map(async photo => {
+      const missingStorageError = await getMissingStorageErrorForMedia(photo);
+      return missingStorageError
+        ? { ...photo, missingStorageError }
+        : photo;
+    })));
 
 export const createMediaTable = () =>
   sql`

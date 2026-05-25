@@ -1,6 +1,7 @@
 import {
   getMediaMetaCached,
   getUniqueCategoriesCached,
+  countMediaProcessingCached,
   getMediaMostRecentUpdateCached,
   getUniquePerformersCached,
   getUniqueRecipesCached,
@@ -24,8 +25,20 @@ import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
 import { getAllUsers } from '@/auth/users';
-import { getUnregisteredStorageUploadsCountCached } from './processing/server';
-import { getPendingMediaProcessing } from '@/media/query';
+import { getActiveWorkerRegistrationUploadsCountCached } from './processing/server';
+import { unstable_cache } from 'next/cache';
+
+const getAlbumsCountCached = unstable_cache(
+  () => getAlbumsWithMeta().then(albums => albums.length).catch(() => 0),
+  ['admin-nav-albums-count'],
+  { revalidate: 60 },
+);
+
+const getUsersCountCached = unstable_cache(
+  () => getAllUsers().then(users => users.length).catch(() => 0),
+  ['admin-nav-users-count'],
+  { revalidate: 60 },
+);
 
 export default async function AdminNav() {
   const [
@@ -45,8 +58,7 @@ export default async function AdminNav() {
     getMediaMetaCached({ hidden: 'include' })
       .then(({ count }) => count)
       .catch(() => 0),
-    getAlbumsWithMeta().then(albums => albums.length)
-      .catch(() => 0),
+    getAlbumsCountCached(),
     getUniqueCategoriesCached().then(categories => categories.length)
       .catch(() => 0),
     getUniqueStudiosCached().then(studios => studios.length)
@@ -59,12 +71,9 @@ export default async function AdminNav() {
       .catch(() => 0),
     getUniqueRecipesCached().then(recipes => recipes.length)
       .catch(() => 0),
-    getAllUsers().then(users => users.length)
-      .catch(() => 0),
-    getUnregisteredStorageUploadsCountCached().catch(() => 0),
-    getPendingMediaProcessing()
-      .then(items => items.length)
-      .catch(() => 0),
+    getUsersCountCached(),
+    getActiveWorkerRegistrationUploadsCountCached().catch(() => 0),
+    countMediaProcessingCached().catch(() => 0),
     getMediaMostRecentUpdateCached().catch(() => undefined),
   ]);
 

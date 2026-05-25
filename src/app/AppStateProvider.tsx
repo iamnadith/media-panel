@@ -188,6 +188,12 @@ export default function AppStateProvider({
   } = useSWR(
     isUserSignedIn ? SWR_KEYS.GET_ADMIN_DATA : null,
     getAdminDataAction,
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: false,
+      dedupingInterval: 60_000,
+      keepPreviousData: true,
+    },
   );
   const updateAdminData = useCallback(
     (updatedData: Partial<AdminData>) => {

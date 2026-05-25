@@ -52,7 +52,6 @@ export default function AdminAppMenu({
     categoriesCount = 0,
     tagsCount = 0,
     recipesCount = 0,
-    refreshAdminData,
     clearAuthStateAndRedirectIfNecessary,
   } = useAppState();
 
@@ -242,7 +241,6 @@ export default function AdminAppMenu({
         align="start"
         sideOffset={12}
         alignOffset={-84}
-        onOpen={refreshAdminData}
         sections={sections}
         ariaLabel="Admin Menu"
         classNameButtonOpen={clsx(
