@@ -181,6 +181,9 @@ const parseDateValue = (value?: string | Date | null) => {
   return Number.isFinite(parsed.getTime()) ? parsed : undefined;
 };
 
+const sleep = (ms: number) =>
+  new Promise(resolve => setTimeout(resolve, ms));
+
 const getFileParts = (key: string) => {
   const normalized = key.split('?')[0] || '';
   const fileName = normalized.split('/').pop() || normalized;
@@ -326,6 +329,17 @@ const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const trimToUndefined = (value?: string | null) => {
   const normalized = value?.trim();
   return normalized ? normalized : undefined;
+};
+
+const isDriveTimeoutLikeError = (error: unknown) => {
+  const message = error instanceof Error
+    ? error.message
+    : String(error ?? '');
+  return (
+    message.includes('(524)') ||
+    /timeout/i.test(message) ||
+    /timed out/i.test(message)
+  );
 };
 
 const isGeneratedMediaName = (fileName?: string | null) => {
@@ -634,26 +648,38 @@ const copyObject = async (
   destinationKey: string,
 ) => {
   if (isDriveStorageEnabled(env)) {
-    const response = await fetch(
-      `${driveApiBaseUrl(env)}/api/v1/storage/copy`,
-      {
-        method: 'POST',
-        headers: driveHeaders(env, {
-          'Content-Type': 'application/json',
-        }),
-        body: JSON.stringify({
-          projectId: env.DRIVE_STORAGE_PROJECT_ID,
-          bucket: env.DRIVE_STORAGE_BUCKET,
-          fromKey: sourceKey,
-          toKey: destinationKey,
-        }),
-      },
-    );
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      throw new Error(`Drive copy failed (${response.status})${text ? `: ${text}` : ''}`);
+    try {
+      const response = await fetch(
+        `${driveApiBaseUrl(env)}/api/v1/storage/copy`,
+        {
+          method: 'POST',
+          headers: driveHeaders(env, {
+            'Content-Type': 'application/json',
+          }),
+          body: JSON.stringify({
+            projectId: env.DRIVE_STORAGE_PROJECT_ID,
+            bucket: env.DRIVE_STORAGE_BUCKET,
+            fromKey: sourceKey,
+            toKey: destinationKey,
+          }),
+        },
+      );
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(
+          `Drive copy failed (${response.status})${text ? `: ${text}` : ''}`,
+        );
+      }
+      return;
+    } catch (error) {
+      if (
+        isDriveTimeoutLikeError(error) &&
+        await waitForDriveDestination(env, destinationKey)
+      ) {
+        return;
+      }
+      throw error;
     }
-    return;
   }
   await r2Request(env, 'PUT', destinationKey, {
     headers: {
@@ -699,6 +725,13 @@ const moveObject = async (
         destinationKey,
       ).catch(() => false);
       if (destinationExists) {
+        return;
+      }
+
+      if (
+        isDriveTimeoutLikeError(error) &&
+        await waitForDriveDestination(env, destinationKey)
+      ) {
         return;
       }
 
@@ -776,6 +809,72 @@ const getExpectedRegistrationKeyForHint = async (
     extension,
   );
   return registrationKey === hintKey ? undefined : registrationKey;
+};
+
+const getExpectedRegistrationUrlForStatusRow = async (
+  env: Env,
+  row: RegistrationStatusRow,
+) => {
+  const baseUrl = trimToUndefined(row.source_url) || trimToUndefined(row.url);
+  if (!baseUrl) { return undefined; }
+  const sourceKey = keyFromStorageUrl(env, baseUrl);
+  if (!sourceKey) { return undefined; }
+  const extension =
+    trimToUndefined(row.extension) ||
+    trimToUndefined(getFileParts(sourceKey).extension);
+  if (!extension || !MEDIA_EXTENSIONS.has(extension)) {
+    return undefined;
+  }
+  const mediaId = trimToUndefined(row.media_id) || await mediaIdForObject(
+    env,
+    sourceKey,
+  );
+  return urlForKey(
+    env,
+    buildRegistrationKey(env, sourceKey, mediaId, extension),
+  );
+};
+
+const buildRegistrationStatusLookup = async (
+  env: Env,
+  rows: RegistrationStatusRow[],
+) => {
+  const byUrl = new Map<string, RegistrationStatusRow>();
+  for (const row of rows) {
+    byUrl.set(row.url, row);
+    const sourceUrl = trimToUndefined(row.source_url);
+    if (sourceUrl) {
+      byUrl.set(sourceUrl, row);
+    }
+    const expectedUrl = await getExpectedRegistrationUrlForStatusRow(env, row)
+      .catch(() => undefined);
+    if (expectedUrl) {
+      byUrl.set(expectedUrl, row);
+    }
+  }
+  return byUrl;
+};
+
+const waitForDriveDestination = async (
+  env: Env,
+  destinationKey: string,
+  {
+    attempts = 12,
+    delayMs = 5000,
+  }: {
+    attempts?: number
+    delayMs?: number
+  } = {},
+) => {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (await driveObjectExists(env, destinationKey).catch(() => false)) {
+      return true;
+    }
+    if (attempt < attempts - 1) {
+      await sleep(delayMs);
+    }
+  }
+  return false;
 };
 
 const ensureUploadRegistrationHintsTable = async (env: Env) => {
@@ -1388,8 +1487,9 @@ const scanAndRegister = async (env: Env) => {
       getPendingUploadRegistrationHints(env),
       getRegistrationStatusRows(env),
     ]);
-    const registrationRowsByUrl = new Map<string, RegistrationStatusRow>(
-      registrationRows.map(row => [row.url, row]),
+    const registrationRowsByUrl = await buildRegistrationStatusLookup(
+      env,
+      registrationRows,
     );
 
     const knownUrls = new Set<string>();

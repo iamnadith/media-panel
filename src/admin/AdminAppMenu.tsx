@@ -7,6 +7,7 @@ import {
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -85,6 +86,14 @@ export default function AdminAppMenu({
         href: PATH_ADMIN_UPLOADS,
       });
     }
+    items.push({
+      label: 'Processing',
+      icon: <IconBroom
+        size={18}
+        className="translate-y-[-0.5px]"
+      />,
+      href: PATH_ADMIN_PROCESSING,
+    });
     if (photosCountNeedSync) {
       items.push({
         label: appText.admin.updatePlural,

@@ -13,7 +13,7 @@ import {
   PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_MEDIA,
-  PATH_ADMIN_UPLOADS,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_PERFORMERS,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_STUDIOS,
@@ -78,8 +78,8 @@ export default async function AdminNav() {
     href: PATH_ADMIN_MEDIA,
     count: countMedia,
   }, {
-    label: appText.admin.uploadPlural,
-    href: PATH_ADMIN_UPLOADS,
+    label: 'Processing',
+    href: PATH_ADMIN_PROCESSING,
     count: countRegistering + countVideoProcessing,
   }];
 

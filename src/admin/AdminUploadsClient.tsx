@@ -33,10 +33,13 @@ const getDisplayFileName = (url: string, fileName?: string) =>
 const titleForUpload = (
   url: string,
   fallbackFileName?: string,
-  metadataByUrl: Pick<UploadState, 'uploadMetadataByUrl'>['uploadMetadataByUrl'] = {},
+  metadataByUrl:
+    Pick<UploadState, 'uploadMetadataByUrl'>['uploadMetadataByUrl'] = {},
 ) =>
   metadataByUrl[url]?.title ??
-  deriveTitleFromFileName(metadataByUrl[url]?.originalFileName ?? fallbackFileName);
+  deriveTitleFromFileName(
+    metadataByUrl[url]?.originalFileName ?? fallbackFileName,
+  );
 
 const dedupeUploadStatuses = (statuses: UrlAddStatus[]) => {
   const statusRank = {
@@ -199,6 +202,17 @@ export default function AdminUploadsClient({
     () => new Map(clientUploads.map(upload => [upload.id, upload])),
     [clientUploads],
   );
+  const activeUploadedUrls = useMemo(
+    () => new Set(
+      clientUploads
+        .filter(upload =>
+          upload.status !== 'finished' &&
+          Boolean(upload.uploadedUrl),
+        )
+        .map(upload => upload.uploadedUrl as string),
+    ),
+    [clientUploads],
+  );
   const visibleUploadStatuses = useMemo(
     () => {
       const byKey = new Map<string, UrlAddStatus>();
@@ -246,7 +260,8 @@ export default function AdminUploadsClient({
 
       return Array.from(byKey.values()).filter(status => {
         if (!status.isClientUpload) {
-          return showPersistedUploads;
+          return showPersistedUploads &&
+            !activeUploadedUrls.has(status.url);
         }
         const clientUpload = status.clientUploadId
           ? clientUploadsById.get(status.clientUploadId)
@@ -261,6 +276,7 @@ export default function AdminUploadsClient({
       clientUploadStatuses,
       clientUploads,
       clientUploadsById,
+      activeUploadedUrls,
       showPersistedUploads,
       urlAddStatuses,
     ],
@@ -406,7 +422,7 @@ export default function AdminUploadsClient({
             status: 'added',
             statusMessage: result.statusMessage,
             progress: 1,
-          }
+          },
           : status,
       ));
       await sleep(250);

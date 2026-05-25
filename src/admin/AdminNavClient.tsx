@@ -11,6 +11,7 @@ import {
   PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -118,9 +119,12 @@ export default function AdminNavClient({
   }, [hasLiveAdminWork, refreshAdminData]);
 
   const navItems = useMemo(() => {
+    const processingCount = items.find(item =>
+      item.href === PATH_ADMIN_PROCESSING)?.count;
     const liveCountsByHref = new Map<string, number | undefined>([
       [PATH_ADMIN_MEDIA, photosCountTotal ?? mediaCounts?.total],
       [PATH_ADMIN_UPLOADS, activeUploadCountFromClient],
+      [PATH_ADMIN_PROCESSING, processingCount],
       [PATH_ADMIN_ALBUMS, albumsCount],
       [PATH_ADMIN_CATEGORIES, categoriesCount],
       [PATH_ADMIN_TAGS, tagsCount],

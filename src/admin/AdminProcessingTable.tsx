@@ -1,0 +1,242 @@
+'use client';
+
+import AdminTable from './AdminTable';
+import { clsx } from 'clsx/lite';
+import ResponsiveDate from '@/components/ResponsiveDate';
+import { Media, getDisplayTranscodeStatus, titleForMedia } from '@/media';
+import MediaSmall from '@/media/MediaSmall';
+import Link from 'next/link';
+import { pathForMedia } from '@/app/path';
+import MediaDate from '@/media/MediaDate';
+import MediaSyncButton from './MediaSyncButton';
+import { useRouter } from 'next/navigation';
+import { useEffect } from 'react';
+
+type RegistrationItem = {
+  url: string
+  fileName: string
+  originalFileName?: string
+  uploadedAt?: Date
+  status: 'detected' | 'registering' | 'error'
+  statusMessage: string
+  title?: string
+};
+
+const AUTO_REFRESH_INTERVAL_MS = 4000;
+
+const statusBadgeClassName = (status: string) =>
+  status === 'error' || status === 'failed'
+    ? clsx(
+      'bg-red-100 text-red-700',
+      'dark:bg-red-950/50 dark:text-red-300',
+    )
+    : clsx(
+      'bg-blue-100 text-blue-700',
+      'dark:bg-blue-950/50 dark:text-blue-300',
+    );
+
+function RegistrationThumb({
+  url,
+  title,
+}: {
+  url: string
+  title: string
+}) {
+  return (
+    <div
+      className={clsx(
+        'min-w-[50px] rounded-[3px] overflow-hidden border-main',
+        'w-[50px] bg-black',
+      )}
+      title={title}
+    >
+      <img
+        src={url}
+        alt={title}
+        className="block h-auto w-full object-cover"
+        style={{ aspectRatio: 16 / 9 }}
+      />
+    </div>
+  );
+}
+
+function RegisteringTable({
+  items,
+}: {
+  items: RegistrationItem[]
+}) {
+  if (items.length === 0) {
+    return <div className="text-sm text-dim">No files registering.</div>;
+  }
+
+  return (
+    <AdminTable>
+      {items.map(item => {
+        const title = (
+          item.title ||
+          item.originalFileName ||
+          item.fileName
+        ).toLocaleUpperCase();
+        return (
+          <>
+            <RegistrationThumb
+              key={`${item.url}-thumb`}
+              url={item.url}
+              title={title}
+            />
+            <div
+              key={`${item.url}-main`}
+              className={clsx(
+                'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start',
+                'lg:gap-x-2',
+              )}
+            >
+              <div className="min-w-0 flex flex-1 flex-col items-start gap-0.5">
+                <div className="flex min-w-0 items-center gap-1.5 self-stretch">
+                  <span className="block min-w-0 flex-1 truncate">
+                    {title}
+                  </span>
+                  <span
+                    className={clsx(
+                      'shrink-0 rounded-sm px-[5px] py-[3px]',
+                      'text-xs leading-none uppercase',
+                      statusBadgeClassName(item.status),
+                    )}
+                  >
+                    {item.status}
+                  </span>
+                </div>
+              </div>
+              <div
+                className={clsx(
+                  'flex min-w-0 gap-1.5 w-full',
+                  'lg:w-auto lg:max-w-[30%] lg:shrink-0 uppercase text-dim',
+                )}
+              >
+                {item.uploadedAt
+                  ? <ResponsiveDate date={item.uploadedAt} className="truncate" />
+                  : null}
+              </div>
+            </div>
+            <div
+              key={`${item.url}-actions`}
+              className="flex shrink-0 flex-nowrap gap-2 items-center"
+            />
+          </>
+        );
+      })}
+    </AdminTable>
+  );
+}
+
+function ProcessingTable({
+  items,
+}: {
+  items: Media[]
+}) {
+  const router = useRouter();
+
+  useEffect(() => {
+    if (items.length === 0) { return; }
+    const interval = window.setInterval(() => {
+      router.refresh();
+    }, AUTO_REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [items.length, router]);
+
+  if (items.length === 0) {
+    return <div className="text-sm text-dim">No files processing.</div>;
+  }
+
+  return (
+    <AdminTable>
+      {items.map(photo => {
+        const statusLabel = getDisplayTranscodeStatus(photo);
+        return (
+          <>
+            <MediaSmall
+              key={`${photo.id}-thumb`}
+              photo={photo}
+              thumbnailAspectRatio={16 / 9}
+            />
+            <div
+              key={`${photo.id}-main`}
+              className={clsx(
+                'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start',
+                'lg:gap-x-2',
+              )}
+            >
+              <div className="min-w-0 flex flex-1 flex-col items-start gap-0.5">
+                <div className="flex min-w-0 items-center gap-1.5 self-stretch">
+                  <span className="min-w-0 flex-1">
+                    <Link
+                      href={pathForMedia({ photo })}
+                      prefetch={false}
+                      className="block truncate"
+                    >
+                      {titleForMedia(photo, false)?.toLocaleUpperCase()}
+                    </Link>
+                  </span>
+                  {statusLabel &&
+                    <span
+                      className={clsx(
+                        'shrink-0 rounded-sm px-[5px] py-[3px]',
+                        'text-xs leading-none uppercase',
+                        statusBadgeClassName(statusLabel),
+                      )}
+                    >
+                      {statusLabel}
+                    </span>}
+                </div>
+              </div>
+              <div
+                className={clsx(
+                  'flex min-w-0 gap-1.5 w-full',
+                  'lg:w-auto lg:max-w-[30%] lg:shrink-0 uppercase text-dim',
+                )}
+              >
+                <MediaDate photo={photo} dateType="createdAt" className="truncate" />
+              </div>
+            </div>
+            <div
+              key={`${photo.id}-actions`}
+              className="flex shrink-0 flex-nowrap gap-2 items-center"
+            >
+              <MediaSyncButton
+                photo={photo}
+                hasAiTextGeneration={false}
+                shouldConfirm
+                shouldToast
+                onSyncComplete={() => router.refresh()}
+              />
+            </div>
+          </>
+        );
+      })}
+    </AdminTable>
+  );
+}
+
+export default function AdminProcessingTable({
+  registering,
+  processing,
+}: {
+  registering: RegistrationItem[]
+  processing: Media[]
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
+        Registering
+      </div>
+      <RegisteringTable items={registering} />
+
+      <div className="h-px w-full bg-medium" />
+
+      <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
+        Processing
+      </div>
+      <ProcessingTable items={processing} />
+    </div>
+  );
+}

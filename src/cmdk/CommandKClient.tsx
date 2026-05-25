@@ -17,6 +17,7 @@ import {
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
   PATH_ADMIN_MEDIA,
+  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -714,6 +715,11 @@ export default function CommandKClient({
         path: PATH_ADMIN_UPLOADS,
       });
     }
+    adminSection.items.push({
+      label: 'Processing',
+      annotation: <IconLock narrow />,
+      path: PATH_ADMIN_PROCESSING,
+    });
     adminSection.items.push({
       label: `${appText.admin.manageMedia} (${photosCountTotal})`,
       annotation: <IconLock narrow />,

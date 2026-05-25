@@ -50,6 +50,18 @@ const createWorkerRegistrationStatusTable = () => query(`
   )
 `);
 
+const createRegisteredUploadFileMapTable = () => query(`
+  CREATE TABLE IF NOT EXISTS registered_upload_file_map (
+    media_id TEXT PRIMARY KEY,
+    original_file_name TEXT NOT NULL,
+    stored_file_name TEXT NOT NULL,
+    stored_url TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+  )
+`);
+
 const ensureWorkerRegistrationStatusColumns = () => query(`
   ALTER TABLE worker_registration_status
   ADD COLUMN IF NOT EXISTS file_name TEXT,
@@ -108,6 +120,7 @@ const ACTIVE_REGISTRATION_STATUSES: WorkerRegistrationStatus[] = [
 export const getUnregisteredStorageUploads = async () => {
   return safelyQuery(async () => {
     await createWorkerRegistrationStatusTable();
+    await createRegisteredUploadFileMapTable();
     await ensureWorkerRegistrationStatusColumns();
     await ensureWorkerRegistrationStatusColumnTypes();
     await createUploadRegistrationHintsTable();
@@ -146,11 +159,30 @@ export const getUnregisteredStorageUploads = async () => {
           AND EXISTS (
             SELECT 1
             FROM media
-            WHERE media.id = s.media_id
+            WHERE (
+              s.media_id IS NOT NULL
+              AND media.id = s.media_id
+            )
               OR media.url = s.url
               OR (
                 s.source_url IS NOT NULL
                 AND media.url = s.source_url
+              )
+              OR EXISTS (
+                SELECT 1
+                FROM registered_upload_file_map m
+                WHERE (
+                  s.media_id IS NOT NULL
+                  AND m.media_id = s.media_id
+                )
+                  OR m.stored_url = s.url
+                  OR (
+                    s.source_url IS NOT NULL
+                    AND (
+                      m.source_url = s.source_url
+                      OR m.stored_url = s.source_url
+                    )
+                  )
               )
           )
         )
