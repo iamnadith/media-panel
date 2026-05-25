@@ -186,7 +186,10 @@ const dedupeMediaByStorageKey = (photos: Media[]) => {
 const normalizeStorageUrl = (url: string) =>
   decodeURIComponent(url).split('?')[0].trim().toLocaleLowerCase();
 
-const getMissingStorageErrorForMedia = async (photo: Media) => {
+const getMissingStorageErrorForMedia = (
+  photo: Media,
+  existingUrlsByFileNameBase: Map<string, Set<string> | undefined>,
+) => {
   if (isVirtualStorageVideoId(photo.id)) {
     return undefined;
   }
@@ -196,10 +199,10 @@ const getMissingStorageErrorForMedia = async (photo: Media) => {
     return 'Missing storage file reference';
   }
 
-  const storageUrls = await getCurrentStorageUrlsForPrefix(fileNameBase)
-    .catch(() => []);
-  const existingUrls = new Set(storageUrls.map(({ url }) =>
-    normalizeStorageUrl(url)));
+  const existingUrls = existingUrlsByFileNameBase.get(fileNameBase);
+  if (!existingUrls) {
+    return undefined;
+  }
   const requiredUrls = [
     photo.url,
     photo.posterUrl,
@@ -253,12 +256,41 @@ const clearResolvedProcessingErrors = async (photos: Media[]) => {
 
 const attachMissingStorageStatus = async (photos: Media[]) =>
   clearResolvedProcessingErrors(photos)
-    .then(reconciledPhotos => Promise.all(reconciledPhotos.map(async photo => {
-      const missingStorageError = await getMissingStorageErrorForMedia(photo);
-      return missingStorageError
-        ? { ...photo, missingStorageError }
-        : photo;
-    })));
+    .then(async reconciledPhotos => {
+      const uniqueFileNameBases = Array.from(new Set(
+        reconciledPhotos
+          .filter(photo => !isVirtualStorageVideoId(photo.id))
+          .map(photo => getFileNamePartsFromStorageUrl(photo.url).fileNameBase)
+          .filter((fileNameBase): fileNameBase is string => Boolean(fileNameBase)),
+      ));
+
+      const existingUrlsByFileNameBase = new Map<string, Set<string> | undefined>();
+      await Promise.all(uniqueFileNameBases.map(async fileNameBase => {
+        try {
+          const storageUrls = await getCurrentStorageUrlsForPrefix(fileNameBase);
+          existingUrlsByFileNameBase.set(
+            fileNameBase,
+            new Set(storageUrls.map(({ url }) => normalizeStorageUrl(url))),
+          );
+        } catch (error) {
+          console.warn('Skipping missing-storage check for media prefix', {
+            fileNameBase,
+            error,
+          });
+          existingUrlsByFileNameBase.set(fileNameBase, undefined);
+        }
+      }));
+
+      return reconciledPhotos.map(photo => {
+        const missingStorageError = getMissingStorageErrorForMedia(
+          photo,
+          existingUrlsByFileNameBase,
+        );
+        return missingStorageError
+          ? { ...photo, missingStorageError }
+          : photo;
+      });
+    });
 
 export const createMediaTable = () =>
   sql`

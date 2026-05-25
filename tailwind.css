@@ -228,7 +228,7 @@ html {
   /* Core */
   body {
     @apply
-      font-mono text-sm md:text-base bg-background text-foreground
+      font-mono text-sm md:text-base bg-main text-main
   }
   /* Forms */
   label {
