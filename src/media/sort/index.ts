@@ -38,7 +38,7 @@ export type SortBy = (typeof SORT_BY_OPTIONS)[number]['sortBy'];
 export const DEFAULT_SORT_BY_OPTIONS = SORT_BY_OPTIONS
   .filter(({ configKey }) => configKey);
 
-export const APP_DEFAULT_SORT_BY: SortBy = 'takenAt';
+export const APP_DEFAULT_SORT_BY: SortBy = 'createdAt';
 
 export type SortParams = Promise<{
   sortType: string
@@ -57,7 +57,7 @@ export const getSortByFromString = (sortBy = ''): SortBy => {
     case 'uploaded-at-oldest-first': return 'createdAtAsc';
     case 'color': return 'color';
     case 'color-ascending': return 'colorAsc';
-    default: return 'takenAt';
+    default: return 'createdAt';
   }
 };
 
