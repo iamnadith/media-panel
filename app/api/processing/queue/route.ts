@@ -1,13 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
 import { upsertUploadRegistrationHint } from '@/admin/processing/upload-hints';
-import { upsertWorkerRegistrationStatus } from '@/admin/processing/server';
 import {
   isDatabaseQuotaExceededError,
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
-import { runProcessingOrchestrator } from '@/processing/orchestrator';
 
 export const runtime = 'nodejs';
 
@@ -56,19 +54,6 @@ export async function POST(req: NextRequest) {
       originalFileName,
       title,
     });
-
-    await upsertWorkerRegistrationStatus({
-      url,
-      fileName: originalFileName,
-      uploadedAt,
-      status: 'detected',
-      sourceUrl: url,
-      originalFileName,
-      title,
-      extension:
-        uploadFileParts.fileExtension ||
-        originalFileName?.split('.').pop()?.toLowerCase(),
-    });
   } catch (error) {
     return NextResponse.json(
       {
@@ -90,36 +75,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  try {
-    const result = await runProcessingOrchestrator();
-    return NextResponse.json({
-      ok: true,
-      status: 'queued',
-      statusMessage: result.triggered
-        ? 'Queued for worker registration'
-        : 'Queued for worker scan',
-      triggered: result.triggered,
-      registeringUrls: result.triggered
-        ? result.registeringUrls ?? []
-        : [],
-      url,
-    });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        ok: true,
-        degraded: true,
-        status: 'queued',
-        statusMessage: 'Queued for worker scan',
-        warning: normalizeDatabaseErrorMessage(
-          error,
-          'Worker handoff failed',
-        ),
-        triggered: false,
-        registeringUrls: [],
-        url,
-      },
-      { status: 202 },
-    );
-  }
+  return NextResponse.json({
+    ok: true,
+    status: 'queued',
+    statusMessage: 'Queued for worker scan',
+    triggered: false,
+    registeringUrls: [],
+    url,
+    uploadedAt,
+  });
 }

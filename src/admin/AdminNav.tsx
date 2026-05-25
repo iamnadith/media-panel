@@ -1,4 +1,3 @@
-import { getActiveWorkerRegistrationUploadsCountCached } from './processing/server';
 import {
   getMediaMetaCached,
   getUniqueCategoriesCached,
@@ -15,7 +14,6 @@ import {
   PATH_ADMIN_CONTENT_TYPES,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_PERFORMERS,
-  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_STUDIOS,
   PATH_ADMIN_TAGS,
@@ -24,13 +22,11 @@ import {
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
-import { countActiveMediaProcessing } from '@/media/query';
 import { getAllUsers } from '@/auth/users';
 
 export default async function AdminNav() {
   const [
     countMedia,
-    countProcessing,
     countAlbums,
     countCategories,
     countStudios,
@@ -44,11 +40,6 @@ export default async function AdminNav() {
     getMediaMetaCached({ hidden: 'include' })
       .then(({ count }) => count)
       .catch(() => 0),
-    Promise.all([
-      countActiveMediaProcessing().catch(() => 0),
-      getActiveWorkerRegistrationUploadsCountCached().catch(() => 0),
-    ]).then(([mediaProcessingCount, detectedUploadCount]) =>
-      mediaProcessingCount + detectedUploadCount),
     getAlbumsWithMeta().then(albums => albums.length)
       .catch(() => 0),
     getUniqueCategoriesCached().then(categories => categories.length)
@@ -78,13 +69,6 @@ export default async function AdminNav() {
     href: PATH_ADMIN_MEDIA,
     count: countMedia,
   }];
-
-  // Uploads
-  if (countProcessing > 0) { items.push({
-    label: 'Processing',
-    href: PATH_ADMIN_PROCESSING,
-    count: countProcessing,
-  }); }
 
   // Albums
   if (countAlbums > 0) { items.push({

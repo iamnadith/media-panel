@@ -31,7 +31,6 @@ export type ClientUploadItem = {
 };
 
 export const WORKER_QUEUE_STATUS_MESSAGES = [
-  'Queued for worker registration',
   'Queued for worker scan',
 ] as const;
 export const DEFERRED_UPLOAD_STATUS_MESSAGES = [

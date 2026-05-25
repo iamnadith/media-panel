@@ -14,10 +14,13 @@ const STALE_REGISTRATION_MINUTES = (() => {
     10,
   );
   if (!Number.isFinite(parsed)) {
-    return 2;
+    return 15;
   }
   return Math.min(Math.max(parsed, 1), 24 * 60);
 })();
+
+const STALE_REGISTRATION_ERROR_MESSAGE =
+  'Worker registration stalled before completion';
 
 const REGISTRATION_HISTORY_DAYS = (() => {
   const parsed = Number.parseInt(
@@ -66,10 +69,17 @@ const ensureWorkerRegistrationStatusColumnTypes = () => query(`
 `);
 
 const clearStaleWorkerRegistrationStatuses = () => query(`
-  DELETE FROM worker_registration_status
+  UPDATE worker_registration_status
+  SET
+    status = 'error',
+    error_message = COALESCE(NULLIF(error_message, ''), $2),
+    updated_at = now()
   WHERE status IN ('detected', 'registering')
     AND updated_at < now() - ($1 || ' minutes')::interval
-`, [String(STALE_REGISTRATION_MINUTES)]);
+`, [
+  String(STALE_REGISTRATION_MINUTES),
+  STALE_REGISTRATION_ERROR_MESSAGE,
+]);
 
 const clearCompletedWorkerRegistrationStatuses = () => query(`
   DELETE FROM worker_registration_status

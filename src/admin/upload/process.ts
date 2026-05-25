@@ -54,7 +54,7 @@ const queueUploadForWorker = async ({
   originalFileName?: string
   metadata?: UploadMetadata
 }) => {
-  const response = await fetch('/api/processing/queue', {
+  const response = await fetch('/api/processing/upload-hint', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -84,10 +84,7 @@ const queueUploadForWorker = async ({
   }
 
   return {
-    statusMessage:
-      typeof data.statusMessage === 'string' && data.statusMessage.trim()
-        ? data.statusMessage.trim()
-        : 'Queued for worker registration',
+    statusMessage: 'Queued for worker scan',
   };
 };
 
@@ -115,7 +112,7 @@ export const processUploadToMedia = async ({
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Queueing worker',
+    statusMessage: 'Saving upload details',
     progress: 1,
   });
 
@@ -161,7 +158,7 @@ export const processUploadToMedia = async ({
         onUpdate?.({
           url,
           status: 'adding',
-          statusMessage: `Retrying worker handoff (${attempt + 1}/${MAX_REGISTER_RETRIES - 1})`,
+          statusMessage: `Retrying upload handoff (${attempt + 1}/${MAX_REGISTER_RETRIES - 1})`,
           progress: 1,
         });
         await wait((attempt + 1) * 1200);

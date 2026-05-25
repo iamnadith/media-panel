@@ -87,6 +87,8 @@ const MEDIA_EXTENSIONS = new Set([
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
+const STALE_REGISTRATION_ERROR_MESSAGE =
+  'Worker registration stalled before completion';
 
 const encoder = new TextEncoder();
 
@@ -848,12 +850,16 @@ const ensureRegistrationStatusTable = async (env: Env) => {
 
 const clearStaleRegistrationStatuses = async (env: Env) => {
   const sql = sqlForEnv(env);
-  const minutes = getNumber(env.STALE_REGISTRATION_MINUTES, 2, {
+  const minutes = getNumber(env.STALE_REGISTRATION_MINUTES, 15, {
     min: 1,
     max: 24 * 60,
   });
   await sql`
-    DELETE FROM worker_registration_status
+    UPDATE worker_registration_status
+    SET
+      status='error',
+      error_message=COALESCE(NULLIF(error_message, ''), ${STALE_REGISTRATION_ERROR_MESSAGE}),
+      updated_at=now()
     WHERE status IN ('detected', 'registering')
       AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
   `;
@@ -1156,7 +1162,7 @@ const scanAndRegister = async (env: Env) => {
     min: 1,
     max: 20,
   });
-  const staleRegistrationMinutes = getNumber(env.STALE_REGISTRATION_MINUTES, 2, {
+  const staleRegistrationMinutes = getNumber(env.STALE_REGISTRATION_MINUTES, 15, {
     min: 1,
     max: 24 * 60,
   });

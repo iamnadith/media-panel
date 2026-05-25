@@ -11,7 +11,6 @@ import {
   PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_MEDIA_UPDATES,
-  PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
@@ -30,7 +29,6 @@ import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
-import { isRecentWorkerQueuedClientUpload } from './upload';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -59,7 +57,6 @@ export default function AdminNavClient({
     startUpload,
     photosCountTotal,
     mediaCounts,
-    processingCount,
     albumsCount,
     categoriesCount,
     tagsCount,
@@ -67,7 +64,6 @@ export default function AdminNavClient({
     refreshAdminData,
     uploadState: {
       clientUploads,
-      uploadMetadataByUrl,
     },
   } = useAppState();
 
@@ -100,24 +96,8 @@ export default function AdminNavClient({
       .forEach(upload => uploadKeys.add(upload.id));
     return uploadKeys.size;
   }, [clientUploads]);
-  const processingCountFromClient = useMemo(() => {
-    const processingKeys = new Set<string>();
-    clientUploads
-      .filter(upload =>
-        (
-          upload.status === 'processing' ||
-          isRecentWorkerQueuedClientUpload(upload)
-        ) &&
-        upload.uploadedUrl,
-      )
-      .forEach(upload => processingKeys.add(upload.uploadedUrl as string));
-    Object.keys(uploadMetadataByUrl).forEach(url => processingKeys.add(url));
-    return processingKeys.size;
-  }, [clientUploads, uploadMetadataByUrl]);
   const hasLiveAdminWork = hasRecentUpdates ||
-    activeUploadCountFromClient > 0 ||
-    processingCountFromClient > 0 ||
-    (processingCount ?? 0) > 0;
+    activeUploadCountFromClient > 0;
 
   useEffect(() => {
     const refresh = () => {
@@ -141,10 +121,6 @@ export default function AdminNavClient({
     const liveCountsByHref = new Map<string, number | undefined>([
       [PATH_ADMIN_MEDIA, photosCountTotal ?? mediaCounts?.total],
       [PATH_ADMIN_UPLOADS, activeUploadCountFromClient],
-      [
-        PATH_ADMIN_PROCESSING,
-        Math.max(processingCount ?? 0, processingCountFromClient),
-      ],
       [PATH_ADMIN_ALBUMS, albumsCount],
       [PATH_ADMIN_CATEGORIES, categoriesCount],
       [PATH_ADMIN_TAGS, tagsCount],
@@ -159,26 +135,7 @@ export default function AdminNavClient({
         href !== PATH_ADMIN_UPLOADS ||
         count > 0 ||
         checkPathPrefix(pathname, PATH_ADMIN_UPLOADS));
-    const processingCountLive =
-      liveCountsByHref.get(PATH_ADMIN_PROCESSING) ?? 0;
-    const hasProcessingLink = itemsWithLiveCounts.some(({ href }) =>
-      href === PATH_ADMIN_PROCESSING);
-    const itemsWithProcessing = hasProcessingLink ||
-      (
-        processingCountLive === 0 &&
-        !checkPathPrefix(pathname, PATH_ADMIN_PROCESSING)
-      )
-      ? itemsWithLiveCounts
-      : [
-        ...itemsWithLiveCounts.slice(0, 1),
-        {
-          label: 'Processing',
-          href: PATH_ADMIN_PROCESSING,
-          count: processingCountLive,
-        },
-        ...itemsWithLiveCounts.slice(1),
-      ];
-    const hasUploadsLink = itemsWithProcessing.some(({ href }) =>
+    const hasUploadsLink = itemsWithLiveCounts.some(({ href }) =>
       href === PATH_ADMIN_UPLOADS);
     if (
       hasUploadsLink ||
@@ -187,7 +144,7 @@ export default function AdminNavClient({
         !checkPathPrefix(pathname, PATH_ADMIN_UPLOADS)
       )
     ) {
-      return itemsWithProcessing;
+      return itemsWithLiveCounts;
     }
     const uploadsItem = {
       label: appText.admin.uploadPlural,
@@ -195,9 +152,9 @@ export default function AdminNavClient({
       count: activeUploadCountFromClient,
     };
     return [
-      ...itemsWithProcessing.slice(0, 1),
+      ...itemsWithLiveCounts.slice(0, 1),
       uploadsItem,
-      ...itemsWithProcessing.slice(1),
+      ...itemsWithLiveCounts.slice(1),
     ];
   }, [
     activeUploadCountFromClient,
@@ -208,8 +165,6 @@ export default function AdminNavClient({
     mediaCounts?.total,
     pathname,
     photosCountTotal,
-    processingCount,
-    processingCountFromClient,
     recipesCount,
     tagsCount,
   ]);

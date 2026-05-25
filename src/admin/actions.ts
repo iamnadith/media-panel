@@ -8,16 +8,12 @@ import { testStorageConnection } from '@/platforms/storage';
 import { testGooglePlacesConnection } from '@/platforms/google-places';
 import { APP_CONFIGURATION } from '@/app/config';
 import {
-  getActiveWorkerRegistrationUploadsCountCached,
-} from './processing/server';
-import {
   getMediaMeta,
   getUniqueCategories,
   getMediaTypeCounts,
   getUniqueTags,
   getUniqueRecipes,
   getMediaInNeedOfUpdateCount,
-  countActiveMediaProcessing,
 } from '@/media/query';
 import {
   getGitHubMetaForCurrentApp,
@@ -34,8 +30,6 @@ export const getAdminDataAction = async () =>
       photosCountHidden,
       photosCountNeedSync,
       codeMeta,
-      uploadsCount,
-      processingCount,
       albumsCount,
       categoriesCount,
       tagsCount,
@@ -50,16 +44,6 @@ export const getAdminDataAction = async () =>
         .catch(() => 0),
       getMediaInNeedOfUpdateCount(),
       getGitHubMetaForCurrentApp(),
-      getActiveWorkerRegistrationUploadsCountCached()
-        .catch(e => {
-          console.error(`Error getting blob upload urls: ${e}`);
-          return 0;
-        }),
-      Promise.all([
-        countActiveMediaProcessing().catch(() => 0),
-        getActiveWorkerRegistrationUploadsCountCached().catch(() => 0),
-      ]).then(([mediaProcessingCount, detectedUploadCount]) =>
-        mediaProcessingCount + detectedUploadCount),
       getAlbumsWithMeta()
         .then(albums => albums.length)
         .catch(() => 0),
@@ -98,8 +82,7 @@ export const getAdminDataAction = async () =>
         videos: mediaTypeCounts.videos,
         total: mediaTypeCounts.total,
       },
-      uploadsCount,
-      processingCount,
+      uploadsCount: 0,
       albumsCount,
       categoriesCount,
       tagsCount,

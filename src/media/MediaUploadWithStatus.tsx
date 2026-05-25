@@ -351,7 +351,7 @@ export default function MediaUploadWithStatus({
                         uploadedUrl: url,
                         progress: 1,
                         status: 'processing' as const,
-                        statusMessage: 'Queueing worker',
+                        statusMessage: 'Saving upload details',
                         updatedAt: Date.now(),
                       }
                       : upload);
@@ -374,7 +374,7 @@ export default function MediaUploadWithStatus({
                     uploadedUrl: url,
                     progress: 1,
                     status: 'processing',
-                    statusMessage: 'Queueing worker',
+                    statusMessage: 'Saving upload details',
                   });
                   setUploadState?.({
                     isUploading: true,
@@ -397,7 +397,7 @@ export default function MediaUploadWithStatus({
                       uploadedUrl: url,
                       progress: 1,
                       status: update.status === 'error' ? 'error' : 'processing',
-                      statusMessage: update.statusMessage ?? 'Queueing worker',
+                      statusMessage: update.statusMessage ?? 'Saving upload details',
                     });
                   },
                 });
