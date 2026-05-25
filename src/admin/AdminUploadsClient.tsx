@@ -15,7 +15,6 @@ import {
   isAutoAddProcessingUrl,
 } from './upload/auto-add';
 import { processUploadToMedia } from './upload/process';
-import { useRouter } from 'next/navigation';
 
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const deriveTitleFromFileName = (fileName?: string) =>
@@ -119,7 +118,6 @@ export default function AdminUploadsClient({
   showPersistedUploads?: boolean
 }) {
   const { uploadState, setUploadState } = useAppState();
-  const router = useRouter();
   const { clientUploads } = uploadState;
   const clientUploadsRef = useRef(clientUploads);
   useEffect(() => {
@@ -281,21 +279,6 @@ export default function AdminUploadsClient({
       urlAddStatuses,
     ],
   );
-
-  useEffect(() => {
-    if (!showPersistedUploads) { return; }
-    const hasActivePersistedStatus = visibleUploadStatuses.some(status =>
-      !status.isClientUpload &&
-      status.status !== 'added' &&
-      status.status !== 'error',
-    );
-    if (!hasActivePersistedStatus) { return; }
-
-    const interval = window.setInterval(() => {
-      router.refresh();
-    }, 4000);
-    return () => window.clearInterval(interval);
-  }, [router, showPersistedUploads, visibleUploadStatuses]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {

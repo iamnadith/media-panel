@@ -10,8 +10,6 @@ import { pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
 import MediaSyncButton from './MediaSyncButton';
 import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-
 export type RegistrationItem = {
   url: string
   fileName: string
@@ -21,8 +19,6 @@ export type RegistrationItem = {
   statusMessage: string
   title?: string
 };
-
-const AUTO_REFRESH_INTERVAL_MS = 4000;
 
 const statusBadgeClassName = (status: string) =>
   status === 'error' || status === 'failed'
@@ -135,14 +131,6 @@ function ProcessingTable({
   items: Media[]
 }) {
   const router = useRouter();
-
-  useEffect(() => {
-    if (items.length === 0) { return; }
-    const interval = window.setInterval(() => {
-      router.refresh();
-    }, AUTO_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(interval);
-  }, [items.length, router]);
 
   if (items.length === 0) {
     return <div className="text-sm text-dim">No files processing.</div>;

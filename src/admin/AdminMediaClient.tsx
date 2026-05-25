@@ -14,10 +14,6 @@ import IconBroom from '@/components/icons/IconBroom';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import SyncColorButton from '@/media/color/SyncColorButton';
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-
-const AUTO_SYNC_POLL_INTERVAL_MS = 10000;
 
 export default function AdminMediaClient({
   photos,
@@ -39,19 +35,8 @@ export default function AdminMediaClient({
   debugColorData?: boolean
 }) {
   const { uploadState: { isUploading } } = useAppState();
-  const router = useRouter();
 
   const appText = useAppText();
-
-  useEffect(() => {
-    if (isUploading) { return; }
-
-    const interval = window.setInterval(() => {
-      router.refresh();
-    }, AUTO_SYNC_POLL_INTERVAL_MS);
-
-    return () => window.clearInterval(interval);
-  }, [isUploading, router]);
 
   return (
     <AppGrid

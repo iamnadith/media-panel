@@ -1196,8 +1196,29 @@ const clearRegistrationStatus = async (env: Env, url: string) => {
   const sql = sqlForEnv(env);
   await sql`
     DELETE FROM worker_registration_status
-    WHERE url=${url}
+    WHERE url=${url} OR source_url=${url}
   `;
+};
+
+const clearRegistrationTrackingAfterSuccess = async (
+  env: Env,
+  {
+    mediaId,
+    urls,
+  }: {
+    mediaId: string
+    urls: string[]
+  },
+) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    DELETE FROM worker_registration_status
+    WHERE media_id=${mediaId}
+  `;
+  await Promise.all(
+    Array.from(new Set(urls.filter(Boolean))).map(url =>
+      clearRegistrationStatus(env, url)),
+  );
 };
 
 const replaceRegistrationStatusUrl = async (
@@ -1316,8 +1337,8 @@ const retryStaleProcessing = async (env: Env) => {
   await sql`
     UPDATE media
     SET
-      transcode_status='pending',
-      transcode_error='Retrying stale processing job',
+      transcode_status='failed',
+      transcode_error='Processing stalled and was marked failed',
       updated_at=now()
     WHERE transcode_status='processing'
       AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
@@ -1764,24 +1785,22 @@ const scanAndRegister = async (env: Env) => {
           storedUrl: objectUrl,
           sourceUrl,
         });
-        await setRegistrationStatus(env, {
-          url: registrationUrl,
-          fileName: originalFileName,
-          uploadedAt: sourceUploadedAt,
-          status: 'registered',
-          sourceUrl: persistedSourceUrl,
-          originalFileName,
-          title: registrationTitle,
+        await clearRegistrationTrackingAfterSuccess(env, {
           mediaId,
-          extension,
-          errorMessage: undefined,
+          urls: [
+            registrationUrl,
+            sourceUrl,
+            persistedSourceUrl,
+            objectUrl,
+          ].filter((url): url is string => Boolean(url)),
         });
-        if (registrationUrl !== sourceUrl) {
-          await clearRegistrationStatus(env, sourceUrl).catch(() => undefined);
-        }
         await clearUploadRegistrationHint(env, registrationUrl).catch(() => undefined);
         if (registrationUrl !== sourceUrl) {
           await clearUploadRegistrationHint(env, sourceUrl).catch(() => undefined);
+        }
+        if (persistedSourceUrl && persistedSourceUrl !== sourceUrl) {
+          await clearUploadRegistrationHint(env, persistedSourceUrl)
+            .catch(() => undefined);
         }
         await revalidateMediaPanel(env, mediaId).catch(error => {
           console.error('Media panel revalidation failed after registration', {
@@ -1862,6 +1881,28 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       extension: row.extension,
     };
   }));
+};
+
+const heartbeatVideoJob = async (
+  env: Env,
+  body: { photoId?: string, note?: string },
+) => {
+  const photoId = body.photoId?.trim();
+  if (!photoId) {
+    return json(400, { error: 'photoId is required' });
+  }
+
+  const sql = sqlForEnv(env);
+  await sql`
+    UPDATE media
+    SET
+      updated_at=now(),
+      transcode_error=${body.note || 'Video processing in progress'}
+    WHERE id=${photoId}
+      AND transcode_status='processing'
+  `;
+
+  return json(200, { success: true });
 };
 
 const completeVideoJob = async (
@@ -2084,6 +2125,21 @@ export default {
         return await failVideoJob(env, body);
       } catch (error: any) {
         return json(500, { error: error?.message || 'Fail failed' });
+      }
+    }
+
+    if (url.pathname === '/jobs/heartbeat' && request.method === 'POST') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      try {
+        const body = await request.json().catch(() => ({})) as {
+          photoId?: string
+          note?: string
+        };
+        return await heartbeatVideoJob(env, body);
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Heartbeat failed' });
       }
     }
 
