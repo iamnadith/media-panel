@@ -130,7 +130,10 @@ import {
   hasProcessingOrchestrator,
   triggerProcessingOrchestrator,
 } from '@/processing/orchestrator';
-import { clearWorkerRegistrationStatusForUrl } from '@/admin/processing/server';
+import {
+  clearWorkerRegistrationStatusForUrl,
+  clearWorkerRegistrationTrackingForMedia,
+} from '@/admin/processing/server';
 
 const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
@@ -1556,6 +1559,12 @@ export const deleteMediaItemsAction = async (photoIds: string[]) =>
     for (const photoId of photoIds) {
       const photo = await getMedia(photoId, true);
       if (photo) {
+        const trackingUrls = [photo.url, photo.posterUrl, photo.previewUrl]
+          .filter((url): url is string => Boolean(url));
+        await clearWorkerRegistrationTrackingForMedia({
+          mediaId: photo.id,
+          urls: trackingUrls,
+        });
         await deleteMediaAndFiles(photoId, photo.url, photo.posterUrl, photo.previewUrl);
       }
     }
@@ -1569,6 +1578,15 @@ export const deleteMediaAction = async (
 ) =>
   runAuthenticatedAdminServerAction(async () => {
     const photo = await getMedia(photoId, true);
+    const trackingUrls = [
+      photo?.url ?? photoUrl,
+      photo?.posterUrl,
+      photo?.previewUrl,
+    ].filter((url): url is string => Boolean(url));
+    await clearWorkerRegistrationTrackingForMedia({
+      mediaId: photo?.id ?? photoId,
+      urls: trackingUrls,
+    });
     await deleteMediaAndFiles(
       photoId,
       photo?.url ?? photoUrl,

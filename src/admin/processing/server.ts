@@ -188,37 +188,34 @@ export const getUnregisteredStorageUploads = async () => {
       LEFT JOIN upload_registration_hints h
         ON h.url = s.url
       WHERE s.status IN ('detected', 'registering', 'error')
-        AND NOT (
-          s.status = 'error'
-          AND EXISTS (
-            SELECT 1
-            FROM media
-            WHERE (
-              s.media_id IS NOT NULL
-              AND media.id = s.media_id
-            )
-              OR media.url = s.url
-              OR (
-                s.source_url IS NOT NULL
-                AND media.url = s.source_url
-              )
-              OR EXISTS (
-                SELECT 1
-                FROM registered_upload_file_map m
-                WHERE (
-                  s.media_id IS NOT NULL
-                  AND m.media_id = s.media_id
-                )
-                  OR m.stored_url = s.url
-                  OR (
-                    s.source_url IS NOT NULL
-                    AND (
-                      m.source_url = s.source_url
-                      OR m.stored_url = s.source_url
-                    )
-                  )
-              )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM media
+          WHERE (
+            s.media_id IS NOT NULL
+            AND media.id = s.media_id
           )
+            OR media.url = s.url
+            OR (
+              s.source_url IS NOT NULL
+              AND media.url = s.source_url
+            )
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM registered_upload_file_map m
+          WHERE (
+            s.media_id IS NOT NULL
+            AND m.media_id = s.media_id
+          )
+            OR m.stored_url = s.url
+            OR (
+              s.source_url IS NOT NULL
+              AND (
+                m.source_url = s.source_url
+                OR m.stored_url = s.source_url
+              )
+            )
         )
       ORDER BY
         CASE s.status
@@ -383,3 +380,92 @@ export const clearWorkerRegistrationStatusForUrl = async (url: string) =>
       await clearUploadRegistrationHintForUrl(url);
     }
   }, 'clearWorkerRegistrationStatusForUrl');
+
+export const clearWorkerRegistrationTrackingForMedia = async ({
+  mediaId,
+  urls,
+}: {
+  mediaId?: string
+  urls?: string[]
+}) =>
+  safelyQuery(async () => {
+    await createWorkerRegistrationStatusTable();
+    await ensureWorkerRegistrationStatusColumns();
+    await ensureWorkerRegistrationStatusColumnTypes();
+    await createRegisteredUploadFileMapTable();
+    await createUploadRegistrationHintsTable();
+    await ensureUploadRegistrationHintsColumnTypes();
+
+    const uniqueUrls = Array.from(new Set(
+      (urls ?? []).filter((url): url is string => Boolean(url)),
+    ));
+
+    const statusRows = await Promise.all(uniqueUrls.map(url => query<{
+      url: string | null
+      source_url: string | null
+    }>(
+      `
+        SELECT url, source_url
+        FROM worker_registration_status
+        WHERE url = $1 OR source_url = $1
+      `,
+      [url],
+    ).then(({ rows }) => rows))).then(results => results.flat());
+
+    const mapRows = await Promise.all(uniqueUrls.map(url => query<{
+      stored_url: string | null
+      source_url: string | null
+    }>(
+      `
+        SELECT stored_url, source_url
+        FROM registered_upload_file_map
+        WHERE stored_url = $1 OR source_url = $1
+      `,
+      [url],
+    ).then(({ rows }) => rows))).then(results => results.flat());
+
+    const hintUrls = Array.from(new Set([
+      ...uniqueUrls,
+      ...statusRows.flatMap(row =>
+        [row.url, row.source_url].filter((value): value is string => Boolean(value))),
+      ...mapRows.flatMap(row =>
+        [row.stored_url, row.source_url].filter((value): value is string => Boolean(value))),
+    ]));
+
+    if (mediaId) {
+      await query(
+        `
+          DELETE FROM worker_registration_status
+          WHERE media_id = $1
+        `,
+        [mediaId],
+      );
+      await query(
+        `
+          DELETE FROM registered_upload_file_map
+          WHERE media_id = $1
+        `,
+        [mediaId],
+      );
+    }
+
+    await Promise.all(uniqueUrls.map(url => query(
+      `
+        DELETE FROM worker_registration_status
+        WHERE url = $1 OR source_url = $1
+      `,
+      [url],
+    )));
+
+    await Promise.all(uniqueUrls.map(url => query(
+      `
+        DELETE FROM registered_upload_file_map
+        WHERE stored_url = $1 OR source_url = $1
+      `,
+      [url],
+    )));
+
+    if (hintUrls.length > 0) {
+      await Promise.all(hintUrls.map(clearUploadRegistrationHintForUrl));
+    }
+  }, 'clearWorkerRegistrationTrackingForMedia');

@@ -229,14 +229,17 @@ export default function AdminProcessingTable({
   registering: RegistrationItem[]
   processing: Media[]
 }) {
+  const hasRegisteringItems = registering.length > 0;
+
   return (
     <div className="space-y-4">
-      <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
-        Registering
-      </div>
-      <RegisteringTable items={registering} />
-
-      <div className="h-px w-full bg-medium" />
+      {hasRegisteringItems && <>
+        <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
+          Registering
+        </div>
+        <RegisteringTable items={registering} />
+        <div className="h-px w-full bg-medium" />
+      </>}
 
       <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
         Processing
