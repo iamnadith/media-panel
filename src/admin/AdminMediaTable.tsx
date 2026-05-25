@@ -113,7 +113,7 @@ export default function AdminMediaTable({
                     'shrink-0',
                     'px-[5px] py-[3px] sm:ml-[3px]',
                     'text-xs leading-none uppercase',
-                    statusLabel === 'failed' || statusLabel === 'error'
+                    statusLabel === 'failed'
                       ? clsx(
                         'bg-red-100 text-red-700',
                         'dark:bg-red-950/50 dark:text-red-300',
