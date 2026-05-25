@@ -1,5 +1,7 @@
 import AppGrid from '@/components/AppGrid';
-import AdminProcessingTable from '@/admin/AdminProcessingTable';
+import AdminProcessingTable, {
+  type RegistrationItem,
+} from '@/admin/AdminProcessingTable';
 import {
   getUnregisteredStorageUploads,
 } from '@/admin/processing/server';
@@ -11,7 +13,7 @@ export const revalidate = 0;
 
 const registrationRowToStatus = (
   upload: Awaited<ReturnType<typeof getUnregisteredStorageUploads>>[number],
-)=> ({
+): RegistrationItem => ({
   url: upload.url,
   fileName: upload.fileName,
   originalFileName: upload.originalFileName,

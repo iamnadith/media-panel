@@ -12,7 +12,7 @@ import MediaSyncButton from './MediaSyncButton';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
-type RegistrationItem = {
+export type RegistrationItem = {
   url: string
   fileName: string
   originalFileName?: string
