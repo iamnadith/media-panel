@@ -20,9 +20,12 @@ import { doesMediaHaveDefaultVisibility } from '@/media/visibility';
 import UpdateTooltip from '@/media/update/UpdateTooltip';
 import MediaColors from '@/media/color/MediaColors';
 import SyncColorButton from '@/media/color/SyncColorButton';
+import Tooltip from '@/components/Tooltip';
 
 const getMediaStatusLabel = (photo: Media) =>
-  getDisplayTranscodeStatus(photo);
+  photo.missingStorageError
+    ? 'error'
+    : getDisplayTranscodeStatus(photo);
 
 export default function AdminMediaTable({
   photos,
@@ -115,7 +118,7 @@ export default function AdminMediaTable({
                     'shrink-0',
                     'px-[5px] py-[3px] sm:ml-[3px]',
                     'text-xs leading-none uppercase',
-                    statusLabel === 'failed'
+                    statusLabel === 'failed' || statusLabel === 'error'
                       ? clsx(
                         'bg-red-100 text-red-700',
                         'dark:bg-red-950/50 dark:text-red-300',
@@ -126,7 +129,14 @@ export default function AdminMediaTable({
                       ),
                     'rounded-sm',
                   )}>
-                    {statusLabel}
+                    {photo.missingStorageError
+                      ? <Tooltip
+                        content={photo.missingStorageError}
+                        sideOffset={4}
+                      >
+                        <span>{statusLabel}</span>
+                      </Tooltip>
+                      : statusLabel}
                   </span>}
               </div>
             </div>

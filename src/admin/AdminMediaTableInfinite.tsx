@@ -24,6 +24,7 @@ export default function AdminMediaTableInfinite({
       useCachedMedia={false}
       sortBy="createdAt"
       includeHiddenMedia
+      includeMissingStorageStatus
     >
       {({ key, photos, onLastMediaVisible, revalidateMedia }) =>
         <AdminMediaTable

@@ -40,6 +40,7 @@ export default function InfiniteMediaScroll({
   wrapMoreButtonInGrid,
   useCachedMedia = true,
   includeHiddenMedia,
+  includeMissingStorageStatus,
   children,
 }: {
   initialOffset: number
@@ -52,6 +53,7 @@ export default function InfiniteMediaScroll({
   wrapMoreButtonInGrid?: boolean
   useCachedMedia?: boolean
   includeHiddenMedia?: boolean
+  includeMissingStorageStatus?: boolean
   children: (props: {
     key: string
     photos: Media[]
@@ -82,6 +84,7 @@ export default function InfiniteMediaScroll({
       query,
       limit: itemsPerPage,
       hidden: includeHiddenMedia ? 'include' : 'exclude',
+      includeMissingStorageStatus,
       camera,
       lens,
       tag,
@@ -98,6 +101,7 @@ export default function InfiniteMediaScroll({
     initialOffset,
     itemsPerPage,
     includeHiddenMedia,
+    includeMissingStorageStatus,
     camera,
     lens,
     tag,

@@ -188,6 +188,7 @@ export interface Media extends Omit<MediaDb, 'recipeData' | 'colorData'> {
   recipeData?: FujifilmRecipe
   colorData?: MediaColorData
   updateStatus?: MediaUpdateStatus
+  missingStorageError?: string
 }
 
 const parseJsonSafely = <T>(value: unknown, fallback: T): T => {

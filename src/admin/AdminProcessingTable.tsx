@@ -45,16 +45,16 @@ function RegistrationThumb({
   return (
     <div
       className={clsx(
-        'min-w-[50px] rounded-[3px] overflow-hidden border-main',
+        'relative min-w-[50px] rounded-[3px] overflow-hidden border-main',
         'w-[50px] bg-black',
       )}
+      style={{ aspectRatio: 16 / 9 }}
       title={title}
     >
       <img
         src={url}
         alt={title}
-        className="block h-auto w-full object-cover"
-        style={{ aspectRatio: 16 / 9 }}
+        className="absolute inset-0 h-full w-full object-cover"
       />
     </div>
   );

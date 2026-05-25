@@ -57,6 +57,7 @@ export type MediaQueryOptions = {
   updatedBefore?: Date
   excludeFromFeeds?: boolean
   hidden?: 'exclude' | 'include' | 'only'
+  includeMissingStorageStatus?: boolean
 } & Omit<MediaSetCategory, 'camera' | 'lens' | 'album'> & {
   camera?: Partial<Camera>
   lens?: Partial<Lens>

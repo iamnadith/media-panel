@@ -45,7 +45,10 @@ import {
   getVirtualStorageVideoMediaItems,
   isVirtualStorageVideoId,
 } from '@/media/storage/virtual';
-import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
+import {
+  getCurrentStorageUrlsForPrefix,
+  getFileNamePartsFromStorageUrl,
+} from '@/platforms/storage';
 
 const parseMediaRowsSafely = (
   rows: MediaDb[],
@@ -178,6 +181,48 @@ const dedupeMediaByStorageKey = (photos: Media[]) => {
   }
   return Array.from(photosByStorageKey.values());
 };
+
+const normalizeStorageUrl = (url: string) =>
+  decodeURIComponent(url).split('?')[0].trim().toLocaleLowerCase();
+
+const getMissingStorageErrorForMedia = async (photo: Media) => {
+  if (isVirtualStorageVideoId(photo.id)) {
+    return undefined;
+  }
+
+  const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+  if (!fileNameBase) {
+    return 'Missing storage file reference';
+  }
+
+  const storageUrls = await getCurrentStorageUrlsForPrefix(fileNameBase)
+    .catch(() => []);
+  const existingUrls = new Set(storageUrls.map(({ url }) =>
+    normalizeStorageUrl(url)));
+  const requiredUrls = [
+    photo.url,
+    photo.posterUrl,
+    photo.previewUrl,
+  ].filter((url): url is string => Boolean(url));
+  const missingRequiredUrls = requiredUrls.filter(url =>
+    !existingUrls.has(normalizeStorageUrl(url)));
+
+  if (missingRequiredUrls.length > 0) {
+    return missingRequiredUrls.length === 1
+      ? 'Missing storage asset'
+      : 'Missing storage assets';
+  }
+
+  return undefined;
+};
+
+const attachMissingStorageStatus = async (photos: Media[]) =>
+  Promise.all(photos.map(async photo => {
+    const missingStorageError = await getMissingStorageErrorForMedia(photo);
+    return missingStorageError
+      ? { ...photo, missingStorageError }
+      : photo;
+  }));
 
 export const createMediaTable = () =>
   sql`
@@ -978,13 +1023,16 @@ const getMediaList = async (options: MediaQueryOptions = {}) =>
     const dbMedia = await query(sql.join(' '), values)
       .then(({ rows }) =>
         dedupeMediaByStorageKey(parseMediaRowsSafely(rows as MediaDb[], 'getMedia')));
+    const hydratedDbMedia = dbOptions.includeMissingStorageStatus
+      ? await attachMissingStorageStatus(dbMedia)
+      : dbMedia;
 
     if (!shouldMergeVirtualVideos) {
-      return dbMedia;
+      return hydratedDbMedia;
     }
 
-    const dbUrls = new Set(dbMedia.map(({ url }) => url));
-    const dbIds = new Set(dbMedia.map(({ id }) => id));
+    const dbUrls = new Set(hydratedDbMedia.map(({ url }) => url));
+    const dbIds = new Set(hydratedDbMedia.map(({ id }) => id));
     const virtualMedia = await getVirtualStorageVideoMediaItems()
       .then(photos => photos
         .filter(photo => !dbUrls.has(photo.url) && !dbIds.has(photo.id))
@@ -992,7 +1040,7 @@ const getMediaList = async (options: MediaQueryOptions = {}) =>
       .catch(() => [] as Media[]);
 
     return applyLimitAndOffset(
-      sortMediaForOptions([...dbMedia, ...virtualMedia], options),
+      sortMediaForOptions([...hydratedDbMedia, ...virtualMedia], options),
       options,
     );
   },

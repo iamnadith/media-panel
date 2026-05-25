@@ -99,6 +99,39 @@ const clearCompletedWorkerRegistrationStatuses = () => query(`
     AND updated_at < now() - ($1 || ' days')::interval
 `, [String(REGISTRATION_HISTORY_DAYS)]);
 
+const clearResolvedWorkerRegistrationStatuses = () => query(`
+  DELETE FROM worker_registration_status s
+  WHERE EXISTS (
+    SELECT 1
+    FROM media
+    WHERE (
+      s.media_id IS NOT NULL
+      AND media.id = s.media_id
+    )
+      OR media.url = s.url
+      OR (
+        s.source_url IS NOT NULL
+        AND media.url = s.source_url
+      )
+  )
+    OR EXISTS (
+      SELECT 1
+      FROM registered_upload_file_map m
+      WHERE (
+        s.media_id IS NOT NULL
+        AND m.media_id = s.media_id
+      )
+        OR m.stored_url = s.url
+        OR (
+          s.source_url IS NOT NULL
+          AND (
+            m.source_url = s.source_url
+            OR m.stored_url = s.source_url
+          )
+        )
+    )
+`);
+
 export type WorkerRegistrationStatus =
   'detected' | 'registering' | 'registered' | 'error';
 
@@ -126,6 +159,7 @@ export const getUnregisteredStorageUploads = async () => {
     await createUploadRegistrationHintsTable();
     await ensureUploadRegistrationHintsColumnTypes();
     await clearStaleWorkerRegistrationStatuses();
+    await clearResolvedWorkerRegistrationStatuses();
     await clearCompletedWorkerRegistrationStatuses();
     return query<{
       url: string
