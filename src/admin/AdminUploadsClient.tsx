@@ -422,7 +422,7 @@ export default function AdminUploadsClient({
             status: 'added',
             statusMessage: result.statusMessage,
             progress: 1,
-          },
+          }
           : status,
       ));
       await sleep(250);
