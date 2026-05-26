@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/auth/server';
 import { upsertUploadRegistrationHint } from '@/admin/processing/upload-hints';
+import { upsertWorkerRegistrationStatus } from '@/admin/processing/server';
 import { runProcessingOrchestrator } from '@/processing/orchestrator';
 
 export const runtime = 'nodejs';
@@ -28,6 +29,16 @@ export async function POST(req: NextRequest) {
     url,
     originalFileName,
     title,
+  });
+  await upsertWorkerRegistrationStatus({
+    url,
+    fileName: originalFileName || url.split('/').pop()?.split('?')[0],
+    uploadedAt: new Date().toISOString(),
+    status: 'detected',
+    sourceUrl: url,
+    originalFileName,
+    title,
+    errorMessage: undefined,
   });
 
   try {

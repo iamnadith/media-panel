@@ -1783,28 +1783,50 @@ const scanAndRegister = async (env: Env) => {
           mediaId,
           extension,
         );
-        if (registrationKey !== object.key) {
-          await moveObject(env, object.key, registrationKey);
-          registrationUrl = urlForKey(env, registrationKey);
-          await replaceRegistrationStatusUrl(env, sourceUrl, registrationUrl);
-          await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl);
+        const targetRegistrationUrl = urlForKey(env, registrationKey);
+        const existingMediaForId = rows.find(row => row.id === mediaId);
+        const targetAlreadyRegistered =
+          registrationKey !== object.key &&
+          (
+            existingMediaForId?.url === targetRegistrationUrl ||
+            knownUrls.has(targetRegistrationUrl)
+          );
+        let shouldUpsertMediaRow = true;
+        if (targetAlreadyRegistered) {
+          registrationUrl = targetRegistrationUrl;
+          shouldUpsertMediaRow = false;
+          await deleteObject(env, object.key).catch(() => undefined);
+          await replaceRegistrationStatusUrl(env, sourceUrl, registrationUrl)
+            .catch(() => undefined);
+          await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl)
+            .catch(() => undefined);
         }
-        const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
-        const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
-        await upsertMediaRow(env, {
-          id: mediaId,
-          url: registrationUrl,
-          extension,
-          mediaType,
-          title: registrationTitle,
-          transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
-          transcodeError: mediaType === 'video'
-            ? 'Queued for background processing'
-            : undefined,
-          aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
-          takenAt: uploadedAt,
-          takenAtNaive: toNaivePostgresString(uploadedAt),
-        });
+        if (registrationKey !== object.key) {
+          if (!targetAlreadyRegistered) {
+            await moveObject(env, object.key, registrationKey);
+            registrationUrl = targetRegistrationUrl;
+            await replaceRegistrationStatusUrl(env, sourceUrl, registrationUrl);
+            await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl);
+          }
+        }
+        if (shouldUpsertMediaRow) {
+          const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
+          const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
+          await upsertMediaRow(env, {
+            id: mediaId,
+            url: registrationUrl,
+            extension,
+            mediaType,
+            title: registrationTitle,
+            transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
+            transcodeError: mediaType === 'video'
+              ? 'Queued for background processing'
+              : undefined,
+            aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
+            takenAt: uploadedAt,
+            takenAtNaive: toNaivePostgresString(uploadedAt),
+          });
+        }
         const registeredFileName = getFileParts(registrationUrl).fileName;
         const { fileNameBase: registeredFileNameBase } =
           getFileParts(registrationUrl);
