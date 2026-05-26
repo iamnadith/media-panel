@@ -453,8 +453,8 @@ const resolveRegistrationTitle = ({
   fallbackFileName?: string
 }) => {
   return (
-    trimToUndefined(originalFileName) ||
-    trimToUndefined(fallbackFileName) ||
+    deriveTitleFromFileName(trimToUndefined(originalFileName)) ||
+    deriveTitleFromFileName(trimToUndefined(fallbackFileName)) ||
     deriveTitleFromFileName(fallbackFileName)
   );
 };
