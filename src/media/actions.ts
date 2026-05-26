@@ -721,9 +721,6 @@ const addUpload = async ({
               : undefined) ??
           (lockedGeneratedFileNameBase
             ? await getMediaByFileNameBase(lockedGeneratedFileNameBase)
-            : undefined) ??
-          (derivedBaseFromOriginal
-            ? await getMediaByFileNameBase(derivedBaseFromOriginal)
             : undefined);
         const overwriteTargetFromArgs =
           overwriteTargetUrls?.url

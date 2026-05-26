@@ -697,7 +697,17 @@ const convertUploadToMediaInternal = async ({
   const cleanupStalePrefixes = async () => {
     for (const prefix of prefixesToClear) {
       if (prefix) {
-        await deleteFilesWithPrefix(prefix).catch(() => undefined);
+        const staleFiles =
+          await getCurrentStorageUrlsForPrefix(prefix).catch(() => []);
+        await Promise.all(staleFiles
+          .filter(item => {
+            const { fileNameBase } = getFileNamePartsFromStorageUrl(item.url);
+            return (
+              fileNameBase === prefix ||
+              fileNameBase.startsWith(`${prefix}-`)
+            );
+          })
+          .map(({ url }) => deleteFile(url).catch(() => undefined)));
       }
     }
   };
