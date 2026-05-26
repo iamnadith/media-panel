@@ -18,9 +18,9 @@ export type UploadProcessingResult = {
 
 export const processUploadToMedia = async ({
   url,
-  title: _title,
-  originalFileName: _originalFileName,
-  metadata: _metadata,
+  title,
+  originalFileName,
+  metadata,
   isCancelled,
   onUpdate,
 }: {
@@ -35,7 +35,7 @@ export const processUploadToMedia = async ({
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Upload complete',
+    statusMessage: 'Saving upload details',
     progress: 1,
   });
 
@@ -47,15 +47,44 @@ export const processUploadToMedia = async ({
       };
     }
 
+    const response = await fetch('/api/processing/upload-hint', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        url,
+        originalFileName: metadata?.originalFileName ?? originalFileName,
+        title: metadata?.title ?? title,
+      }),
+    });
+
+    const data = await response.json().catch(() => ({})) as {
+      error?: string
+      statusMessage?: string
+    };
+
+    if (!response.ok) {
+      return {
+        status: 'error',
+        statusMessage:
+          data.error ||
+          data.statusMessage ||
+          'Failed to queue upload for worker scan',
+      };
+    }
+
+    const statusMessage = data.statusMessage || 'Queued for worker scan';
+
     onUpdate?.({
       url,
       status: 'added',
-      statusMessage: 'Queued for worker scan',
+      statusMessage,
       progress: 1,
     });
     return {
       status: 'added',
-      statusMessage: 'Queued for worker scan',
+      statusMessage,
     };
   } finally {
     clearAutoAddProcessingUrl(url);

@@ -240,7 +240,7 @@ const collectMediaMatches = async ({
   return Array.from(matchingMediaMap.values());
 };
 
-const findProcessedUploadMedia = async (
+export const findProcessedUploadMedia = async (
   url: string,
   originalFileName?: string,
 ) => {

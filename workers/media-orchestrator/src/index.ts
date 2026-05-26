@@ -127,6 +127,56 @@ const revalidateMediaPanel = async (env: Env, photoId?: string) => {
   }).catch(() => undefined);
 };
 
+const registerMediaViaMediaPanel = async (
+  env: Env,
+  {
+    url,
+    title,
+    originalFileName,
+  }: {
+    url: string
+    title?: string
+    originalFileName?: string
+  },
+) => {
+  const baseUrl = env.MEDIA_PANEL_BASE_URL?.trim().replace(/\/+$/, '');
+  const secret = env.AUTOMATION_API_SECRET?.trim();
+  if (!baseUrl || !secret) {
+    return undefined;
+  }
+
+  const response = await fetch(`${baseUrl}/api/processing/register-upload`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      url,
+      title,
+      originalFileName,
+    }),
+  });
+
+  const data = await response.json().catch(() => ({})) as {
+    error?: string
+    media?: {
+      id: string
+      url: string
+      extension?: string | null
+    }
+  };
+
+  if (!response.ok || !data.media?.id || !data.media?.url) {
+    throw new Error(
+      data.error ||
+      `Media panel registration failed (${response.status})`,
+    );
+  }
+
+  return data.media;
+};
+
 const driveHeaders = (env: Env, extras?: Record<string, string>) => ({
   Authorization: `Bearer ${env.DRIVE_STORAGE_API_KEY}`,
   'X-Drive-Project': env.DRIVE_STORAGE_PROJECT_ID || '',
@@ -1739,44 +1789,55 @@ const scanAndRegister = async (env: Env) => {
         fallbackFileName: sourceFileName,
       });
       try {
-        const mediaId = await mediaIdForObject(env, object.key);
-        const registrationKey = buildRegistrationKey(
+        const mediaPanelRegistration = await registerMediaViaMediaPanel(
           env,
-          object.key,
-          mediaId,
-          extension,
+          {
+            url: sourceUrl,
+            title: registrationTitle,
+            originalFileName,
+          },
         );
-        if (registrationKey !== object.key) {
-          await moveObject(env, object.key, registrationKey);
-          registrationUrl = urlForKey(env, registrationKey);
-          await replaceRegistrationStatusUrl(env, sourceUrl, registrationUrl);
-          await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl);
+        const mediaId = mediaPanelRegistration?.id ?? await mediaIdForObject(env, object.key);
+        if (mediaPanelRegistration) {
+          registrationUrl = mediaPanelRegistration.url;
+        } else {
+          const registrationKey = buildRegistrationKey(
+            env,
+            object.key,
+            mediaId,
+            extension,
+          );
+          if (registrationKey !== object.key) {
+            await moveObject(env, object.key, registrationKey);
+            registrationUrl = urlForKey(env, registrationKey);
+            await replaceRegistrationStatusUrl(env, sourceUrl, registrationUrl);
+            await replaceUploadRegistrationHintUrl(env, sourceUrl, registrationUrl);
+          }
+          const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
+          const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
+          await upsertMediaRow(env, {
+            id: mediaId,
+            url: registrationUrl,
+            extension,
+            mediaType,
+            title: registrationTitle,
+            transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
+            transcodeError: mediaType === 'video'
+              ? 'Queued for background processing'
+              : undefined,
+            aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
+            takenAt: uploadedAt,
+            takenAtNaive: toNaivePostgresString(uploadedAt),
+          });
         }
-        const objectUrl = urlForKey(env, registrationKey);
-        const registeredFileName = getFileParts(registrationKey).fileName;
+        const registeredFileName = getFileParts(registrationUrl).fileName;
         const { fileNameBase: registeredFileNameBase } =
-          getFileParts(registrationKey);
-        const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
-        const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
-        await upsertMediaRow(env, {
-          id: mediaId,
-          url: objectUrl,
-          extension,
-          mediaType,
-          title: registrationTitle,
-          transcodeStatus: mediaType === 'video' ? 'pending' : undefined,
-          transcodeError: mediaType === 'video'
-            ? 'Queued for background processing'
-            : undefined,
-          aspectRatio: mediaType === 'video' ? 16 / 9 : 1.5,
-          takenAt: uploadedAt,
-          takenAtNaive: toNaivePostgresString(uploadedAt),
-        });
+          getFileParts(registrationUrl);
         await upsertRegisteredUploadFileMap(env, {
           mediaId,
           originalFileName,
           storedFileName: registeredFileName,
-          storedUrl: objectUrl,
+          storedUrl: registrationUrl,
           sourceUrl,
         });
         await clearRegistrationTrackingAfterSuccess(env, {
@@ -1785,7 +1846,6 @@ const scanAndRegister = async (env: Env) => {
             registrationUrl,
             sourceUrl,
             persistedSourceUrl,
-            objectUrl,
           ].filter((url): url is string => Boolean(url)),
         });
         await clearUploadRegistrationHint(env, registrationUrl).catch(() => undefined);
@@ -1804,7 +1864,7 @@ const scanAndRegister = async (env: Env) => {
             error,
           });
         });
-        knownUrls.add(objectUrl);
+        knownUrls.add(registrationUrl);
         knownBases.add(registeredFileNameBase.toLowerCase());
         registered += 1;
       } catch (error) {
