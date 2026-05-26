@@ -1,5 +1,3 @@
-'use client';
-
 import AdminTable from './AdminTable';
 import { clsx } from 'clsx/lite';
 import ResponsiveDate from '@/components/ResponsiveDate';
@@ -8,9 +6,8 @@ import MediaSmall from '@/media/MediaSmall';
 import Link from 'next/link';
 import { pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
-import MediaSyncButton from './MediaSyncButton';
-import { useRouter } from 'next/navigation';
-import { LuPlay } from 'react-icons/lu';
+import AdminProcessingSyncButton from './AdminProcessingSyncButton';
+import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
 export type RegistrationItem = {
   url: string
   fileName: string
@@ -34,15 +31,15 @@ const statusBadgeClassName = (status: string) =>
     );
 
 function RegistrationThumb({
-  url,
   title,
   extension,
 }: {
-  url: string
   title: string
   extension?: string
 }) {
   const isVideoUpload = ['mp4', 'mov', 'webm', 'mkv']
+    .includes((extension || '').toLowerCase());
+  const isImageUpload = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif']
     .includes((extension || '').toLowerCase());
 
   return (
@@ -63,13 +60,17 @@ function RegistrationThumb({
         >
           <LuPlay size={16} className="drop-shadow" />
         </div>
-        : <img
-          src={url}
-          alt={title}
-          loading="lazy"
-          decoding="async"
-          className="absolute inset-0 h-full w-full object-cover"
-        />}
+        : <div
+          className={clsx(
+            'absolute inset-0 flex items-center justify-center',
+            'bg-neutral-100 text-neutral-500',
+            'dark:bg-neutral-900 dark:text-neutral-400',
+          )}
+        >
+          {isImageUpload
+            ? <LuFileImage size={16} />
+            : <LuFileVideo2 size={16} />}
+        </div>}
     </div>
   );
 }
@@ -95,7 +96,6 @@ function RegisteringTable({
           <>
             <RegistrationThumb
               key={`${item.url}-thumb`}
-              url={item.url}
               title={title}
               extension={item.extension}
             />
@@ -149,8 +149,6 @@ function ProcessingTable({
 }: {
   items: Media[]
 }) {
-  const router = useRouter();
-
   if (items.length === 0) {
     return <div className="text-sm text-dim">No files processing.</div>;
   }
@@ -216,13 +214,7 @@ function ProcessingTable({
               key={`${photo.id}-actions`}
               className="flex shrink-0 flex-nowrap gap-2 items-center"
             >
-              <MediaSyncButton
-                photo={photo}
-                hasAiTextGeneration={false}
-                shouldConfirm
-                shouldToast
-                onSyncComplete={() => router.refresh()}
-              />
+              <AdminProcessingSyncButton photo={photo} />
             </div>
           </>
         );
