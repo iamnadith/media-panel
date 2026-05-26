@@ -1655,6 +1655,21 @@ const scanAndRegister = async (env: Env) => {
         }
       }
 
+      if (
+        finalizeErrorMessage &&
+        isDriveStorageEnabled(env) &&
+        await waitForDriveDestination(env, hintKey, {
+          attempts: 6,
+          delayMs: 5000,
+        })
+      ) {
+        pendingObjectByKey.set(hintKey, {
+          key: hintKey,
+          uploaded: uploadedAtDate,
+        });
+        continue;
+      }
+
       if (await storageObjectExists(env, hintKey)) {
         pendingObjectByKey.set(hintKey, {
           key: hintKey,
@@ -1663,15 +1678,9 @@ const scanAndRegister = async (env: Env) => {
         continue;
       }
 
-      const shouldMarkError = Boolean(
-        finalizeErrorMessage ||
-        existingRegistration?.status === 'error' ||
-        (
-          uploadedAtDate
-            ? now - uploadedAtDate.getTime() >= staleRegistrationMinutes * 60 * 1000
-            : true
-        ),
-      );
+      const shouldMarkError = uploadedAtDate
+        ? now - uploadedAtDate.getTime() >= staleRegistrationMinutes * 60 * 1000
+        : existingRegistration?.status === 'error';
       await setRegistrationStatus(env, {
         url: canonicalHintUrl,
         fileName: originalFileName,
