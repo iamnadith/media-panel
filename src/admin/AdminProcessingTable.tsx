@@ -7,15 +7,18 @@ import Link from 'next/link';
 import { pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
 import AdminProcessingSyncButton from './AdminProcessingSyncButton';
+import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
 export type RegistrationItem = {
   url: string
+  sourceUrl?: string
   fileName: string
   originalFileName?: string
   extension?: string
   uploadedAt?: Date
   status: 'detected' | 'registering' | 'error'
   statusMessage: string
+  errorMessage?: string
   title?: string
 };
 
@@ -121,6 +124,16 @@ function RegisteringTable({
                     {item.status}
                   </span>
                 </div>
+                <span
+                  className={clsx(
+                    'block max-w-full truncate text-xs',
+                    item.status === 'error'
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-dim',
+                  )}
+                >
+                  {item.statusMessage}
+                </span>
               </div>
               <div
                 className={clsx(
@@ -136,7 +149,15 @@ function RegisteringTable({
             <div
               key={`${item.url}-actions`}
               className="flex shrink-0 flex-nowrap gap-2 items-center"
-            />
+            >
+              {item.status === 'error' &&
+                <AdminRegistrationRetryButton
+                  url={item.url}
+                  sourceUrl={item.sourceUrl}
+                  originalFileName={item.originalFileName}
+                  title={item.title}
+                />}
+            </div>
           </>
         );
       })}

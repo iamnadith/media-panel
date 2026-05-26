@@ -3,8 +3,8 @@ import AdminProcessingTable, {
   type RegistrationItem,
 } from '@/admin/AdminProcessingTable';
 import {
-  getActiveWorkerRegistrationUploads,
-  getActiveWorkerRegistrationUploadsCached,
+  getUnregisteredStorageUploads,
+  getUnregisteredStorageUploadsCached,
 } from '@/admin/processing/server';
 import { getPendingMediaProcessingCached } from '@/media/cache';
 
@@ -13,17 +13,25 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 const registrationRowToStatus = (
-  upload: Awaited<ReturnType<typeof getActiveWorkerRegistrationUploads>>[number],
+  upload: Awaited<ReturnType<typeof getUnregisteredStorageUploads>>[number],
 ): RegistrationItem => ({
   url: upload.url,
+  sourceUrl: upload.sourceUrl,
   fileName: upload.fileName,
   originalFileName: upload.originalFileName,
   extension: upload.extension,
   uploadedAt: upload.uploadedAt,
-  status: upload.status === 'registering' ? 'registering' : 'detected',
-  statusMessage: upload.status === 'registering'
-    ? 'Registering in database'
-    : 'Detected by worker',
+  status: upload.status === 'error'
+    ? 'error'
+    : upload.status === 'registering'
+      ? 'registering'
+      : 'detected',
+  statusMessage: upload.status === 'error'
+    ? upload.errorMessage || 'Registration failed'
+    : upload.status === 'registering'
+      ? 'Registering in database'
+      : 'Detected by worker',
+  errorMessage: upload.errorMessage,
   title: upload.title,
 });
 
@@ -32,7 +40,7 @@ export default async function AdminProcessingPage() {
     registrationUploads,
     videoProcessingUploads,
   ] = await Promise.all([
-    getActiveWorkerRegistrationUploadsCached().catch(() => []),
+    getUnregisteredStorageUploadsCached().catch(() => []),
     getPendingMediaProcessingCached().catch(() => []),
   ]);
 

@@ -392,6 +392,21 @@ const isDriveTimeoutLikeError = (error: unknown) => {
   );
 };
 
+const isMediaPanelRegistrationTimeoutLikeError = (error: unknown) => {
+  const message = error instanceof Error
+    ? error.message
+    : String(error ?? '');
+  return (
+    isDriveTimeoutLikeError(error) ||
+    /\(504\)/.test(message) ||
+    /\b504\b/.test(message) ||
+    /\b524\b/.test(message) ||
+    /max\s*duration/i.test(message) ||
+    /deadline/i.test(message) ||
+    /resource\s*limit/i.test(message)
+  );
+};
+
 const isGeneratedMediaName = (fileName?: string | null) => {
   const normalized = trimToUndefined(fileName);
   return Boolean(
@@ -1700,14 +1715,6 @@ const scanAndRegister = async (env: Env) => {
       const shouldMarkError = uploadedAtDate
         ? now - uploadedAtDate.getTime() >= staleRegistrationMinutes * 60 * 1000
         : true;
-      if (shouldMarkError && existingRegistration?.status === 'error') {
-        await clearTrackedRegistration(env, [
-          canonicalHintUrl,
-          hint.url,
-          sourceUrl,
-        ]).catch(() => undefined);
-        continue;
-      }
       await setRegistrationStatus(env, {
         url: canonicalHintUrl,
         fileName: originalFileName,
@@ -1789,14 +1796,29 @@ const scanAndRegister = async (env: Env) => {
         fallbackFileName: sourceFileName,
       });
       try {
-        const mediaPanelRegistration = await registerMediaViaMediaPanel(
-          env,
-          {
-            url: sourceUrl,
-            title: registrationTitle,
-            originalFileName,
-          },
-        );
+        let mediaPanelRegistration: Awaited<ReturnType<typeof registerMediaViaMediaPanel>>;
+        try {
+          mediaPanelRegistration = await registerMediaViaMediaPanel(
+            env,
+            {
+              url: sourceUrl,
+              title: registrationTitle,
+              originalFileName,
+            },
+          );
+        } catch (error) {
+          if (!isMediaPanelRegistrationTimeoutLikeError(error)) {
+            throw error;
+          }
+          console.warn(
+            'Media panel registration timed out; falling back to worker registration',
+            {
+              sourceUrl,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          );
+          mediaPanelRegistration = undefined;
+        }
         const mediaId = mediaPanelRegistration?.id ?? await mediaIdForObject(env, object.key);
         if (mediaPanelRegistration) {
           registrationUrl = mediaPanelRegistration.url;

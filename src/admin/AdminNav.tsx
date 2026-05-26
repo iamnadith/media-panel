@@ -25,7 +25,7 @@ import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
 import { getAllUsers } from '@/auth/users';
-import { getActiveWorkerRegistrationUploadsCountCached } from './processing/server';
+import { getUnregisteredStorageUploadsCountCached } from './processing/server';
 import { unstable_cache } from 'next/cache';
 
 const getAlbumsCountCached = unstable_cache(
@@ -72,7 +72,7 @@ export default async function AdminNav() {
     getUniqueRecipesCached().then(recipes => recipes.length)
       .catch(() => 0),
     getUsersCountCached(),
-    getActiveWorkerRegistrationUploadsCountCached().catch(() => 0),
+    getUnregisteredStorageUploadsCountCached().catch(() => 0),
     countMediaProcessingCached().catch(() => 0),
     getMediaMostRecentUpdateCached().catch(() => undefined),
   ]);

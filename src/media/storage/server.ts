@@ -814,8 +814,13 @@ const convertUploadToMediaInternal = async ({
     if (!transferFailed) {
       assertUniqueDestination(url);
     }
-    await renameExistingSidecars();
-    await cleanupStalePrefixes();
+    // Large object moves can timeout even when storage eventually completes.
+    // Only run sidecar/prefix cleanup after a confirmed transfer so we never
+    // delete the original upload key on a transient transfer failure.
+    if (!transferFailed) {
+      await renameExistingSidecars();
+      await cleanupStalePrefixes();
+    }
     return {
       url,
       mediaType,
