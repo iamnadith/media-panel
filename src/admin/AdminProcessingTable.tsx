@@ -8,6 +8,7 @@ import { pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
 import AdminProcessingSyncButton from './AdminProcessingSyncButton';
 import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
+import AdminRegistrationDeleteButton from './AdminRegistrationDeleteButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
 export type RegistrationItem = {
   url: string
@@ -16,7 +17,7 @@ export type RegistrationItem = {
   originalFileName?: string
   extension?: string
   uploadedAt?: Date
-  status: 'detected' | 'registering' | 'error'
+  status: 'detected' | 'registering' | 'error' | 'failed'
   statusMessage: string
   errorMessage?: string
   title?: string
@@ -90,6 +91,8 @@ function RegisteringTable({
   return (
     <AdminTable>
       {items.map(item => {
+        const isErroredRegistration =
+          item.status === 'error' || item.status === 'failed';
         const title = (
           item.title ||
           item.originalFileName ||
@@ -127,7 +130,7 @@ function RegisteringTable({
                 <span
                   className={clsx(
                     'block max-w-full truncate text-xs',
-                    item.status === 'error'
+                    isErroredRegistration
                       ? 'text-red-600 dark:text-red-400'
                       : 'text-dim',
                   )}
@@ -150,13 +153,19 @@ function RegisteringTable({
               key={`${item.url}-actions`}
               className="flex shrink-0 flex-nowrap gap-2 items-center"
             >
-              {item.status === 'error' &&
-                <AdminRegistrationRetryButton
-                  url={item.url}
-                  sourceUrl={item.sourceUrl}
-                  originalFileName={item.originalFileName}
-                  title={item.title}
-                />}
+              {isErroredRegistration &&
+                <>
+                  <AdminRegistrationRetryButton
+                    url={item.url}
+                    sourceUrl={item.sourceUrl}
+                    originalFileName={item.originalFileName}
+                    title={item.title}
+                  />
+                  <AdminRegistrationDeleteButton
+                    url={item.url}
+                    sourceUrl={item.sourceUrl}
+                  />
+                </>}
             </div>
           </>
         );
