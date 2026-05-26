@@ -1,3 +1,5 @@
+'use client';
+
 import ResponsiveDate from '@/components/ResponsiveDate';
 import { Media } from '.';
 import { useMemo } from 'react';

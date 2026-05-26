@@ -1,3 +1,5 @@
+'use client';
+
 import LoaderButton from '@/components/primitives/LoaderButton';
 import { storeColorDataForMediaAction, syncMediaAction } from '@/media/actions';
 import IconGrSync from '@/components/icons/IconGrSync';
