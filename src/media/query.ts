@@ -220,11 +220,11 @@ const getMissingStorageErrorForMedia = (
   return undefined;
 };
 
-const clearResolvedProcessingErrors = async (photos: Media[]) => {
+const clearResolvedProcessingStatuses = async (photos: Media[]) => {
   const resolvedIds = photos
     .filter(photo =>
       hasResolvedVideoProcessing(photo) &&
-      photo.transcodeStatus === 'failed')
+      photo.transcodeStatus !== 'ready')
     .map(photo => photo.id);
 
   if (resolvedIds.length === 0) {
@@ -245,7 +245,7 @@ const clearResolvedProcessingErrors = async (photos: Media[]) => {
   ).catch(() => undefined);
 
   return photos.map<Media>(photo =>
-    uniqueResolvedIds.includes(photo.id) && photo.transcodeStatus === 'failed'
+    uniqueResolvedIds.includes(photo.id) && photo.transcodeStatus !== 'ready'
       ? {
         ...photo,
         transcodeStatus: 'ready' as const,
@@ -255,7 +255,7 @@ const clearResolvedProcessingErrors = async (photos: Media[]) => {
 };
 
 const attachMissingStorageStatus = async (photos: Media[]) =>
-  clearResolvedProcessingErrors(photos)
+  clearResolvedProcessingStatuses(photos)
     .then(async reconciledPhotos => {
       const uniqueFileNameBases = Array.from(new Set(
         reconciledPhotos
@@ -1209,6 +1209,12 @@ export const countMediaProcessing = async () =>
       SELECT COUNT(*)::text AS count
       FROM media
       WHERE transcode_status IN ('pending','processing','failed')
+        AND poster_url IS NULL
+        AND preview_url IS NULL
+        AND media_width IS NULL
+        AND media_height IS NULL
+        AND duration_seconds IS NULL
+        AND frame_rate IS NULL
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countMediaProcessing');
 
@@ -1218,6 +1224,12 @@ export const countActiveMediaProcessing = async () =>
       SELECT COUNT(*)::text AS count
       FROM media
       WHERE transcode_status IN ('pending','processing')
+        AND poster_url IS NULL
+        AND preview_url IS NULL
+        AND media_width IS NULL
+        AND media_height IS NULL
+        AND duration_seconds IS NULL
+        AND frame_rate IS NULL
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countActiveMediaProcessing');
 
@@ -1246,6 +1258,12 @@ export const getPendingMediaProcessing = async (limit = 1000) =>
         SELECT *
         FROM media
         WHERE transcode_status IN ('pending','processing','failed')
+          AND poster_url IS NULL
+          AND preview_url IS NULL
+          AND media_width IS NULL
+          AND media_height IS NULL
+          AND duration_seconds IS NULL
+          AND frame_rate IS NULL
         ORDER BY
           CASE transcode_status
             WHEN 'processing' THEN 0

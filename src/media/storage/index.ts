@@ -6,11 +6,13 @@ import {
   generateMediaStorageId,
   getFileNamePartsFromStorageUrl,
   getCurrentStorageUrlsForPrefix,
+  generateStorageId,
   sanitizeStorageFileNameBase,
   uploadFileFromClient,
 } from '@/platforms/storage';
 import type { OnUploadProgressCallback } from '@vercel/blob';
 import { MediaType, isVideoMedia, type Media } from '..';
+import { buildStagedUploadKey } from './upload-key';
 
 const PREFIX_POSTER = 'poster';
 const PREFIX_PREVIEW = 'preview';
@@ -148,9 +150,13 @@ export const uploadMediaFromClient = (
   )
     ? normalizedOriginalBase
     : generatedFallbackBase;
+  const stagedUploadKey = buildStagedUploadKey(
+    `${uploadBase}.${extensionToUse}`,
+    generateStorageId(),
+  );
   return uploadFileFromClient(
     file,
-    uploadBase,
+    stagedUploadKey.replace(/\.[^/.]+$/, ''),
     extensionToUse,
     { addRandomSuffix: false, abortSignal, onUploadProgress },
   ).then(url => ({

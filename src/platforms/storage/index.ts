@@ -276,7 +276,9 @@ export const uploadFromClientViaPresignedUrl = async (
     };
 
     xhr.open('PUT', url);
-    xhr.timeout = CLIENT_UPLOAD_REQUEST_TIMEOUT_MS;
+    // Large uploads may legitimately run for longer than ten minutes. The
+    // progress-based stall timer above is the correct failure detector.
+    xhr.timeout = 0;
     xhr.responseType = 'text';
     for (const [key, value] of Object.entries(headers)) {
       xhr.setRequestHeader(key, value);
@@ -339,42 +341,33 @@ export const uploadFileFromClient = async (
     onUploadProgress?: OnUploadProgressCallback
   },
 ) => {
-  const uploadTimeout = createTimeoutSignal(
-    CLIENT_UPLOAD_REQUEST_TIMEOUT_MS,
-    'Upload timed out before storage returned a response. Retry the upload.',
+  return ((
+    CURRENT_STORAGE === 'drive'
+  ) ? driveUploadFromClient(
+    file,
+    `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
+    options?.onUploadProgress,
     options?.abortSignal,
-  );
-  try {
-    return await ((
-      CURRENT_STORAGE === 'drive'
-    ) ? driveUploadFromClient(
+  ) : (
+    CURRENT_STORAGE === 'cloudflare-r2' ||
+    CURRENT_STORAGE === 'aws-s3' ||
+    CURRENT_STORAGE === 'minio'
+  ) ? uploadFromClientViaPresignedUrl(
+    file,
+    fileNameBase,
+    extension,
+    options?.addRandomSuffix ?? true,
+    options?.onUploadProgress,
+    options?.abortSignal,
+  )
+    : vercelBlobUploadFromClient(
       file,
       `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
-      options?.onUploadProgress,
-      uploadTimeout.signal,
-    ) : (
-      CURRENT_STORAGE === 'cloudflare-r2' ||
-      CURRENT_STORAGE === 'aws-s3' ||
-      CURRENT_STORAGE === 'minio'
-    ) ? uploadFromClientViaPresignedUrl(
-      file,
-      fileNameBase,
-      extension,
-      options?.addRandomSuffix ?? true,
-      options?.onUploadProgress,
-      uploadTimeout.signal,
-    )
-      : vercelBlobUploadFromClient(
-        file,
-        `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
-        {
-          abortSignal: uploadTimeout.signal,
-          onUploadProgress: options?.onUploadProgress,
-        },
-      ));
-  } finally {
-    uploadTimeout.cleanup();
-  }
+      {
+        abortSignal: options?.abortSignal,
+        onUploadProgress: options?.onUploadProgress,
+      },
+    ));
 };
 
 export const putFile = (

@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  findAvailableMediaId,
+  isDeferredSourceCleanupSafe,
+  isVerifiedStorageCopy,
+  runSafeRegistrationCommit,
+  stableMediaIdForUrl,
+} from '../src/index.ts';
+
+test('media ID allocation retries instead of overwriting an occupied ID', async () => {
+  const candidates = ['111111111111', '222222222222'];
+  const mediaId = await findAvailableMediaId(
+    async attempt => candidates[attempt],
+    new Set(['111111111111']),
+  );
+
+  assert.equal(mediaId, '222222222222');
+});
+
+test('re-uploading the same storage key creates a different media identity', async () => {
+  const url = 'https://storage.example/uploads/repeated-name.mp4';
+  const first = await stableMediaIdForUrl(url, new Date('2026-08-06T10:00:00Z'));
+  const second = await stableMediaIdForUrl(url, new Date('2026-08-06T11:00:00Z'));
+
+  assert.notEqual(first, second);
+});
+
+test('deferred cleanup never deletes a newer re-upload at the same key', () => {
+  const mapUpdatedAt = new Date('2026-08-06T10:30:00Z');
+  assert.equal(isDeferredSourceCleanupSafe(
+    new Date('2026-08-06T10:00:00Z'),
+    mapUpdatedAt,
+  ), true);
+  assert.equal(isDeferredSourceCleanupSafe(
+    new Date('2026-08-06T11:00:00Z'),
+    mapUpdatedAt,
+  ), false);
+});
+
+test('an existing generated destination is trusted only when its size matches', () => {
+  assert.equal(isVerifiedStorageCopy(100, 100), true);
+  assert.equal(isVerifiedStorageCopy(undefined, 100), true);
+  assert.equal(isVerifiedStorageCopy(100, 99), false);
+  assert.equal(isVerifiedStorageCopy(100, undefined), false);
+});
+
+test('registration prepares, commits, then cleans up in order', async () => {
+  const events = [];
+
+  await runSafeRegistrationCommit({
+    prepareDestination: async () => { events.push('prepared'); },
+    commitRegistration: async () => { events.push('committed'); },
+    cleanupSource: async () => { events.push('cleaned'); },
+  });
+
+  assert.deepEqual(events, ['prepared', 'committed', 'cleaned']);
+});
+
+test('registration never deletes the source when destination preparation fails', async () => {
+  let committed = false;
+  let cleaned = false;
+
+  await assert.rejects(() => runSafeRegistrationCommit({
+    prepareDestination: async () => { throw new Error('copy failed'); },
+    commitRegistration: async () => { committed = true; },
+    cleanupSource: async () => { cleaned = true; },
+  }), /copy failed/);
+
+  assert.equal(committed, false);
+  assert.equal(cleaned, false);
+});
+
+test('registration never deletes the source when the database commit fails', async () => {
+  let cleaned = false;
+
+  await assert.rejects(() => runSafeRegistrationCommit({
+    prepareDestination: async () => undefined,
+    commitRegistration: async () => { throw new Error('database failed'); },
+    cleanupSource: async () => { cleaned = true; },
+  }), /database failed/);
+
+  assert.equal(cleaned, false);
+});
+
+test('a cleanup failure does not undo a safely committed registration', async () => {
+  let cleanupError;
+
+  await runSafeRegistrationCommit({
+    prepareDestination: async () => undefined,
+    commitRegistration: async () => undefined,
+    cleanupSource: async () => { throw new Error('delete failed'); },
+    onCleanupError: error => { cleanupError = error; },
+  });
+
+  assert.match(cleanupError.message, /delete failed/);
+});

@@ -20,22 +20,16 @@ import {
   unregisterUploadAbortController,
   unregisterUploadRetryHandler,
 } from '@/admin/upload/cancel';
-import { processUploadToMedia } from '@/admin/upload/process';
 import type { UploadProgressEvent } from '@vercel/blob';
+import { createUploadTaskQueue } from '@/admin/upload/concurrency';
 
 const createUploadBatchId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-const deriveTitleFromFileName = (fileName?: string) =>
-  fileName
-    ?.replace(/\.[^/.]+$/, '')
-    .replace(/[-_]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
 const MAX_CLIENT_UPLOAD_RETRIES = 2;
+const MAX_CONCURRENT_CLIENT_UPLOADS = 2;
 const RETRYABLE_UPLOAD_ERROR_PATTERNS = [
   /timed out/i,
   /stalled/i,
@@ -113,6 +107,15 @@ export default function MediaUploadWithStatus({
     pendingUploadIds: Set<string>
     hadSuccessfulUpload: boolean
   }>());
+  const uploadTaskQueueRef = useRef(
+    createUploadTaskQueue(MAX_CONCURRENT_CLIENT_UPLOADS),
+  );
+
+  const enqueueClientUpload = useCallback((task: () => Promise<void>) => {
+    void uploadTaskQueueRef.current.enqueue(task).catch(error => {
+      console.error('Queued upload failed unexpectedly', error);
+    });
+  }, []);
 
   useEffect(() => {
     clientUploadsRef.current = clientUploads;
@@ -320,118 +323,16 @@ export default function MediaUploadWithStatus({
             }) => {
               const resolvedOriginalFileName = originalFileName;
               const resolvedExtension = extension;
-              const resolvedUploadTitle = deriveTitleFromFileName(
-                resolvedOriginalFileName,
-              );
-              const uploadMetadata: UploadMetadata = {
-                ...(resolvedUploadTitle ? { title: resolvedUploadTitle } : {}),
-                ...(resolvedOriginalFileName
-                  ? { originalFileName: resolvedOriginalFileName }
-                  : {}),
-              };
 
-              const registerUploadedMedia = async (url: string) => {
+              const completeUploadedFile = (url: string) => {
                 if (!isClientUploadActive(clientUploadId)) {
                   markClientUploadSettled(clientUploadId, false);
-                  return;
-                }
-
-                setUploadState?.(uploadState => {
-                  const updatedUploadMetadataByUrl = {
-                    ...(uploadState.uploadMetadataByUrl ?? {}),
-                    [url]: {
-                      ...(uploadState.uploadMetadataByUrl?.[url] ?? {}),
-                      ...uploadMetadata,
-                    },
-                  };
-                  const updatedClientUploads = uploadState.clientUploads.map(upload =>
-                    upload.id === clientUploadId
-                      ? {
-                        ...upload,
-                        uploadedUrl: url,
-                        progress: 1,
-                        status: 'processing' as const,
-                        statusMessage: 'Saving upload details',
-                        updatedAt: Date.now(),
-                      }
-                      : upload);
-                  return {
-                    ...finalizeClientUploadState(
-                      uploadState,
-                      updatedClientUploads,
-                      updatedUploadMetadataByUrl,
-                    ),
-                    isUploading: true,
-                    uploadError: '',
-                    fileUploadName:
-                    resolvedOriginalFileName ?? uploadState.fileUploadName,
-                  };
-                });
-
-                unregisterUploadRetryHandler(clientUploadId);
-                registerUploadRetryHandler(clientUploadId, () => {
-                  updateClientUpload(clientUploadId, {
-                    uploadedUrl: url,
-                    progress: 1,
-                    status: 'processing',
-                    statusMessage: 'Saving upload details',
-                  });
-                  setUploadState?.({
-                    isUploading: true,
-                    uploadError: '',
-                  });
-                  void registerUploadedMedia(url);
-                });
-
-                const result = await processUploadToMedia({
-                  url,
-                  title: resolvedUploadTitle ?? '',
-                  originalFileName: resolvedOriginalFileName,
-                  metadata: uploadMetadata,
-                  isCancelled: () => !isClientUploadActive(clientUploadId),
-                  onUpdate: update => {
-                    if (!isClientUploadActive(clientUploadId)) {
-                      return;
-                    }
-                    updateClientUpload(clientUploadId, {
-                      uploadedUrl: url,
-                      progress: 1,
-                      status: update.status === 'error' ? 'error' : 'processing',
-                      statusMessage: update.statusMessage ?? 'Saving upload details',
-                    });
-                  },
-                });
-
-                if (!isClientUploadActive(clientUploadId)) {
-                  markClientUploadSettled(clientUploadId, false);
-                  return;
-                }
-
-                if (result.status === 'error') {
-                  updateClientUpload(clientUploadId, {
-                    uploadedUrl: url,
-                    progress: 1,
-                    status: 'error',
-                    statusMessage: result.statusMessage,
-                  });
-                  markClientUploadSettled(clientUploadId, false);
-                  setUploadState?.(uploadState => ({
-                    isUploading: uploadState.clientUploads.some(upload =>
-                      upload.id !== clientUploadId &&
-                    ACTIVE_CLIENT_UPLOAD_STATUSES.has(upload.status),
-                    ),
-                    uploadError: result.statusMessage,
-                  }));
                   return;
                 }
 
                 unregisterUploadRetryHandler(clientUploadId);
                 markClientUploadSettled(clientUploadId, true);
                 setUploadState?.(uploadState => {
-                  const updatedUploadMetadataByUrl = {
-                    ...(uploadState.uploadMetadataByUrl ?? {}),
-                  };
-                  delete updatedUploadMetadataByUrl[url];
                   const updatedClientUploads = uploadState.clientUploads.map(upload =>
                     upload.id === clientUploadId
                       ? {
@@ -439,7 +340,7 @@ export default function MediaUploadWithStatus({
                         uploadedUrl: url,
                         progress: 1,
                         status: 'finished' as const,
-                        statusMessage: result.statusMessage,
+                        statusMessage: 'Uploaded; awaiting worker scan',
                         updatedAt: Date.now(),
                       }
                       : upload);
@@ -447,7 +348,6 @@ export default function MediaUploadWithStatus({
                     ...finalizeClientUploadState(
                       uploadState,
                       updatedClientUploads,
-                      updatedUploadMetadataByUrl,
                     ),
                     uploadError: '',
                   };
@@ -524,7 +424,7 @@ export default function MediaUploadWithStatus({
                     setUploadState?.({
                       fileUploadName: resolvedOriginalFileName,
                     });
-                    await registerUploadedMedia(url);
+                    completeUploadedFile(url);
                     return;
                   } catch (error) {
                     console.error(error);
@@ -586,9 +486,9 @@ export default function MediaUploadWithStatus({
                   isUploading: true,
                   uploadError: '',
                 });
-                void runUpload();
+                enqueueClientUpload(runUpload);
               });
-              void runUpload();
+              enqueueClientUpload(runUpload);
             }}
             showButton={showButton}
             debug={debug}

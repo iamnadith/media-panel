@@ -35,7 +35,7 @@ export const processUploadToMedia = async ({
   onUpdate?.({
     url,
     status: 'adding',
-    statusMessage: 'Saving upload details',
+    statusMessage: 'Notifying registration worker',
     progress: 1,
   });
 

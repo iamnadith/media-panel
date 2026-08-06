@@ -15,6 +15,7 @@ import {
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
+  PATH_ADMIN_USERS,
   checkPathPrefix,
   isPathAdminInfo,
   isPathTopLevelAdmin,
@@ -30,6 +31,7 @@ import AdminInfoNav from './AdminInfoNav';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import MaskedScroll from '@/components/MaskedScroll';
 import { useAppText } from '@/i18n/state/client';
+import { ADMIN_CREATE_USER_EVENT } from './users/events';
 
 // Updates from past 5 minutes considered recent
 const areTimesRecent = (dates: Date[]) => dates
@@ -99,6 +101,7 @@ export default function AdminNavClient({
   }, [clientUploads]);
   const hasLiveAdminWork = hasRecentUpdates ||
     activeUploadCountFromClient > 0;
+  const isUsersPage = checkPathPrefix(pathname, PATH_ADMIN_USERS);
 
   useEffect(() => {
     const refresh = () => {
@@ -181,14 +184,19 @@ export default function AdminNavClient({
               className="grow min-w-0 -mx-1"
               direction="horizontal"
             >
-              <div className="flex min-w-max items-center gap-0.5 px-1 md:gap-1.5">
+              <div className={clsx(
+                'flex min-w-max items-center gap-0.5 px-1',
+                'md:gap-1.5',
+              )}>
                 {navItems.map(({ label, href, count }) =>
                   <LinkWithLoaderBackground
                     key={label}
                     href={href}
                     className={clsx(
                       'inline-flex shrink-0 whitespace-nowrap gap-0.5',
-                      checkPathPrefix(pathname, href) ? 'font-bold' : 'text-dim',
+                      checkPathPrefix(pathname, href)
+                        ? 'font-bold'
+                        : 'text-dim',
                       'hover:text-main active:text-medium',
                     )}
                     prefetch={false}
@@ -201,9 +209,15 @@ export default function AdminNavClient({
             </MaskedScroll>
             <button
               type="button"
-              onClick={() => { void startUpload?.(); }}
-              aria-label="Upload media"
-              title="Upload media"
+              onClick={() => {
+                if (isUsersPage) {
+                  window.dispatchEvent(new Event(ADMIN_CREATE_USER_EVENT));
+                } else {
+                  void startUpload?.();
+                }
+              }}
+              aria-label={isUsersPage ? 'Add user' : 'Upload media'}
+              title={isUsersPage ? 'Add user' : 'Upload media'}
               className={clsx(
                 'relative inline-flex self-center items-center justify-center',
                 'size-5! rounded-full border border-main',

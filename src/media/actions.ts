@@ -20,7 +20,6 @@ import {
   getColorDataForMedia,
   getMediaByStorageUrl,
   getMediaByFileNameBase,
-  getMediaItemsByFileNameBase,
   consolidateDuplicateMediaRecords,
   cleanupExactDuplicateMediaRecords,
   getUniqueCategories,
@@ -213,12 +212,17 @@ const titleForMediaProcessing = (
 const collectMediaMatches = async ({
   ids = [],
   urls = [],
-  fileNameBases = [],
+  fileNameBases: _fileNameBases = [],
 }: {
   ids?: (string | undefined)[]
   urls?: (string | undefined)[]
   fileNameBases?: (string | undefined)[]
 }) => {
+  // A filename is presentation metadata, not object identity. Different
+  // uploads may legitimately use the same original filename or title. Keep
+  // accepting this argument while older call sites are migrated, but only
+  // match records by their exact media ID or exact storage URL.
+  void _fileNameBases;
   const matchingMediaMap = new Map<string, Media>();
   await Promise.all([
     ...Array.from(new Set(ids.filter((id): id is string => Boolean(id))))
@@ -229,11 +233,6 @@ const collectMediaMatches = async ({
     ...Array.from(new Set(urls.filter((url): url is string => Boolean(url))))
       .map(async url => {
         const mediaItems = await getMediaByStorageUrl(url);
-        mediaItems.forEach(media => matchingMediaMap.set(media.id, media));
-      }),
-    ...Array.from(new Set(fileNameBases.filter((base): base is string => Boolean(base))))
-      .map(async base => {
-        const mediaItems = await getMediaItemsByFileNameBase(base);
         mediaItems.forEach(media => matchingMediaMap.set(media.id, media));
       }),
   ]);

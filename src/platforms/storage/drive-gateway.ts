@@ -205,6 +205,9 @@ const driveMultipartRequest = async (
       }
       return data;
     } catch (error) {
+      if (abortSignal?.aborted) {
+        throw error;
+      }
       if (attempt >= maxAttempts - 1) {
         const message = error instanceof Error ? error.message : String(error ?? '');
         throw new Error(
