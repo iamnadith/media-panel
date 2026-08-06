@@ -976,24 +976,11 @@ const ensureUploadRegistrationHintsTable = async (env: Env) => {
   }
 };
 
-let uploadRegistrationHintsColumnsReady: Promise<void> | undefined;
 const ensureUploadRegistrationHintsColumnTypes = async (env: Env) => {
+  // The CREATE statement above is the steady-state schema contract. Older
+  // deployments already completed the one-time VARCHAR-to-TEXT migration;
+  // repeating ALTER TABLE in every fresh Worker isolate wastes subrequests.
   await ensureUploadRegistrationHintsTable(env);
-  if (!uploadRegistrationHintsColumnsReady) {
-    const sql = sqlForEnv(env);
-    uploadRegistrationHintsColumnsReady = sql`
-      ALTER TABLE upload_registration_hints
-      ALTER COLUMN url TYPE TEXT USING url::text,
-      ALTER COLUMN original_file_name TYPE TEXT USING original_file_name::text,
-      ALTER COLUMN title TYPE TEXT USING title::text
-    `.then(() => undefined);
-  }
-  try {
-    await uploadRegistrationHintsColumnsReady;
-  } catch (error) {
-    uploadRegistrationHintsColumnsReady = undefined;
-    throw error;
-  }
 };
 
 const getUploadRegistrationHints = async (env: Env, urls: string[]) => {
@@ -1095,12 +1082,18 @@ const replaceUploadRegistrationHintUrl = async (
 };
 
 const clearUploadRegistrationHint = async (env: Env, url: string) => {
+  return clearUploadRegistrationHints(env, [url]);
+};
+
+const clearUploadRegistrationHints = async (env: Env, urls: string[]) => {
+  const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
+  if (uniqueUrls.length === 0) { return; }
   await ensureUploadRegistrationHintsTable(env);
   await ensureUploadRegistrationHintsColumnTypes(env);
   const sql = sqlForEnv(env);
   await sql`
     DELETE FROM upload_registration_hints
-    WHERE url=${url}
+    WHERE url = ANY(${uniqueUrls})
   `;
 };
 
@@ -1150,22 +1143,6 @@ const ensureRegistrationStatusTable = async (env: Env) => {
           updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         )
-      `;
-      await sql`
-        ALTER TABLE worker_registration_status
-        ADD COLUMN IF NOT EXISTS file_name TEXT,
-        ADD COLUMN IF NOT EXISTS uploaded_at TIMESTAMP WITH TIME ZONE,
-        ADD COLUMN IF NOT EXISTS source_url TEXT,
-        ADD COLUMN IF NOT EXISTS original_file_name TEXT,
-        ADD COLUMN IF NOT EXISTS title TEXT,
-        ADD COLUMN IF NOT EXISTS media_id TEXT,
-        ADD COLUMN IF NOT EXISTS extension TEXT,
-        ADD COLUMN IF NOT EXISTS error_message TEXT
-      `;
-      await sql`
-        ALTER TABLE worker_registration_status
-        ALTER COLUMN url TYPE TEXT USING url::text,
-        ALTER COLUMN file_name TYPE TEXT USING file_name::text
       `;
     })();
   }
@@ -1344,14 +1321,13 @@ const clearRegistrationTrackingAfterSuccess = async (
   },
 ) => {
   const sql = sqlForEnv(env);
+  const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
   await sql`
     DELETE FROM worker_registration_status
     WHERE media_id=${mediaId}
+      OR url = ANY(${uniqueUrls})
+      OR source_url = ANY(${uniqueUrls})
   `;
-  await Promise.all(
-    Array.from(new Set(urls.filter(Boolean))).map(url =>
-      clearRegistrationStatus(env, url)),
-  );
 };
 
 const replaceRegistrationStatusUrl = async (
@@ -2134,14 +2110,11 @@ const scanAndRegisterWithLease = async (
             persistedSourceUrl,
           ].filter((url): url is string => Boolean(url)),
         });
-        await clearUploadRegistrationHint(env, registrationUrl).catch(() => undefined);
-        if (registrationUrl !== sourceUrl) {
-          await clearUploadRegistrationHint(env, sourceUrl).catch(() => undefined);
-        }
-        if (persistedSourceUrl && persistedSourceUrl !== sourceUrl) {
-          await clearUploadRegistrationHint(env, persistedSourceUrl)
-            .catch(() => undefined);
-        }
+        await clearUploadRegistrationHints(env, [
+          registrationUrl,
+          sourceUrl,
+          persistedSourceUrl,
+        ].filter((url): url is string => Boolean(url))).catch(() => undefined);
         await revalidateMediaPanel(env, mediaId).catch(error => {
           console.error('Media panel revalidation failed after registration', {
             mediaId,
