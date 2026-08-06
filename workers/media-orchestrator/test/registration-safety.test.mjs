@@ -52,6 +52,11 @@ test('an existing generated destination is trusted only when its size matches', 
   assert.equal(isVerifiedStorageCopy(100, undefined), false);
 });
 
+test('a matching destination size from the scan listing is sufficient', () => {
+  assert.equal(isVerifiedStorageCopy(68, 68), true);
+  assert.equal(isVerifiedStorageCopy(68, 0), false);
+});
+
 test('copy verification tolerates delayed Drive destination visibility', async () => {
   const observedSizes = [undefined, undefined, 68];
   let waits = 0;

@@ -91,7 +91,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'registration-safe-v5';
+const WORKER_BUILD_ID = 'registration-safe-v6';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 12;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 4;
@@ -2129,17 +2129,20 @@ const scanAndRegisterWithLease = async (
             trackedMediaId: trimToUndefined(existingRegistration?.media_id),
             targetRecordedAsRegistered,
           });
+        const listedTargetSize = objectsByKey.get(registrationKey)?.size;
         const recordedTargetSize = shouldVerifyExistingTarget
-          ? await waitForVerifiedStorageCopy({
-            sourceSize: object.size,
-            readDestinationSize: () => storageObjectSize(env, registrationKey),
-            attempts: isDriveStorageEnabled(env)
-              ? DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS
-              : 1,
-            delayMs: isDriveStorageEnabled(env)
-              ? DRIVE_COPY_VISIBILITY_DELAY_MS
-              : 0,
-          })
+          ? isVerifiedStorageCopy(object.size, listedTargetSize)
+            ? listedTargetSize
+            : await waitForVerifiedStorageCopy({
+              sourceSize: object.size,
+              readDestinationSize: () => storageObjectSize(env, registrationKey),
+              attempts: isDriveStorageEnabled(env)
+                ? DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS
+                : 1,
+              delayMs: isDriveStorageEnabled(env)
+                ? DRIVE_COPY_VISIBILITY_DELAY_MS
+                : 0,
+            })
           : undefined;
         const targetAlreadyRegistered = shouldVerifyExistingTarget &&
           isVerifiedStorageCopy(object.size, recordedTargetSize);
