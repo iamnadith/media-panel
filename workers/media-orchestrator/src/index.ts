@@ -1554,8 +1554,86 @@ const upsertRegisteredUploadFileMap = async (
       original_file_name=EXCLUDED.original_file_name,
       stored_file_name=EXCLUDED.stored_file_name,
       stored_url=EXCLUDED.stored_url,
-      source_url=EXCLUDED.source_url,
+      source_url=CASE
+        WHEN registered_upload_file_map.source_url<>
+          registered_upload_file_map.stored_url
+          THEN registered_upload_file_map.source_url
+        ELSE EXCLUDED.source_url
+      END,
       updated_at=now()
+  `;
+};
+
+let scanLeaseTableReady: Promise<void> | undefined;
+const ensureScanLeaseTable = async (env: Env) => {
+  if (!scanLeaseTableReady) {
+    const sql = sqlForEnv(env);
+    scanLeaseTableReady = sql`
+      CREATE TABLE IF NOT EXISTS worker_scan_lease (
+        lock_name TEXT PRIMARY KEY,
+        lease_token TEXT NOT NULL,
+        lease_until TIMESTAMP WITH TIME ZONE NOT NULL,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `.then(() => undefined);
+  }
+  try {
+    await scanLeaseTableReady;
+  } catch (error) {
+    scanLeaseTableReady = undefined;
+    throw error;
+  }
+};
+
+const SCAN_LEASE_MINUTES = 15;
+
+const acquireScanLease = async (env: Env) => {
+  await ensureScanLeaseTable(env);
+  const leaseToken = crypto.randomUUID();
+  const sql = sqlForEnv(env);
+  const rows = (await sql`
+    INSERT INTO worker_scan_lease (
+      lock_name,
+      lease_token,
+      lease_until,
+      updated_at
+    ) VALUES (
+      'registration',
+      ${leaseToken},
+      now() + (${String(SCAN_LEASE_MINUTES)} || ' minutes')::interval,
+      now()
+    )
+    ON CONFLICT (lock_name) DO UPDATE SET
+      lease_token=EXCLUDED.lease_token,
+      lease_until=EXCLUDED.lease_until,
+      updated_at=now()
+    WHERE worker_scan_lease.lease_until < now()
+    RETURNING lease_token
+  `) as unknown as { lease_token: string }[];
+  return rows[0]?.lease_token === leaseToken ? leaseToken : undefined;
+};
+
+const renewScanLease = async (env: Env, leaseToken: string) => {
+  const sql = sqlForEnv(env);
+  const rows = (await sql`
+    UPDATE worker_scan_lease
+    SET
+      lease_until=now() +
+        (${String(SCAN_LEASE_MINUTES)} || ' minutes')::interval,
+      updated_at=now()
+    WHERE lock_name='registration'
+      AND lease_token=${leaseToken}
+    RETURNING lease_token
+  `) as unknown as { lease_token: string }[];
+  return rows[0]?.lease_token === leaseToken;
+};
+
+const releaseScanLease = async (env: Env, leaseToken: string) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    DELETE FROM worker_scan_lease
+    WHERE lock_name='registration'
+      AND lease_token=${leaseToken}
   `;
 };
 
@@ -1634,7 +1712,10 @@ const upsertMediaRow = async (
   `;
 };
 
-const scanAndRegister = async (env: Env) => {
+const scanAndRegisterWithLease = async (
+  env: Env,
+  leaseToken: string,
+) => {
   await ensureRegisteredUploadFileMapTable(env);
   await ensureRegistrationStatusTable(env);
   await clearStaleRegistrationStatuses(env);
@@ -1922,6 +2003,9 @@ const scanAndRegister = async (env: Env) => {
       });
     }));
     for (const object of batch) {
+      if (!await renewScanLease(env, leaseToken)) {
+        throw new Error('Worker registration scan lease was lost');
+      }
       attemptedRegistrationKeys.add(object.key);
       const sourceUrl = urlForKey(env, object.key);
       let registrationUrl = sourceUrl;
@@ -2100,7 +2184,28 @@ const scanAndRegister = async (env: Env) => {
     registrationPasses: passes,
     registrationRemaining,
     pendingVideos: await countPendingVideos(env),
+    scanSkipped: false,
   };
+};
+
+const scanAndRegister = async (env: Env) => {
+  const leaseToken = await acquireScanLease(env);
+  if (!leaseToken) {
+    return {
+      registered: 0,
+      registrationPasses: 0,
+      registrationRemaining: 0,
+      pendingVideos: await countPendingVideos(env),
+      scanSkipped: true,
+    };
+  }
+  try {
+    return await scanAndRegisterWithLease(env, leaseToken);
+  } finally {
+    await releaseScanLease(env, leaseToken).catch(error => {
+      console.warn('Failed to release worker scan lease', error);
+    });
+  }
 };
 
 const claimVideoJobs = async (env: Env, limit: number) => {
