@@ -188,6 +188,22 @@ export const isProtectedRegistrationDestination = ({
   objectUrl === expectedUrl
 );
 
+export const shouldVerifyExistingRegistrationDestination = ({
+  sourceKey,
+  destinationKey,
+  mediaId,
+  trackedMediaId,
+  targetRecordedAsRegistered,
+}: {
+  sourceKey: string
+  destinationKey: string
+  mediaId: string
+  trackedMediaId: string | undefined
+  targetRecordedAsRegistered: boolean
+}) => destinationKey !== sourceKey && (
+  targetRecordedAsRegistered || trackedMediaId === mediaId
+);
+
 export const waitForVerifiedStorageCopy = async ({
   sourceSize,
   readDestinationSize,
@@ -2097,15 +2113,22 @@ const scanAndRegisterWithLease = async (
             existingMediaForId?.url === targetRegistrationUrl ||
             knownUrls.has(targetRegistrationUrl)
           );
-        const recordedTargetSize = targetRecordedAsRegistered
+        const shouldVerifyExistingTarget =
+          shouldVerifyExistingRegistrationDestination({
+            sourceKey: object.key,
+            destinationKey: registrationKey,
+            mediaId,
+            trackedMediaId: trimToUndefined(existingRegistration?.media_id),
+            targetRecordedAsRegistered,
+          });
+        const recordedTargetSize = shouldVerifyExistingTarget
           ? await storageObjectSize(env, registrationKey)
           : undefined;
-        const targetAlreadyRegistered = targetRecordedAsRegistered &&
+        const targetAlreadyRegistered = shouldVerifyExistingTarget &&
           isVerifiedStorageCopy(object.size, recordedTargetSize);
-        let shouldUpsertMediaRow = true;
+        let shouldUpsertMediaRow = existingMediaForId?.url !== targetRegistrationUrl;
         if (targetAlreadyRegistered) {
           registrationUrl = targetRegistrationUrl;
-          shouldUpsertMediaRow = false;
         }
         if (registrationKey !== object.key) {
           registrationUrl = targetRegistrationUrl;

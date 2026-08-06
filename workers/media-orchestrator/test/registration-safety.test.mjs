@@ -7,6 +7,7 @@ import {
   isProtectedRegistrationDestination,
   isVerifiedStorageCopy,
   runSafeRegistrationCommit,
+  shouldVerifyExistingRegistrationDestination,
   stableMediaIdForUrl,
   waitForVerifiedStorageCopy,
 } from '../src/index.ts';
@@ -77,6 +78,23 @@ test('a generated retry destination is not treated as a separate upload', () => 
     sourceUrl,
     expectedUrl,
     sourceExists: false,
+  }), false);
+});
+
+test('a retry reuses the generated destination tied to its tracked media ID', () => {
+  assert.equal(shouldVerifyExistingRegistrationDestination({
+    sourceKey: 'staging/Original.png',
+    destinationKey: 'staging/123456789012.png',
+    mediaId: '123456789012',
+    trackedMediaId: '123456789012',
+    targetRecordedAsRegistered: false,
+  }), true);
+  assert.equal(shouldVerifyExistingRegistrationDestination({
+    sourceKey: 'staging/Original.png',
+    destinationKey: 'staging/123456789012.png',
+    mediaId: '123456789012',
+    trackedMediaId: '999999999999',
+    targetRecordedAsRegistered: false,
   }), false);
 });
 
