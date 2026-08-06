@@ -18,9 +18,6 @@ export type UploadProcessingResult = {
 
 export const processUploadToMedia = async ({
   url,
-  title,
-  originalFileName,
-  metadata,
   isCancelled,
   onUpdate,
 }: {
@@ -34,8 +31,8 @@ export const processUploadToMedia = async ({
   markAutoAddProcessingUrl(url);
   onUpdate?.({
     url,
-    status: 'adding',
-    statusMessage: 'Notifying registration worker',
+    status: 'waiting',
+    statusMessage: 'Uploaded; awaiting worker scan',
     progress: 1,
   });
 
@@ -47,34 +44,10 @@ export const processUploadToMedia = async ({
       };
     }
 
-    const response = await fetch('/api/processing/upload-hint', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        url,
-        originalFileName: metadata?.originalFileName ?? originalFileName,
-        title: metadata?.title ?? title,
-      }),
-    });
-
-    const data = await response.json().catch(() => ({})) as {
-      error?: string
-      statusMessage?: string
-    };
-
-    if (!response.ok) {
-      return {
-        status: 'error',
-        statusMessage:
-          data.error ||
-          data.statusMessage ||
-          'Failed to queue upload for worker scan',
-      };
-    }
-
-    const statusMessage = data.statusMessage || 'Queued for worker scan';
+    // Uploading and registration are intentionally separate. Once storage
+    // returns the object URL, the panel is finished; the worker discovers and
+    // registers the object from its independent storage scan.
+    const statusMessage = 'Uploaded; awaiting worker scan';
 
     onUpdate?.({
       url,
