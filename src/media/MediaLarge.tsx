@@ -355,6 +355,21 @@ export default function MediaLarge({
     !hasPosterFailed;
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
+
+  useEffect(() => {
+    if (!isInlinePreviewActive || isFullVideoPlaying) { return; }
+    const video = videoRef.current;
+    if (!video) { return; }
+    video.muted = true;
+    const playPreview = () => video.play().catch(() => {});
+    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      playPreview();
+      return;
+    }
+    video.addEventListener('loadeddata', playPreview, { once: true });
+    return () => video.removeEventListener('loadeddata', playPreview);
+  }, [isFullVideoPlaying, isInlinePreviewActive]);
+
   // Load persisted captions preference on mount
   useEffect(() => {
     try {

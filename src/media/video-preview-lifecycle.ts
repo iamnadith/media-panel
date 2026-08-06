@@ -123,6 +123,14 @@ const getObserver = () => {
   return observer;
 };
 
+const isInViewport = (element: HTMLElement) => {
+  const { bottom, left, right, top } = element.getBoundingClientRect();
+  return bottom > 0 &&
+    right > 0 &&
+    top < window.innerHeight &&
+    left < window.innerWidth;
+};
+
 const onVisibilityOrCapabilityChange = () => updateActivePreviews();
 
 const addMediaQueryListener = (query: MediaQueryList) => {
@@ -193,6 +201,11 @@ export default function useVideoPreviewLifecycle({
     entries.set(id, entry);
     idsByElement.set(element, id);
     attachGlobalListeners();
+    // IntersectionObserver callbacks are asynchronous. Set the initial state
+    // synchronously so visible full-list cards can mount their previews on the
+    // first paint instead of waiting for a later scroll or observer callback.
+    entry.intersectionRatio = isInViewport(element) ? 1 : 0;
+    updateActivePreviews();
     getObserver()?.observe(element);
 
     return () => {
