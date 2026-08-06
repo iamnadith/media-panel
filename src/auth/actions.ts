@@ -17,6 +17,8 @@ import {
   KEY_CREDENTIALS_SUCCESS,
   KEY_2FA_REQUIRED,
   KEY_2FA_CODE_SENT,
+  buildTwoFactorResponse,
+  type TwoFactorMethod,
 } from '.';
 import {
   createUser,
@@ -65,14 +67,30 @@ export const signInAction = async (
     const identifier = formValue(formData, 'email');
     const password = formValue(formData, 'password');
     const twoFactorCode = formValue(formData, 'twoFactorCode');
-    const twoFactorMethod = formValue(formData, 'twoFactorMethod') ||
-      'email';
+    const requestedTwoFactorMethod = formValue(formData, 'twoFactorMethod');
     const dbUser = await verifyPassword(identifier, password);
     if (dbUser) {
+      const available: TwoFactorMethod[] = [
+        ...(dbUser.totpEnabled ? ['authenticator' as const] : []),
+        'email',
+        ...(dbUser.mobileVerified && dbUser.mobileNumber
+          ? ['sms' as const]
+          : []),
+      ];
+      const preferred: TwoFactorMethod = dbUser.totpEnabled
+        ? 'authenticator'
+        : 'email';
+      const twoFactorMethod = (
+        requestedTwoFactorMethod || preferred
+      ) as TwoFactorMethod;
       if (!twoFactorCode) {
         if (twoFactorMethod === 'sms') {
           if (!dbUser.mobileVerified || !dbUser.mobileNumber) {
-            return KEY_2FA_REQUIRED;
+            return buildTwoFactorResponse(
+              KEY_2FA_REQUIRED,
+              preferred,
+              available,
+            );
           }
           const sms = await createSmsVerificationCode(
             dbUser.id,
@@ -80,7 +98,11 @@ export const signInAction = async (
             'login',
           );
           await sendSmsVerificationCode(sms);
-          return KEY_2FA_CODE_SENT;
+          return buildTwoFactorResponse(
+            KEY_2FA_CODE_SENT,
+            twoFactorMethod,
+            available,
+          );
         }
         if (twoFactorMethod === 'email') {
           const code = await createVerificationCode(
@@ -94,9 +116,17 @@ export const signInAction = async (
             code,
             purpose: 'login',
           });
-          return KEY_2FA_CODE_SENT;
+          return buildTwoFactorResponse(
+            KEY_2FA_CODE_SENT,
+            twoFactorMethod,
+            available,
+          );
         }
-        return KEY_2FA_REQUIRED;
+        return buildTwoFactorResponse(
+          KEY_2FA_REQUIRED,
+          preferred,
+          available,
+        );
       }
     }
     await signIn('credentials', Object.fromEntries(formData));
@@ -255,6 +285,42 @@ export const linkGoogleAccountAction = async () => {
   await signIn('google', { redirectTo: PATH_PROFILE });
 };
 
+export const unlinkGoogleAccountAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) { return 'Profile is only available for database users'; }
+    if (!user.googleLinked) { return 'Google is not linked to this account'; }
+
+    if (user.hasPassword) {
+      const currentPassword = formValue(formData, 'currentPassword');
+      const verified = currentPassword
+        ? await verifyPassword(user.email, currentPassword)
+        : undefined;
+      if (!verified) { return 'Enter your current password to unlink Google'; }
+    } else {
+      const newPassword = formValue(formData, 'newPassword');
+      const confirmPassword = formValue(formData, 'confirmPassword');
+      if (!isStrongPassword(newPassword)) {
+        return 'Add a password with 8+ characters, upper, lower, and a number';
+      }
+      if (newPassword !== confirmPassword) { return 'Passwords do not match'; }
+      await updateUser(user.id, { password: newPassword });
+    }
+
+    await updateUser(user.id, {
+      googleLinked: false,
+      googleSub: null,
+    });
+    revalidatePath(PATH_PROFILE);
+    return 'SAVED';
+  } catch (error) {
+    return errorMessage(error, 'Unable to unlink Google account');
+  }
+};
+
 export const completePendingSignInVerificationAction = async (
   _prevState: string | undefined,
   formData: FormData,
@@ -266,7 +332,17 @@ export const completePendingSignInVerificationAction = async (
       return 'No pending login verification';
     }
     const twoFactorCode = formValue(formData, 'twoFactorCode');
-    const twoFactorMethod = formValue(formData, 'twoFactorMethod') || 'email';
+    const available: TwoFactorMethod[] = [
+      ...(user.totpEnabled ? ['authenticator' as const] : []),
+      'email',
+      ...(user.mobileVerified && user.mobileNumber ? ['sms' as const] : []),
+    ];
+    const preferred: TwoFactorMethod = user.totpEnabled
+      ? 'authenticator'
+      : 'email';
+    const twoFactorMethod = (
+      formValue(formData, 'twoFactorMethod') || preferred
+    ) as TwoFactorMethod;
     if (!twoFactorCode) {
       if (twoFactorMethod === 'sms') {
         if (!user.mobileVerified || !user.mobileNumber) {
@@ -278,7 +354,11 @@ export const completePendingSignInVerificationAction = async (
           'login',
         );
         await sendSmsVerificationCode(sms);
-        return KEY_2FA_CODE_SENT;
+        return buildTwoFactorResponse(
+          KEY_2FA_CODE_SENT,
+          twoFactorMethod,
+          available,
+        );
       }
       if (twoFactorMethod === 'email') {
         const code = await createVerificationCode(
@@ -292,9 +372,17 @@ export const completePendingSignInVerificationAction = async (
           code,
           purpose: 'login',
         });
-        return KEY_2FA_CODE_SENT;
+        return buildTwoFactorResponse(
+          KEY_2FA_CODE_SENT,
+          twoFactorMethod,
+          available,
+        );
       }
-      return KEY_2FA_REQUIRED;
+      return buildTwoFactorResponse(
+        KEY_2FA_REQUIRED,
+        preferred,
+        available,
+      );
     }
     if (twoFactorMethod === 'sms') {
       if (!user.mobileVerified || !user.mobileNumber) {
@@ -372,6 +460,10 @@ export const saveUserAction = async (formData: FormData) => {
     const role = formValue(formData, 'role') as UserRole;
     const status = formValue(formData, 'status') as UserStatus;
     const mobileNumber = formValue(formData, 'mobileNumber');
+    const emailVerified = formData.get('emailVerified') === 'true';
+    const mobileVerified =
+      Boolean(mobileNumber) && formData.get('mobileVerified') === 'true';
+    const twoFactorEnabled = formData.get('twoFactorEnabled') === 'true';
     if (!name || !email) { throw new Error('Name and email are required'); }
     if (!isEmail(email)) { throw new Error('Enter a valid email address'); }
     if (username && !isUsername(username)) { throw new Error('Invalid username'); }
@@ -386,7 +478,9 @@ export const saveUserAction = async (formData: FormData) => {
         role,
         status,
         mobileNumber: mobileNumber || null,
-        mobileVerified: Boolean(mobileNumber),
+        emailVerified,
+        mobileVerified,
+        twoFactorEnabled,
         ...(password && { password }),
       });
     } else {
@@ -398,7 +492,10 @@ export const saveUserAction = async (formData: FormData) => {
         password,
         role,
         status,
-        emailVerified: true,
+        emailVerified,
+        mobileNumber: mobileNumber || undefined,
+        mobileVerified,
+        twoFactorEnabled,
       });
     }
   });
@@ -436,7 +533,9 @@ export const saveProfileAction = async (
       name,
       email,
       username,
-      profileImageUrl: profileImageUrl || null,
+      ...(!user.googleLinked && {
+        profileImageUrl: profileImageUrl || null,
+      }),
       ...(password && { password }),
     });
     revalidatePath(PATH_PROFILE);

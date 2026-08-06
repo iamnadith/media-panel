@@ -17,10 +17,11 @@ import {
 import ErrorNote from '@/components/ErrorNote';
 import {
   KEY_CALLBACK_URL,
-  KEY_2FA_REQUIRED,
   KEY_2FA_CODE_SENT,
   KEY_CREDENTIALS_SIGN_IN_ERROR,
   KEY_CREDENTIALS_SUCCESS,
+  parseTwoFactorResponse,
+  type TwoFactorMethod,
 } from '.';
 import { useSearchParams } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
@@ -48,7 +49,8 @@ export default function SignInForm({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
-  const [twoFactorMethod, setTwoFactorMethod] = useState('email');
+  const [selectedTwoFactorMethod, setSelectedTwoFactorMethod] =
+    useState<TwoFactorMethod>();
   const [response, action] = useActionState(signInAction, undefined);
 
   const emailRef = useRef<HTMLInputElement>(null);
@@ -63,6 +65,11 @@ export default function SignInForm({
     }
   }, [setUserEmail, response, email]);
 
+  const twoFactorState = parseTwoFactorResponse(response);
+  const twoFactorMethod = selectedTwoFactorMethod ??
+    twoFactorState?.preferred ??
+    'email';
+
   useEffect(() => {
     return () => {
       // Capture user email before unmounting
@@ -75,14 +82,18 @@ export default function SignInForm({
     email.length > 0 &&
     password.length > 0 &&
     (
-      response !== KEY_2FA_REQUIRED &&
-      response !== KEY_2FA_CODE_SENT ||
+      !twoFactorState ||
       twoFactorCode.length >= 6 ||
       twoFactorMethod === 'sms' ||
       twoFactorMethod === 'email'
     );
-  const needsTwoFactor =
-    response === KEY_2FA_REQUIRED || response === KEY_2FA_CODE_SENT;
+  const needsTwoFactor = Boolean(twoFactorState);
+  const methodOptions = (twoFactorState?.available ?? ['email']).map(method => ({
+    value: method,
+    label: method === 'authenticator'
+      ? 'Authenticator app'
+      : method === 'sms' ? 'Mobile (SMS)' : 'Email',
+  }));
 
   return (
     <Container
@@ -111,7 +122,7 @@ export default function SignInForm({
             </ErrorNote>}
           {needsTwoFactor &&
             <ErrorNote>
-              {response === KEY_2FA_CODE_SENT
+              {twoFactorState?.state === KEY_2FA_CODE_SENT
                 ? 'Enter the verification code that was sent to you.'
                 : 'Enter your verification code, or request one by email/SMS.'}
             </ErrorNote>}
@@ -141,12 +152,9 @@ export default function SignInForm({
                 id="twoFactorMethod"
                 label="2FA method"
                 value={twoFactorMethod}
-                onChange={setTwoFactorMethod}
-                selectOptions={[
-                  { value: 'authenticator', label: 'Authenticator' },
-                  { value: 'sms', label: 'SMS' },
-                  { value: 'email', label: 'Email' },
-                ]}
+                onChange={value =>
+                  setSelectedTwoFactorMethod(value as TwoFactorMethod)}
+                selectOptions={methodOptions}
               />
             </>}
             {shouldRedirect &&

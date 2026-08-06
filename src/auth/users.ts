@@ -1,5 +1,8 @@
 import crypto from 'crypto';
 import { query } from '@/platforms/postgres';
+import { hashPassword, passwordMatches } from './password';
+
+export { hashPassword, passwordMatches } from './password';
 
 export type UserRole = 'superadmin' | 'admin' | 'user';
 export type UserStatus = 'active' | 'disabled';
@@ -13,6 +16,7 @@ export type AppUser = {
   status: UserStatus
   emailVerified: boolean
   googleLinked: boolean
+  hasPassword: boolean
   googleSub?: string
   profileImageUrl?: string
   mobileNumber?: string
@@ -32,6 +36,7 @@ type UserRow = {
   email: string
   username: string | null
   password_hash: string | null
+  has_password?: boolean
   role: UserRole
   status: UserStatus
   email_verified: boolean
@@ -130,6 +135,7 @@ const mapUser = (row: UserRow): AppUser => ({
   status: row.status,
   emailVerified: row.email_verified,
   googleLinked: row.google_linked,
+  hasPassword: row.has_password ?? Boolean(row.password_hash),
   googleSub: row.google_sub ?? undefined,
   profileImageUrl: row.profile_image_url ?? undefined,
   mobileNumber: row.mobile_number ?? undefined,
@@ -152,9 +158,6 @@ export const isUsername = (value: string) =>
 
 export const isStrongPassword = (value: string) =>
   value.length >= 8 && /[A-Z]/.test(value) && /[a-z]/.test(value) && /\d/.test(value);
-
-export const hashPassword = (password: string) =>
-  crypto.createHash('sha256').update(password).digest('hex');
 
 const hashCode = (
   userId: string,
@@ -183,7 +186,7 @@ const publicFields = `
   id, name, email, username, role, status, email_verified, google_linked,
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
-  login_verification_nonce,
+  login_verification_nonce, (password_hash IS NOT NULL) AS has_password,
   created_at, updated_at
 `;
 
@@ -243,6 +246,9 @@ export const createUser = async ({
   googleLinked = false,
   googleSub,
   profileImageUrl,
+  mobileNumber,
+  mobileVerified = false,
+  twoFactorEnabled = false,
 }: {
   name: string
   email: string
@@ -254,13 +260,19 @@ export const createUser = async ({
   googleLinked?: boolean
   googleSub?: string
   profileImageUrl?: string
+  mobileNumber?: string
+  mobileVerified?: boolean
+  twoFactorEnabled?: boolean
 }) => {
   await ensureAuthTables();
   const { rows } = await query<UserRow>(`
     INSERT INTO ${AUTH_USERS_TABLE} (
       id, name, email, username, password_hash, role, status,
-      email_verified, google_linked, google_sub, profile_image_url
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      email_verified, google_linked, google_sub, profile_image_url,
+      mobile_number, mobile_verified, two_factor_enabled
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14
+    )
     RETURNING ${publicFields}
   `, [
     crypto.randomUUID(),
@@ -274,6 +286,9 @@ export const createUser = async ({
     googleLinked,
     googleSub ?? null,
     profileImageUrl ?? null,
+    mobileNumber?.trim() || null,
+    mobileVerified,
+    twoFactorEnabled,
   ]);
   return mapUser(rows[0]);
 };
@@ -297,7 +312,7 @@ export const upsertGoogleUser = async ({
       SET email=$2,
           name=COALESCE(NULLIF($3, ''), name),
           email_verified=TRUE,
-          profile_image_url=COALESCE($4, profile_image_url),
+          profile_image_url=$4,
           updated_at=now()
       WHERE id=$1
       RETURNING ${publicFields}
@@ -317,7 +332,7 @@ export const upsertGoogleUser = async ({
       SET google_linked=TRUE,
           google_sub=$2,
           email_verified=TRUE,
-          profile_image_url=COALESCE($3, profile_image_url),
+          profile_image_url=$3,
           updated_at=now()
       WHERE id=$1
       RETURNING ${publicFields}
@@ -341,7 +356,15 @@ export const verifyPassword = async (identifier: string, password: string) => {
   if (!row || !row.password_hash) { return undefined; }
   if (row.status !== 'active') { return undefined; }
   if (!row.email_verified && !row.google_linked) { return undefined; }
-  return row.password_hash === hashPassword(password) ? mapUser(row) : undefined;
+  if (!passwordMatches(password, row.password_hash)) { return undefined; }
+  if (!row.password_hash.startsWith('scrypt$')) {
+    await query(`
+      UPDATE ${AUTH_USERS_TABLE}
+      SET password_hash=$2, updated_at=now()
+      WHERE id=$1
+    `, [row.id, hashPassword(password)]);
+  }
+  return mapUser(row);
 };
 
 export const updateUser = async (

@@ -9,6 +9,7 @@ import MediaDate from '@/media/MediaDate';
 import AdminProcessingSyncButton from './AdminProcessingSyncButton';
 import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
 import AdminRegistrationDeleteButton from './AdminRegistrationDeleteButton';
+import AdminRegistrationErrorButton from './AdminRegistrationErrorButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
 export type RegistrationItem = {
   url: string
@@ -109,7 +110,7 @@ function RegisteringTable({
               key={`${item.url}-main`}
               className={clsx(
                 'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start',
-                'lg:gap-x-2',
+                'lg:gap-x-1',
               )}
             >
               <div className="min-w-0 flex flex-1 flex-col items-start gap-0.5">
@@ -127,17 +128,6 @@ function RegisteringTable({
                     {item.status}
                   </span>
                 </div>
-                {item.status !== 'registering' &&
-                  <span
-                    className={clsx(
-                      'block max-w-full truncate text-xs',
-                      isErroredRegistration
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-dim',
-                    )}
-                  >
-                    {item.statusMessage}
-                  </span>}
               </div>
               <div
                 className={clsx(
@@ -156,6 +146,10 @@ function RegisteringTable({
             >
               {isErroredRegistration &&
                 <>
+                  <AdminRegistrationErrorButton
+                    title={title}
+                    errorMessage={item.errorMessage || item.statusMessage}
+                  />
                   <AdminRegistrationRetryButton
                     url={item.url}
                     sourceUrl={item.sourceUrl}
@@ -201,7 +195,7 @@ function ProcessingTable({
               key={`${photo.id}-main`}
               className={clsx(
                 'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start',
-                'lg:gap-x-2',
+                'lg:gap-x-1',
               )}
             >
               <div className="min-w-0 flex flex-1 flex-col items-start gap-0.5">

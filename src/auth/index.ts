@@ -10,6 +10,27 @@ export const KEY_2FA_REQUIRED = '2FA_REQUIRED';
 export const KEY_2FA_CODE_SENT = '2FA_CODE_SENT';
 export const KEY_CALLBACK_URL = 'callbackUrl';
 
+export type TwoFactorMethod = 'authenticator' | 'email' | 'sms';
+
+export const buildTwoFactorResponse = (
+  state: typeof KEY_2FA_REQUIRED | typeof KEY_2FA_CODE_SENT,
+  preferred: TwoFactorMethod,
+  available: TwoFactorMethod[],
+) => `${state}:${preferred}:${available.join(',')}`;
+
+export const parseTwoFactorResponse = (response?: string) => {
+  if (!response?.startsWith(`${KEY_2FA_REQUIRED}:`) &&
+      !response?.startsWith(`${KEY_2FA_CODE_SENT}:`)) {
+    return undefined;
+  }
+  const [state, preferred, methods = ''] = response.split(':');
+  return {
+    state,
+    preferred: preferred as TwoFactorMethod,
+    available: methods.split(',').filter(Boolean) as TwoFactorMethod[],
+  };
+};
+
 const KEY_AUTH_EMAIL = 'authjs.email';
 
 export const storeAuthEmailCookie = (email: string) =>

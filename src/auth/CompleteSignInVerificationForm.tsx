@@ -11,21 +11,39 @@ import {
 } from './actions';
 import {
   KEY_2FA_CODE_SENT,
-  KEY_2FA_REQUIRED,
   KEY_CREDENTIALS_SUCCESS,
+  parseTwoFactorResponse,
+  type TwoFactorMethod,
 } from '.';
 import { clsx } from 'clsx/lite';
 
-export default function CompleteSignInVerificationForm() {
+export default function CompleteSignInVerificationForm({
+  defaultMethod,
+  availableMethods,
+}: {
+  defaultMethod: TwoFactorMethod
+  availableMethods: TwoFactorMethod[]
+}) {
   const [twoFactorCode, setTwoFactorCode] = useState('');
-  const [twoFactorMethod, setTwoFactorMethod] = useState('email');
+  const [selectedTwoFactorMethod, setSelectedTwoFactorMethod] =
+    useState<TwoFactorMethod>();
   const [response, action] = useActionState(
     completePendingSignInVerificationAction,
     undefined,
   );
 
-  const needsTwoFactor =
-    response === KEY_2FA_REQUIRED || response === KEY_2FA_CODE_SENT;
+  const twoFactorState = parseTwoFactorResponse(response);
+  const twoFactorMethod = selectedTwoFactorMethod ??
+    twoFactorState?.preferred ??
+    defaultMethod;
+  const methodOptions = (
+    twoFactorState?.available ?? availableMethods
+  ).map(method => ({
+    value: method,
+    label: method === 'authenticator'
+      ? 'Authenticator app'
+      : method === 'sms' ? 'Mobile (SMS)' : 'Email',
+  }));
 
   return (
     <Container
@@ -35,11 +53,11 @@ export default function CompleteSignInVerificationForm() {
       )}
     >
       <form action={action} className="w-full space-y-5">
-        {response && response !== KEY_CREDENTIALS_SUCCESS && response !== KEY_2FA_REQUIRED && response !== KEY_2FA_CODE_SENT &&
+        {response && response !== KEY_CREDENTIALS_SUCCESS && !twoFactorState &&
           <ErrorNote>{response}</ErrorNote>}
-        {needsTwoFactor &&
+        {twoFactorState &&
           <ErrorNote>
-            {response === KEY_2FA_CODE_SENT
+            {twoFactorState.state === KEY_2FA_CODE_SENT
               ? 'Enter the verification code that was sent to you.'
               : 'Choose a verification method to continue.'}
           </ErrorNote>}
@@ -53,12 +71,9 @@ export default function CompleteSignInVerificationForm() {
           id="twoFactorMethod"
           label="Verification method"
           value={twoFactorMethod}
-          onChange={setTwoFactorMethod}
-          selectOptions={[
-            { value: 'authenticator', label: 'Authenticator' },
-            { value: 'sms', label: 'SMS' },
-            { value: 'email', label: 'Email' },
-          ]}
+          onChange={value =>
+            setSelectedTwoFactorMethod(value as TwoFactorMethod)}
+          selectOptions={methodOptions}
         />
         <SubmitButtonWithStatus>
           {twoFactorCode.length < 6 && twoFactorMethod !== 'authenticator'

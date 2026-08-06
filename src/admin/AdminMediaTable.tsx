@@ -73,7 +73,7 @@ export default function AdminMediaTable({
             allowPlaybackFallback={false}
           />
           <div className={clsx(
-            'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start lg:gap-x-2',
+            'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start lg:gap-x-1',
             opacityForMediaId(photo.id),
           )}>
             <div
