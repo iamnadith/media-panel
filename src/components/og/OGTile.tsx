@@ -80,7 +80,7 @@ export default function OGTile({
                 autoPlay
                 loop
                 playsInline
-                preload="metadata"
+                preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
                 controlsList="nodownload noplaybackrate"

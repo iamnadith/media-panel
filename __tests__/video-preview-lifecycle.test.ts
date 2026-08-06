@@ -1,6 +1,6 @@
 import useVideoPreviewLifecycle, {
+  canAutoplayGeneratedVideoPreview,
   canAutoplayLargeVideoPreview,
-  getVideoPreviewLimit,
 } from '@/media/video-preview-lifecycle';
 import { act, render, screen } from '@testing-library/react';
 import { createElement, useRef } from 'react';
@@ -60,47 +60,27 @@ function PreviewProbe({
 
 describe('video preview lifecycle policy', () => {
   it('disables previews for reduced motion', () => {
-    expect(getVideoPreviewLimit({
+    expect(canAutoplayGeneratedVideoPreview({
       reducedMotion: true,
       saveData: false,
       deviceMemory: 8,
       hardwareConcurrency: 8,
-    })).toBe(0);
+    })).toBe(false);
   });
 
-  it('respects Data Saver and otherwise keeps a four-preview baseline', () => {
-    expect(getVideoPreviewLimit({
+  it('respects Data Saver without numerically limiting normal playback', () => {
+    expect(canAutoplayGeneratedVideoPreview({
       reducedMotion: false,
       saveData: true,
       deviceMemory: 8,
       hardwareConcurrency: 8,
-    })).toBe(1);
-    expect(getVideoPreviewLimit({
+    })).toBe(false);
+    expect(canAutoplayGeneratedVideoPreview({
       reducedMotion: false,
       saveData: false,
       deviceMemory: 4,
       hardwareConcurrency: 4,
-    })).toBe(4);
-  });
-
-  it('allows six previews on capable desktops', () => {
-    expect(getVideoPreviewLimit({
-      reducedMotion: false,
-      saveData: false,
-      deviceMemory: 8,
-      hardwareConcurrency: 8,
-      isMobile: false,
-    })).toBe(6);
-  });
-
-  it('allows six previews on capable mobile devices', () => {
-    expect(getVideoPreviewLimit({
-      reducedMotion: false,
-      saveData: false,
-      deviceMemory: 8,
-      hardwareConcurrency: 8,
-      isMobile: true,
-    })).toBe(6);
+    })).toBe(true);
   });
 
   it('allows full-video fallback only on capable desktops', () => {
@@ -127,8 +107,7 @@ describe('video preview lifecycle policy', () => {
     })).toBe(false);
   });
 
-  it('keeps the image mounted and unmounts video while scrolling', () => {
-    jest.useFakeTimers();
+  it('keeps playing while visible and unmounts after leaving the viewport', () => {
     Object.defineProperty(window, 'matchMedia', {
       configurable: true,
       value: () => ({
@@ -159,19 +138,23 @@ describe('video preview lifecycle policy', () => {
     expect(screen.getByAltText('Poster')).toBeTruthy();
 
     act(() => window.dispatchEvent(new Event('scroll')));
-    expect(screen.queryByTestId('card-preview')).toBeNull();
+    expect(screen.getByTestId('card-preview')).toBeTruthy();
     expect(screen.getByAltText('Poster')).toBeTruthy();
 
-    act(() => jest.advanceTimersByTime(179));
+    act(() => {
+      MockIntersectionObserver.instance?.trigger(card, 0);
+    });
     expect(screen.queryByTestId('card-preview')).toBeNull();
-    act(() => jest.advanceTimersByTime(1));
+
+    act(() => {
+      MockIntersectionObserver.instance?.trigger(card, 0.01);
+    });
     expect(screen.getByTestId('card-preview')).toBeTruthy();
 
     unmount();
-    jest.useRealTimers();
   });
 
-  it('mounts only the highest-priority visible previews', () => {
+  it('mounts every visible generated preview without a numeric cap', () => {
     Object.defineProperty(navigator, 'deviceMemory', {
       configurable: true,
       value: 8,
@@ -200,23 +183,23 @@ describe('video preview lifecycle policy', () => {
     const { unmount } = render(createElement(
       'section',
       {},
-      ...Array.from({ length: 5 }, (_, index) =>
+      ...Array.from({ length: 12 }, (_, index) =>
         createElement(PreviewProbe, {
           id: `card-${index}`,
           key: index,
         })),
     ));
-    const cards = screen.getAllByTestId(/^card-\d$/);
+    const cards = screen.getAllByTestId(/^card-\d+$/);
     act(() => cards.forEach(card => {
       MockIntersectionObserver.instance?.trigger(card, 0.8);
     }));
 
-    expect(screen.getAllByTestId(/^card-\d-preview$/)).toHaveLength(5);
-    expect(screen.getAllByAltText('Poster')).toHaveLength(5);
+    expect(screen.getAllByTestId(/^card-\d+-preview$/)).toHaveLength(12);
+    expect(screen.getAllByAltText('Poster')).toHaveLength(12);
     unmount();
   });
 
-  it('charges original-file fallbacks twice against the device budget', () => {
+  it('mounts every visible capable-device fallback without a numeric cap', () => {
     const { unmount } = render(createElement(
       'section',
       {},
@@ -232,7 +215,7 @@ describe('video preview lifecycle policy', () => {
       MockIntersectionObserver.instance?.trigger(card, 0.8);
     }));
 
-    expect(screen.getAllByTestId(/^large-\d-preview$/)).toHaveLength(3);
+    expect(screen.getAllByTestId(/^large-\d-preview$/)).toHaveLength(5);
     unmount();
   });
 });

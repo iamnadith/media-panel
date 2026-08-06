@@ -150,6 +150,7 @@ export default function InfiniteMediaScroll({
 
   useVisibility({
     ref: buttonContainerRef,
+    rootMargin: '800px 0px',
     onVisible: () => {
       setIsMoreButtonVisible(true);
       setHasStartedLoading(true);

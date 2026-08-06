@@ -112,7 +112,7 @@ export default function MediaSmall({
               autoPlay
               disablePictureInPicture
               disableRemotePlayback
-              preload="metadata"
+              preload="auto"
               onLoadedData={() => setVideoReadyMediaId(photo.id)}
               onError={() => setVideoFailedMediaId(photo.id)}
             />}

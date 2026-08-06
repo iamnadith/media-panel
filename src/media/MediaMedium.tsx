@@ -132,7 +132,7 @@ export default function MediaMedium({
                   autoPlay
                   disablePictureInPicture
                   disableRemotePlayback
-                  preload="metadata"
+                  preload="auto"
                   src={previewSrc}
                   onLoadedData={() => {
                     setVideoReadyMediaId(photo.id);

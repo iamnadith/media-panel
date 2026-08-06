@@ -24,7 +24,7 @@ import {
 import AdminNavClient from './AdminNavClient';
 import { getAppText } from '@/i18n/state/server';
 import { getAlbumsWithMeta } from '@/album/query';
-import { getAllUsers } from '@/auth/users';
+import { AUTH_USERS_CACHE_TAG, getUsersCount } from '@/auth/users';
 import { getUnregisteredStorageUploadsCountCached } from './processing/server';
 import { unstable_cache } from 'next/cache';
 
@@ -35,9 +35,9 @@ const getAlbumsCountCached = unstable_cache(
 );
 
 const getUsersCountCached = unstable_cache(
-  () => getAllUsers().then(users => users.length).catch(() => 0),
+  () => getUsersCount().catch(() => 0),
   ['admin-nav-users-count'],
-  { revalidate: 60 },
+  { revalidate: 60, tags: [AUTH_USERS_CACHE_TAG] },
 );
 
 const getAdminNavDataCached = unstable_cache(async () => {

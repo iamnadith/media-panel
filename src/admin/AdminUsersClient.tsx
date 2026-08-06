@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { clsx } from 'clsx/lite';
 import { FiCopy, FiSettings, FiX } from 'react-icons/fi';
@@ -15,8 +15,7 @@ import { ADMIN_CREATE_USER_EVENT } from './users/events';
 import { toastSuccess } from '@/toast';
 import SriLankaMobileInput from '@/components/SriLankaMobileInput';
 import AdminPagination from './AdminPagination';
-
-const USERS_PAGE_SIZE = 20;
+import { PATH_ADMIN_USERS } from '@/app/path';
 
 const badgeClassName = (value: string) => clsx(
   'shrink-0 rounded-sm px-[5px] py-[3px]',
@@ -306,20 +305,19 @@ function UserEditor({
 
 export default function AdminUsersClient({
   users,
+  totalUsers,
+  pageNumber,
+  pageSize,
   currentUserId,
 }: {
   users: AppUser[]
+  totalUsers: number
+  pageNumber: number
+  pageSize: number
   currentUserId?: string
 }) {
   const [editorUser, setEditorUser] = useState<AppUser | null | undefined>();
-  const [page, setPage] = useState(1);
   const closeEditor = useCallback(() => setEditorUser(undefined), []);
-  const pageCount = Math.max(1, Math.ceil(users.length / USERS_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const visibleUsers = useMemo(() => users.slice(
-    (currentPage - 1) * USERS_PAGE_SIZE,
-    currentPage * USERS_PAGE_SIZE,
-  ), [currentPage, users]);
 
   useEffect(() => {
     const openCreateUser = () => setEditorUser(null);
@@ -337,7 +335,7 @@ export default function AdminUsersClient({
           {users.length === 0
             ? <div className="text-sm text-dim">No users.</div>
             : <AdminTable>
-              {visibleUsers.map(user =>
+              {users.map(user =>
                 <Fragment key={user.id}>
                   <UserAvatar
                     name={user.name}
@@ -387,10 +385,12 @@ export default function AdminUsersClient({
               )}
             </AdminTable>}
           <AdminPagination
-            page={currentPage}
-            pageSize={USERS_PAGE_SIZE}
-            total={users.length}
-            onPageChange={setPage}
+            page={pageNumber}
+            pageSize={pageSize}
+            total={totalUsers}
+            hrefForPage={targetPage => targetPage <= 1
+              ? PATH_ADMIN_USERS
+              : `${PATH_ADMIN_USERS}?page=${targetPage}`}
           />
           {editorUser !== undefined &&
             <UserEditor

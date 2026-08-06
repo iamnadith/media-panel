@@ -2,9 +2,6 @@
 
 import { RefObject, useEffect, useId, useState } from 'react';
 
-const SCROLL_IDLE_DELAY_MS = 180;
-const PREVIEW_OBSERVER_THRESHOLDS = [0, 0.25, 0.5, 0.75, 1];
-
 type DeviceCapabilities = {
   reducedMotion: boolean
   saveData: boolean
@@ -30,8 +27,6 @@ type NavigatorWithCapabilities = Navigator & {
 const entries = new Map<string, PreviewEntry>();
 const idsByElement = new WeakMap<Element, string>();
 let observer: IntersectionObserver | undefined;
-let isScrolling = false;
-let scrollIdleTimer: ReturnType<typeof setTimeout> | undefined;
 let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
@@ -42,34 +37,10 @@ const getReducedMotionQuery = () =>
 const getCoarsePointerQuery = () =>
   coarsePointerQuery ??= window.matchMedia('(pointer: coarse)');
 
-export const getVideoPreviewLimit = ({
+export const canAutoplayGeneratedVideoPreview = ({
   reducedMotion,
   saveData,
-  deviceMemory,
-  hardwareConcurrency,
-}: DeviceCapabilities) => {
-  if (reducedMotion) { return 0; }
-  if (saveData) { return 1; }
-  if (
-    (deviceMemory !== undefined && deviceMemory <= 4) ||
-    (hardwareConcurrency !== undefined && hardwareConcurrency <= 4)
-  ) {
-    return 4;
-  }
-  if (
-    (deviceMemory !== undefined && deviceMemory >= 8) &&
-    (hardwareConcurrency !== undefined && hardwareConcurrency >= 12)
-  ) {
-    return 8;
-  }
-  if (
-    (deviceMemory !== undefined && deviceMemory >= 8) &&
-    (hardwareConcurrency !== undefined && hardwareConcurrency >= 8)
-  ) {
-    return 6;
-  }
-  return 4;
-};
+}: DeviceCapabilities) => !reducedMotion && !saveData;
 
 export const canAutoplayLargeVideoPreview = ({
   reducedMotion,
@@ -98,22 +69,21 @@ const getCurrentDeviceCapabilities = (): DeviceCapabilities => {
   };
 };
 
-const distanceFromViewportCenter = (element: HTMLElement) => {
-  const rect = element.getBoundingClientRect();
-  return Math.abs((rect.top + rect.bottom) / 2 - window.innerHeight / 2);
-};
-
 const updateActivePreviews = () => {
   const capabilities = typeof window !== 'undefined'
     ? getCurrentDeviceCapabilities()
     : undefined;
-  const limit = !capabilities || isScrolling || document.hidden
-    ? 0
-    : getVideoPreviewLimit(capabilities);
+  const allowGeneratedVideoPreview = capabilities
+    ? canAutoplayGeneratedVideoPreview(capabilities)
+    : false;
   const allowLargeVideoPreview = capabilities
     ? canAutoplayLargeVideoPreview(capabilities)
     : false;
-  if (limit === 0) {
+  if (
+    !capabilities ||
+    document.hidden ||
+    !allowGeneratedVideoPreview
+  ) {
     entries.forEach(entry => {
       if (entry.isActive) {
         entry.isActive = false;
@@ -122,30 +92,10 @@ const updateActivePreviews = () => {
     });
     return;
   }
-  const candidates = [...entries.entries()]
-    .filter(([, entry]) =>
-      entry.enabled &&
-      (!entry.requiresCapableDevice || allowLargeVideoPreview) &&
-      entry.intersectionRatio > 0,
-    )
-    .sort(([, left], [, right]) =>
-      right.intersectionRatio - left.intersectionRatio ||
-      distanceFromViewportCenter(left.element) -
-        distanceFromViewportCenter(right.element),
-    );
-  const nextActiveIds = new Set<string>();
-  let remainingBudget = limit;
-  candidates.forEach(([id, entry]) => {
-    // Original-file fallbacks cost twice as much as generated short previews.
-    const cost = entry.requiresCapableDevice ? 2 : 1;
-    if (cost <= remainingBudget) {
-      nextActiveIds.add(id);
-      remainingBudget -= cost;
-    }
-  });
-
-  entries.forEach((entry, id) => {
-    const shouldBeActive = nextActiveIds.has(id);
+  entries.forEach(entry => {
+    const shouldBeActive = entry.enabled &&
+      entry.intersectionRatio > 0 &&
+      (!entry.requiresCapableDevice || allowLargeVideoPreview);
     if (entry.isActive !== shouldBeActive) {
       entry.isActive = shouldBeActive;
       entry.setActive(shouldBeActive);
@@ -168,22 +118,9 @@ const getObserver = () => {
     updateActivePreviews();
   }, {
     root: null,
-    threshold: PREVIEW_OBSERVER_THRESHOLDS,
+    threshold: 0,
   });
   return observer;
-};
-
-const onScroll = () => {
-  if (!isScrolling) {
-    isScrolling = true;
-    updateActivePreviews();
-  }
-  if (scrollIdleTimer) { clearTimeout(scrollIdleTimer); }
-  scrollIdleTimer = setTimeout(() => {
-    isScrolling = false;
-    scrollIdleTimer = undefined;
-    updateActivePreviews();
-  }, SCROLL_IDLE_DELAY_MS);
 };
 
 const onVisibilityOrCapabilityChange = () => updateActivePreviews();
@@ -208,7 +145,6 @@ const removeMediaQueryListener = (query?: MediaQueryList) => {
 const attachGlobalListeners = () => {
   if (areGlobalListenersAttached) { return; }
   areGlobalListenersAttached = true;
-  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('resize', onVisibilityOrCapabilityChange, {
     passive: true,
   });
@@ -220,7 +156,6 @@ const attachGlobalListeners = () => {
 const detachGlobalListeners = () => {
   if (!areGlobalListenersAttached || entries.size > 0) { return; }
   areGlobalListenersAttached = false;
-  window.removeEventListener('scroll', onScroll, { capture: true });
   window.removeEventListener('resize', onVisibilityOrCapabilityChange);
   document.removeEventListener(
     'visibilitychange',
@@ -228,11 +163,6 @@ const detachGlobalListeners = () => {
   );
   removeMediaQueryListener(reducedMotionQuery);
   removeMediaQueryListener(coarsePointerQuery);
-  if (scrollIdleTimer) {
-    clearTimeout(scrollIdleTimer);
-    scrollIdleTimer = undefined;
-  }
-  isScrolling = false;
 };
 
 export default function useVideoPreviewLifecycle({

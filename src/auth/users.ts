@@ -60,6 +60,7 @@ type VerificationPurpose = 'signup' | 'login' | 'password-reset';
 type SmsVerificationPurpose = 'mobile-setup' | 'login' | 'password-reset';
 
 const AUTH_USERS_TABLE = 'auth_users';
+export const AUTH_USERS_CACHE_TAG = 'auth-users';
 const AUTH_CODES_TABLE = 'auth_verification_codes';
 const AUTH_SMS_CODES_TABLE = 'auth_sms_verification_codes';
 const CODE_TTL_MINUTES = 10;
@@ -204,6 +205,30 @@ export const getAllUsers = async () => {
     ORDER BY created_at ASC
   `);
   return rows.map(mapUser);
+};
+
+export const getUsersCount = async () => {
+  await ensureAuthTables();
+  const { rows } = await query<{ count: string | number }>(`
+    SELECT COUNT(*) AS count FROM ${AUTH_USERS_TABLE}
+  `);
+  return Number(rows[0]?.count ?? 0);
+};
+
+export const getUsersPage = async (limit = 20, offset = 0) => {
+  await ensureAuthTables();
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
+  const safeOffset = Math.max(Math.trunc(offset), 0);
+  const [{ rows }, total] = await Promise.all([
+    query<UserRow>(`
+      SELECT ${publicFields}
+      FROM ${AUTH_USERS_TABLE}
+      ORDER BY created_at ASC
+      LIMIT $1 OFFSET $2
+    `, [safeLimit, safeOffset]),
+    getUsersCount(),
+  ]);
+  return { users: rows.map(mapUser), total };
 };
 
 export const findUserByEmail = async (email: string) => {

@@ -7,7 +7,7 @@ import {
 } from '@/auth/server';
 import type { Session } from 'next-auth';
 import { redirect } from 'next/navigation';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import {
   generateAuthSecret,
   KEY_CALLBACK_URL,
@@ -29,6 +29,8 @@ import {
   findUserByEmail,
   findUserById,
   getAllUsers,
+  getUsersPage,
+  AUTH_USERS_CACHE_TAG,
   isEmail,
   isStrongPassword,
   isUsername,
@@ -441,6 +443,9 @@ export const completePendingSignInVerificationAction = async (
 export const getUsersAction = async () =>
   runAsAdmin(() => getAllUsers());
 
+export const getUsersPageAction = async (limit: number, offset: number) =>
+  runAsAdmin(() => getUsersPage(limit, offset));
+
 const getCurrentUser = async () => {
   const session = await auth();
   if (!session?.user) { throw new Error('Unauthorized'); }
@@ -521,6 +526,7 @@ export const saveUserAction = async (formData: FormData) => {
     }
   });
   revalidatePath(PATH_ADMIN_USERS);
+  revalidateTag(AUTH_USERS_CACHE_TAG, 'max');
 };
 
 export const deleteUserAction = async (formData: FormData) => {
@@ -530,6 +536,7 @@ export const deleteUserAction = async (formData: FormData) => {
     await deleteUser(id);
   });
   revalidatePath(PATH_ADMIN_USERS);
+  revalidateTag(AUTH_USERS_CACHE_TAG, 'max');
 };
 
 export const saveProfileAction = async (

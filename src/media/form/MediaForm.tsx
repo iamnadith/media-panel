@@ -798,7 +798,7 @@ export default function MediaForm({
               loop
               playsInline
               autoPlay
-              preload="metadata"
+              preload="auto"
               disablePictureInPicture
               disableRemotePlayback
               controlsList="nodownload noplaybackrate"

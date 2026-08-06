@@ -7,11 +7,13 @@ export default function useVisibility({
   onVisible,
   onHidden,
   threshold = 0,
+  rootMargin = '0px',
 }: {
   ref: React.RefObject<HTMLElement | null>,
   onVisible?: () => void,
   onHidden?: () => void,
   threshold?: number | number[],
+  rootMargin?: string,
 }) {
   const onVisibleRef = useRef(onVisible);
   const onHiddenRef = useRef(onHidden);
@@ -29,9 +31,10 @@ export default function useVisibility({
       }, {
         root: null,
         threshold,
+        rootMargin,
       });
       observer.observe(ref.current);
       return () => observer.disconnect();
     }
-  }, [ref, threshold, Boolean(onVisible), Boolean(onHidden)]);
+  }, [ref, rootMargin, threshold, Boolean(onVisible), Boolean(onHidden)]);
 }

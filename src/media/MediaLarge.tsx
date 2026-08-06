@@ -922,14 +922,16 @@ export default function MediaLarge({
   ]);
 
   const renderLargeMedia =
-    <div className={clsx(
-      'relative',
-      'touch-pan-y',
-      areMediaMatted && 'flex items-center justify-center',
-      // Always specify height to ensure fallback doesn't collapse
-      areMediaMatted && 'h-[90%]',
-      areMediaMatted && matteContentWidthForAspectRatio,
-    )}
+    <div
+      ref={ref}
+      className={clsx(
+        'relative',
+        'touch-pan-y',
+        areMediaMatted && 'flex items-center justify-center',
+        // Always specify height to ensure fallback doesn't collapse
+        areMediaMatted && 'h-[90%]',
+        areMediaMatted && matteContentWidthForAspectRatio,
+      )}
       onTouchStart={onSwipeTouchStart}
       onTouchMove={onSwipeTouchMove}
       onTouchEnd={onSwipeTouchEnd}
@@ -1041,7 +1043,7 @@ export default function MediaLarge({
                     controls={isFullVideoPlaying}
                     controlsList="nodownload noplaybackrate"
                     onContextMenu={(e) => e.preventDefault()}
-                    preload="metadata"
+                    preload={isUsingLargePreviewFallback ? 'metadata' : 'auto'}
                     onTimeUpdate={event => {
                       if (
                         isUsingLargePreviewFallback &&
