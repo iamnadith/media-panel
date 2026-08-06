@@ -135,10 +135,10 @@ const formatVideoDuration = (seconds?: number) => {
 const formatVideoLibraryLabel = (value?: string) =>
   value?.replaceAll('-', ' ');
 
-const isElementInViewport = (element: HTMLElement) => {
+const isElementInViewport = (element: HTMLElement, margin = 0) => {
   const { bottom, left, right, top } = element.getBoundingClientRect();
-  return bottom > 0 && right > 0 && top < window.innerHeight &&
-    left < window.innerWidth;
+  return bottom > -margin && right > -margin &&
+    top < window.innerHeight + margin && left < window.innerWidth + margin;
 };
 
 const canMountLargePreviewFallback = () => {
@@ -162,9 +162,11 @@ const canMountGeneratedPreview = () => {
 function useLargePreviewVisibility({
   enabled,
   ref,
+  rootMargin = 0,
 }: {
   enabled: boolean
   ref: React.RefObject<HTMLElement | null>
+  rootMargin?: number
 }) {
   const [isVisible, setIsVisible] = useState(false);
 
@@ -174,12 +176,12 @@ function useLargePreviewVisibility({
       setIsVisible(false);
       return;
     }
-    const refresh = () => setIsVisible(isElementInViewport(element));
+    const refresh = () => setIsVisible(isElementInViewport(element, rootMargin));
     const observer = typeof IntersectionObserver === 'undefined'
       ? undefined
       : new IntersectionObserver(entries => {
         setIsVisible(Boolean(entries[0]?.isIntersecting));
-      }, { threshold: 0 });
+      }, { rootMargin: `${rootMargin}px`, threshold: 0 });
     refresh();
     const frame = requestAnimationFrame(refresh);
     observer?.observe(element);
@@ -191,7 +193,7 @@ function useLargePreviewVisibility({
       window.removeEventListener('scroll', refresh, true);
       window.removeEventListener('resize', refresh);
     };
-  }, [enabled, ref]);
+  }, [enabled, ref, rootMargin]);
 
   return isVisible;
 }
@@ -397,6 +399,7 @@ export default function MediaLarge({
     !automaticPreviewSrc &&
     (failedGeneratedPreviewSrc || failedLargePreviewSrc),
   );
+  const hasPosterFailed = posterFailedMediaId === photo.id;
   const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
@@ -424,7 +427,13 @@ export default function MediaLarge({
   });
   const shouldMountInlinePreview =
     isInlinePreviewActive || isLargePreviewVisible;
-  const hasPosterFailed = posterFailedMediaId === photo.id;
+  const shouldLoadVideoPoster = useLargePreviewVisibility({
+    ref,
+    enabled: Boolean(isVideo && posterSrc && !hasPosterFailed),
+    // Start the poster request before the card reaches the viewport, so it is
+    // ready behind the video preview when the card becomes visible.
+    rootMargin: 1000,
+  });
   const shouldShowPosterFallback =
     !isFullVideoPlaying &&
     haveAllAutomaticPreviewsFailed &&
@@ -1057,7 +1066,7 @@ export default function MediaLarge({
             ? (!isFullVideoPlaying && !shouldMountInlinePreview) ||
               shouldShowPosterFallback
               ? <>
-                {posterSrc && !hasPosterFailed
+                {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
                   ? <img
                     key={`poster-${photo.id}`}
                     className={clsx(
@@ -1087,7 +1096,8 @@ export default function MediaLarge({
                   style={{ aspectRatio: mediaAspectRatio }}
                 />
                 : <>
-                  {!isFullVideoPlaying && posterSrc && !hasPosterFailed &&
+                  {!isFullVideoPlaying && shouldLoadVideoPoster &&
+                    posterSrc && !hasPosterFailed &&
                     <img
                       key={`poster-${photo.id}`}
                       className={clsx(
@@ -1127,7 +1137,7 @@ export default function MediaLarge({
                       return actualUrl;
                     })()}
                     style={{ aspectRatio: mediaAspectRatio }}
-                    poster={posterSrc ?? undefined}
+                    poster={shouldLoadVideoPoster ? posterSrc : undefined}
                     playsInline
                     autoPlay={!isFullVideoPlaying}
                     muted={!isFullVideoPlaying}
