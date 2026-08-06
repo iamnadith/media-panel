@@ -127,16 +127,17 @@ function RegisteringTable({
                     {item.status}
                   </span>
                 </div>
-                <span
-                  className={clsx(
-                    'block max-w-full truncate text-xs',
-                    isErroredRegistration
-                      ? 'text-red-600 dark:text-red-400'
-                      : 'text-dim',
-                  )}
-                >
-                  {item.statusMessage}
-                </span>
+                {item.status !== 'registering' &&
+                  <span
+                    className={clsx(
+                      'block max-w-full truncate text-xs',
+                      isErroredRegistration
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-dim',
+                    )}
+                  >
+                    {item.statusMessage}
+                  </span>}
               </div>
               <div
                 className={clsx(
