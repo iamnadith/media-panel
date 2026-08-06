@@ -30,6 +30,7 @@ let observer: IntersectionObserver | undefined;
 let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
+let visibilityRefreshFrame: number | undefined;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -131,6 +132,21 @@ const isInViewport = (element: HTMLElement) => {
     left < window.innerWidth;
 };
 
+const refreshViewportIntersections = () => {
+  entries.forEach(entry => {
+    entry.intersectionRatio = isInViewport(entry.element) ? 1 : 0;
+  });
+  updateActivePreviews();
+};
+
+const scheduleViewportRefresh = () => {
+  if (visibilityRefreshFrame !== undefined) { return; }
+  visibilityRefreshFrame = window.requestAnimationFrame(() => {
+    visibilityRefreshFrame = undefined;
+    refreshViewportIntersections();
+  });
+};
+
 const onVisibilityOrCapabilityChange = () => updateActivePreviews();
 
 const addMediaQueryListener = (query: MediaQueryList) => {
@@ -153,8 +169,12 @@ const removeMediaQueryListener = (query?: MediaQueryList) => {
 const attachGlobalListeners = () => {
   if (areGlobalListenersAttached) { return; }
   areGlobalListenersAttached = true;
-  window.addEventListener('resize', onVisibilityOrCapabilityChange, {
+  window.addEventListener('resize', scheduleViewportRefresh, {
     passive: true,
+  });
+  window.addEventListener('scroll', scheduleViewportRefresh, {
+    passive: true,
+    capture: true,
   });
   document.addEventListener('visibilitychange', onVisibilityOrCapabilityChange);
   addMediaQueryListener(getReducedMotionQuery());
@@ -164,7 +184,8 @@ const attachGlobalListeners = () => {
 const detachGlobalListeners = () => {
   if (!areGlobalListenersAttached || entries.size > 0) { return; }
   areGlobalListenersAttached = false;
-  window.removeEventListener('resize', onVisibilityOrCapabilityChange);
+  window.removeEventListener('resize', scheduleViewportRefresh);
+  window.removeEventListener('scroll', scheduleViewportRefresh, true);
   document.removeEventListener(
     'visibilitychange',
     onVisibilityOrCapabilityChange,
@@ -207,6 +228,7 @@ export default function useVideoPreviewLifecycle({
     entry.intersectionRatio = isInViewport(element) ? 1 : 0;
     updateActivePreviews();
     getObserver()?.observe(element);
+    scheduleViewportRefresh();
 
     return () => {
       if (entry.isActive) { entry.setActive(false); }
