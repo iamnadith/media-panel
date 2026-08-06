@@ -150,7 +150,7 @@ const ACTIVE_REGISTRATION_STATUSES: WorkerRegistrationStatus[] = [
   'registering',
 ];
 
-export const getUnregisteredStorageUploads = async () => {
+export const getUnregisteredStorageUploads = async (limit = 1000, offset = 0) => {
   return safelyQuery(async () => {
     await createWorkerRegistrationStatusTable();
     await createRegisteredUploadFileMapTable();
@@ -226,7 +226,9 @@ export const getUnregisteredStorageUploads = async () => {
         END,
         s.uploaded_at DESC NULLS LAST,
         s.created_at DESC
-    `).then(({ rows }) => rows.map(row => ({
+      LIMIT $1
+      OFFSET $2
+    `, [limit, offset]).then(({ rows }) => rows.map(row => ({
       url: row.url,
       fileName: row.file_name || row.url.split('/').pop() || row.url,
       uploadedAt: row.uploaded_at ?? undefined,
@@ -240,6 +242,36 @@ export const getUnregisteredStorageUploads = async () => {
     } satisfies WorkerRegistrationStatusItem)));
   }, 'getUnregisteredStorageUploads');
 };
+
+export const getUnregisteredStorageUploadsCount = async () =>
+  safelyQuery(async () => {
+    await createWorkerRegistrationStatusTable();
+    await createRegisteredUploadFileMapTable();
+    await ensureWorkerRegistrationStatusColumns();
+    await ensureWorkerRegistrationStatusColumnTypes();
+    await createUploadRegistrationHintsTable();
+    await ensureUploadRegistrationHintsColumnTypes();
+    await clearStaleWorkerRegistrationStatuses();
+    await clearResolvedWorkerRegistrationStatuses();
+    await clearCompletedWorkerRegistrationStatuses();
+    return query<{ count: string }>(`
+      SELECT COUNT(*)::text AS count
+      FROM worker_registration_status s
+      WHERE s.status IN ('detected', 'registering', 'error')
+        AND NOT EXISTS (
+          SELECT 1 FROM media
+          WHERE (s.media_id IS NOT NULL AND media.id = s.media_id)
+            OR media.url = s.url
+            OR (s.source_url IS NOT NULL AND media.url = s.source_url)
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM registered_upload_file_map m
+          WHERE (s.media_id IS NOT NULL AND m.media_id = s.media_id)
+            OR m.stored_url = s.url
+            OR (s.source_url IS NOT NULL AND (m.source_url = s.source_url OR m.stored_url = s.source_url))
+        )
+    `).then(({ rows }) => Number.parseInt(rows[0]?.count || '0', 10));
+  }, 'getUnregisteredStorageUploadsCount');
 
 export const getActiveWorkerRegistrationUploads = async () =>
   getUnregisteredStorageUploads().then(uploads =>
@@ -258,14 +290,15 @@ export const getActiveWorkerRegistrationUploadsCountCached = unstable_cache(
   { revalidate: 3 },
 );
 
-export const getUnregisteredStorageUploadsCached = unstable_cache(
-  () => getUnregisteredStorageUploads(),
-  ['unregistered-storage-uploads'],
-  { revalidate: 10 },
-);
+export const getUnregisteredStorageUploadsCached = (limit?: number, offset?: number) =>
+  unstable_cache(
+    () => getUnregisteredStorageUploads(limit, offset),
+    ['unregistered-storage-uploads', String(limit ?? 1000), String(offset ?? 0)],
+    { revalidate: 10 },
+  )();
 
 export const getUnregisteredStorageUploadsCountCached = unstable_cache(
-  () => getUnregisteredStorageUploads().then(uploads => uploads.length),
+  getUnregisteredStorageUploadsCount,
   ['unregistered-storage-uploads-count'],
   { revalidate: 3 },
 );

@@ -13,7 +13,7 @@ import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
 import AdminRegistrationDeleteButton from './AdminRegistrationDeleteButton';
 import AdminRegistrationErrorButton from './AdminRegistrationErrorButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment } from 'react';
 import AdminPagination from './AdminPagination';
 
 const PROCESSING_PAGE_SIZE = 15;
@@ -88,24 +88,21 @@ function RegistrationThumb({
 
 function RegisteringTable({
   items,
+  total,
+  page,
 }: {
   items: RegistrationItem[]
+  total: number
+  page: number
 }) {
-  const [page, setPage] = useState(1);
-  const pageCount = Math.max(1, Math.ceil(items.length / PROCESSING_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const visibleItems = useMemo(() => items.slice(
-    (currentPage - 1) * PROCESSING_PAGE_SIZE,
-    currentPage * PROCESSING_PAGE_SIZE,
-  ), [currentPage, items]);
-  if (items.length === 0) {
+  if (total === 0) {
     return <div className="text-sm text-dim">No files registering.</div>;
   }
 
   return (
     <div className="space-y-2">
       <AdminTable>
-      {visibleItems.map(item => {
+      {items.map(item => {
         const isErroredRegistration =
           item.status === 'error' || item.status === 'failed';
         const title = (
@@ -180,10 +177,10 @@ function RegisteringTable({
       })}
       </AdminTable>
       <AdminPagination
-        page={currentPage}
+        page={page}
         pageSize={PROCESSING_PAGE_SIZE}
-        total={items.length}
-        onPageChange={setPage}
+        total={total}
+        hrefForPage={nextPage => `/admin/processing?registrationPage=${nextPage}`}
       />
     </div>
   );
@@ -191,24 +188,21 @@ function RegisteringTable({
 
 function ProcessingTable({
   items,
+  total,
+  page,
 }: {
   items: Media[]
+  total: number
+  page: number
 }) {
-  const [page, setPage] = useState(1);
-  const pageCount = Math.max(1, Math.ceil(items.length / PROCESSING_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
-  const visibleItems = useMemo(() => items.slice(
-    (currentPage - 1) * PROCESSING_PAGE_SIZE,
-    currentPage * PROCESSING_PAGE_SIZE,
-  ), [currentPage, items]);
-  if (items.length === 0) {
+  if (total === 0) {
     return <div className="text-sm text-dim">No files processing.</div>;
   }
 
   return (
     <div className="space-y-2">
       <AdminTable>
-      {visibleItems.map(photo => {
+      {items.map(photo => {
         const statusLabel = getDisplayTranscodeStatus(photo);
         return (
           <Fragment key={photo.id}>
@@ -273,10 +267,10 @@ function ProcessingTable({
       })}
       </AdminTable>
       <AdminPagination
-        page={currentPage}
+        page={page}
         pageSize={PROCESSING_PAGE_SIZE}
-        total={items.length}
-        onPageChange={setPage}
+        total={total}
+        hrefForPage={nextPage => `/admin/processing?processingPage=${nextPage}`}
       />
     </div>
   );
@@ -284,12 +278,20 @@ function ProcessingTable({
 
 export default function AdminProcessingTable({
   registering,
+  registeringTotal,
+  registrationPage,
   processing,
+  processingTotal,
+  processingPage,
 }: {
   registering: RegistrationItem[]
+  registeringTotal: number
+  registrationPage: number
   processing: Media[]
+  processingTotal: number
+  processingPage: number
 }) {
-  const hasRegisteringItems = registering.length > 0;
+  const hasRegisteringItems = registeringTotal > 0;
 
   return (
     <div className="space-y-4">
@@ -297,14 +299,22 @@ export default function AdminProcessingTable({
         <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
           Registering
         </div>
-        <RegisteringTable items={registering} />
+        <RegisteringTable
+          items={registering}
+          total={registeringTotal}
+          page={registrationPage}
+        />
         <div className="h-px w-full bg-medium" />
       </>}
 
       <div className="px-0.5 text-[10px] uppercase tracking-wide text-dim">
         Processing
       </div>
-      <ProcessingTable items={processing} />
+      <ProcessingTable
+        items={processing}
+        total={processingTotal}
+        page={processingPage}
+      />
     </div>
   );
 }

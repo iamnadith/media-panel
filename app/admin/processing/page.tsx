@@ -5,12 +5,24 @@ import AdminProcessingTable, {
 import {
   getUnregisteredStorageUploads,
   getUnregisteredStorageUploadsCached,
+  getUnregisteredStorageUploadsCountCached,
 } from '@/admin/processing/server';
-import { getPendingMediaProcessingCached } from '@/media/cache';
+import {
+  getPendingMediaProcessingCached,
+  getPendingMediaProcessingCountCached,
+} from '@/media/cache';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+const PROCESSING_PAGE_SIZE = 15;
+
+const getPageNumber = (page?: string | string[]) => {
+  const value = Array.isArray(page) ? page[0] : page;
+  const parsed = Number.parseInt(value || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+};
 
 const registrationRowToStatus = (
   upload: Awaited<ReturnType<typeof getUnregisteredStorageUploads>>[number],
@@ -33,13 +45,30 @@ const registrationRowToStatus = (
   title: upload.title,
 });
 
-export default async function AdminProcessingPage() {
+export default async function AdminProcessingPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const params = await searchParams;
+  const registrationPage = getPageNumber(params.registrationPage);
+  const processingPage = getPageNumber(params.processingPage);
   const [
     registrationUploads,
+    registrationTotal,
     videoProcessingUploads,
+    processingTotal,
   ] = await Promise.all([
-    getUnregisteredStorageUploadsCached().catch(() => []),
-    getPendingMediaProcessingCached().catch(() => []),
+    getUnregisteredStorageUploadsCached(
+      PROCESSING_PAGE_SIZE,
+      (registrationPage - 1) * PROCESSING_PAGE_SIZE,
+    ).catch(() => []),
+    getUnregisteredStorageUploadsCountCached().catch(() => 0),
+    getPendingMediaProcessingCached(
+      PROCESSING_PAGE_SIZE,
+      (processingPage - 1) * PROCESSING_PAGE_SIZE,
+    ).catch(() => []),
+    getPendingMediaProcessingCountCached().catch(() => 0),
   ]);
 
   const registeringUrls = registrationUploads.map(registrationRowToStatus);
@@ -49,7 +78,11 @@ export default async function AdminProcessingPage() {
       contentMain={
         <AdminProcessingTable
           registering={registeringUrls}
+          registeringTotal={registrationTotal}
+          registrationPage={registrationPage}
           processing={videoProcessingUploads}
+          processingTotal={processingTotal}
+          processingPage={processingPage}
         />
       }
     />

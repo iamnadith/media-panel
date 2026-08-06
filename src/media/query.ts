@@ -1251,19 +1251,33 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
     [limit],
   ).then(({ rows }) => rows.map(r => r.id)), 'claimPendingVideoTranscodes');
 
-export const getPendingMediaProcessing = async (limit = 1000) =>
+const pendingMediaProcessingWhere = `
+  transcode_status IN ('pending','processing','failed')
+  AND poster_url IS NULL
+  AND preview_url IS NULL
+  AND media_width IS NULL
+  AND media_height IS NULL
+  AND duration_seconds IS NULL
+  AND frame_rate IS NULL
+`;
+
+export const getPendingMediaProcessingCount = async () =>
+  safelyQuery(
+    () => query<{ count: string }>(`
+      SELECT COUNT(*)::text AS count
+      FROM media
+      WHERE ${pendingMediaProcessingWhere}
+    `).then(({ rows }) => Number.parseInt(rows[0]?.count || '0', 10)),
+    'getPendingMediaProcessingCount',
+  );
+
+export const getPendingMediaProcessing = async (limit = 1000, offset = 0) =>
   safelyQuery(
     () => query<MediaDb>(
       `
         SELECT *
         FROM media
-        WHERE transcode_status IN ('pending','processing','failed')
-          AND poster_url IS NULL
-          AND preview_url IS NULL
-          AND media_width IS NULL
-          AND media_height IS NULL
-          AND duration_seconds IS NULL
-          AND frame_rate IS NULL
+        WHERE ${pendingMediaProcessingWhere}
         ORDER BY
           CASE transcode_status
             WHEN 'processing' THEN 0
@@ -1272,8 +1286,9 @@ export const getPendingMediaProcessing = async (limit = 1000) =>
           END,
           created_at DESC
         LIMIT $1
+        OFFSET $2
       `,
-      [limit],
+      [limit, offset],
     )
       .then(({ rows }) => parseMediaRowsSafely(rows as MediaDb[], 'getPendingMediaProcessing')),
     'getPendingMediaProcessing',

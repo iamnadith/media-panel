@@ -22,6 +22,7 @@ import {
   getUniqueYears,
   countMediaProcessing,
   getPendingMediaProcessing,
+  getPendingMediaProcessingCount,
   getMediaInNeedOfUpdateCount,
 } from '@/media/query';
 import { MediaQueryOptions } from '@/db';
@@ -288,12 +289,19 @@ export const countMediaProcessingCached =
     getCacheOptions([KEY_MEDIA]),
   );
 
-export const getPendingMediaProcessingCached = () =>
+export const getPendingMediaProcessingCached = (limit?: number, offset?: number) =>
   unstable_cache(
-    () => getPendingMediaProcessing(),
-    [KEY_MEDIA, 'processing-list'],
+    () => getPendingMediaProcessing(limit, offset),
+    [KEY_MEDIA, 'processing-list', String(limit ?? 1000), String(offset ?? 0)],
     getCacheOptions([KEY_MEDIA], 5),
   )().then(parseCachedMediaItemsDates);
+
+export const getPendingMediaProcessingCountCached = () =>
+  unstable_cache(
+    getPendingMediaProcessingCount,
+    [KEY_MEDIA, 'processing-list-count'],
+    getCacheOptions([KEY_MEDIA], 5),
+  )();
 
 export const getMediaInNeedOfUpdateCountCached =
   unstable_cache(
