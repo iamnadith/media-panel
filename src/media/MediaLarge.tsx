@@ -353,8 +353,6 @@ export default function MediaLarge({
     haveAllAutomaticPreviewsFailed &&
     posterSrc &&
     !hasPosterFailed;
-  const isInlinePreviewReady =
-    isInlinePreviewActive && readyPreviewSrc === automaticPreviewSrc;
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
 
@@ -1190,8 +1188,6 @@ export default function MediaLarge({
                 'absolute inset-0 grid place-items-center',
                 'bg-black/0 hover:bg-black/10 focus:bg-black/10 transition-colors',
                 'cursor-pointer',
-                isInlinePreviewReady &&
-                  'opacity-0 hover:opacity-100 focus:opacity-100',
               )}
               onClick={async () => {
                 flushSync(() => {
