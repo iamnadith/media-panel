@@ -135,6 +135,67 @@ const formatVideoDuration = (seconds?: number) => {
 const formatVideoLibraryLabel = (value?: string) =>
   value?.replaceAll('-', ' ');
 
+const isElementInViewport = (element: HTMLElement) => {
+  const { bottom, left, right, top } = element.getBoundingClientRect();
+  return bottom > 0 && right > 0 && top < window.innerHeight &&
+    left < window.innerWidth;
+};
+
+const canMountLargePreviewFallback = () => {
+  if (typeof window === 'undefined') { return false; }
+  const navigatorWithMemory = navigator as Navigator & { deviceMemory?: number };
+  return navigatorWithMemory.deviceMemory !== undefined &&
+    navigatorWithMemory.deviceMemory >= 8 &&
+    navigator.hardwareConcurrency >= 8 &&
+    window.innerWidth >= 768;
+};
+
+const canMountGeneratedPreview = () => {
+  if (typeof window === 'undefined') { return false; }
+  const navigatorWithConnection = navigator as Navigator & {
+    connection?: { saveData?: boolean }
+  };
+  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    !navigatorWithConnection.connection?.saveData;
+};
+
+function useLargePreviewVisibility({
+  enabled,
+  ref,
+}: {
+  enabled: boolean
+  ref: React.RefObject<HTMLElement | null>
+}) {
+  const [isVisible, setIsVisible] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!enabled || !element) {
+      setIsVisible(false);
+      return;
+    }
+    const refresh = () => setIsVisible(isElementInViewport(element));
+    const observer = typeof IntersectionObserver === 'undefined'
+      ? undefined
+      : new IntersectionObserver(entries => {
+        setIsVisible(Boolean(entries[0]?.isIntersecting));
+      }, { threshold: 0 });
+    refresh();
+    const frame = requestAnimationFrame(refresh);
+    observer?.observe(element);
+    window.addEventListener('scroll', refresh, { passive: true, capture: true });
+    window.addEventListener('resize', refresh, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener('scroll', refresh, true);
+      window.removeEventListener('resize', refresh);
+    };
+  }, [enabled, ref]);
+
+  return isVisible;
+}
+
 export default function MediaLarge({
   photo,
   className,
@@ -171,6 +232,7 @@ export default function MediaLarge({
   swipeNextPath,
   allowLargeVideoPreviewFallback = false,
   resolveOptimizedPlaybackUrl = true,
+  enableViewportVideoPreview = false,
 }: {
   photo: Media
   className?: string
@@ -207,6 +269,7 @@ export default function MediaLarge({
   swipeNextPath?: string
   allowLargeVideoPreviewFallback?: boolean
   resolveOptimizedPlaybackUrl?: boolean
+  enableViewportVideoPreview?: boolean
 }) {
   const router = useRouter();
   const isVideo = isVideoMedia(photo);
@@ -347,6 +410,20 @@ export default function MediaLarge({
     ),
     requiresCapableDevice: isUsingLargePreviewFallback,
   });
+  const isLargePreviewVisible = useLargePreviewVisibility({
+    ref,
+    enabled: Boolean(
+      enableViewportVideoPreview &&
+      isVideo &&
+      automaticPreviewSrc &&
+      !isFullVideoPlaying &&
+      canMountGeneratedPreview() &&
+      (!isUsingLargePreviewFallback ||
+        canMountLargePreviewFallback()),
+    ),
+  });
+  const shouldMountInlinePreview =
+    isInlinePreviewActive || isLargePreviewVisible;
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const shouldShowPosterFallback =
     !isFullVideoPlaying &&
@@ -357,7 +434,7 @@ export default function MediaLarge({
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
 
   useEffect(() => {
-    if (!isInlinePreviewActive || isFullVideoPlaying) { return; }
+    if (!shouldMountInlinePreview || isFullVideoPlaying) { return; }
     const video = videoRef.current;
     if (!video) { return; }
     video.muted = true;
@@ -368,7 +445,7 @@ export default function MediaLarge({
     }
     video.addEventListener('loadeddata', playPreview, { once: true });
     return () => video.removeEventListener('loadeddata', playPreview);
-  }, [isFullVideoPlaying, isInlinePreviewActive]);
+  }, [isFullVideoPlaying, shouldMountInlinePreview]);
 
   // Load persisted captions preference on mount
   useEffect(() => {
@@ -977,7 +1054,7 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? (!isFullVideoPlaying && !isInlinePreviewActive) ||
+            ? (!isFullVideoPlaying && !shouldMountInlinePreview) ||
               shouldShowPosterFallback
               ? <>
                 {posterSrc && !hasPosterFailed

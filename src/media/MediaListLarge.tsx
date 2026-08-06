@@ -32,6 +32,7 @@ export default function MediaListLarge({
           prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
           revalidateMedia={revalidateMedia}
           allowLargeVideoPreviewFallback
+          enableViewportVideoPreview
           resolveOptimizedPlaybackUrl={false}
           shouldZoomOnFKeydown={false}
           onVisible={index === photos.length - 1
