@@ -91,6 +91,9 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
+const WORKER_BUILD_ID = 'registration-safe-v4';
+export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 12;
+export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 
 const encoder = new TextEncoder();
 
@@ -869,8 +872,12 @@ const copyAndVerifyObject = async (
   const destinationSize = await waitForVerifiedStorageCopy({
     sourceSize,
     readDestinationSize: () => storageObjectSize(env, destinationKey),
-    attempts: isDriveStorageEnabled(env) ? 8 : 1,
-    delayMs: isDriveStorageEnabled(env) ? 1500 : 0,
+    attempts: isDriveStorageEnabled(env)
+      ? DRIVE_COPY_VISIBILITY_ATTEMPTS
+      : 1,
+    delayMs: isDriveStorageEnabled(env)
+      ? DRIVE_COPY_VISIBILITY_DELAY_MS
+      : 0,
   });
   if (!isVerifiedStorageCopy(sourceSize, destinationSize)) {
     if (destinationSize === undefined) {
@@ -2480,7 +2487,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === '/health') {
-      return json(200, { ok: true });
+      return json(200, { ok: true, build: WORKER_BUILD_ID });
     }
 
     if (url.pathname === '/status') {

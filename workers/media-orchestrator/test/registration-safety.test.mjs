@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  DRIVE_COPY_VISIBILITY_ATTEMPTS,
+  DRIVE_COPY_VISIBILITY_DELAY_MS,
   findAvailableMediaId,
   isDeferredSourceCleanupSafe,
   isProtectedRegistrationDestination,
@@ -62,6 +64,12 @@ test('copy verification tolerates delayed Drive destination visibility', async (
 
   assert.equal(destinationSize, 68);
   assert.equal(waits, 2);
+});
+
+test('Drive copy verification covers the observed visibility delay', () => {
+  const coveredDelay =
+    (DRIVE_COPY_VISIBILITY_ATTEMPTS - 1) * DRIVE_COPY_VISIBILITY_DELAY_MS;
+  assert.ok(coveredDelay >= 30_000);
 });
 
 test('a generated retry destination is not treated as a separate upload', () => {
