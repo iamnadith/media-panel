@@ -44,12 +44,26 @@ export function VerifyEmailForm({ initialEmail }: { initialEmail?: string }) {
   const [code, setCode] = useState('');
   const [response, action] = useActionState(verifyEmailAction, undefined);
   return (
-    <AuthContainer title="Verify email">
+    <AuthContainer
+      title="Verify email"
+      description="Enter the six-digit code sent to your inbox."
+    >
       <form action={action} className="w-full space-y-5">
         {response && <ErrorNote>{response}</ErrorNote>}
         <FieldsetWithStatus label="Email" type="email" value={email} onChange={setEmail} />
-        <FieldsetWithStatus label="Code" value={code} onChange={setCode} />
-        <SubmitButtonWithStatus disabled={!email || code.length < 6}>
+        <FieldsetWithStatus
+          id="code"
+          label="Verification code"
+          value={code}
+          onChange={value => setCode(value.replace(/\D/g, '').slice(0, 6))}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+        />
+        <SubmitButtonWithStatus
+          disabled={!email || code.length < 6}
+          className="w-full justify-center"
+        >
           Verify account
         </SubmitButtonWithStatus>
       </form>
@@ -75,21 +89,40 @@ export function PasswordResetForm({
   const [confirmResponse, confirmAction] =
     useActionState(confirmPasswordResetAction, undefined);
   return (
-    <AuthContainer title="Reset password">
+    <AuthContainer
+      title={codeSent ? 'Enter reset code' : 'Reset password'}
+      description={codeSent
+        ? 'Enter the six-digit code from your email and choose a new password.'
+        : 'We will email you a secure code to confirm this password change.'}
+    >
       {!codeSent
         ? <form action={requestAction} className="w-full space-y-5">
           {requestResponse && <ErrorNote>{requestResponse}</ErrorNote>}
           <FieldsetWithStatus label="Email" type="email" value={email} onChange={setEmail} />
-          <SubmitButtonWithStatus disabled={!email}>
+          <SubmitButtonWithStatus
+            disabled={!email}
+            className="w-full justify-center"
+          >
             Send reset code
           </SubmitButtonWithStatus>
         </form>
         : <form action={confirmAction} className="w-full space-y-5">
           {confirmResponse && <ErrorNote>{confirmResponse}</ErrorNote>}
           <FieldsetWithStatus label="Email" type="email" value={email} onChange={setEmail} />
-          <FieldsetWithStatus label="Code" value={code} onChange={setCode} />
+          <FieldsetWithStatus
+            id="code"
+            label="Reset code"
+            value={code}
+            onChange={value => setCode(value.replace(/\D/g, '').slice(0, 6))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+          />
           <FieldsetWithStatus label="Password" type="password" value={password} onChange={setPassword} />
-          <SubmitButtonWithStatus disabled={!email || code.length < 6 || !password}>
+          <SubmitButtonWithStatus
+            disabled={!email || code.length < 6 || !password}
+            className="w-full justify-center"
+          >
             Reset password
           </SubmitButtonWithStatus>
         </form>}
@@ -102,21 +135,29 @@ export function PasswordResetForm({
 
 function AuthContainer({
   title,
+  description,
   children,
 }: {
   title: string
+  description?: string
   children: React.ReactNode
 }) {
   return (
     <Container
       className={clsx(
-        'w-[calc(100vw-1.5rem)] sm:w-[min(380px,90vw)]',
-        'px-6 py-5',
+        'w-[calc(100vw-1.5rem)] sm:w-[min(400px,90vw)]',
+        'max-h-[calc(100dvh-2rem)] overflow-y-auto px-5 py-5 sm:px-6',
       )}
     >
-      <h1 className="self-start text-2xl text-main">
-        {title}
-      </h1>
+      <div className="self-start">
+        <h1 className="text-xl font-semibold text-main sm:text-2xl">
+          {title}
+        </h1>
+        {description &&
+          <p className="mt-1 text-sm leading-relaxed text-dim">
+            {description}
+          </p>}
+      </div>
       {children}
     </Container>
   );

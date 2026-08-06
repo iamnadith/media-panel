@@ -27,7 +27,12 @@ export default function Footer() {
 
   const appText = useAppText();
 
-  const showFooter = !isPathSignIn(pathname);
+  const showFooter = !isPathSignIn(pathname) && ![
+    '/sign-up',
+    '/verify-email',
+    '/verify-login',
+    '/password-reset',
+  ].some(path => pathname.startsWith(path));
 
   const shouldAnimate = !isPathAdmin(pathname);
 

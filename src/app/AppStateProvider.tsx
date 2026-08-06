@@ -123,6 +123,7 @@ export default function AppStateProvider({
   // ADMIN
   const [adminUpdateTimes, setAdminUpdateTimes] =
     useState<Date[]>([]);
+  const [shouldLoadAdminData, setShouldLoadAdminData] = useState(false);
   // UPLOAD
   const uploadInputRef = useRef<HTMLInputElement>(null);
   const [uploadState, _setUploadState] = useState(getInitialUploadState);
@@ -152,11 +153,16 @@ export default function AppStateProvider({
     setUserEmailEager(getAuthEmailCookie());
     // Capture backup timezone on client
     setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    if (IS_PRODUCTION) { warmRedisAction(); }
+    const warmRedisTimeout = IS_PRODUCTION
+      ? setTimeout(() => { void warmRedisAction(); }, 1_500)
+      : undefined;
     const timeout = setTimeout(() => {
       setHasLoadedWithAnimations(true);
     }, 1000);
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(timeout);
+      if (warmRedisTimeout) { clearTimeout(warmRedisTimeout); }
+    };
   }, []);
 
   const { mutate } = useSWRConfig();
@@ -172,7 +178,7 @@ export default function AppStateProvider({
   }, [mutate]);
 
   const { data: categoriesWithCounts } = useSWR(
-    SWR_KEYS.GET_COUNTS_FOR_CATEGORIES,
+    hasLoadedWithAnimations ? SWR_KEYS.GET_COUNTS_FOR_CATEGORIES : null,
     getCountsForCategoriesCachedAction,
   );
 
@@ -197,7 +203,7 @@ export default function AppStateProvider({
     mutate: refreshAdminData,
     isLoading: isLoadingAdminData,
   } = useSWR(
-    isUserSignedIn ? SWR_KEYS.GET_ADMIN_DATA : null,
+    isUserSignedIn && shouldLoadAdminData ? SWR_KEYS.GET_ADMIN_DATA : null,
     getAdminDataAction,
     {
       revalidateOnFocus: false,
@@ -223,6 +229,7 @@ export default function AppStateProvider({
   }, [userEmail]);
 
   const registerAdminUpdate = useCallback(() => {
+    setShouldLoadAdminData(true);
     setAdminUpdateTimes(updates => [...updates, new Date()]);
     void refreshAdminData();
   }, [refreshAdminData]);
@@ -407,6 +414,7 @@ export default function AppStateProvider({
         ...adminData,
         hasAdminData: Boolean(adminData),
         isLoadingAdminData,
+        setShouldLoadAdminData,
         refreshAdminData,
         updateAdminData,
         // UPLOAD

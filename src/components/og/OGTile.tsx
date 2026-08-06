@@ -1,11 +1,12 @@
 'use client';
 
-import { ComponentProps, useRef } from 'react';
+import { ComponentProps, useRef, useState } from 'react';
 import { clsx } from 'clsx/lite';
 import Link from 'next/link';
 import useVisibility from '@/utility/useVisibility';
 import OGLoaderImage from './OGLoaderImage';
 import { IMAGE_OG_DIMENSION } from '@/image-response';
+import useVideoPreviewLifecycle from '@/media/video-preview-lifecycle';
 
 export type OGTilePropsCore = Omit<
   ComponentProps<typeof OGTile>,
@@ -30,6 +31,14 @@ export default function OGTile({
   poster?: string
 } & ComponentProps<typeof OGLoaderImage>) {
   const ref = useRef<HTMLAnchorElement>(null);
+  const [readyVideoSrc, setReadyVideoSrc] = useState<string>();
+  const [failedVideoSrc, setFailedVideoSrc] = useState<string>();
+  const isPreviewActive = useVideoPreviewLifecycle({
+    ref,
+    enabled: Boolean(videoSrc && failedVideoSrc !== videoSrc),
+  });
+  const isVideoReady = readyVideoSrc === videoSrc;
+  const hasVideoFailed = failedVideoSrc === videoSrc;
 
   useVisibility({ ref, onVisible });
 
@@ -44,24 +53,42 @@ export default function OGTile({
         riseOnHover && 'hover:-translate-y-1.5 transition-transform',
       )}
     >
-      {videoSrc
+      {videoSrc || poster
         ? (
           <div
             className={clsx('relative w-full overflow-hidden bg-black')}
             style={{ aspectRatio: IMAGE_OG_DIMENSION.aspectRatio }}
           >
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-            <video
-              src={videoSrc}
-              poster={poster}
-              className="absolute inset-0 w-full h-full object-cover"
-              muted
-              autoPlay
-              loop
-              playsInline
-              controlsList="nodownload noplaybackrate"
-              onContextMenu={(e) => e.preventDefault()}
-            />
+            {poster
+              ? <img
+                src={poster}
+                alt=""
+                className="absolute inset-0 size-full object-cover"
+                loading="lazy"
+              />
+              : <OGLoaderImage {...{ ...props, path: pathImage }} />}
+            {isPreviewActive && !hasVideoFailed && <>
+              <video
+                src={videoSrc}
+                poster={poster}
+                className={clsx(
+                  'absolute inset-0 w-full h-full object-cover',
+                  'transition-opacity duration-200',
+                  isVideoReady ? 'opacity-100' : 'opacity-0',
+                )}
+                muted
+                autoPlay
+                loop
+                playsInline
+                preload="metadata"
+                disablePictureInPicture
+                disableRemotePlayback
+                controlsList="nodownload noplaybackrate"
+                onContextMenu={(e) => e.preventDefault()}
+                onLoadedData={() => setReadyVideoSrc(videoSrc)}
+                onError={() => setFailedVideoSrc(videoSrc)}
+              />
+            </>}
           </div>
         )
         : <OGLoaderImage {...{ ...props, path: pathImage }} />}

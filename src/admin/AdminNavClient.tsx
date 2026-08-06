@@ -65,10 +65,19 @@ export default function AdminNavClient({
     tagsCount,
     recipesCount,
     refreshAdminData,
+    setShouldLoadAdminData,
     uploadState: {
       clientUploads,
     },
   } = useAppState();
+
+  useEffect(() => {
+    const timeout = window.setTimeout(
+      () => setShouldLoadAdminData?.(true),
+      250,
+    );
+    return () => window.clearTimeout(timeout);
+  }, [setShouldLoadAdminData]);
 
   const updateTimes = useMemo(() =>
     (mostRecentMediaUpdateTime ? [mostRecentMediaUpdateTime] : [])

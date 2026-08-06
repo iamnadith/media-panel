@@ -61,6 +61,7 @@ export type AppStateContextType = {
   registerAdminUpdate?: () => void
   hasAdminData?: boolean
   isLoadingAdminData?: boolean
+  setShouldLoadAdminData?: Dispatch<SetStateAction<boolean>>
   refreshAdminData?: () => void
   updateAdminData?: (updatedData: Partial<AdminData>) => void
   insightsIndicatorStatus?: InsightsIndicatorStatus

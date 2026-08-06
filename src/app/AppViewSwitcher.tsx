@@ -62,6 +62,7 @@ export default function AppViewSwitcher({
     invalidateSwr,
     isWideGrid,
     setIsWideGrid,
+    setShouldLoadAdminData,
   } = useAppState();
 
   const sortConfig = useMemo(
@@ -216,6 +217,7 @@ export default function AppViewSwitcher({
               isOpen={isAdminMenuOpen}
               setIsOpen={isOpen => {
                 setIsAdminMenuOpen(isOpen);
+                if (isOpen) { setShouldLoadAdminData?.(true); }
                 if (isOpen) { setIsSortMenuOpen(false); }
               }}
             />}

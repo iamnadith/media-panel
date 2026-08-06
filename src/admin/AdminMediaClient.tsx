@@ -4,7 +4,6 @@ import { clsx } from 'clsx/lite';
 import AppGrid from '@/components/AppGrid';
 import AdminMediaTable from '@/admin/AdminMediaTable';
 import PathLoaderButton from '@/components/primitives/PathLoaderButton';
-import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import { PATH_ADMIN_MEDIA, PATH_ADMIN_MEDIA_UPDATES } from '@/app/path';
 import { Media } from '@/media';
 import { Timezone } from '@/utility/timezone';
@@ -14,6 +13,7 @@ import IconBroom from '@/components/icons/IconBroom';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppText } from '@/i18n/state/client';
 import SyncColorButton from '@/media/color/SyncColorButton';
+import AdminPagination from './AdminPagination';
 
 const pathForAdminMediaPage = (pageNumber: number) =>
   pageNumber <= 1
@@ -42,9 +42,6 @@ export default function AdminMediaClient({
   const { uploadState: { isUploading } } = useAppState();
 
   const appText = useAppText();
-  const pageCount = Math.max(1, Math.ceil(photosCount / pageSize));
-  const hasPreviousPage = pageNumber > 1;
-  const hasNextPage = pageNumber < pageCount;
 
   return (
     <AppGrid
@@ -97,39 +94,12 @@ export default function AdminMediaClient({
               timezone={timezone}
               debugColorData={debugColorData}
             />
-            {photosCount > 0 &&
-              <div className={clsx(
-                'flex items-center justify-between gap-3',
-                'text-sm text-dim',
-              )}>
-                <div>
-                  {appText.utility.paginate(pageNumber, pageCount)}
-                </div>
-                <div className="flex items-center gap-2">
-                  {hasPreviousPage
-                    ? <LinkWithLoaderBackground
-                      href={pathForAdminMediaPage(pageNumber - 1)}
-                      className="text-main"
-                      prefetch={false}
-                    >
-                      Previous
-                    </LinkWithLoaderBackground>
-                    : <span className="px-1 py-0.5 opacity-40">
-                      Previous
-                    </span>}
-                  {hasNextPage
-                    ? <LinkWithLoaderBackground
-                      href={pathForAdminMediaPage(pageNumber + 1)}
-                      className="text-main"
-                      prefetch={false}
-                    >
-                      Next
-                    </LinkWithLoaderBackground>
-                    : <span className="px-1 py-0.5 opacity-40">
-                      Next
-                    </span>}
-                </div>
-              </div>}
+            <AdminPagination
+              page={pageNumber}
+              pageSize={pageSize}
+              total={photosCount}
+              hrefForPage={pathForAdminMediaPage}
+            />
           </div>
         </div>}
     />

@@ -30,7 +30,7 @@ export default function MediaOGTile({
       path: pathForMedia({ photo, ...categories }),
       pathImage: pathForMediaImage(photo),
       ...(photo.mediaType === 'video' && (previewSrc || posterSrc)
-        ? { videoSrc: previewSrc || photo.url, poster: posterSrc }
+        ? { videoSrc: previewSrc, poster: posterSrc }
         : {}),
       riseOnHover,
       retryTime,

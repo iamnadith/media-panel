@@ -146,14 +146,21 @@ export default function SignInForm({
                 id="twoFactorCode"
                 label="2FA code"
                 value={twoFactorCode}
-                onChange={setTwoFactorCode}
+                onChange={value => setTwoFactorCode(
+                  value.replace(/\D/g, '').slice(0, 6),
+                )}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
               />
               <FieldsetWithStatus
                 id="twoFactorMethod"
                 label="2FA method"
                 value={twoFactorMethod}
-                onChange={value =>
-                  setSelectedTwoFactorMethod(value as TwoFactorMethod)}
+                onChange={value => {
+                  setSelectedTwoFactorMethod(value as TwoFactorMethod);
+                  setTwoFactorCode('');
+                }}
                 selectOptions={methodOptions}
               />
             </>}

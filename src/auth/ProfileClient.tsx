@@ -95,7 +95,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     sriLankaMobileDigits(user.mobileNumber),
   );
   const [mobileCode, setMobileCode] = useState('');
-  const [isEditingMobile, setIsEditingMobile] = useState(!user.mobileVerified);
+  const [isEditingMobile, setIsEditingMobile] = useState(false);
   const [totpCode, setTotpCode] = useState('');
   const [totpSetup, setTotpSetup] = useState<{
     secret: string
@@ -150,10 +150,15 @@ export default function ProfileClient({ user }: { user: AppUser }) {
   const mobileVerificationNumber = mobileRequestResponse?.startsWith('SENT:')
     ? mobileRequestResponse.slice('SENT:'.length)
     : mobileNumber;
+  const isMobileVerified =
+    user.mobileVerified || mobileVerifyResponse === 'SAVED';
+  const verifiedMobileNumber = mobileVerifyResponse === 'SAVED'
+    ? mobileVerificationNumber
+    : user.mobileNumber;
   const showMobileSetup =
-    !user.mobileVerified ||
+    !isMobileVerified ||
     isEditingMobile ||
-    mobileNumber !== sriLankaMobileDigits(user.mobileNumber);
+    mobileNumber !== sriLankaMobileDigits(verifiedMobileNumber);
   const showTotpSetup = !user.totpEnabled || Boolean(totpSetup);
 
   return (
@@ -355,7 +360,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
               {[
                 ['Password', user.hasPassword],
                 ['Google account', user.googleLinked],
-                ['Verified mobile', user.mobileVerified],
+                ['Verified mobile', isMobileVerified],
                 ['Authenticator', user.totpEnabled],
               ].map(([label, enabled]) =>
                 <div
@@ -377,11 +382,13 @@ export default function ProfileClient({ user }: { user: AppUser }) {
               title="Mobile verification"
               description="Use a verified Sri Lankan number for SMS codes."
             />
-            {user.mobileVerified && !showMobileSetup
+            {isMobileVerified && !showMobileSetup
               ? <div className="space-y-3">
                 <div className="flex items-center justify-between rounded-md border border-medium p-3">
                   <div>
-                    <div className="font-medium text-main">{user.mobileNumber}</div>
+                    <div className="font-medium text-main">
+                      {verifiedMobileNumber}
+                    </div>
                     <div className="text-sm text-dim">Verified mobile number</div>
                   </div>
                   <span className={statusClassName(true)}><FiCheck /> Verified</span>

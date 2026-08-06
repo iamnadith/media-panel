@@ -70,7 +70,6 @@ export default function AdminMediaTable({
               : undefined}
             className={opacityForMediaId(photo.id)}
             thumbnailAspectRatio={16 / 9}
-            allowPlaybackFallback={false}
           />
           <div className={clsx(
             'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start lg:gap-x-1',

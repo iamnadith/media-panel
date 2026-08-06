@@ -1,3 +1,5 @@
+'use client';
+
 import AdminTable from './AdminTable';
 import { clsx } from 'clsx/lite';
 import ResponsiveDate from '@/components/ResponsiveDate';
@@ -11,6 +13,10 @@ import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
 import AdminRegistrationDeleteButton from './AdminRegistrationDeleteButton';
 import AdminRegistrationErrorButton from './AdminRegistrationErrorButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
+import { Fragment, useMemo, useState } from 'react';
+import AdminPagination from './AdminPagination';
+
+const PROCESSING_PAGE_SIZE = 15;
 export type RegistrationItem = {
   url: string
   sourceUrl?: string
@@ -85,13 +91,21 @@ function RegisteringTable({
 }: {
   items: RegistrationItem[]
 }) {
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(items.length / PROCESSING_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visibleItems = useMemo(() => items.slice(
+    (currentPage - 1) * PROCESSING_PAGE_SIZE,
+    currentPage * PROCESSING_PAGE_SIZE,
+  ), [currentPage, items]);
   if (items.length === 0) {
     return <div className="text-sm text-dim">No files registering.</div>;
   }
 
   return (
-    <AdminTable>
-      {items.map(item => {
+    <div className="space-y-2">
+      <AdminTable>
+      {visibleItems.map(item => {
         const isErroredRegistration =
           item.status === 'error' || item.status === 'failed';
         const title = (
@@ -164,7 +178,14 @@ function RegisteringTable({
           </div>
         );
       })}
-    </AdminTable>
+      </AdminTable>
+      <AdminPagination
+        page={currentPage}
+        pageSize={PROCESSING_PAGE_SIZE}
+        total={items.length}
+        onPageChange={setPage}
+      />
+    </div>
   );
 }
 
@@ -173,22 +194,29 @@ function ProcessingTable({
 }: {
   items: Media[]
 }) {
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(items.length / PROCESSING_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visibleItems = useMemo(() => items.slice(
+    (currentPage - 1) * PROCESSING_PAGE_SIZE,
+    currentPage * PROCESSING_PAGE_SIZE,
+  ), [currentPage, items]);
   if (items.length === 0) {
     return <div className="text-sm text-dim">No files processing.</div>;
   }
 
   return (
-    <AdminTable>
-      {items.map(photo => {
+    <div className="space-y-2">
+      <AdminTable>
+      {visibleItems.map(photo => {
         const statusLabel = getDisplayTranscodeStatus(photo);
         return (
-          <>
+          <Fragment key={photo.id}>
             <MediaSmall
               key={`${photo.id}-thumb`}
               photo={photo}
               thumbnailAspectRatio={16 / 9}
               enableVideoPreview={false}
-              allowPlaybackFallback={false}
             />
             <div
               key={`${photo.id}-main`}
@@ -240,10 +268,17 @@ function ProcessingTable({
             >
               <AdminProcessingSyncButton photo={photo} />
             </div>
-          </>
+          </Fragment>
         );
       })}
-    </AdminTable>
+      </AdminTable>
+      <AdminPagination
+        page={currentPage}
+        pageSize={PROCESSING_PAGE_SIZE}
+        total={items.length}
+        onPageChange={setPage}
+      />
+    </div>
   );
 }
 

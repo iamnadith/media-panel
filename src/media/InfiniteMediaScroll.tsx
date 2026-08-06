@@ -62,15 +62,15 @@ export default function InfiniteMediaScroll({
   }) => ReactNode
 } & MediaSetCategory) {
   const { isUserSignedIn } = useAppState();
+  const [hasStartedLoading, setHasStartedLoading] = useState(false);
   
   const { utility } = useAppText();
 
   const keyGenerator = useCallback(
-    (size: number, prev: Media[]) => prev && prev.length === 0
-      ? null
-      // eslint-disable-next-line max-len
-      : `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${cacheKey}${SIZE_KEY_SEPARATOR}${size}`
-    , [cacheKey]);
+    (size: number, prev: Media[]) => {
+      if (!hasStartedLoading || (prev && prev.length === 0)) { return null; }
+      return `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${cacheKey}${SIZE_KEY_SEPARATOR}${size}`;
+    }, [cacheKey, hasStartedLoading]);
 
   const fetcher = useCallback((
     keyWithSize: string,
@@ -115,7 +115,7 @@ export default function InfiniteMediaScroll({
       keyGenerator,
       fetcher,
       {
-        initialSize: 2,
+        initialSize: 1,
         revalidateFirstPage: false,
         revalidateOnFocus: Boolean(isUserSignedIn),
         revalidateOnReconnect: Boolean(isUserSignedIn),
@@ -150,7 +150,10 @@ export default function InfiniteMediaScroll({
 
   useVisibility({
     ref: buttonContainerRef,
-    onVisible: () => setIsMoreButtonVisible(true),
+    onVisible: () => {
+      setIsMoreButtonVisible(true);
+      setHasStartedLoading(true);
+    },
     onHidden: () => setIsMoreButtonVisible(false),
   });
 

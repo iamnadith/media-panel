@@ -33,6 +33,7 @@ import {
   updateMediaAction,
 } from '../actions';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
+import useVideoPreviewLifecycle from '@/media/video-preview-lifecycle';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { clsx } from 'clsx/lite';
@@ -751,41 +752,64 @@ export default function MediaForm({
         !isFieldHidden(key, hideIfEmpty, shouldHide))),
   [orderedSections, formData, changedFormKeys, hasSubtitleManager]);
 
-  const ref = useRef<HTMLImageElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const [failedThumbnailPreviewUrl, setFailedThumbnailPreviewUrl] =
+    useState<string>();
   const isThumbnailVisible = useIsVisible({ ref, initiallyVisible: true });
+  const thumbnailPreviewUrl = isVideoForm
+    ? (photoStorageUrls || []).find(({ url }) =>
+      /-preview\.(mp4|webm)$/i.test(
+        getFileNamePartsFromStorageUrl(url).fileName,
+      ))?.url || (initialMediaForm as any).previewUrl
+    : undefined;
+  const isThumbnailPreviewActive = useVideoPreviewLifecycle({
+    ref,
+    enabled: Boolean(
+      isVideoForm &&
+      thumbnailPreviewUrl &&
+      failedThumbnailPreviewUrl !== thumbnailPreviewUrl,
+    ),
+  });
   const thumbnailDimensions =
     getDimensionsFromSize(THUMBNAIL_SIZE, formData.aspectRatio);
   const thumbnail = (includeRef?: boolean, className?: string) => {
     const isVideo = (formData.mediaType || (initialMediaForm as any).mediaType) === 'video';
     if (isVideo) {
-      const preview = (photoStorageUrls || []).find(({ url }) => /-preview\.(mp4|webm)$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialMediaForm as any).previewUrl || url;
       const poster = (photoStorageUrls || []).find(({ url }) => /-poster\.jpg$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url || (initialMediaForm as any).posterUrl;
       return (
-         
-        <video
-          ref={includeRef ? (ref as any) : undefined}
-          src={preview}
-          poster={poster}
+        <div
           className={clsx(
+            'relative',
             'border rounded-md overflow-hidden',
             'border-gray-200 dark:border-gray-700',
             'bg-black object-contain',
             className,
           )}
           style={{ width: thumbnailDimensions.width, height: thumbnailDimensions.height }}
-          muted
-          loop
-          playsInline
-          autoPlay
-          controlsList="nodownload noplaybackrate"
-          onContextMenu={(e) => e.preventDefault()}
-          preload="auto"
-        />
+        >
+          {poster &&
+            <img src={poster} alt="" className="absolute inset-0 size-full object-contain" />}
+          {includeRef && isThumbnailPreviewActive && thumbnailPreviewUrl &&
+            <video
+              src={thumbnailPreviewUrl}
+              poster={poster}
+              className="absolute inset-0 size-full object-contain"
+              muted
+              loop
+              playsInline
+              autoPlay
+              preload="metadata"
+              disablePictureInPicture
+              disableRemotePlayback
+              controlsList="nodownload noplaybackrate"
+              onContextMenu={(e) => e.preventDefault()}
+              onError={() => setFailedThumbnailPreviewUrl(thumbnailPreviewUrl)}
+            />}
+        </div>
       );
     }
     return (
       <ImageWithFallback
-        ref={includeRef ? ref : undefined}
         alt="Upload"
         src={url}
         className={clsx(
@@ -822,7 +846,7 @@ export default function MediaForm({
             'sm:flex-row sm:items-start sm:gap-3',
           )}
         >
-          <div className="relative shrink-0 self-start">
+          <div ref={ref} className="relative shrink-0 self-start">
             {thumbnail(true)}
             <div className={clsx(
               'hidden min-[1500px]:block',

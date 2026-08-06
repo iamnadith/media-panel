@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { clsx } from 'clsx/lite';
 import { FiCopy, FiSettings, FiX } from 'react-icons/fi';
@@ -14,6 +14,9 @@ import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import { ADMIN_CREATE_USER_EVENT } from './users/events';
 import { toastSuccess } from '@/toast';
 import SriLankaMobileInput from '@/components/SriLankaMobileInput';
+import AdminPagination from './AdminPagination';
+
+const USERS_PAGE_SIZE = 20;
 
 const badgeClassName = (value: string) => clsx(
   'shrink-0 rounded-sm px-[5px] py-[3px]',
@@ -55,11 +58,13 @@ function UserEditor({
       anchor="center"
       noPadding
       className={clsx(
-        'sm:w-[min(680px,92vw)] max-h-[calc(100vh-2rem)] overflow-hidden',
+        'flex h-[calc(100dvh-1rem)] max-h-[calc(100dvh-1rem)] flex-col',
+        'overflow-hidden sm:h-auto sm:max-h-[calc(100dvh-2rem)]',
+        'sm:w-[min(680px,92vw)]',
         'rounded-xl bg-white dark:bg-black',
       )}
     >
-      <div className="flex max-h-[calc(100vh-2rem)] flex-col">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="flex shrink-0 items-center gap-3 border-b border-medium p-4 sm:p-5">
           <UserAvatar
             name={user?.name || 'New user'}
@@ -258,7 +263,10 @@ function UserEditor({
             </section>}
 
           <div className="flex items-center justify-end border-t border-medium pt-4">
-            <SubmitButtonWithStatus className="w-full justify-center sm:w-auto">
+            <SubmitButtonWithStatus
+              hideFocusOutline
+              className="w-full justify-center shadow-none sm:w-auto"
+            >
               {user ? 'Save changes' : 'Create user'}
             </SubmitButtonWithStatus>
           </div>
@@ -304,7 +312,14 @@ export default function AdminUsersClient({
   currentUserId?: string
 }) {
   const [editorUser, setEditorUser] = useState<AppUser | null | undefined>();
+  const [page, setPage] = useState(1);
   const closeEditor = useCallback(() => setEditorUser(undefined), []);
+  const pageCount = Math.max(1, Math.ceil(users.length / USERS_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const visibleUsers = useMemo(() => users.slice(
+    (currentPage - 1) * USERS_PAGE_SIZE,
+    currentPage * USERS_PAGE_SIZE,
+  ), [currentPage, users]);
 
   useEffect(() => {
     const openCreateUser = () => setEditorUser(null);
@@ -322,7 +337,7 @@ export default function AdminUsersClient({
           {users.length === 0
             ? <div className="text-sm text-dim">No users.</div>
             : <AdminTable>
-              {users.map(user =>
+              {visibleUsers.map(user =>
                 <Fragment key={user.id}>
                   <UserAvatar
                     name={user.name}
@@ -371,6 +386,12 @@ export default function AdminUsersClient({
                 </Fragment>,
               )}
             </AdminTable>}
+          <AdminPagination
+            page={currentPage}
+            pageSize={USERS_PAGE_SIZE}
+            total={users.length}
+            onPageChange={setPage}
+          />
           {editorUser !== undefined &&
             <UserEditor
               key={editorUser?.id ?? 'new-user'}

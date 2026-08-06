@@ -50,6 +50,9 @@ export default function FieldsetWithStatus({
   footer,
   hideLabel,
   tabIndex,
+  inputMode,
+  autoComplete,
+  maxLength,
 }: {
   id?: string
   label: string
@@ -87,6 +90,9 @@ export default function FieldsetWithStatus({
   footer?: ReactNode
   hideLabel?: boolean
   tabIndex?: number
+  inputMode?: InputHTMLAttributes<HTMLInputElement>['inputMode']
+  autoComplete?: string
+  maxLength?: number
 }) {
   const inputRefInternal = useRef<HTMLInputElement>(null);
 
@@ -111,7 +117,6 @@ export default function FieldsetWithStatus({
       ? e.target.value === 'true' ? 'false' : 'true'
       : e.target.value),
     spellCheck,
-    autoComplete: 'off',
     autoCapitalize: !capitalize ? 'off' : undefined,
     readOnly,
     disabled: type === 'checkbox' && (
@@ -129,6 +134,9 @@ export default function FieldsetWithStatus({
       Boolean(error) && 'error',
     ),
     tabIndex,
+    inputMode,
+    autoComplete: autoComplete ?? 'off',
+    maxLength,
   };
 
   return (

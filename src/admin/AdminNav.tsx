@@ -40,7 +40,7 @@ const getUsersCountCached = unstable_cache(
   { revalidate: 60 },
 );
 
-export default async function AdminNav() {
+const getAdminNavDataCached = unstable_cache(async () => {
   const [
     countMedia,
     countAlbums,
@@ -77,7 +77,40 @@ export default async function AdminNav() {
     getMediaMostRecentUpdateCached().catch(() => undefined),
   ]);
 
-  const appText = await getAppText();
+  return {
+    countMedia,
+    countAlbums,
+    countCategories,
+    countStudios,
+    countPerformers,
+    countContentTypes,
+    countTags,
+    countRecipes,
+    countUsers,
+    countRegistering,
+    countVideoProcessing,
+    mostRecentMediaUpdateTime,
+  };
+}, ['admin-nav-data-v1'], { revalidate: 30 });
+
+export default async function AdminNav() {
+  const [{
+    countMedia,
+    countAlbums,
+    countCategories,
+    countStudios,
+    countPerformers,
+    countContentTypes,
+    countTags,
+    countRecipes,
+    countUsers,
+    countRegistering,
+    countVideoProcessing,
+    mostRecentMediaUpdateTime,
+  }, appText] = await Promise.all([
+    getAdminNavDataCached(),
+    getAppText(),
+  ]);
 
   const includeInsights = countMedia > 0;
 
