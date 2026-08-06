@@ -111,6 +111,8 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     useActionState(requestMobileVerificationAction, undefined);
   const [mobileVerifyResponse, mobileVerifyAction] =
     useActionState(verifyMobileAction, undefined);
+  const [twoFactorResponse, twoFactorAction] =
+    useActionState(setTwoFactorAction, undefined);
   const [totpResponse, totpAction] =
     useActionState(confirmTotpSetupAction, undefined);
   const [unlinkResponse, unlinkAction] =
@@ -120,6 +122,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     if (
       profileResponse === 'SAVED' ||
       mobileVerifyResponse === 'SAVED' ||
+      twoFactorResponse === 'SAVED' ||
       totpResponse === 'SAVED' ||
       unlinkResponse === 'SAVED'
     ) {
@@ -129,6 +132,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     mobileVerifyResponse,
     profileResponse,
     router,
+    twoFactorResponse,
     totpResponse,
     unlinkResponse,
   ]);
@@ -143,6 +147,9 @@ export default function ProfileClient({ user }: { user: AppUser }) {
 
   const showError = (response?: string) =>
     response && response !== 'SAVED' && !response.startsWith('SENT:');
+  const mobileVerificationNumber = mobileRequestResponse?.startsWith('SENT:')
+    ? mobileRequestResponse.slice('SENT:'.length)
+    : mobileNumber;
   const showMobileSetup =
     !user.mobileVerified ||
     isEditingMobile ||
@@ -410,12 +417,19 @@ export default function ProfileClient({ user }: { user: AppUser }) {
                   <form action={mobileVerifyAction} className="space-y-3">
                     {showError(mobileVerifyResponse) &&
                       <ErrorNote>{mobileVerifyResponse}</ErrorNote>}
-                    <input type="hidden" name="mobileNumber" value={mobileNumber} />
+                    <input
+                      type="hidden"
+                      name="mobileNumber"
+                      value={mobileVerificationNumber}
+                    />
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                       <FieldsetWithStatus
+                        id="code"
                         label="6-digit code"
                         value={mobileCode}
-                        onChange={setMobileCode}
+                        onChange={value => setMobileCode(
+                          value.replace(/\D/g, '').slice(0, 6),
+                        )}
                         className="flex-1"
                       />
                       <SubmitButtonWithStatus disabled={mobileCode.length < 6}>
@@ -433,7 +447,9 @@ export default function ProfileClient({ user }: { user: AppUser }) {
               description="Protect sign-in with an authenticator or verified mobile."
             />
             <div className="flex flex-wrap gap-2">
-              <form action={setTwoFactorAction}>
+              <form action={twoFactorAction} className="space-y-2">
+                {showError(twoFactorResponse) &&
+                  <ErrorNote>{twoFactorResponse}</ErrorNote>}
                 <input
                   type="hidden"
                   name="enabled"

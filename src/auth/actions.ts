@@ -672,13 +672,18 @@ export const disableTotpAction = async () => {
   revalidatePath(PATH_PROFILE);
 };
 
-export const setTwoFactorAction = async (formData: FormData) => {
-  const user = await getCurrentUser();
-  if (!user) { throw new Error('Profile is only available for database users'); }
-  const enabled = formValue(formData, 'enabled') === 'true';
-  if (enabled && !user.totpEnabled && !user.mobileVerified) {
-    throw new Error('Add an authenticator app or verified mobile first');
+export const setTwoFactorAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const user = await getCurrentUser();
+    if (!user) { return 'Profile is only available for database users'; }
+    const enabled = formValue(formData, 'enabled') === 'true';
+    await updateUser(user.id, { twoFactorEnabled: enabled });
+    revalidatePath(PATH_PROFILE);
+    return 'SAVED';
+  } catch (error) {
+    return errorMessage(error, 'Unable to update two-factor authentication');
   }
-  await updateUser(user.id, { twoFactorEnabled: enabled });
-  revalidatePath(PATH_PROFILE);
 };
