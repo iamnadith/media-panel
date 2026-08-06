@@ -4,9 +4,11 @@ import test from 'node:test';
 import {
   findAvailableMediaId,
   isDeferredSourceCleanupSafe,
+  isProtectedRegistrationDestination,
   isVerifiedStorageCopy,
   runSafeRegistrationCommit,
   stableMediaIdForUrl,
+  waitForVerifiedStorageCopy,
 } from '../src/index.ts';
 
 test('media ID allocation retries instead of overwriting an occupied ID', async () => {
@@ -44,6 +46,38 @@ test('an existing generated destination is trusted only when its size matches', 
   assert.equal(isVerifiedStorageCopy(undefined, 100), true);
   assert.equal(isVerifiedStorageCopy(100, 99), false);
   assert.equal(isVerifiedStorageCopy(100, undefined), false);
+});
+
+test('copy verification tolerates delayed Drive destination visibility', async () => {
+  const observedSizes = [undefined, undefined, 68];
+  let waits = 0;
+  const destinationSize = await waitForVerifiedStorageCopy({
+    sourceSize: 68,
+    readDestinationSize: async () => observedSizes.shift(),
+    attempts: 3,
+    delayMs: 1,
+    wait: async () => { waits += 1; },
+  });
+
+  assert.equal(destinationSize, 68);
+  assert.equal(waits, 2);
+});
+
+test('a generated retry destination is not treated as a separate upload', () => {
+  const sourceUrl = 'https://storage.example/staging/Original.png';
+  const expectedUrl = 'https://storage.example/staging/123456789012.png';
+  assert.equal(isProtectedRegistrationDestination({
+    objectUrl: expectedUrl,
+    sourceUrl,
+    expectedUrl,
+    sourceExists: true,
+  }), true);
+  assert.equal(isProtectedRegistrationDestination({
+    objectUrl: expectedUrl,
+    sourceUrl,
+    expectedUrl,
+    sourceExists: false,
+  }), false);
 });
 
 test('registration prepares, commits, then cleans up in order', async () => {

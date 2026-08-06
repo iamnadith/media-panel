@@ -170,6 +170,50 @@ export const isVerifiedStorageCopy = (
   sourceSize === undefined || sourceSize === destinationSize
 );
 
+export const isProtectedRegistrationDestination = ({
+  objectUrl,
+  sourceUrl,
+  expectedUrl,
+  sourceExists,
+}: {
+  objectUrl: string
+  sourceUrl: string | undefined
+  expectedUrl: string | undefined
+  sourceExists: boolean
+}) => Boolean(
+  sourceExists &&
+  sourceUrl &&
+  expectedUrl &&
+  expectedUrl !== sourceUrl &&
+  objectUrl === expectedUrl
+);
+
+export const waitForVerifiedStorageCopy = async ({
+  sourceSize,
+  readDestinationSize,
+  attempts = 1,
+  delayMs = 0,
+  wait = sleep,
+}: {
+  sourceSize: number | undefined
+  readDestinationSize: () => Promise<number | undefined>
+  attempts?: number
+  delayMs?: number
+  wait?: (milliseconds: number) => Promise<void>
+}) => {
+  let destinationSize: number | undefined;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    destinationSize = await readDestinationSize();
+    if (isVerifiedStorageCopy(sourceSize, destinationSize)) {
+      return destinationSize;
+    }
+    if (attempt < attempts - 1 && delayMs > 0) {
+      await wait(delayMs);
+    }
+  }
+  return destinationSize;
+};
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
@@ -803,12 +847,15 @@ const copyAndVerifyObject = async (
 ) => {
   await copyObject(env, sourceKey, destinationKey);
 
-  const [sourceSize, destinationSize] = await Promise.all([
-    expectedSize === undefined
-      ? storageObjectSize(env, sourceKey)
-      : Promise.resolve(expectedSize),
-    storageObjectSize(env, destinationKey),
-  ]);
+  const sourceSize = expectedSize === undefined
+    ? await storageObjectSize(env, sourceKey)
+    : expectedSize;
+  const destinationSize = await waitForVerifiedStorageCopy({
+    sourceSize,
+    readDestinationSize: () => storageObjectSize(env, destinationKey),
+    attempts: isDriveStorageEnabled(env) ? 8 : 1,
+    delayMs: isDriveStorageEnabled(env) ? 1500 : 0,
+  });
   if (!isVerifiedStorageCopy(sourceSize, destinationSize)) {
     if (destinationSize === undefined) {
       throw new Error(
@@ -1767,6 +1814,23 @@ const scanAndRegisterWithLease = async (
       env,
       registrationRows,
     );
+    const protectedRegistrationDestinationUrls = new Set<string>();
+    await Promise.all(registrationRows.map(async row => {
+      const sourceUrl = trimToUndefined(row.source_url) || trimToUndefined(row.url);
+      if (!sourceUrl) { return; }
+      const sourceKey = keyFromStorageUrl(env, sourceUrl);
+      if (!sourceKey || !objectsByKey.has(sourceKey)) { return; }
+      const expectedUrl = await getExpectedRegistrationUrlForStatusRow(env, row)
+        .catch(() => undefined);
+      if (expectedUrl && isProtectedRegistrationDestination({
+        objectUrl: expectedUrl,
+        sourceUrl,
+        expectedUrl,
+        sourceExists: true,
+      })) {
+        protectedRegistrationDestinationUrls.add(expectedUrl);
+      }
+    }));
 
     const knownUrls = new Set<string>();
     rows.forEach(row => {
@@ -1782,6 +1846,10 @@ const scanAndRegisterWithLease = async (
       if (GENERATED_MEDIA_SUFFIX_REGEX.test(fileNameBase)) { return false; }
       const objectUrl = urlForKey(env, object.key);
       if (knownUrls.has(objectUrl)) { return false; }
+      // A failed or not-yet-visible copy may already exist under the generated
+      // name. While its original source still exists, only retry the source;
+      // never register that generated destination as a second upload.
+      if (protectedRegistrationDestinationUrls.has(objectUrl)) { return false; }
       return true;
     });
 
