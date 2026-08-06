@@ -2096,6 +2096,8 @@ const scanAndRegisterWithLease = async (
         originalFileName,
         fallbackFileName: sourceFileName,
       });
+      let registrationPhase: 'allocating' | 'preparing' | 'committing' =
+        'allocating';
       try {
         const mediaId = trimToUndefined(existingRegistration?.media_id) ||
           await findAvailableMediaId(
@@ -2164,6 +2166,7 @@ const scanAndRegisterWithLease = async (
           // Keep the original object until the generated-name destination is
           // verified and the media row plus filename map are both committed.
           prepareDestination: async () => {
+            registrationPhase = 'preparing';
             if (registrationKey !== object.key && !targetAlreadyRegistered) {
               await copyAndVerifyObject(
                 env,
@@ -2174,6 +2177,7 @@ const scanAndRegisterWithLease = async (
             }
           },
           commitRegistration: async () => {
+            registrationPhase = 'committing';
             if (shouldUpsertMediaRow) {
               const mediaType = VIDEO_EXTENSIONS.has(extension) ? 'video' : 'photo';
               const uploadedAt = object.uploaded?.toISOString() || new Date().toISOString();
@@ -2237,7 +2241,17 @@ const scanAndRegisterWithLease = async (
         knownUrls.add(registrationUrl);
         registered += 1;
       } catch (error) {
-        console.error('Registration failed for object', {
+        const isRecoverableCopyTimeout =
+          registrationPhase === 'preparing' &&
+          isDriveStorageEnabled(env) &&
+          isDriveTimeoutLikeError(error);
+        const logRegistrationIssue = isRecoverableCopyTimeout
+          ? console.warn
+          : console.error;
+        logRegistrationIssue(
+          isRecoverableCopyTimeout
+            ? 'Drive copy still completing for object'
+            : 'Registration failed for object', {
           sourceUrl,
           registrationUrl,
           error,
@@ -2246,14 +2260,16 @@ const scanAndRegisterWithLease = async (
           url: sourceUrl,
           fileName: originalFileName,
           uploadedAt: sourceUploadedAt,
-          status: 'error',
+          status: isRecoverableCopyTimeout ? 'registering' : 'error',
           sourceUrl: persistedSourceUrl,
           originalFileName,
           title: registrationTitle,
           extension,
-          errorMessage: error instanceof Error
-            ? error.message
-            : String(error ?? 'Registration failed'),
+          errorMessage: isRecoverableCopyTimeout
+            ? undefined
+            : error instanceof Error
+              ? error.message
+              : String(error ?? 'Registration failed'),
         }).catch(() => undefined);
         continue;
       }

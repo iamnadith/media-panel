@@ -100,14 +100,18 @@ function RegisteringTable({
           item.fileName
         ).toLocaleUpperCase();
         return (
-          <>
+          <div
+            key={item.url}
+            className={clsx(
+              'col-span-3 grid grid-cols-[auto_1fr] items-center',
+              'gap-2 sm:gap-3',
+            )}
+          >
             <RegistrationThumb
-              key={`${item.url}-thumb`}
               title={title}
               extension={item.extension}
             />
             <div
-              key={`${item.url}-main`}
               className={clsx(
                 'flex min-w-0 flex-col gap-0.5 lg:flex-row lg:items-start',
                 'lg:gap-x-1',
@@ -139,13 +143,8 @@ function RegisteringTable({
                   ? <ResponsiveDate date={item.uploadedAt} className="truncate" />
                   : null}
               </div>
-            </div>
-            <div
-              key={`${item.url}-actions`}
-              className="flex shrink-0 flex-nowrap gap-2 items-center"
-            >
               {isErroredRegistration &&
-                <>
+                <div className="flex shrink-0 flex-nowrap items-center gap-2">
                   <AdminRegistrationErrorButton
                     title={title}
                     errorMessage={item.errorMessage || item.statusMessage}
@@ -160,9 +159,9 @@ function RegisteringTable({
                     url={item.url}
                     sourceUrl={item.sourceUrl}
                   />
-                </>}
+                </div>}
             </div>
-          </>
+          </div>
         );
       })}
     </AdminTable>
