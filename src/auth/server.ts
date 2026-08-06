@@ -223,7 +223,14 @@ export const runAuthenticatedAdminServerAction = async <T>(
   callback: () => T,
 ): Promise<T> => {
   const session = await auth();
-  if (session?.user) {
+  const isAdmin =
+    session?.user?.role === 'admin' ||
+    session?.user?.role === 'superadmin' ||
+    (
+      Boolean(process.env.ADMIN_EMAIL) &&
+      session?.user?.email === process.env.ADMIN_EMAIL
+    );
+  if (isAdmin) {
     return callback();
   } else {
     throw new Error('Unauthorized server action request');

@@ -173,10 +173,6 @@ export default function AppViewSwitcher({
       onClick={() => {
         if (currentSelection === 'grid') {
           toggleGridMode();
-          return;
-        }
-        if (isWideGrid) {
-          setIsWideGrid?.(false);
         }
       }}
       tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {

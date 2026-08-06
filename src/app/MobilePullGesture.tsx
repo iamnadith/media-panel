@@ -5,12 +5,13 @@ import IconSearch from '@/components/icons/IconSearch';
 import { clsx } from 'clsx/lite';
 import { IoRefresh } from 'react-icons/io5';
 import { useEffect, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
 
-const SEARCH_PULL_THRESHOLD_PX = 96;
-const REFRESH_PULL_THRESHOLD_PX = 330;
-const MAX_PULL_START_SCROLL_Y = 24;
-const MAX_PULL_VISUAL_PX = 340;
-const VISUAL_PULL_DAMPING = 0.82;
+const SEARCH_PULL_THRESHOLD_PX = 72;
+const REFRESH_PULL_THRESHOLD_PX = 180;
+const MAX_PULL_START_SCROLL_Y = 32;
+const MAX_PULL_VISUAL_PX = 210;
+const VISUAL_PULL_DAMPING = 0.68;
 const GESTURE_AXIS_LOCK_DISTANCE_PX = 12;
 const VERTICAL_PULL_DIRECTION_RATIO = 1.15;
 const HORIZONTAL_CANCEL_RATIO = 1.05;
@@ -72,14 +73,20 @@ const isInteractiveElement = (target: EventTarget | null) =>
     'textarea',
     'select',
     'button',
-    'a',
     '[role="button"]',
     '[data-radix-popper-content-wrapper]',
     '[cmdk-root]',
   ].join(', ')));
 
 export default function MobilePullGesture() {
-  const { isCommandKOpen, setIsCommandKOpen } = useAppState();
+  const pathname = usePathname();
+  const router = useRouter();
+  const isAdminPage = pathname === '/admin' || pathname.startsWith('/admin/');
+  const {
+    invalidateSwr,
+    isCommandKOpen,
+    setIsCommandKOpen,
+  } = useAppState();
   const startXRef = useRef<number | undefined>(undefined);
   const startYRef = useRef<number | undefined>(undefined);
   const currentDeltaYRef = useRef(0);
@@ -91,6 +98,8 @@ export default function MobilePullGesture() {
   const [pullDistance, setPullDistance] = useState(0);
 
   useEffect(() => {
+    if (isAdminPage) { return; }
+
     const htmlStyle = document.documentElement.style;
     const bodyStyle = document.body.style;
     const previousHtmlOverscroll = htmlStyle.overscrollBehaviorY;
@@ -217,7 +226,8 @@ export default function MobilePullGesture() {
       setPullDistance(0);
       if (releasedDeltaY >= REFRESH_PULL_THRESHOLD_PX) {
         triggerHaptic(24);
-        window.location.reload();
+        invalidateSwr?.();
+        router.refresh();
         return;
       }
       if (releasedDeltaY >= SEARCH_PULL_THRESHOLD_PX) {
@@ -239,7 +249,15 @@ export default function MobilePullGesture() {
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', onTouchEnd);
     };
-  }, [isCommandKOpen, setIsCommandKOpen]);
+  }, [
+    invalidateSwr,
+    isAdminPage,
+    isCommandKOpen,
+    router,
+    setIsCommandKOpen,
+  ]);
+
+  if (isAdminPage) { return null; }
 
   const visualPull = Math.min(MAX_PULL_VISUAL_PX, pullDistance);
   const isVisible = visualPull > 0;
@@ -252,31 +270,39 @@ export default function MobilePullGesture() {
   const label = isRefreshReady
     ? 'Release to refresh'
     : isSearchReady
-      ? 'Release to search'
+      ? 'Release to open search'
       : 'Pull to search';
   const sublabel = isRefreshReady
-    ? 'Search ready'
-    : 'Pull more to refresh';
+    ? 'Refresh ready'
+    : isSearchReady
+      ? 'Pull farther to refresh instead'
+      : 'Start from the top of the page';
 
   return (
     <div
       className={clsx(
-        'pointer-events-none fixed inset-0 z-[80] transition-opacity duration-150',
+        'pointer-events-none fixed inset-x-0 top-0 z-[80] h-44',
+        'transition-opacity duration-150',
         isVisible ? 'opacity-100' : 'opacity-0',
       )}
       aria-hidden="true"
     >
-      <div className="absolute inset-0 bg-white/18 backdrop-blur-md dark:bg-black/18" />
+      <div className={clsx(
+        'absolute inset-0 bg-gradient-to-b from-white/75 to-transparent',
+        'backdrop-blur-[2px] dark:from-black/65',
+        '[mask-image:linear-gradient(to_bottom,black_55%,transparent)]',
+      )} />
       <div className="absolute inset-x-0 top-0 flex justify-center">
         <div
           className={clsx(
-            'relative mt-2 flex min-w-[15rem] items-center gap-3 rounded-full border border-medium px-4 py-2.5',
+            'relative mt-2 flex min-w-[14rem] items-center gap-2.5',
+            'rounded-full border border-medium px-3.5 py-2.5',
             'bg-white/85 text-main shadow-lg shadow-black/10 backdrop-blur-xl',
             'dark:bg-black/70 dark:shadow-black/30',
             isRefreshReady && 'ring-1 ring-main/20',
           )}
           style={{
-            transform: `translateY(${Math.max(0, visualPull * 0.55 - 20)}px) scale(${0.96 + Math.min(visualPull / 600, 0.06)})`,
+            transform: `translateY(${Math.max(0, visualPull * 0.42 - 18)}px) scale(${0.96 + Math.min(visualPull / 500, 0.06)})`,
           }}
         >
           <span

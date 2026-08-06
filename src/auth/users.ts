@@ -26,6 +26,7 @@ export type AppUser = {
   totpSecret?: string
   totpLastUsedCounter?: number
   loginVerificationNonce?: string
+  wideGridEnabled?: boolean
   createdAt: Date
   updatedAt: Date
 };
@@ -50,6 +51,7 @@ type UserRow = {
   totp_secret: string | null
   totp_last_used_counter: number | null
   login_verification_nonce: string | null
+  wide_grid_enabled: boolean | null
   created_at: Date
   updated_at: Date
 };
@@ -85,6 +87,7 @@ export const ensureAuthTables = async () => {
       totp_secret TEXT,
       totp_last_used_counter INTEGER,
       login_verification_nonce TEXT,
+      wide_grid_enabled BOOLEAN,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
@@ -97,7 +100,8 @@ export const ensureAuthTables = async () => {
       ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS totp_secret TEXT,
       ADD COLUMN IF NOT EXISTS totp_last_used_counter INTEGER,
-      ADD COLUMN IF NOT EXISTS login_verification_nonce TEXT;
+      ADD COLUMN IF NOT EXISTS login_verification_nonce TEXT,
+      ADD COLUMN IF NOT EXISTS wide_grid_enabled BOOLEAN;
 
     CREATE TABLE IF NOT EXISTS ${AUTH_CODES_TABLE} (
       id UUID PRIMARY KEY,
@@ -145,6 +149,7 @@ const mapUser = (row: UserRow): AppUser => ({
   totpSecret: row.totp_secret ?? undefined,
   totpLastUsedCounter: row.totp_last_used_counter ?? undefined,
   loginVerificationNonce: row.login_verification_nonce ?? undefined,
+  wideGridEnabled: row.wide_grid_enabled ?? undefined,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -187,6 +192,7 @@ const publicFields = `
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
   login_verification_nonce, (password_hash IS NOT NULL) AS has_password,
+  wide_grid_enabled,
   created_at, updated_at
 `;
 
@@ -387,6 +393,7 @@ export const updateUser = async (
     totpSecret: string | null
     totpLastUsedCounter: number | null
     loginVerificationNonce: string | null
+    wideGridEnabled: boolean
   }>,
 ) => {
   await ensureAuthTables();
@@ -421,6 +428,9 @@ export const updateUser = async (
   }
   if (updates.loginVerificationNonce !== undefined) {
     add('login_verification_nonce', updates.loginVerificationNonce);
+  }
+  if (updates.wideGridEnabled !== undefined) {
+    add('wide_grid_enabled', updates.wideGridEnabled);
   }
   if (setters.length === 0) { throw new Error('No user changes supplied'); }
   values.push(id);

@@ -24,6 +24,9 @@ import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import UserAvatar from '@/components/UserAvatar';
+import SriLankaMobileInput, {
+  sriLankaMobileDigits,
+} from '@/components/SriLankaMobileInput';
 import type { AppUser } from './users';
 import {
   confirmTotpSetupAction,
@@ -88,7 +91,9 @@ export default function ProfileClient({ user }: { user: AppUser }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newUnlinkPassword, setNewUnlinkPassword] = useState('');
   const [confirmUnlinkPassword, setConfirmUnlinkPassword] = useState('');
-  const [mobileNumber, setMobileNumber] = useState(user.mobileNumber ?? '');
+  const [mobileNumber, setMobileNumber] = useState(
+    sriLankaMobileDigits(user.mobileNumber),
+  );
   const [mobileCode, setMobileCode] = useState('');
   const [isEditingMobile, setIsEditingMobile] = useState(!user.mobileVerified);
   const [totpCode, setTotpCode] = useState('');
@@ -141,7 +146,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
   const showMobileSetup =
     !user.mobileVerified ||
     isEditingMobile ||
-    mobileNumber !== (user.mobileNumber ?? '');
+    mobileNumber !== sriLankaMobileDigits(user.mobileNumber);
   const showTotpSetup = !user.totpEnabled || Boolean(totpSetup);
 
   return (
@@ -393,9 +398,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
                   {showError(mobileRequestResponse) &&
                     <ErrorNote>{mobileRequestResponse}</ErrorNote>}
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                    <FieldsetWithStatus
-                      id="mobileNumber"
-                      label="Mobile number"
+                    <SriLankaMobileInput
                       value={mobileNumber}
                       onChange={setMobileNumber}
                       className="flex-1"

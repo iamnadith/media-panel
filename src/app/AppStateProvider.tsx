@@ -9,7 +9,11 @@ import {
 } from 'react';
 import { AppStateContext } from '../app/AppState';
 import { AnimationConfig } from '@/components/AnimateItems';
-import { getAuthAction } from '@/auth/actions';
+import {
+  getAuthAction,
+  getWideGridPreferenceAction,
+  setWideGridPreferenceAction,
+} from '@/auth/actions';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   HIGH_DENSITY_GRID,
@@ -126,6 +130,9 @@ export default function AppStateProvider({
   const [isGridHighDensity, setIsGridHighDensity] =
     useState(HIGH_DENSITY_GRID);
   const [isWideGrid, setIsWideGrid] = useState(getInitialWideGridState);
+  const wideGridRef = useRef(isWideGrid);
+  const gridPreferenceOwnerRef = useRef<string | undefined>(undefined);
+  const gridPreferenceRequestRef = useRef(0);
   const [areZoomControlsShown, setAreZoomControlsShown] =
     useState(SHOW_ZOOM_CONTROLS);
   const [areMediaMatted, setAreMediaMatted] =
@@ -224,12 +231,15 @@ export default function AppStateProvider({
     setUserEmail(undefined);
     setUserEmailEager(undefined);
     clearAuthEmailCookie();
+    void mutate(SWR_KEYS.GET_AUTH, null, { revalidate: false });
+    void mutate(SWR_KEYS.GET_ADMIN_DATA, undefined, { revalidate: false });
     if (isPathProtected(pathname)) {
-      router.push(PATH_ROOT);
+      router.replace(PATH_ROOT);
     } else {
       toastSuccess('Signed out');
+      router.refresh();
     }
-  }, [router, pathname]);
+  }, [mutate, router, pathname]);
 
   const closeConfirmDialog = useCallback((result: boolean) => {
     setConfirmDialogState(current => {
@@ -281,6 +291,7 @@ export default function AppStateProvider({
   }, []);
 
   useEffect(() => {
+    wideGridRef.current = isWideGrid;
     try {
       if (isWideGrid) {
         window.localStorage.setItem(WIDE_GRID_STORAGE_KEY, '1');
@@ -288,7 +299,34 @@ export default function AppStateProvider({
         window.localStorage.removeItem(WIDE_GRID_STORAGE_KEY);
       }
     } catch {}
+
+    if (gridPreferenceOwnerRef.current) {
+      void setWideGridPreferenceAction(isWideGrid).catch(() => undefined);
+    }
   }, [isWideGrid]);
+
+  useEffect(() => {
+    const userId = auth?.user?.id;
+    const requestId = ++gridPreferenceRequestRef.current;
+    gridPreferenceOwnerRef.current = undefined;
+
+    if (!userId || userId === 'env-admin') { return; }
+
+    const preferenceAtRequest = wideGridRef.current;
+    void getWideGridPreferenceAction()
+      .then(preference => {
+        if (gridPreferenceRequestRef.current !== requestId) { return; }
+        gridPreferenceOwnerRef.current = userId;
+        if (wideGridRef.current !== preferenceAtRequest) {
+          return setWideGridPreferenceAction(wideGridRef.current);
+        }
+        if (preference === null) {
+          return setWideGridPreferenceAction(wideGridRef.current);
+        }
+        setIsWideGrid(preference);
+      })
+      .catch(() => undefined);
+  }, [auth?.user?.id]);
 
   useEffect(() => {
     const pruneFinishedWorkerQueuedUploads = () => {

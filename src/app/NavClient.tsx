@@ -1,7 +1,7 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import AppGrid from '../components/AppGrid';
@@ -20,7 +20,7 @@ import {
   GRID_HOMEPAGE_ENABLED,
   NAV_CAPTION,
 } from './config';
-import { useEffect, useRef, useState, useTransition } from 'react';
+import { useRef, useTransition } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
 import { signOutAction } from '@/auth/actions';
@@ -46,9 +46,7 @@ export default function NavClient({
   }
 }) {
   const ref = useRef<HTMLElement>(null);
-  const router = useRouter();
   const [isSigningOut, startSignOutTransition] = useTransition();
-  const [hasSignedOutLocally, setHasSignedOutLocally] = useState(false);
 
   const pathname = usePathname();
   const showNav = !isPathSignIn(pathname);
@@ -73,15 +71,9 @@ export default function NavClient({
       ? <Link href={linkOrAction}>{text}</Link>
       : <button onClick={linkOrAction} type="button">{text}</button>;
 
-  const effectiveUser = (!isUserSignedIn || hasSignedOutLocally) ? undefined : user;
+  const effectiveUser = (!isUserSignedIn || isSigningOut) ? undefined : user;
   const isSignedIn = Boolean(effectiveUser?.email || effectiveUser?.name);
   const avatarLabel = effectiveUser?.name || effectiveUser?.email || 'Sign in';
-
-  useEffect(() => {
-    if (isUserSignedIn) {
-      setHasSignedOutLocally(false);
-    }
-  }, [isUserSignedIn]);
 
   const avatarDropdown = <DropdownMenu.Root>
     <DropdownMenu.Trigger asChild>
@@ -125,13 +117,8 @@ export default function NavClient({
                 type="button"
                 className="w-full rounded-md px-3 py-2 text-left hover:bg-dim"
                 onClick={() => startSignOutTransition(async () => {
-                  setHasSignedOutLocally(true);
                   await signOutAction();
                   clearAuthStateAndRedirectIfNecessary?.();
-                  router.refresh();
-                  if (pathname !== PATH_ROOT) {
-                    router.push(PATH_ROOT);
-                  }
                 })}
               >
                 {isSigningOut ? 'Signing out...' : 'Sign out'}

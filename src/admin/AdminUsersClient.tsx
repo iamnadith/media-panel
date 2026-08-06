@@ -13,6 +13,7 @@ import UserAvatar from '@/components/UserAvatar';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import { ADMIN_CREATE_USER_EVENT } from './users/events';
 import { toastSuccess } from '@/toast';
+import SriLankaMobileInput from '@/components/SriLankaMobileInput';
 
 const badgeClassName = (value: string) => clsx(
   'shrink-0 rounded-sm px-[5px] py-[3px]',
@@ -54,12 +55,12 @@ function UserEditor({
       anchor="center"
       noPadding
       className={clsx(
-        'sm:w-[min(680px,92vw)] max-h-[calc(100vh-2rem)] overflow-y-auto',
+        'sm:w-[min(680px,92vw)] max-h-[calc(100vh-2rem)] overflow-hidden',
         'rounded-xl bg-white dark:bg-black',
       )}
     >
-      <div className="divide-y divide-medium">
-        <div className="sticky top-0 z-10 flex items-center gap-3 bg-white p-4 dark:bg-black sm:p-5">
+      <div className="flex max-h-[calc(100vh-2rem)] flex-col">
+        <div className="flex shrink-0 items-center gap-3 border-b border-medium p-4 sm:p-5">
           <UserAvatar
             name={user?.name || 'New user'}
             email={user?.email}
@@ -87,7 +88,8 @@ function UserEditor({
             type="button"
             onClick={onClose}
             className={clsx(
-              'inline-flex size-7 items-center justify-center',
+              'inline-flex size-8 min-h-0 items-center justify-center',
+              'border-none p-0 shadow-none',
               'text-dim hover:text-main',
             )}
             aria-label="Close user options"
@@ -96,7 +98,8 @@ function UserEditor({
           </button>
         </div>
 
-        <form action={submit} className="space-y-5 p-4 sm:p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <form action={submit} className="space-y-5 p-4 sm:p-5">
           {user && <input type="hidden" name="id" value={user.id} />}
 
           <section className="space-y-3">
@@ -109,6 +112,7 @@ function UserEditor({
                 <span>Name</span>
                 <input
                   name="name"
+                  type="text"
                   defaultValue={user?.name}
                   placeholder="Full name"
                   className="w-full text-main"
@@ -130,20 +134,16 @@ function UserEditor({
                 <span>Username</span>
                 <input
                   name="username"
+                  type="text"
                   defaultValue={user?.username}
                   placeholder="Optional username"
                   className="w-full text-main"
                 />
               </label>
-              <label className="space-y-1 text-xs text-dim">
-                <span>Mobile number</span>
-                <input
-                  name="mobileNumber"
-                  defaultValue={user?.mobileNumber}
-                  placeholder="Optional mobile number"
-                  className="w-full text-main"
-                />
-              </label>
+              <SriLankaMobileInput
+                defaultValue={user?.mobileNumber}
+                className="text-xs text-dim"
+              />
             </div>
           </section>
 
@@ -189,41 +189,33 @@ function UserEditor({
                 Verification, sign-in protection, and password reset.
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {[
-                {
-                  name: 'emailVerified',
-                  label: 'Email verified',
-                  checked: user?.emailVerified ?? true,
-                },
-                {
-                  name: 'mobileVerified',
-                  label: 'Mobile verified',
-                  checked: user?.mobileVerified ?? false,
-                },
-                {
-                  name: 'twoFactorEnabled',
-                  label: 'Two-factor enabled',
-                  checked: user?.twoFactorEnabled ?? false,
-                },
-              ].map(option =>
-                <label
-                  key={option.name}
-                  className={clsx(
-                    'flex items-center gap-2 rounded-md border border-medium',
-                    'px-3 py-2.5 text-sm text-main',
-                  )}
-                >
-                  <input
-                    type="checkbox"
-                    name={option.name}
-                    value="true"
-                    defaultChecked={option.checked}
-                  />
-                  <span>{option.label}</span>
-                </label>,
-              )}
-            </div>
+            {user &&
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  ['Email', user.emailVerified ? 'Verified' : 'Not verified'],
+                  [
+                    'Mobile',
+                    user.mobileNumber
+                      ? user.mobileVerified ? 'Verified' : 'Not verified'
+                      : 'Not configured',
+                  ],
+                  ['Two-factor', user.twoFactorEnabled ? 'Enabled' : 'Disabled'],
+                  ['Authenticator', user.totpEnabled ? 'Configured' : 'Not configured'],
+                  ['Google', user.googleLinked ? 'Linked' : 'Not linked'],
+                  ['Password', user.hasPassword ? 'Configured' : 'Not configured'],
+                ].map(([label, value]) =>
+                  <div
+                    key={label}
+                    className={clsx(
+                      'flex min-w-0 items-center justify-between gap-3',
+                      'rounded-md border border-medium px-3 py-2.5',
+                    )}
+                  >
+                    <span className="text-xs text-dim">{label}</span>
+                    <span className="truncate text-xs text-main">{value}</span>
+                  </div>,
+                )}
+              </div>}
             <label className="block space-y-1 text-xs text-dim">
               <span>{user ? 'Set a new password' : 'Password'}</span>
               <input
@@ -236,15 +228,6 @@ function UserEditor({
                 required={!user}
               />
             </label>
-            {user &&
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                <span className={badgeClassName('info')}>
-                  Google {user.googleLinked ? 'linked' : 'not linked'}
-                </span>
-                <span className={badgeClassName('info')}>
-                  Authenticator {user.totpEnabled ? 'configured' : 'not configured'}
-                </span>
-              </div>}
           </section>
 
           {user &&
@@ -275,14 +258,14 @@ function UserEditor({
             </section>}
 
           <div className="flex items-center justify-end border-t border-medium pt-4">
-            <SubmitButtonWithStatus className="justify-center">
+            <SubmitButtonWithStatus className="w-full justify-center sm:w-auto">
               {user ? 'Save changes' : 'Create user'}
             </SubmitButtonWithStatus>
           </div>
-        </form>
+          </form>
 
-        {user &&
-          <div className="space-y-3 p-4 sm:p-5">
+          {user &&
+            <div className="space-y-3 border-t border-medium p-4 sm:p-5">
             <div>
               <h2 className="font-medium text-red-600 dark:text-red-400">
                 Danger zone
@@ -299,14 +282,15 @@ function UserEditor({
                 disabled={isCurrentUser}
                 confirmText={`Delete ${user.email}?`}
                 className={clsx(
-                  'justify-center border-red-300 text-red-600',
+                  'w-full justify-center border-red-300 text-red-600 sm:w-auto',
                   'dark:border-red-800 dark:text-red-400',
                 )}
               >
                 Delete user
               </SubmitButtonWithStatus>
             </form>
-          </div>}
+            </div>}
+        </div>
       </div>
     </Modal>
   );
@@ -374,6 +358,7 @@ export default function AdminUsersClient({
                       className={clsx(
                         'inline-flex size-8 shrink-0 items-center justify-center',
                         'rounded-md border border-medium bg-transparent',
+                        'min-h-0 p-0',
                         'text-dim shadow-none transition-colors',
                         'hover:bg-dim hover:text-main active:bg-medium',
                       )}

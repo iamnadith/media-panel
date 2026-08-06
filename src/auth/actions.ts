@@ -47,6 +47,7 @@ import {
   PATH_ADMIN,
   PATH_ADMIN_USERS,
   PATH_PROFILE,
+  PATH_ROOT,
   PATH_SIGN_IN,
 } from '@/app/path';
 import {
@@ -159,10 +160,29 @@ export const signInAction = async (
   return KEY_CREDENTIALS_SUCCESS;
 };
 
-export const signOutAction = async () =>
-  signOut({ redirect: false });
+export const signOutAction = async () => {
+  await signOut({ redirect: false, redirectTo: PATH_ROOT });
+};
 
 export const getAuthAction = async () => auth();
+
+export const getWideGridPreferenceAction = async () => {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || userId === 'env-admin') { return null; }
+  const user = await findUserById(userId);
+  return user?.wideGridEnabled ?? null;
+};
+
+export const setWideGridPreferenceAction = async (enabled: boolean) => {
+  if (typeof enabled !== 'boolean') {
+    throw new Error('Invalid grid preference');
+  }
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || userId === 'env-admin') { return; }
+  await updateUser(userId, { wideGridEnabled: enabled });
+};
 
 export const logClientAuthUpdate = async (data: Session | null | undefined) =>
   console.log('Client auth update', data);
@@ -459,11 +479,10 @@ export const saveUserAction = async (formData: FormData) => {
     const password = formValue(formData, 'password');
     const role = formValue(formData, 'role') as UserRole;
     const status = formValue(formData, 'status') as UserStatus;
-    const mobileNumber = formValue(formData, 'mobileNumber');
-    const emailVerified = formData.get('emailVerified') === 'true';
-    const mobileVerified =
-      Boolean(mobileNumber) && formData.get('mobileVerified') === 'true';
-    const twoFactorEnabled = formData.get('twoFactorEnabled') === 'true';
+    const mobileInput = formValue(formData, 'mobileNumber');
+    const mobileNumber = mobileInput
+      ? normalizeSriLankaMobile(mobileInput)
+      : '';
     if (!name || !email) { throw new Error('Name and email are required'); }
     if (!isEmail(email)) { throw new Error('Enter a valid email address'); }
     if (username && !isUsername(username)) { throw new Error('Invalid username'); }
@@ -471,6 +490,9 @@ export const saveUserAction = async (formData: FormData) => {
       throw new Error('Password is not strong enough');
     }
     if (id) {
+      const existingUser = await findUserById(id);
+      if (!existingUser) { throw new Error('User not found'); }
+      const mobileChanged = existingUser.mobileNumber !== (mobileNumber || undefined);
       await updateUser(id, {
         name,
         email,
@@ -478,9 +500,8 @@ export const saveUserAction = async (formData: FormData) => {
         role,
         status,
         mobileNumber: mobileNumber || null,
-        emailVerified,
-        mobileVerified,
-        twoFactorEnabled,
+        emailVerified: true,
+        ...(mobileChanged && { mobileVerified: false }),
         ...(password && { password }),
       });
     } else {
@@ -492,10 +513,10 @@ export const saveUserAction = async (formData: FormData) => {
         password,
         role,
         status,
-        emailVerified,
+        emailVerified: true,
         mobileNumber: mobileNumber || undefined,
-        mobileVerified,
-        twoFactorEnabled,
+        mobileVerified: false,
+        twoFactorEnabled: false,
       });
     }
   });
