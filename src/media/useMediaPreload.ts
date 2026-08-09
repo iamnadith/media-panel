@@ -6,24 +6,29 @@ import { RefObject, useEffect, useId, useState } from 'react';
 // stricter lifecycle. One shared observer keeps large grids inexpensive.
 const PRELOAD_AHEAD_PX = 700;
 const RELEASE_BEHIND_PX = 250;
-const ROOT_MARGIN = `${PRELOAD_AHEAD_PX}px 0px ${RELEASE_BEHIND_PX}px 0px`;
 
 type Entry = {
   element: HTMLElement
   isInRange: boolean
   setInRange: (inRange: boolean) => void
+  preloadAheadPx: number
+  releaseBehindPx: number
 }
 
 const entries = new Map<string, Entry>();
 const idsByElement = new WeakMap<Element, string>();
-let observer: IntersectionObserver | undefined;
+const observers = new Map<string, IntersectionObserver>();
 let arePageListenersAttached = false;
 
-const isInPreloadRange = (element: HTMLElement) => {
+const isInPreloadRange = (
+  element: HTMLElement,
+  preloadAheadPx: number,
+  releaseBehindPx: number,
+) => {
   const { bottom, left, right, top } = element.getBoundingClientRect();
-  return bottom > -RELEASE_BEHIND_PX &&
+  return bottom > -releaseBehindPx &&
     right > 0 &&
-    top < window.innerHeight + PRELOAD_AHEAD_PX &&
+    top < window.innerHeight + preloadAheadPx &&
     left < window.innerWidth;
 };
 
@@ -36,19 +41,29 @@ const setEntryRange = (entry: Entry, isInRange: boolean) => {
 const refreshRanges = () => {
   const canLoad = !document.hidden;
   entries.forEach(entry => {
-    setEntryRange(entry, canLoad && isInPreloadRange(entry.element));
+    setEntryRange(entry, canLoad && isInPreloadRange(
+      entry.element,
+      entry.preloadAheadPx,
+      entry.releaseBehindPx,
+    ));
   });
 };
 
-const getObserver = () => {
+const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   if (typeof IntersectionObserver === 'undefined') { return undefined; }
-  observer ??= new IntersectionObserver(observerEntries => {
+  // In the usual downward scroll direction, the bottom margin is ahead and
+  // the top margin keeps recently viewed images available behind the user.
+  const rootMargin = `${releaseBehindPx}px 0px ${preloadAheadPx}px 0px`;
+  let observer = observers.get(rootMargin);
+  if (observer) { return observer; }
+  observer = new IntersectionObserver(observerEntries => {
     observerEntries.forEach(observerEntry => {
       const id = idsByElement.get(observerEntry.target);
       const entry = id ? entries.get(id) : undefined;
       if (entry) { setEntryRange(entry, observerEntry.isIntersecting); }
     });
-  }, { root: null, rootMargin: ROOT_MARGIN, threshold: 0 });
+  }, { root: null, rootMargin, threshold: 0 });
+  observers.set(rootMargin, observer);
   return observer;
 };
 
@@ -82,9 +97,13 @@ const detachPageListeners = () => {
 export default function useMediaPreload({
   ref,
   enabled = true,
+  preloadAheadPx = PRELOAD_AHEAD_PX,
+  releaseBehindPx = RELEASE_BEHIND_PX,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled?: boolean
+  preloadAheadPx?: number
+  releaseBehindPx?: number
 }) {
   const reactId = useId();
   const [isInRange, setIsInRange] = useState(false);
@@ -100,12 +119,19 @@ export default function useMediaPreload({
       element,
       isInRange: false,
       setInRange: setIsInRange,
+      preloadAheadPx,
+      releaseBehindPx,
     };
     entries.set(id, entry);
     idsByElement.set(element, id);
     attachPageListeners();
-    setEntryRange(entry, !document.hidden && isInPreloadRange(element));
-    getObserver()?.observe(element);
+    setEntryRange(entry, !document.hidden && isInPreloadRange(
+      element,
+      preloadAheadPx,
+      releaseBehindPx,
+    ));
+    const observer = getObserver(preloadAheadPx, releaseBehindPx);
+    observer?.observe(element);
 
     return () => {
       observer?.unobserve(element);
@@ -113,7 +139,7 @@ export default function useMediaPreload({
       entries.delete(id);
       detachPageListeners();
     };
-  }, [enabled, reactId, ref]);
+  }, [enabled, preloadAheadPx, reactId, ref, releaseBehindPx]);
 
   return enabled && isInRange;
 }

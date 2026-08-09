@@ -14,6 +14,8 @@ type PreviewEntry = {
   element: HTMLElement
   enabled: boolean
   requiresCapableDevice: boolean
+  preloadUrl?: string
+  isPreloaded: boolean
   intersectionRatio: number
   isActive: boolean
   setActive: (active: boolean) => void
@@ -26,12 +28,14 @@ type NavigatorWithCapabilities = Navigator & {
 
 const entries = new Map<string, PreviewEntry>();
 const idsByElement = new WeakMap<Element, string>();
+const preloadLinks = new Map<string, { link: HTMLLinkElement, count: number }>();
 let observer: IntersectionObserver | undefined;
 let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
 let visibilityRefreshFrame: number | undefined;
 let isFullVideoPlaybackActive = false;
+const PREVIEW_PRELOAD_AHEAD_PX = 450;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -72,6 +76,44 @@ const getCurrentDeviceCapabilities = (): DeviceCapabilities => {
   };
 };
 
+const isInPreviewPreloadRange = (element: HTMLElement) => {
+  const { bottom, left, right, top } = element.getBoundingClientRect();
+  return bottom > -PREVIEW_PRELOAD_AHEAD_PX &&
+    right > 0 &&
+    top < window.innerHeight + PREVIEW_PRELOAD_AHEAD_PX &&
+    left < window.innerWidth;
+};
+
+const addPreviewPreload = (entry: PreviewEntry) => {
+  if (!entry.preloadUrl || entry.isPreloaded) { return; }
+  let preload = preloadLinks.get(entry.preloadUrl);
+  if (!preload) {
+    const link = document.createElement('link');
+    link.rel = 'preload';
+    link.as = 'video';
+    link.href = entry.preloadUrl;
+    link.setAttribute('fetchpriority', 'low');
+    document.head.appendChild(link);
+    preload = { link, count: 0 };
+    preloadLinks.set(entry.preloadUrl, preload);
+  }
+  preload.count += 1;
+  entry.isPreloaded = true;
+};
+
+const removePreviewPreload = (entry: PreviewEntry) => {
+  if (!entry.preloadUrl || !entry.isPreloaded) { return; }
+  const preload = preloadLinks.get(entry.preloadUrl);
+  if (preload) {
+    preload.count -= 1;
+    if (preload.count <= 0) {
+      preload.link.remove();
+      preloadLinks.delete(entry.preloadUrl);
+    }
+  }
+  entry.isPreloaded = false;
+};
+
 const updateActivePreviews = () => {
   const capabilities = typeof window !== 'undefined'
     ? getCurrentDeviceCapabilities()
@@ -88,6 +130,7 @@ const updateActivePreviews = () => {
     !allowGeneratedVideoPreview
   ) {
     entries.forEach(entry => {
+      removePreviewPreload(entry);
       if (entry.isActive) {
         entry.isActive = false;
         entry.setActive(false);
@@ -96,6 +139,11 @@ const updateActivePreviews = () => {
     return;
   }
   entries.forEach(entry => {
+    const shouldPreload = entry.enabled &&
+      !isFullVideoPlaybackActive &&
+      isInPreviewPreloadRange(entry.element);
+    if (shouldPreload) { addPreviewPreload(entry); }
+    else { removePreviewPreload(entry); }
     const shouldBeActive = entry.enabled &&
       entry.intersectionRatio > 0 &&
       !isFullVideoPlaybackActive &&
@@ -137,6 +185,7 @@ const isInViewport = (element: HTMLElement) => {
 
 const refreshViewportIntersections = () => {
   entries.forEach(entry => {
+    removePreviewPreload(entry);
     entry.intersectionRatio = isInViewport(entry.element) ? 1 : 0;
   });
   updateActivePreviews();
@@ -222,10 +271,12 @@ export default function useVideoPreviewLifecycle({
   ref,
   enabled,
   requiresCapableDevice = false,
+  preloadUrl,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled: boolean
   requiresCapableDevice?: boolean
+  preloadUrl?: string
 }) {
   const reactId = useId();
   const activationKey = requiresCapableDevice ? 'capable' : 'standard';
@@ -239,6 +290,8 @@ export default function useVideoPreviewLifecycle({
       element,
       enabled,
       requiresCapableDevice,
+      preloadUrl,
+      isPreloaded: false,
       intersectionRatio: 0,
       isActive: false,
       setActive: active => setActiveKey(active ? activationKey : undefined),
@@ -255,6 +308,7 @@ export default function useVideoPreviewLifecycle({
     scheduleViewportRefresh();
 
     return () => {
+      removePreviewPreload(entry);
       if (entry.isActive) { entry.setActive(false); }
       observer?.unobserve(element);
       idsByElement.delete(element);
@@ -262,7 +316,7 @@ export default function useVideoPreviewLifecycle({
       detachGlobalListeners();
       updateActivePreviews();
     };
-  }, [activationKey, enabled, reactId, ref, requiresCapableDevice]);
+  }, [activationKey, enabled, preloadUrl, reactId, ref, requiresCapableDevice]);
 
   return enabled && activeKey === activationKey;
 }

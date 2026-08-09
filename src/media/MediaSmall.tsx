@@ -59,6 +59,7 @@ export default function MediaSmall({
       previewSrc &&
       videoFailedMediaId !== photo.id,
     ),
+    preloadUrl: previewSrc,
   });
   const isInPreloadRange = useMediaPreload({ ref });
   const isVideoReady = videoReadyMediaId === photo.id;

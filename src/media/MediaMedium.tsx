@@ -58,6 +58,7 @@ export default function MediaMedium({
       previewSrc &&
       !hasVideoFailed,
     ),
+    preloadUrl: previewSrc,
   });
   const isInPreloadRange = useMediaPreload({ ref });
   const shouldShowPoster = isInPreloadRange &&
