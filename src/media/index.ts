@@ -644,49 +644,14 @@ export const isMediaMedia = (photo: Media) => photo.mediaType === 'photo';
 
 export const isVideoMedia = (photo: Media) => photo.mediaType === 'video';
 
-const replaceMediaFileBase = (
-  url: string,
-  suffix: string,
-  extension: string,
-) => {
-  try {
-    const parsedUrl = new URL(url);
-    const fileName = parsedUrl.pathname.split('/').pop() || '';
-    const fileNameBase = fileName.includes('.')
-      ? fileName.slice(0, fileName.lastIndexOf('.'))
-      : fileName;
-    parsedUrl.pathname = parsedUrl.pathname.replace(
-      fileName,
-      `${fileNameBase}-${suffix}.${extension}`,
-    );
-    return parsedUrl.toString();
-  } catch {
-    const [pathOnly, query] = url.split('?');
-    const parts = pathOnly.split('/');
-    const fileName = parts.pop() || '';
-    const fileNameBase = fileName.includes('.')
-      ? fileName.slice(0, fileName.lastIndexOf('.'))
-      : fileName;
-    const replaced = [...parts, `${fileNameBase}-${suffix}.${extension}`]
-      .join('/');
-    return query ? `${replaced}?${query}` : replaced;
-  }
-};
-
 export const getMediaPosterUrl = (photo: Media): string | undefined =>
   isVideoMedia(photo)
-    ? photo.posterUrl ||
-      (photo.transcodeStatus === 'failed'
-        ? undefined
-        : replaceMediaFileBase(photo.url, 'poster', 'jpg'))
+    ? photo.posterUrl
     : undefined;
 
 export const getMediaPreviewUrl = (photo: Media): string | undefined =>
   isVideoMedia(photo)
-    ? photo.previewUrl ||
-      (photo.transcodeStatus === 'failed'
-        ? undefined
-        : replaceMediaFileBase(photo.url, 'preview', 'mp4'))
+    ? photo.previewUrl
     : undefined;
 
 export const getMediaPlaybackUrl = (photo: Media): string | undefined =>

@@ -218,7 +218,6 @@ export default function MediaDetailPage({
             shouldShareFocalLength={focal !== undefined}
             includeFavoriteInAdminMenu={includeFavoriteInAdminMenu}
             showAdminKeyCommands
-            allowLargeVideoPreviewFallback
             swipePreviousPath={swipePreviousPath}
             swipeNextPath={swipeNextPath}
           />,

@@ -55,8 +55,20 @@ describe('Should generate video URLs', () => {
     tags: [],
   };
 
-  it('uses generated sidecar URLs for videos that have not failed', () => {
+  it('does not invent URLs for sidecars that processing has not stored', () => {
     const video = { ...VIDEO, transcodeStatus: 'pending' } as Media;
+
+    expect(getMediaPosterUrl(video)).toBeUndefined();
+    expect(getMediaPreviewUrl(video)).toBeUndefined();
+  });
+
+  it('uses the persisted generated sidecar URLs', () => {
+    const video = {
+      ...VIDEO,
+      transcodeStatus: 'ready',
+      posterUrl: 'https://example.com/media/source-poster.jpg',
+      previewUrl: 'https://example.com/media/source-preview.mp4',
+    } as Media;
 
     expect(getMediaPosterUrl(video))
       .toBe('https://example.com/media/source-poster.jpg');

@@ -32,7 +32,6 @@ export default function MediaListLargeInfinite({
           photos={photos}
           onLastMediaVisible={onLastMediaVisible}
           revalidateMedia={revalidateMedia}
-          allowLargeVideoPreviewFallback
         />}
     </InfiniteMediaScroll>
   );

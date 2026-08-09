@@ -79,8 +79,6 @@ const SWIPE_DISABLED_VIDEO_BOTTOM_HEIGHT = 96;
 const SWIPE_DISABLED_VIDEO_BOTTOM_RATIO = 0.2;
 const SWIPE_ANIMATION_LEFT = { type: 'left' as const, duration: 0.3 };
 const SWIPE_ANIMATION_RIGHT = { type: 'right' as const, duration: 0.3 };
-const LARGE_FALLBACK_PREVIEW_SECONDS = 30;
-
 const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
   mp4: 'video/mp4',
   m4v: 'video/mp4',
@@ -213,7 +211,6 @@ export default function MediaLarge({
   showAdminKeyCommands,
   swipePreviousPath,
   swipeNextPath,
-  allowLargeVideoPreviewFallback = false,
   resolveOptimizedPlaybackUrl = true,
 }: {
   photo: Media
@@ -249,7 +246,6 @@ export default function MediaLarge({
   showAdminKeyCommands?: boolean
   swipePreviousPath?: string
   swipeNextPath?: string
-  allowLargeVideoPreviewFallback?: boolean
   resolveOptimizedPlaybackUrl?: boolean
 }) {
   const router = useRouter();
@@ -269,8 +265,6 @@ export default function MediaLarge({
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
     useState<string>();
-  const [failedLargePreviewSrc, setFailedLargePreviewSrc] = useState<string>();
-  const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -328,7 +322,6 @@ export default function MediaLarge({
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
     setFailedGeneratedPreviewSrc(undefined);
-    setFailedLargePreviewSrc(undefined);
   }, [photo.id]);
 
   useEffect(() => {
@@ -363,21 +356,10 @@ export default function MediaLarge({
   const mediaAspectRatio = getMediaAspectRatio(photo);
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
-  const largePreviewSrc = playbackUrl || photo.url;
   const automaticPreviewSrc = previewSrc &&
     failedGeneratedPreviewSrc !== previewSrc
     ? previewSrc
-    : allowLargeVideoPreviewFallback &&
-      failedLargePreviewSrc !== largePreviewSrc
-      ? largePreviewSrc
-      : undefined;
-  const isUsingLargePreviewFallback = Boolean(
-    automaticPreviewSrc && automaticPreviewSrc !== previewSrc,
-  );
-  const haveAllAutomaticPreviewsFailed = Boolean(
-    !automaticPreviewSrc &&
-    (failedGeneratedPreviewSrc || failedLargePreviewSrc),
-  );
+    : undefined;
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
   const currentVideoUrl = isFullVideoPlaying
@@ -390,12 +372,6 @@ export default function MediaLarge({
     // ready behind the video preview when the card becomes visible.
     rootMargin: 1000,
   });
-  const shouldShowPosterFallback =
-    !isFullVideoPlaying &&
-    haveAllAutomaticPreviewsFailed &&
-    posterSrc &&
-    !hasPosterFailed;
-
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
 
   // Load persisted captions preference on mount
@@ -1005,7 +981,7 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? shouldShowPosterFallback
+            ? !isFullVideoPlaying && !automaticPreviewSrc
               ? <>
                 {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
                   ? <img
@@ -1028,15 +1004,7 @@ export default function MediaLarge({
                     style={{ aspectRatio: mediaAspectRatio }}
                   />}
               </>
-              : !isFullVideoPlaying && haveAllAutomaticPreviewsFailed
-                ? <div
-                  className={clsx(
-                    'max-h-full w-full',
-                    'rounded-md bg-black',
-                  )}
-                  style={{ aspectRatio: mediaAspectRatio }}
-                />
-                : <>
+              : <>
                   {!isFullVideoPlaying && shouldLoadVideoPoster &&
                     posterSrc && !hasPosterFailed &&
                     <img
@@ -1059,12 +1027,6 @@ export default function MediaLarge({
                       'max-h-full w-full',
                       areMediaMatted ? 'object-contain' : 'object-cover',
                       'rounded-md bg-black',
-                      !isFullVideoPlaying && [
-                        'relative transition-opacity duration-200',
-                        readyPreviewSrc === automaticPreviewSrc
-                          ? 'opacity-100'
-                          : 'opacity-0',
-                      ],
                     )}
                     key={[
                       'video',
@@ -1086,34 +1048,10 @@ export default function MediaLarge({
                     controls={isFullVideoPlaying}
                     controlsList="nodownload noplaybackrate"
                     onContextMenu={(e) => e.preventDefault()}
-                    preload={isUsingLargePreviewFallback ? 'metadata' : 'auto'}
-                    onTimeUpdate={event => {
-                      if (
-                        isUsingLargePreviewFallback &&
-                        event.currentTarget.currentTime >=
-                          LARGE_FALLBACK_PREVIEW_SECONDS
-                      ) {
-                        event.currentTarget.currentTime = 0;
-                        event.currentTarget.play().catch(() => {});
-                      }
-                    }}
-                    onCanPlay={() => {
-                      if (!isFullVideoPlaying && automaticPreviewSrc) {
-                        setReadyPreviewSrc(automaticPreviewSrc);
-                      }
-                    }}
-                    onLoadedData={() => {
-                      if (!isFullVideoPlaying && automaticPreviewSrc) {
-                        setReadyPreviewSrc(automaticPreviewSrc);
-                      }
-                    }}
+                    preload="auto"
                     onError={() => {
                       if (!isFullVideoPlaying) {
-                        if (isUsingLargePreviewFallback) {
-                          setFailedLargePreviewSrc(automaticPreviewSrc);
-                        } else {
-                          setFailedGeneratedPreviewSrc(automaticPreviewSrc);
-                        }
+                        setFailedGeneratedPreviewSrc(automaticPreviewSrc);
                       }
                     }}
                     onLoadedMetadata={(e) => {

@@ -21,7 +21,6 @@ export default function MediaFullPage({
     <div className="space-y-1">
       <MediaListLarge
         photos={photos}
-        allowLargeVideoPreviewFallback
       />
       {photosCount > photos.length &&
         <MediaListLargeInfinite
