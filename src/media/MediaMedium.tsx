@@ -50,7 +50,10 @@ export default function MediaMedium({
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
-  const isPreviewActive = useVideoPreviewLifecycle({
+  const {
+    isActive: isPreviewActive,
+    isExiting: isPreviewExiting,
+  } = useVideoPreviewLifecycle({
     ref,
     enabled: Boolean(
       isVideoMedia(photo) &&
@@ -60,6 +63,7 @@ export default function MediaMedium({
     ),
     preloadUrl: previewSrc,
   });
+  const shouldRenderPreview = isPreviewActive || isPreviewExiting;
   const isInPreloadRange = useMediaPreload({ ref });
   const shouldShowPoster = isInPreloadRange &&
     (!isPreviewActive || !isVideoReady);
@@ -120,7 +124,7 @@ export default function MediaMedium({
                   onError={() => setPosterFailedMediaId(photo.id)}
                 />
                 : shouldShowPoster && <div className="absolute inset-0 bg-black" />}
-              {isPreviewActive && previewSrc && !hasVideoFailed && (
+              {shouldRenderPreview && previewSrc && !hasVideoFailed && (
                 <video
                   className={clsx(
                     'absolute inset-0 w-full h-full object-cover',

@@ -51,7 +51,10 @@ export default function MediaSmall({
   const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const aspectRatio = thumbnailAspectRatio ?? getMediaAspectRatio(photo);
-  const isPreviewActive = useVideoPreviewLifecycle({
+  const {
+    isActive: isPreviewActive,
+    isExiting: isPreviewExiting,
+  } = useVideoPreviewLifecycle({
     ref,
     enabled: Boolean(
       isVideo &&
@@ -61,6 +64,7 @@ export default function MediaSmall({
     ),
     preloadUrl: previewSrc,
   });
+  const shouldRenderPreview = isPreviewActive || isPreviewExiting;
   const isInPreloadRange = useMediaPreload({ ref });
   const isVideoReady = videoReadyMediaId === photo.id;
   const hasVideoFailed = videoFailedMediaId === photo.id;
@@ -102,7 +106,7 @@ export default function MediaSmall({
               onError={() => setPosterFailedMediaId(photo.id)}
             />
             : shouldShowPoster && <div className="absolute inset-0 bg-black" />}
-          {isPreviewActive && previewSrc && !hasVideoFailed &&
+          {shouldRenderPreview && previewSrc && !hasVideoFailed &&
             <video
               src={previewSrc}
               poster={posterSrc}

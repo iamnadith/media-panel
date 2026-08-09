@@ -359,7 +359,10 @@ export default function MediaLarge({
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
     : (automaticPreviewSrc || '');
-  const isPreviewActive = useVideoPreviewLifecycle({
+  const {
+    isActive: isPreviewActive,
+    isExiting: isPreviewExiting,
+  } = useVideoPreviewLifecycle({
     ref,
     enabled: Boolean(
       isVideo &&
@@ -368,6 +371,7 @@ export default function MediaLarge({
     ),
     preloadUrl: automaticPreviewSrc,
   });
+  const shouldRenderPreview = isPreviewActive || isPreviewExiting;
   // Full-mode tiles are large, so prepare several upcoming images before the
   // user reaches them. Video previews use a separate strict viewport hook.
   const fullImagePreloadDistance = typeof window === 'undefined'
@@ -1012,7 +1016,7 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? !isFullVideoPlaying && !isPreviewActive
+            ? !isFullVideoPlaying && !shouldRenderPreview
               ? <>
                 {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
                   ? <img

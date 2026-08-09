@@ -1,6 +1,6 @@
 'use client';
 
-import { RefObject, useEffect, useId, useState } from 'react';
+import { RefObject, useEffect, useId, useRef, useState } from 'react';
 
 type DeviceCapabilities = {
   reducedMotion: boolean
@@ -283,7 +283,11 @@ export default function useVideoPreviewLifecycle({
 }) {
   const reactId = useId();
   const activationKey = requiresCapableDevice ? 'capable' : 'standard';
-  const [activeKey, setActiveKey] = useState<string>();
+  const [previewState, setPreviewState] = useState<{
+    activeKey?: string
+    exitingKey?: string
+  }>({});
+  const exitFrame = useRef<number>();
 
   useEffect(() => {
     const element = ref.current;
@@ -297,7 +301,25 @@ export default function useVideoPreviewLifecycle({
       isPreloaded: false,
       intersectionRatio: 0,
       isActive: false,
-      setActive: active => setActiveKey(active ? activationKey : undefined),
+      setActive: active => {
+        if (active) {
+          if (exitFrame.current !== undefined) {
+            cancelAnimationFrame(exitFrame.current);
+            exitFrame.current = undefined;
+          }
+          setPreviewState({ activeKey: activationKey });
+          return;
+        }
+        // Insert the poster in this render, then remove the video on the next
+        // frame. This prevents a blank frame as previews leave the viewport.
+        setPreviewState({ exitingKey: activationKey });
+        exitFrame.current = requestAnimationFrame(() => {
+          exitFrame.current = undefined;
+          setPreviewState(state => state.exitingKey === activationKey
+            ? {}
+            : state);
+        });
+      },
     };
     entries.set(id, entry);
     idsByElement.set(element, id);
@@ -311,6 +333,9 @@ export default function useVideoPreviewLifecycle({
     scheduleViewportRefresh();
 
     return () => {
+      if (exitFrame.current !== undefined) {
+        cancelAnimationFrame(exitFrame.current);
+      }
       removePreviewPreload(entry);
       if (entry.isActive) { entry.setActive(false); }
       observer?.unobserve(element);
@@ -321,5 +346,8 @@ export default function useVideoPreviewLifecycle({
     };
   }, [activationKey, enabled, preloadUrl, reactId, ref, requiresCapableDevice]);
 
-  return enabled && activeKey === activationKey;
+  return {
+    isActive: enabled && previewState.activeKey === activationKey,
+    isExiting: enabled && previewState.exitingKey === activationKey,
+  };
 }
