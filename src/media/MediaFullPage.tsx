@@ -19,7 +19,11 @@ export default function MediaFullPage({
 }) {
   return (
     <div className="space-y-1">
-      <MediaListLarge {...{ photos }} />
+      <MediaListLarge
+        photos={photos}
+        allowLargeVideoPreviewFallback
+        enableViewportVideoPreview
+      />
       {photosCount > photos.length &&
         <MediaListLargeInfinite
           initialOffset={photos.length}

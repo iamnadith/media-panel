@@ -144,10 +144,14 @@ const isElementInViewport = (element: HTMLElement, margin = 0) => {
 const canMountLargePreviewFallback = () => {
   if (typeof window === 'undefined') { return false; }
   const navigatorWithMemory = navigator as Navigator & { deviceMemory?: number };
-  return navigatorWithMemory.deviceMemory !== undefined &&
-    navigatorWithMemory.deviceMemory >= 8 &&
-    navigator.hardwareConcurrency >= 8 &&
-    window.innerWidth >= 768;
+  // Only block when the browser exposes memory info AND it's too low.
+  // Many browsers (Firefox, Safari) don't expose deviceMemory at all —
+  // treat unknown as capable rather than blocking.
+  const memoryOk = navigatorWithMemory.deviceMemory === undefined ||
+    navigatorWithMemory.deviceMemory >= 4;
+  const cpuOk = navigator.hardwareConcurrency === undefined ||
+    navigator.hardwareConcurrency >= 4;
+  return memoryOk && cpuOk && window.innerWidth >= 768;
 };
 
 const canMountGeneratedPreview = () => {

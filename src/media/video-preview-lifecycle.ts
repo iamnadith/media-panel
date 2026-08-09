@@ -53,10 +53,11 @@ export const canAutoplayLargeVideoPreview = ({
   !reducedMotion &&
   !saveData &&
   !isMobile &&
-  deviceMemory !== undefined &&
-  deviceMemory >= 8 &&
-  hardwareConcurrency !== undefined &&
-  hardwareConcurrency >= 8;
+  // Only block when the browser exposes memory info AND it's too low.
+  // Many browsers (Firefox, Safari) don't expose deviceMemory at all —
+  // treat unknown as capable rather than blocking.
+  (deviceMemory === undefined || deviceMemory >= 4) &&
+  (hardwareConcurrency === undefined || hardwareConcurrency >= 4);
 
 const getCurrentDeviceCapabilities = (): DeviceCapabilities => {
   const navigatorWithCapabilities = navigator as NavigatorWithCapabilities;

@@ -9,12 +9,16 @@ export default function MediaListLarge({
   prefetchFirstMediaLinks,
   onLastMediaVisible,
   revalidateMedia,
+  allowLargeVideoPreviewFallback = false,
+  enableViewportVideoPreview = false,
 }: {
   photos: Media[]
   animate?: boolean
   prefetchFirstMediaLinks?: boolean
   onLastMediaVisible?: () => void
   revalidateMedia?: RevalidateMedia
+  allowLargeVideoPreviewFallback?: boolean
+  enableViewportVideoPreview?: boolean
 }) {
   return (
     <AnimateItems
@@ -31,8 +35,8 @@ export default function MediaListLarge({
           priority={index <= 1}
           prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
           revalidateMedia={revalidateMedia}
-          allowLargeVideoPreviewFallback
-          enableViewportVideoPreview
+          allowLargeVideoPreviewFallback={allowLargeVideoPreviewFallback}
+          enableViewportVideoPreview={enableViewportVideoPreview}
           resolveOptimizedPlaybackUrl={false}
           shouldZoomOnFKeydown={false}
           onVisible={index === photos.length - 1
