@@ -15,6 +15,7 @@ import { AdminData } from '@/admin/actions';
 import { RecipeProps } from '@/recipe';
 import { getCountsForCategoriesCachedAction } from '@/category/actions';
 import { SWRKey } from '@/swr';
+import type { VideoPreviewMode } from '@/auth/users';
 
 export type ConfirmDialogOptions = {
   title?: string
@@ -40,6 +41,8 @@ export type AppStateContextType = {
   // ENVIRONMENT
   timezone?: string
   supportsHover?: boolean
+  videoPreviewMode?: VideoPreviewMode
+  setVideoPreviewMode?: Dispatch<SetStateAction<VideoPreviewMode>>
   // MODAL
   isCommandKOpen?: boolean
   setIsCommandKOpen?: Dispatch<SetStateAction<boolean>>

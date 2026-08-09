@@ -30,6 +30,8 @@ export default function MediaMedium({
   onVisible,
   debugColor,
   enableVideoPreview = true,
+  autoPreviewEnabled = true,
+  hoverPreviewEnabled = false,
   ...categories
 }: {
   photo: Media
@@ -40,8 +42,11 @@ export default function MediaMedium({
   onVisible?: () => void
   debugColor?: boolean
   enableVideoPreview?: boolean
+  autoPreviewEnabled?: boolean
+  hoverPreviewEnabled?: boolean
 } & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
+  const [isHovered, setIsHovered] = useState(false);
   const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
   const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
@@ -58,6 +63,7 @@ export default function MediaMedium({
     enabled: Boolean(
       isVideoMedia(photo) &&
       enableVideoPreview &&
+      (autoPreviewEnabled || (hoverPreviewEnabled && isHovered)) &&
       previewSrc &&
       !hasVideoFailed,
     ),
@@ -84,6 +90,8 @@ export default function MediaMedium({
         className,
       )}
       prefetch={prefetch}
+      onPointerEnter={event => event.pointerType === 'mouse' && setIsHovered(true)}
+      onPointerLeave={() => setIsHovered(false)}
     >
       {({ isLoading }) =>
         <div className="w-full h-full">

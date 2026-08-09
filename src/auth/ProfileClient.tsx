@@ -17,6 +17,7 @@ import {
   FiLock,
   FiShield,
   FiSmartphone,
+  FiPlay,
 } from 'react-icons/fi';
 import Container from '@/components/Container';
 import ErrorNote from '@/components/ErrorNote';
@@ -28,6 +29,7 @@ import SriLankaMobileInput, {
   sriLankaMobileDigits,
 } from '@/components/SriLankaMobileInput';
 import type { AppUser } from './users';
+import { useAppState } from '@/app/AppState';
 import {
   confirmTotpSetupAction,
   disableTotpAction,
@@ -81,6 +83,7 @@ function SectionTitle({
 }
 
 export default function ProfileClient({ user }: { user: AppUser }) {
+  const { videoPreviewMode = 'smart', setVideoPreviewMode } = useAppState();
   const router = useRouter();
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
@@ -226,6 +229,30 @@ export default function ProfileClient({ user }: { user: AppUser }) {
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
+          <Container centered={false} className="items-stretch">
+            <SectionTitle
+              icon={<FiPlay size={16} />}
+              title="Video previews"
+              description="Choose how previews play while browsing media."
+            />
+            <div className="grid gap-2">
+              {([
+                ['off', 'Off'],
+                ['smart', 'Smart nearby rows'],
+                ['all', 'All visible'],
+              ] as const).map(([value, label]) =>
+                <label key={value} className="flex cursor-pointer items-center gap-3 rounded-md border border-medium p-3">
+                  <input
+                    type="radio"
+                    name="videoPreviewMode"
+                    value={value}
+                    checked={videoPreviewMode === value}
+                    onChange={() => setVideoPreviewMode?.(value)}
+                  />
+                  <span className="font-medium text-main">{label}</span>
+                </label>)}
+            </div>
+          </Container>
           <Container centered={false} className="items-stretch">
             <SectionTitle
               icon={<FiKey size={16} />}

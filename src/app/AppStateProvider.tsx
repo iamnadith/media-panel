@@ -13,7 +13,10 @@ import {
   getAuthAction,
   getWideGridPreferenceAction,
   setWideGridPreferenceAction,
+  getVideoPreviewPreferenceAction,
+  setVideoPreviewPreferenceAction,
 } from '@/auth/actions';
+import type { VideoPreviewMode } from '@/auth/users';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   HIGH_DENSITY_GRID,
@@ -53,6 +56,7 @@ import ConfirmModal from '@/components/ConfirmModal';
 import { ConfirmDialogOptions } from './AppState';
 
 const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
+const VIDEO_PREVIEW_MODE_STORAGE_KEY = 'app:video-preview-mode';
 const getInitialUploadState = (): UploadState => INITIAL_UPLOAD_STATE;
 
 const getInitialWideGridState = () => {
@@ -62,6 +66,13 @@ const getInitialWideGridState = () => {
   } catch {
     return false;
   }
+};
+const getInitialVideoPreviewMode = (): VideoPreviewMode => {
+  if (typeof window === 'undefined') { return 'smart'; }
+  try {
+    const value = window.localStorage.getItem(VIDEO_PREVIEW_MODE_STORAGE_KEY);
+    return value === 'off' || value === 'all' ? value : 'smart';
+  } catch { return 'smart'; }
 };
 
 export default function AppStateProvider({
@@ -102,6 +113,11 @@ export default function AppStateProvider({
   // ENVIRONMENT
   const [timezone, setTimezone] = useState<string>();
   const supportsHover = useSupportsHover();
+  const [videoPreviewMode, setVideoPreviewMode] =
+    useState<VideoPreviewMode>(getInitialVideoPreviewMode);
+  const videoPreviewModeRef = useRef(videoPreviewMode);
+  const videoPreviewOwnerRef = useRef<string | undefined>(undefined);
+  const videoPreviewRequestRef = useRef(0);
   // MODAL
   const [isCommandKOpen, setIsCommandKOpen] =
     useState(false);
@@ -313,6 +329,30 @@ export default function AppStateProvider({
   }, [isWideGrid]);
 
   useEffect(() => {
+    videoPreviewModeRef.current = videoPreviewMode;
+    try { window.localStorage.setItem(VIDEO_PREVIEW_MODE_STORAGE_KEY, videoPreviewMode); } catch {}
+    if (videoPreviewOwnerRef.current) {
+      void setVideoPreviewPreferenceAction(videoPreviewMode).catch(() => undefined);
+    }
+  }, [videoPreviewMode]);
+
+  useEffect(() => {
+    const userId = auth?.user?.id;
+    const requestId = ++videoPreviewRequestRef.current;
+    videoPreviewOwnerRef.current = undefined;
+    if (!userId || userId === 'env-admin') { return; }
+    const localAtRequest = videoPreviewModeRef.current;
+    void getVideoPreviewPreferenceAction().then(preference => {
+      if (videoPreviewRequestRef.current !== requestId) { return; }
+      videoPreviewOwnerRef.current = userId;
+      if (videoPreviewModeRef.current !== localAtRequest || preference === null) {
+        return setVideoPreviewPreferenceAction(videoPreviewModeRef.current);
+      }
+      setVideoPreviewMode(preference);
+    }).catch(() => undefined);
+  }, [auth?.user?.id]);
+
+  useEffect(() => {
     const userId = auth?.user?.id;
     const requestId = ++gridPreferenceRequestRef.current;
     gridPreferenceOwnerRef.current = undefined;
@@ -392,6 +432,8 @@ export default function AppStateProvider({
         // ENVIRONMENT
         timezone,
         supportsHover,
+        videoPreviewMode,
+        setVideoPreviewMode,
         // MODAL
         isCommandKOpen,
         setIsCommandKOpen,

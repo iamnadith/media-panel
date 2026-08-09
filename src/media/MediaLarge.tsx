@@ -222,7 +222,10 @@ export default function MediaLarge({
   } | undefined>(undefined);
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const { videoPreviewMode = 'smart' } = useAppState();
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
+  const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
+    useState(false);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
     useState<string>();
@@ -283,15 +286,19 @@ export default function MediaLarge({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
+    setIsMainVideoActuallyPlaying(false);
     setFailedGeneratedPreviewSrc(undefined);
     setReadyPreviewSrc(undefined);
   }, [photo.id]);
 
   useEffect(() => {
-    if (!isFullVideoPlaying || !isVideoFullscreen) { return; }
+    if (
+      !isMainVideoActuallyPlaying ||
+      (videoPreviewMode !== 'smart' && !isVideoFullscreen)
+    ) { return; }
     setFullVideoPlaybackActive(true);
     return () => setFullVideoPlaybackActive(false);
-  }, [isFullVideoPlaying, isVideoFullscreen]);
+  }, [isMainVideoActuallyPlaying, isVideoFullscreen, videoPreviewMode]);
 
   // Inline full-video playback should not pause previews elsewhere on the
   // page. Only an actual browser/video fullscreen session owns playback.
@@ -366,6 +373,7 @@ export default function MediaLarge({
     ref,
     enabled: Boolean(
       isVideo &&
+      videoPreviewMode !== 'off' &&
       automaticPreviewSrc &&
       !isFullVideoPlaying,
     ),
@@ -1085,6 +1093,13 @@ export default function MediaLarge({
                     controls={isFullVideoPlaying}
                     controlsList="nodownload noplaybackrate"
                     onContextMenu={(e) => e.preventDefault()}
+                    onPlay={() => {
+                      if (isFullVideoPlaying) { setIsMainVideoActuallyPlaying(true); }
+                    }}
+                    onPause={() => {
+                      if (isFullVideoPlaying) { setIsMainVideoActuallyPlaying(false); }
+                    }}
+                    onEnded={() => setIsMainVideoActuallyPlaying(false)}
                     preload={isFullVideoPlaying ? 'metadata' : 'auto'}
                     onLoadedData={() => {
                       if (!isFullVideoPlaying && automaticPreviewSrc) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { ReactNode, useRef } from 'react';
+import { PointerEventHandler, ReactNode, useRef } from 'react';
 import { Variant, motion, stagger } from 'framer-motion';
 import { useAppState } from '@/app/AppState';
 import usePrefersReducedMotion from '@/utility/usePrefersReducedMotion';
@@ -27,6 +27,8 @@ interface Props extends AnimationConfig {
   animateOnFirstLoadOnly?: boolean
   staggerOnFirstLoadOnly?: boolean
   onAnimationComplete?: () => void
+  onPointerDown?: PointerEventHandler<HTMLDivElement>
+  onPointerMove?: PointerEventHandler<HTMLDivElement>
 }
 
 function AnimateItems({
@@ -44,6 +46,8 @@ function AnimateItems({
   animateOnFirstLoadOnly,
   staggerOnFirstLoadOnly,
   onAnimationComplete,
+  onPointerDown,
+  onPointerMove,
 }: Props) {
   const {
     hasLoadedWithAnimations,
@@ -96,6 +100,8 @@ function AnimateItems({
   return (
     <motion.div
       className={className}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
       initial={shouldAnimate ? 'hidden' : false}
       animate={canStart || IGNORE_CAN_START ? 'show' : 'hidden'}
       variants={shouldStagger

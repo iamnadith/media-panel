@@ -8,7 +8,7 @@ import AnimateItems from '@/components/AnimateItems';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { ReactNode } from 'react';
+import { ReactNode, useState } from 'react';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
@@ -50,7 +50,21 @@ export default function MediaGrid({
   const {
     isGridHighDensity,
     isWideGrid,
+    videoPreviewMode = 'smart',
+    supportsHover,
   } = useAppState();
+  const [smartPreviewIds, setSmartPreviewIds] = useState<Set<string>>(new Set());
+  const activateTouchedRows = (target: EventTarget | null, grid: HTMLDivElement) => {
+    if (supportsHover || videoPreviewMode !== 'smart') { return; }
+    const card = (target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-id]');
+    if (!card) { return; }
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>('[data-preview-id]'));
+    const rowTops = [...new Set(cards.map(item => item.offsetTop))].sort((a, b) => a - b);
+    const rowIndex = rowTops.indexOf(card.offsetTop);
+    const allowed = new Set(rowTops.slice(Math.max(0, rowIndex - 1), rowIndex + 2));
+    setSmartPreviewIds(new Set(cards.filter(item => allowed.has(item.offsetTop))
+      .map(item => item.dataset.previewId!).filter(Boolean)));
+  };
 
   const {
     isSelectingMedia,
@@ -63,6 +77,11 @@ export default function MediaGrid({
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <AnimateItems
+        onPointerDown={event => activateTouchedRows(event.target, event.currentTarget)}
+        onPointerMove={event => event.pointerType === 'touch' && activateTouchedRows(
+          document.elementFromPoint(event.clientX, event.clientY),
+          event.currentTarget,
+        )}
         className={clsx(
           'grid',
           GRID_GAP_CLASSNAME,
@@ -87,6 +106,7 @@ export default function MediaGrid({
           const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
           return <div
             key={photo.id}
+            data-preview-id={photo.id}
             className={clsx(
               'flex relative overflow-hidden',
               'group',
@@ -116,6 +136,9 @@ export default function MediaGrid({
                 onVisible: index === photos.length - 1
                   ? onLastMediaVisible
                   : undefined,
+                autoPreviewEnabled: videoPreviewMode === 'all' ||
+                  (videoPreviewMode === 'smart' && smartPreviewIds.has(photo.id)),
+                hoverPreviewEnabled: videoPreviewMode !== 'all',
               }}
             />
             {isSelectingMedia &&
