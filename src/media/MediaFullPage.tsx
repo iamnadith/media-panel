@@ -22,7 +22,6 @@ export default function MediaFullPage({
       <MediaListLarge
         photos={photos}
         allowLargeVideoPreviewFallback
-        enableViewportVideoPreview
       />
       {photosCount > photos.length &&
         <MediaListLargeInfinite

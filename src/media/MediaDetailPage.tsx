@@ -219,7 +219,6 @@ export default function MediaDetailPage({
             includeFavoriteInAdminMenu={includeFavoriteInAdminMenu}
             showAdminKeyCommands
             allowLargeVideoPreviewFallback
-            enableViewportVideoPreview
             swipePreviousPath={swipePreviousPath}
             swipeNextPath={swipeNextPath}
           />,

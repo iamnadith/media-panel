@@ -71,7 +71,6 @@ import MediaCategory from '@/category/MediaCategory';
 import MediaStudio from '@/studio/MediaStudio';
 import MediaPerformer from '@/performer/MediaPerformer';
 import MediaContentType from '@/content-type/MediaContentType';
-import useVideoPreviewLifecycle from './video-preview-lifecycle';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
@@ -139,28 +138,6 @@ const isElementInViewport = (element: HTMLElement, margin = 0) => {
   const { bottom, left, right, top } = element.getBoundingClientRect();
   return bottom > -margin && right > -margin &&
     top < window.innerHeight + margin && left < window.innerWidth + margin;
-};
-
-const canMountLargePreviewFallback = () => {
-  if (typeof window === 'undefined') { return false; }
-  const navigatorWithMemory = navigator as Navigator & { deviceMemory?: number };
-  // Only block when the browser exposes memory info AND it's too low.
-  // Many browsers (Firefox, Safari) don't expose deviceMemory at all —
-  // treat unknown as capable rather than blocking.
-  const memoryOk = navigatorWithMemory.deviceMemory === undefined ||
-    navigatorWithMemory.deviceMemory >= 4;
-  const cpuOk = navigator.hardwareConcurrency === undefined ||
-    navigator.hardwareConcurrency >= 4;
-  return memoryOk && cpuOk && window.innerWidth >= 768;
-};
-
-const canMountGeneratedPreview = () => {
-  if (typeof window === 'undefined') { return false; }
-  const navigatorWithConnection = navigator as Navigator & {
-    connection?: { saveData?: boolean }
-  };
-  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-    !navigatorWithConnection.connection?.saveData;
 };
 
 function useLargePreviewVisibility({
@@ -238,7 +215,6 @@ export default function MediaLarge({
   swipeNextPath,
   allowLargeVideoPreviewFallback = false,
   resolveOptimizedPlaybackUrl = true,
-  enableViewportVideoPreview = false,
 }: {
   photo: Media
   className?: string
@@ -275,7 +251,6 @@ export default function MediaLarge({
   swipeNextPath?: string
   allowLargeVideoPreviewFallback?: boolean
   resolveOptimizedPlaybackUrl?: boolean
-  enableViewportVideoPreview?: boolean
 }) {
   const router = useRouter();
   const isVideo = isVideoMedia(photo);
@@ -408,29 +383,6 @@ export default function MediaLarge({
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
     : (automaticPreviewSrc || '');
-  const isInlinePreviewActive = useVideoPreviewLifecycle({
-    ref,
-    enabled: Boolean(
-      isVideo &&
-      automaticPreviewSrc &&
-      !isFullVideoPlaying
-    ),
-    requiresCapableDevice: isUsingLargePreviewFallback,
-  });
-  const isLargePreviewVisible = useLargePreviewVisibility({
-    ref,
-    enabled: Boolean(
-      enableViewportVideoPreview &&
-      isVideo &&
-      automaticPreviewSrc &&
-      !isFullVideoPlaying &&
-      canMountGeneratedPreview() &&
-      (!isUsingLargePreviewFallback ||
-        canMountLargePreviewFallback()),
-    ),
-  });
-  const shouldMountInlinePreview =
-    isInlinePreviewActive || isLargePreviewVisible;
   const shouldLoadVideoPoster = useLargePreviewVisibility({
     ref,
     enabled: Boolean(isVideo && posterSrc && !hasPosterFailed),
@@ -445,20 +397,6 @@ export default function MediaLarge({
     !hasPosterFailed;
 
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
-
-  useEffect(() => {
-    if (!shouldMountInlinePreview || isFullVideoPlaying) { return; }
-    const video = videoRef.current;
-    if (!video) { return; }
-    video.muted = true;
-    const playPreview = () => video.play().catch(() => {});
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-      playPreview();
-      return;
-    }
-    video.addEventListener('loadeddata', playPreview, { once: true });
-    return () => video.removeEventListener('loadeddata', playPreview);
-  }, [isFullVideoPlaying, shouldMountInlinePreview]);
 
   // Load persisted captions preference on mount
   useEffect(() => {
@@ -1067,8 +1005,7 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? (!isFullVideoPlaying && !shouldMountInlinePreview) ||
-              shouldShowPosterFallback
+            ? shouldShowPosterFallback
               ? <>
                 {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
                   ? <img
@@ -1161,6 +1098,11 @@ export default function MediaLarge({
                       }
                     }}
                     onCanPlay={() => {
+                      if (!isFullVideoPlaying && automaticPreviewSrc) {
+                        setReadyPreviewSrc(automaticPreviewSrc);
+                      }
+                    }}
+                    onLoadedData={() => {
                       if (!isFullVideoPlaying && automaticPreviewSrc) {
                         setReadyPreviewSrc(automaticPreviewSrc);
                       }
