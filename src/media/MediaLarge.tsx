@@ -71,7 +71,9 @@ import MediaCategory from '@/category/MediaCategory';
 import MediaStudio from '@/studio/MediaStudio';
 import MediaPerformer from '@/performer/MediaPerformer';
 import MediaContentType from '@/content-type/MediaContentType';
-import useVideoPreviewLifecycle from './video-preview-lifecycle';
+import useVideoPreviewLifecycle, {
+  setFullVideoPlaybackActive,
+} from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
@@ -284,6 +286,12 @@ export default function MediaLarge({
   }, [photo.id]);
 
   useEffect(() => {
+    if (!isFullVideoPlaying) { return; }
+    setFullVideoPlaybackActive(true);
+    return () => setFullVideoPlaybackActive(false);
+  }, [isFullVideoPlaying]);
+
+  useEffect(() => {
     if (!isVideo) { return; }
     try {
       const enabled = typeof document !== 'undefined' &&
@@ -416,28 +424,42 @@ export default function MediaLarge({
   }, [isLangMenuOpen]);
   // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
   useEffect(() => {
-    if (!isVideo || !resolveOptimizedPlaybackUrl) { return; }
+    if (
+      !isVideo ||
+      !resolveOptimizedPlaybackUrl ||
+      (!isPreviewActive && !isFullVideoPlaying)
+    ) { return; }
     let cancelled = false;
     const resolve = async () => {
       try {
         const makeCandidate = (ext: string) => {
           try {
-            const u = new URL(photo.url);
+            const u = new URL(previewSrc ?? photo.url);
             const last = u.pathname.split('/').pop() || '';
-            const base = last.includes('.') ? last.substring(0, last.lastIndexOf('.')) : last;
+            const base = last.replace(/-preview\.[^.]+$/i, '') ||
+              (last.includes('.')
+                ? last.substring(0, last.lastIndexOf('.'))
+                : last);
             u.pathname = u.pathname.replace(last, `${base}-stream.${ext}`);
             return u.toString();
           } catch {
-            const pathOnly = (photo.url.split('?')[0] || photo.url);
+            const sourceUrl = previewSrc ?? photo.url;
+            const pathOnly = (sourceUrl.split('?')[0] || sourceUrl);
             const parts = pathOnly.split('/');
             const file = parts.pop() || '';
-            const base = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
+            const base = file.replace(/-preview\.[^.]+$/i, '') ||
+              (file.includes('.')
+                ? file.substring(0, file.lastIndexOf('.'))
+                : file);
             return [...parts, `${base}-stream.${ext}`].join('/');
           }
         };
         const check = async (url: string) => {
           try {
-            const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+            const res = await fetch(url, {
+              headers: { Range: 'bytes=0-0' },
+              cache: 'no-store',
+            });
             return res.ok;
           } catch { return false; }
         };
@@ -462,7 +484,15 @@ export default function MediaLarge({
     };
     resolve();
     return () => { cancelled = true; };
-  }, [photo.id, isVideo, photo.url, resolveOptimizedPlaybackUrl]);
+  }, [
+    photo.id,
+    isVideo,
+    photo.url,
+    previewSrc,
+    resolveOptimizedPlaybackUrl,
+    isPreviewActive,
+    isFullVideoPlaying,
+  ]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1014,7 +1044,7 @@ export default function MediaLarge({
                     controls={isFullVideoPlaying}
                     controlsList="nodownload noplaybackrate"
                     onContextMenu={(e) => e.preventDefault()}
-                    preload="auto"
+                    preload={isFullVideoPlaying ? 'metadata' : 'auto'}
                     onLoadedData={() => {
                       if (!isFullVideoPlaying && automaticPreviewSrc) {
                         setReadyPreviewSrc(automaticPreviewSrc);

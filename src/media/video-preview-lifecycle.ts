@@ -31,6 +31,7 @@ let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
 let visibilityRefreshFrame: number | undefined;
+let isFullVideoPlaybackActive = false;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -97,6 +98,7 @@ const updateActivePreviews = () => {
   entries.forEach(entry => {
     const shouldBeActive = entry.enabled &&
       entry.intersectionRatio > 0 &&
+      !isFullVideoPlaybackActive &&
       (!entry.requiresCapableDevice || allowLargeVideoPreview);
     if (entry.isActive !== shouldBeActive) {
       entry.isActive = shouldBeActive;
@@ -150,6 +152,23 @@ const scheduleViewportRefresh = () => {
 
 const onVisibilityOrCapabilityChange = () => updateActivePreviews();
 
+const onPageHide = () => {
+  entries.forEach(entry => {
+    if (entry.isActive) {
+      entry.isActive = false;
+      entry.setActive(false);
+    }
+  });
+};
+
+const onPageShow = () => scheduleViewportRefresh();
+
+export const setFullVideoPlaybackActive = (isActive: boolean) => {
+  if (isFullVideoPlaybackActive === isActive) { return; }
+  isFullVideoPlaybackActive = isActive;
+  updateActivePreviews();
+};
+
 const addMediaQueryListener = (query: MediaQueryList) => {
   if (query.addEventListener) {
     query.addEventListener('change', onVisibilityOrCapabilityChange);
@@ -178,6 +197,8 @@ const attachGlobalListeners = () => {
     capture: true,
   });
   document.addEventListener('visibilitychange', onVisibilityOrCapabilityChange);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onPageShow);
   addMediaQueryListener(getReducedMotionQuery());
   addMediaQueryListener(getCoarsePointerQuery());
 };
@@ -191,6 +212,8 @@ const detachGlobalListeners = () => {
     'visibilitychange',
     onVisibilityOrCapabilityChange,
   );
+  window.removeEventListener('pagehide', onPageHide);
+  window.removeEventListener('pageshow', onPageShow);
   removeMediaQueryListener(reducedMotionQuery);
   removeMediaQueryListener(coarsePointerQuery);
 };

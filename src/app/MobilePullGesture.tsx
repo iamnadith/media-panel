@@ -107,6 +107,18 @@ export default function MobilePullGesture() {
     htmlStyle.overscrollBehaviorY = 'none';
     bodyStyle.overscrollBehaviorY = 'none';
 
+    const resetGesture = () => {
+      shouldHandleRef.current = false;
+      startXRef.current = undefined;
+      startYRef.current = undefined;
+      gestureAxisRef.current = 'pending';
+      currentDeltaYRef.current = 0;
+      didTriggerEngageHapticRef.current = false;
+      didTriggerSearchHapticRef.current = false;
+      didTriggerRefreshHapticRef.current = false;
+      setPullDistance(0);
+    };
+
     const onTouchStart = (event: TouchEvent) => {
       const touch = event.touches[0];
       if (!touch) { return; }
@@ -240,6 +252,12 @@ export default function MobilePullGesture() {
     window.addEventListener('touchmove', onTouchMove, { passive: false });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
     window.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    window.addEventListener('pagehide', resetGesture);
+    window.addEventListener('pageshow', resetGesture);
+    const onVisibilityChange = () => {
+      if (document.hidden) { resetGesture(); }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       htmlStyle.overscrollBehaviorY = previousHtmlOverscroll;
@@ -248,6 +266,9 @@ export default function MobilePullGesture() {
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
       window.removeEventListener('touchcancel', onTouchEnd);
+      window.removeEventListener('pagehide', resetGesture);
+      window.removeEventListener('pageshow', resetGesture);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [
     invalidateSwr,

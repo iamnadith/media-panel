@@ -1,6 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
-import { promises as fs, existsSync } from 'node:fs';
+import { createWriteStream, existsSync, promises as fs } from 'node:fs';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
@@ -316,7 +318,24 @@ const processJob = async (job: VideoJob) => {
     if (!response.ok) {
       throw new Error(`Failed to download source video (${response.status})`);
     }
-    await fs.writeFile(inputPath, Buffer.from(await response.arrayBuffer()));
+    if (!response.body) {
+      throw new Error('Source video download returned no response body');
+    }
+    const contentLength = Number(response.headers.get('content-length'));
+    log('job:download-started', {
+      photoId: job.photoId,
+      contentLength: Number.isFinite(contentLength) ? contentLength : undefined,
+    });
+    // Do not buffer the source in Node. Large originals can be several GB and
+    // Buffer.from(await response.arrayBuffer()) can exhaust process memory (or
+    // hit Node's Buffer size limit) before ffmpeg starts.
+    await pipeline(
+      // Node's and DOM's ReadableStream declarations differ slightly in the
+      // current TypeScript dependency graph, although Node fetch returns a
+      // standards-compatible stream at runtime.
+      Readable.fromWeb(response.body as never),
+      createWriteStream(inputPath),
+    );
     log('job:downloaded', {
       photoId: job.photoId,
       inputPath,
