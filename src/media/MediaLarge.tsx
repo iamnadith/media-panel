@@ -223,6 +223,7 @@ export default function MediaLarge({
   const [isVideoZoomOpen, setIsVideoZoomOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
+  const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
     useState<string>();
   const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
@@ -287,10 +288,35 @@ export default function MediaLarge({
   }, [photo.id]);
 
   useEffect(() => {
-    if (!isFullVideoPlaying) { return; }
+    if (!isFullVideoPlaying || !isVideoFullscreen) { return; }
     setFullVideoPlaybackActive(true);
     return () => setFullVideoPlaybackActive(false);
-  }, [isFullVideoPlaying]);
+  }, [isFullVideoPlaying, isVideoFullscreen]);
+
+  // Inline full-video playback should not pause previews elsewhere on the
+  // page. Only an actual browser/video fullscreen session owns playback.
+  useEffect(() => {
+    if (!isVideo || !isFullVideoPlaying) {
+      setIsVideoFullscreen(false);
+      return;
+    }
+    const video = videoRef.current;
+    const updateFullscreen = () => {
+      const documentFullscreen = document.fullscreenElement === video;
+      const webkitFullscreen = (video as any)?.webkitPresentationMode ===
+        'fullscreen';
+      setIsVideoFullscreen(documentFullscreen || webkitFullscreen);
+    };
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    video?.addEventListener('webkitbeginfullscreen', updateFullscreen);
+    video?.addEventListener('webkitendfullscreen', updateFullscreen);
+    updateFullscreen();
+    return () => {
+      document.removeEventListener('fullscreenchange', updateFullscreen);
+      video?.removeEventListener('webkitbeginfullscreen', updateFullscreen);
+      video?.removeEventListener('webkitendfullscreen', updateFullscreen);
+    };
+  }, [isFullVideoPlaying, isVideo]);
 
   useEffect(() => {
     if (!isVideo) { return; }
