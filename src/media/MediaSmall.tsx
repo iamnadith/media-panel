@@ -20,6 +20,7 @@ import { useRef, useState } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import { LuPlay } from 'react-icons/lu';
 import useVideoPreviewLifecycle from './video-preview-lifecycle';
+import useMediaPreload from './useMediaPreload';
 
 export default function MediaSmall({
   photo,
@@ -59,9 +60,12 @@ export default function MediaSmall({
       videoFailedMediaId !== photo.id,
     ),
   });
+  const isInPreloadRange = useMediaPreload({ ref });
   const isVideoReady = videoReadyMediaId === photo.id;
   const hasVideoFailed = videoFailedMediaId === photo.id;
   const hasPosterFailed = posterFailedMediaId === photo.id;
+  const shouldShowPoster = isInPreloadRange &&
+    (!isPreviewActive || !isVideoReady);
 
   return (
     <Link
@@ -88,7 +92,7 @@ export default function MediaSmall({
             width: IMAGE_WIDTH_SMALL,
           }}
         >
-          {posterSrc && !hasPosterFailed
+          {posterSrc && !hasPosterFailed && shouldShowPoster
             ? <img
               src={posterSrc}
               alt={altTextForMedia(photo)}
@@ -96,15 +100,13 @@ export default function MediaSmall({
               loading="lazy"
               onError={() => setPosterFailedMediaId(photo.id)}
             />
-            : <div className="absolute inset-0 bg-black" />}
+            : shouldShowPoster && <div className="absolute inset-0 bg-black" />}
           {isPreviewActive && previewSrc && !hasVideoFailed &&
             <video
               src={previewSrc}
               poster={posterSrc}
               className={clsx(
                 'absolute inset-0 w-full h-full object-cover',
-                'transition-opacity duration-200',
-                isVideoReady ? 'opacity-100' : 'opacity-0',
               )}
               playsInline
               muted
@@ -132,7 +134,7 @@ export default function MediaSmall({
               width: IMAGE_WIDTH_SMALL,
             }}
           >
-            <ImageWithFallback
+            {isInPreloadRange && <ImageWithFallback
               src={photo.url}
               width={IMAGE_WIDTH_SMALL}
               height={Math.round(IMAGE_WIDTH_SMALL / aspectRatio)}
@@ -143,15 +145,22 @@ export default function MediaSmall({
               className="w-full h-full"
               classNameImage="object-cover w-full h-full"
               alt={altTextForMedia(photo)}
-            />
+              loading="eager"
+            />}
           </div>
-          : <ImageSmall
+          : isInPreloadRange
+            ? <ImageSmall
             src={photo.url}
             aspectRatio={photo.aspectRatio}
             blurDataURL={photo.blurData}
             blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
             alt={altTextForMedia(photo)}
-          />}
+            loading="eager"
+          />
+            : <div
+              className="w-full h-full bg-black/5"
+              style={{ aspectRatio }}
+            />}
     </Link>
   );
 };

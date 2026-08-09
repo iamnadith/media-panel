@@ -19,6 +19,7 @@ import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import MediaColors from './color/MediaColors';
 import useVideoPreviewLifecycle from './video-preview-lifecycle';
+import useMediaPreload from './useMediaPreload';
 
 export default function MediaMedium({
   photo,
@@ -58,6 +59,9 @@ export default function MediaMedium({
       !hasVideoFailed,
     ),
   });
+  const isInPreloadRange = useMediaPreload({ ref });
+  const shouldShowPoster = isInPreloadRange &&
+    (!isPreviewActive || !isVideoReady);
 
   useVisibility({
     ref,
@@ -105,7 +109,7 @@ export default function MediaMedium({
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
             >
-              {posterSrc && !hasPosterFailed
+              {posterSrc && !hasPosterFailed && shouldShowPoster
                 ? <img
                   src={posterSrc}
                   alt={altTextForMedia(photo)}
@@ -114,16 +118,11 @@ export default function MediaMedium({
                   fetchPriority={priority ? 'high' : 'auto'}
                   onError={() => setPosterFailedMediaId(photo.id)}
                 />
-                : <div className="absolute inset-0 bg-black" />}
-              {/* Overlay video fades in once ready */}
+                : shouldShowPoster && <div className="absolute inset-0 bg-black" />}
               {isPreviewActive && previewSrc && !hasVideoFailed && (
                 <video
                   className={clsx(
                     'absolute inset-0 w-full h-full object-cover',
-                    'transition-opacity duration-200',
-                    isVideoReady
-                      ? 'opacity-100'
-                      : 'opacity-0',
                   )}
                   poster={posterSrc}
                   playsInline
@@ -151,7 +150,8 @@ export default function MediaMedium({
                 )}
               />
             </div>
-            : <ImageMedium
+            : isInPreloadRange
+              ? <ImageMedium
               src={photo.url}
               aspectRatio={photo.aspectRatio}
               blurDataURL={photo.blurData}
@@ -160,7 +160,9 @@ export default function MediaMedium({
               classNameImage="object-cover w-full h-full"
               alt={altTextForMedia(photo)}
               priority={priority}
-            />}
+              loading="eager"
+            />
+              : <div className="w-full h-full bg-black/5" />}
         </div>}
     </LinkWithStatus>
   );

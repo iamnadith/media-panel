@@ -71,6 +71,8 @@ import MediaCategory from '@/category/MediaCategory';
 import MediaStudio from '@/studio/MediaStudio';
 import MediaPerformer from '@/performer/MediaPerformer';
 import MediaContentType from '@/content-type/MediaContentType';
+import useVideoPreviewLifecycle from './video-preview-lifecycle';
+import useMediaPreload from './useMediaPreload';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
@@ -131,51 +133,6 @@ const formatVideoDuration = (seconds?: number) => {
 
 const formatVideoLibraryLabel = (value?: string) =>
   value?.replaceAll('-', ' ');
-
-const isElementInViewport = (element: HTMLElement, margin = 0) => {
-  const { bottom, left, right, top } = element.getBoundingClientRect();
-  return bottom > -margin && right > -margin &&
-    top < window.innerHeight + margin && left < window.innerWidth + margin;
-};
-
-function useLargePreviewVisibility({
-  enabled,
-  ref,
-  rootMargin = 0,
-}: {
-  enabled: boolean
-  ref: React.RefObject<HTMLElement | null>
-  rootMargin?: number
-}) {
-  const [isVisible, setIsVisible] = useState(false);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!enabled || !element) {
-      setIsVisible(false);
-      return;
-    }
-    const refresh = () => setIsVisible(isElementInViewport(element, rootMargin));
-    const observer = typeof IntersectionObserver === 'undefined'
-      ? undefined
-      : new IntersectionObserver(entries => {
-        setIsVisible(Boolean(entries[0]?.isIntersecting));
-      }, { rootMargin: `${rootMargin}px`, threshold: 0 });
-    refresh();
-    const frame = requestAnimationFrame(refresh);
-    observer?.observe(element);
-    window.addEventListener('scroll', refresh, { passive: true, capture: true });
-    window.addEventListener('resize', refresh, { passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
-      window.removeEventListener('scroll', refresh, true);
-      window.removeEventListener('resize', refresh);
-    };
-  }, [enabled, ref, rootMargin]);
-
-  return isVisible;
-}
 
 export default function MediaLarge({
   photo,
@@ -265,6 +222,7 @@ export default function MediaLarge({
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
     useState<string>();
+  const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -322,6 +280,7 @@ export default function MediaLarge({
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
     setFailedGeneratedPreviewSrc(undefined);
+    setReadyPreviewSrc(undefined);
   }, [photo.id]);
 
   useEffect(() => {
@@ -365,13 +324,19 @@ export default function MediaLarge({
   const currentVideoUrl = isFullVideoPlaying
     ? (playbackUrl || photo.url)
     : (automaticPreviewSrc || '');
-  const shouldLoadVideoPoster = useLargePreviewVisibility({
+  const isPreviewActive = useVideoPreviewLifecycle({
     ref,
-    enabled: Boolean(isVideo && posterSrc && !hasPosterFailed),
-    // Start the poster request before the card reaches the viewport, so it is
-    // ready behind the video preview when the card becomes visible.
-    rootMargin: 1000,
+    enabled: Boolean(
+      isVideo &&
+      automaticPreviewSrc &&
+      !isFullVideoPlaying,
+    ),
   });
+  const isInPreloadRange = useMediaPreload({ ref });
+  const shouldShowPreviewPoster = !isPreviewActive ||
+    readyPreviewSrc !== automaticPreviewSrc;
+  const shouldLoadVideoPoster = isInPreloadRange &&
+    Boolean(posterSrc && !hasPosterFailed);
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
 
   // Load persisted captions preference on mount
@@ -981,7 +946,7 @@ export default function MediaLarge({
           areMediaMatted && 'flex items-center justify-center',
         )}>
           {isVideo
-            ? !isFullVideoPlaying && !automaticPreviewSrc
+            ? !isFullVideoPlaying && !isPreviewActive
               ? <>
                 {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
                   ? <img
@@ -1005,7 +970,8 @@ export default function MediaLarge({
                   />}
               </>
               : <>
-                  {!isFullVideoPlaying && shouldLoadVideoPoster &&
+                  {!isFullVideoPlaying && shouldShowPreviewPoster &&
+                    shouldLoadVideoPoster &&
                     posterSrc && !hasPosterFailed &&
                     <img
                       key={`poster-${photo.id}`}
@@ -1049,6 +1015,11 @@ export default function MediaLarge({
                     controlsList="nodownload noplaybackrate"
                     onContextMenu={(e) => e.preventDefault()}
                     preload="auto"
+                    onLoadedData={() => {
+                      if (!isFullVideoPlaying && automaticPreviewSrc) {
+                        setReadyPreviewSrc(automaticPreviewSrc);
+                      }
+                    }}
                     onError={() => {
                       if (!isFullVideoPlaying) {
                         setFailedGeneratedPreviewSrc(automaticPreviewSrc);
@@ -1121,7 +1092,8 @@ export default function MediaLarge({
                   Sorry, your browser does not support embedded videos.
                   </video>
                 </>
-            : <ImageLarge
+            : isInPreloadRange
+              ? <ImageLarge
               className={clsx(areMediaMatted && 'h-full')}
               classNameImage={clsx(areMediaMatted &&
                 'object-contain w-full h-full')}
@@ -1131,7 +1103,12 @@ export default function MediaLarge({
               blurDataURL={photo.blurData}
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
               priority={priority}
-            />}
+              loading="eager"
+            />
+              : <div
+                className="w-full bg-black/5"
+                style={{ aspectRatio: mediaAspectRatio }}
+              />}
           {/* Removed top-left video label */}
           {isVideo && isPiPLocked && !isFullVideoPlaying && currentVideoUrl && (
             <video
@@ -1157,6 +1134,7 @@ export default function MediaLarge({
               aria-label="Play video"
               className={clsx(
                 'absolute inset-0 grid place-items-center',
+                'z-20',
                 'bg-black/0 hover:bg-black/10 focus:bg-black/10 transition-colors',
                 'cursor-pointer',
               )}

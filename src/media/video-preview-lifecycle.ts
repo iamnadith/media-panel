@@ -31,6 +31,10 @@ let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
 let visibilityRefreshFrame: number | undefined;
+const PRELOAD_AHEAD_PX = 700;
+const RELEASE_BEHIND_PX = 250;
+const PREVIEW_ROOT_MARGIN =
+  `${PRELOAD_AHEAD_PX}px 0px ${RELEASE_BEHIND_PX}px 0px`;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -120,22 +124,23 @@ const getObserver = () => {
     updateActivePreviews();
   }, {
     root: null,
+    rootMargin: PREVIEW_ROOT_MARGIN,
     threshold: 0,
   });
   return observer;
 };
 
-const isInViewport = (element: HTMLElement) => {
+const isInPreviewRange = (element: HTMLElement) => {
   const { bottom, left, right, top } = element.getBoundingClientRect();
-  return bottom > 0 &&
+  return bottom > -RELEASE_BEHIND_PX &&
     right > 0 &&
-    top < window.innerHeight &&
+    top < window.innerHeight + PRELOAD_AHEAD_PX &&
     left < window.innerWidth;
 };
 
 const refreshViewportIntersections = () => {
   entries.forEach(entry => {
-    entry.intersectionRatio = isInViewport(entry.element) ? 1 : 0;
+    entry.intersectionRatio = isInPreviewRange(entry.element) ? 1 : 0;
   });
   updateActivePreviews();
 };
@@ -226,7 +231,7 @@ export default function useVideoPreviewLifecycle({
     // IntersectionObserver callbacks are asynchronous. Set the initial state
     // synchronously so visible full-list cards can mount their previews on the
     // first paint instead of waiting for a later scroll or observer callback.
-    entry.intersectionRatio = isInViewport(element) ? 1 : 0;
+    entry.intersectionRatio = isInPreviewRange(element) ? 1 : 0;
     updateActivePreviews();
     getObserver()?.observe(element);
     scheduleViewportRefresh();
