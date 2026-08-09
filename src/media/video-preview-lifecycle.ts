@@ -35,7 +35,10 @@ let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
 let visibilityRefreshFrame: number | undefined;
 let isFullVideoPlaybackActive = false;
-const PREVIEW_PRELOAD_AHEAD_PX = 450;
+// This only warms the network cache. The actual <video> remains strictly
+// viewport-mounted, so decoder and playback resources are still released on
+// exit.
+const PREVIEW_PRELOAD_AHEAD_PX = 900;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
