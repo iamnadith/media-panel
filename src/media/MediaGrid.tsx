@@ -8,7 +8,7 @@ import AnimateItems from '@/components/AnimateItems';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { ReactNode, useEffect, useId, useState } from 'react';
+import { ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
@@ -56,6 +56,7 @@ export default function MediaGrid({
   } = useAppState();
   const [smartPreviewIds, setSmartPreviewIds] = useState<Set<string>>(new Set());
   const smartGridId = useId();
+  const interactionFrames = useRef<number[]>([]);
   useEffect(() => {
     const clearPreviousGrid = (event: Event) => {
       const activeGridId = (event as CustomEvent<string>).detail;
@@ -69,6 +70,9 @@ export default function MediaGrid({
       clearPreviousGrid,
     );
   }, [smartGridId]);
+  useEffect(() => () => {
+    interactionFrames.current.forEach(frame => cancelAnimationFrame(frame));
+  }, []);
   const activateTouchedRows = (target: EventTarget | null, grid: HTMLDivElement) => {
     if (supportsHover || videoPreviewMode !== 'smart') { return; }
     const card = (target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-id]');
@@ -92,6 +96,25 @@ export default function MediaGrid({
       current.size === nextIds.size && [...current].every(id => nextIds.has(id))
     ) ? current : nextIds);
   };
+  const startTouchedRowsInteraction = (
+    target: EventTarget | null,
+    grid: HTMLDivElement,
+  ) => {
+    if (supportsHover || videoPreviewMode !== 'smart') { return; }
+    // A touch inside the currently active rows is still a new interaction.
+    // Clear the old set first so its previews stop, then center a fresh set on
+    // the newly touched card on the next frame.
+    setSmartPreviewIds(current => current.size === 0 ? current : new Set());
+    interactionFrames.current.forEach(frame => cancelAnimationFrame(frame));
+    const firstFrame = window.requestAnimationFrame(() => {
+      const secondFrame = window.requestAnimationFrame(() => {
+        interactionFrames.current = [];
+        activateTouchedRows(target, grid);
+      });
+      interactionFrames.current = [secondFrame];
+    });
+    interactionFrames.current = [firstFrame];
+  };
 
   const {
     isSelectingMedia,
@@ -104,7 +127,10 @@ export default function MediaGrid({
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <AnimateItems
-        onPointerDown={event => activateTouchedRows(event.target, event.currentTarget)}
+        onPointerDown={event => startTouchedRowsInteraction(
+          event.target,
+          event.currentTarget,
+        )}
         onPointerMove={event => event.pointerType === 'touch' && activateTouchedRows(
           document.elementFromPoint(event.clientX, event.clientY),
           event.currentTarget,
