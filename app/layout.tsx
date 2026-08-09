@@ -39,6 +39,11 @@ import { cn } from "@/lib/utils";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
 
+// Keep server rendering next to the Neon database in AWS Singapore. Without
+// this, Vercel was executing dynamic routes in iad1 and adding a trans-Pacific
+// database round trip to every uncached page request.
+export const preferredRegion = 'sin1';
+
 export const metadata: Metadata = {
   title: META_TITLE,
   description: META_DESCRIPTION,
