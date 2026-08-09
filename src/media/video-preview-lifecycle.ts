@@ -287,7 +287,7 @@ export default function useVideoPreviewLifecycle({
     activeKey?: string
     exitingKey?: string
   }>({});
-  const exitFrame = useRef<number>();
+  const exitFrame = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const element = ref.current;
