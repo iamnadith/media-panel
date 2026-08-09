@@ -74,13 +74,19 @@ export default function MediaGrid({
     const card = (target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-id]');
     if (!card) { return; }
     const cards = Array.from(grid.querySelectorAll<HTMLElement>('[data-preview-id]'));
-    const rowTops = [...new Set(cards.map(item => item.offsetTop))].sort((a, b) => a - b);
-    const rowIndex = rowTops.indexOf(card.offsetTop);
+    // Cards are nested in individual animation wrappers, so offsetTop is
+    // local to different parents and cannot identify grid rows. Group by the
+    // actual viewport Y position instead, rounded to absorb sub-pixel layout.
+    const getRowTop = (item: HTMLElement) =>
+      Math.round(item.getBoundingClientRect().top);
+    const activeTop = getRowTop(card);
+    const rowTops = [...new Set(cards.map(getRowTop))].sort((a, b) => a - b);
+    const rowIndex = rowTops.indexOf(activeTop);
     const allowed = new Set(rowTops.slice(Math.max(0, rowIndex - 1), rowIndex + 2));
     window.dispatchEvent(new CustomEvent(SMART_PREVIEW_ACTIVATION_EVENT, {
       detail: smartGridId,
     }));
-    const nextIds = new Set(cards.filter(item => allowed.has(item.offsetTop))
+    const nextIds = new Set(cards.filter(item => allowed.has(getRowTop(item)))
       .map(item => item.dataset.previewId!).filter(Boolean));
     setSmartPreviewIds(current => (
       current.size === nextIds.size && [...current].every(id => nextIds.has(id))
