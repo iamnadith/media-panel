@@ -8,12 +8,13 @@ import AnimateItems from '@/components/AnimateItems';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { ReactNode, useState } from 'react';
+import { ReactNode, useEffect, useId, useState } from 'react';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
+const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
 
 export default function MediaGrid({
   photos,
@@ -54,6 +55,20 @@ export default function MediaGrid({
     supportsHover,
   } = useAppState();
   const [smartPreviewIds, setSmartPreviewIds] = useState<Set<string>>(new Set());
+  const smartGridId = useId();
+  useEffect(() => {
+    const clearPreviousGrid = (event: Event) => {
+      const activeGridId = (event as CustomEvent<string>).detail;
+      if (activeGridId !== smartGridId) {
+        setSmartPreviewIds(current => current.size === 0 ? current : new Set());
+      }
+    };
+    window.addEventListener(SMART_PREVIEW_ACTIVATION_EVENT, clearPreviousGrid);
+    return () => window.removeEventListener(
+      SMART_PREVIEW_ACTIVATION_EVENT,
+      clearPreviousGrid,
+    );
+  }, [smartGridId]);
   const activateTouchedRows = (target: EventTarget | null, grid: HTMLDivElement) => {
     if (supportsHover || videoPreviewMode !== 'smart') { return; }
     const card = (target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-id]');
@@ -62,8 +77,14 @@ export default function MediaGrid({
     const rowTops = [...new Set(cards.map(item => item.offsetTop))].sort((a, b) => a - b);
     const rowIndex = rowTops.indexOf(card.offsetTop);
     const allowed = new Set(rowTops.slice(Math.max(0, rowIndex - 1), rowIndex + 2));
-    setSmartPreviewIds(new Set(cards.filter(item => allowed.has(item.offsetTop))
-      .map(item => item.dataset.previewId!).filter(Boolean)));
+    window.dispatchEvent(new CustomEvent(SMART_PREVIEW_ACTIVATION_EVENT, {
+      detail: smartGridId,
+    }));
+    const nextIds = new Set(cards.filter(item => allowed.has(item.offsetTop))
+      .map(item => item.dataset.previewId!).filter(Boolean));
+    setSmartPreviewIds(current => (
+      current.size === nextIds.size && [...current].every(id => nextIds.has(id))
+    ) ? current : nextIds);
   };
 
   const {
