@@ -1010,7 +1010,7 @@ export default function MediaLarge({
                     <img
                       key={`poster-${photo.id}`}
                       className={clsx(
-                        'absolute inset-0 max-h-full w-full',
+                        'absolute inset-0 z-0 max-h-full w-full',
                         areMediaMatted ? 'object-contain' : 'object-cover',
                         'rounded-md bg-black',
                       )}
@@ -1024,7 +1024,7 @@ export default function MediaLarge({
                   <video
                     ref={videoRef}
                     className={clsx(
-                      'max-h-full w-full',
+                      'relative z-10 max-h-full w-full',
                       areMediaMatted ? 'object-contain' : 'object-cover',
                       'rounded-md bg-black',
                     )}
