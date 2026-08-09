@@ -308,7 +308,6 @@ const processJob = async (job: VideoJob) => {
     log('job:start', {
       photoId: job.photoId,
       fileNameBase: job.fileNameBase,
-      sourceUrl: job.sourceUrl,
     });
     await heartbeatJob(job, 'Downloading source video');
     heartbeat = setInterval(() => {
