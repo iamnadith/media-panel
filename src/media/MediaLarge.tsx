@@ -389,9 +389,10 @@ export default function MediaLarge({
     ref,
     preloadAheadPx: fullImagePreloadDistance,
   });
+  const shouldLoadPreviewImage = Boolean(priority) || isInPreloadRange;
   const shouldShowPreviewPoster = !isPreviewActive ||
     readyPreviewSrc !== automaticPreviewSrc;
-  const shouldLoadVideoPoster = isInPreloadRange &&
+  const shouldLoadVideoPoster = shouldLoadPreviewImage &&
     Boolean(posterSrc && !hasPosterFailed);
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
 
@@ -1178,7 +1179,7 @@ export default function MediaLarge({
                   Sorry, your browser does not support embedded videos.
                   </video>
                 </>
-            : isInPreloadRange
+            : shouldLoadPreviewImage
               ? <ImageLarge
               className={clsx(areMediaMatted && 'h-full')}
               classNameImage={clsx(areMediaMatted &&

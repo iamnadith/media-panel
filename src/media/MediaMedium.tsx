@@ -71,7 +71,8 @@ export default function MediaMedium({
   });
   const shouldRenderPreview = isPreviewActive || isPreviewExiting;
   const isInPreloadRange = useMediaPreload({ ref });
-  const shouldShowPoster = isInPreloadRange &&
+  const shouldLoadPreviewImage = Boolean(priority) || isInPreloadRange;
+  const shouldShowPoster = shouldLoadPreviewImage &&
     (!isPreviewActive || !isVideoReady);
 
   useVisibility({
@@ -163,7 +164,7 @@ export default function MediaMedium({
                 )}
               />
             </div>
-            : isInPreloadRange
+            : shouldLoadPreviewImage
               ? <ImageMedium
               src={photo.url}
               aspectRatio={photo.aspectRatio}
