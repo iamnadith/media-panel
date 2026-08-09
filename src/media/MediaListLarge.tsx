@@ -28,7 +28,7 @@ export default function MediaListLarge({
         <MediaLarge
           key={photo.id}
           photo={photo}
-          priority={index <= 1}
+          priority={index === 0}
           prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
           revalidateMedia={revalidateMedia}
           shouldZoomOnFKeydown={false}

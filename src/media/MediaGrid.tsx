@@ -185,7 +185,7 @@ export default function MediaGrid({
                 photo,
                 ...categories,
                 selected: photo.id === selectedMedia?.id,
-                priority: prioritizeInitialMedia ? index < 6 : undefined,
+                priority: prioritizeInitialMedia ? index < 2 : undefined,
                 onVisible: index === photos.length - 1
                   ? onLastMediaVisible
                   : undefined,

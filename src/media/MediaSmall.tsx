@@ -151,6 +151,7 @@ export default function MediaSmall({
               classNameImage="object-cover w-full h-full"
               alt={altTextForMedia(photo)}
               loading="eager"
+              fetchPriority="low"
               showLoadingIndicator
             />}
           </div>
@@ -162,6 +163,7 @@ export default function MediaSmall({
             blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
             alt={altTextForMedia(photo)}
             loading="eager"
+            fetchPriority="low"
             showLoadingIndicator
           />
             : <div

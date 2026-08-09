@@ -1190,6 +1190,7 @@ export default function MediaLarge({
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
               priority={priority}
               loading="eager"
+              fetchPriority={priority ? 'high' : 'low'}
               showLoadingIndicator
             />
               : <div

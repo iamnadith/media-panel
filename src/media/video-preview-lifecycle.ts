@@ -38,7 +38,7 @@ let isFullVideoPlaybackActive = false;
 // This only warms the network cache. The actual <video> remains strictly
 // viewport-mounted, so decoder and playback resources are still released on
 // exit.
-const PREVIEW_PRELOAD_AHEAD_PX = 900;
+const PREVIEW_PRELOAD_AHEAD_PX = 200;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -144,6 +144,7 @@ const updateActivePreviews = () => {
   entries.forEach(entry => {
     const shouldPreload = entry.enabled &&
       !isFullVideoPlaybackActive &&
+      !capabilities.isMobile &&
       isInPreviewPreloadRange(entry.element);
     if (shouldPreload) { addPreviewPreload(entry); }
     else { removePreviewPreload(entry); }

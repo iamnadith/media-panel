@@ -21,7 +21,6 @@ import useSWR, { useSWRConfig } from 'swr';
 import {
   HIGH_DENSITY_GRID,
   IS_DEVELOPMENT,
-  IS_PRODUCTION,
   MATTE_MEDIA,
   SHOW_ZOOM_CONTROLS,
 } from '@/app/config';
@@ -50,7 +49,6 @@ import {
   SWR_KEYS,
   SWRKey,
 } from '@/swr';
-import { warmRedisAction } from './actions';
 import useSupportsHover from '@/utility/useSupportsHover';
 import ConfirmModal from '@/components/ConfirmModal';
 import { ConfirmDialogOptions } from './AppState';
@@ -169,15 +167,11 @@ export default function AppStateProvider({
     setUserEmailEager(getAuthEmailCookie());
     // Capture backup timezone on client
     setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    const warmRedisTimeout = IS_PRODUCTION
-      ? setTimeout(() => { void warmRedisAction(); }, 1_500)
-      : undefined;
     const timeout = setTimeout(() => {
       setHasLoadedWithAnimations(true);
     }, 1000);
     return () => {
       clearTimeout(timeout);
-      if (warmRedisTimeout) { clearTimeout(warmRedisTimeout); }
     };
   }, []);
 
