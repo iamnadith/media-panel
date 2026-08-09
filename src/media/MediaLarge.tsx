@@ -1009,6 +1009,7 @@ export default function MediaLarge({
             blurDataURL={photo.blurData}
             blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
             priority={priority}
+            showLoadingIndicator
           />
         </ZoomControls>
         : <div className={clsx(
@@ -1174,6 +1175,7 @@ export default function MediaLarge({
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
               priority={priority}
               loading="eager"
+              showLoadingIndicator
             />
               : <div
                 className="w-full bg-black/5"

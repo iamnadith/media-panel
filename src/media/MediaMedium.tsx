@@ -166,6 +166,7 @@ export default function MediaMedium({
               alt={altTextForMedia(photo)}
               priority={priority}
               loading="eager"
+              showLoadingIndicator
             />
               : <div className="w-full h-full bg-black/5" />}
         </div>}

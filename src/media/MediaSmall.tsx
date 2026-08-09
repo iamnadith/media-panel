@@ -151,6 +151,7 @@ export default function MediaSmall({
               classNameImage="object-cover w-full h-full"
               alt={altTextForMedia(photo)}
               loading="eager"
+              showLoadingIndicator
             />}
           </div>
           : isInPreloadRange
@@ -161,6 +162,7 @@ export default function MediaSmall({
             blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
             alt={altTextForMedia(photo)}
             loading="eager"
+            showLoadingIndicator
           />
             : <div
               className="w-full h-full bg-black/5"

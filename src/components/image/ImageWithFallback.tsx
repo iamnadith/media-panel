@@ -6,6 +6,7 @@ import { useAppState } from '@/app/AppState';
 import { clsx}  from 'clsx/lite';
 import Image, { ImageProps } from 'next/image';
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import Spinner from '../Spinner';
 
 export default function ImageWithFallback({
   ref: refProp,
@@ -14,11 +15,13 @@ export default function ImageWithFallback({
   blurDataURL,
   blurCompatibilityLevel = 'low',
   priority,
+  showLoadingIndicator = false,
   ...props
 }: ImageProps & {
   ref?: RefObject<HTMLImageElement | null>
   blurCompatibilityLevel?: 'none' | 'low' | 'high'
   classNameImage?: string
+  showLoadingIndicator?: boolean
 }) {
   const ref = useRef<HTMLImageElement>(null);
 
@@ -93,6 +96,13 @@ export default function ImageWithFallback({
             'bg-gray-100/50 dark:bg-gray-900/50',
           )} />}
       </div>
+      {showLoadingIndicator && isLoading && !didError &&
+        <span className={clsx(
+          'absolute right-2 bottom-2 z-10 rounded-full',
+          'bg-black/40 p-1.5 text-white',
+        )}>
+          <Spinner size={12} color="light-gray" />
+        </span>}
     </div>
   );
 }
