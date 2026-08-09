@@ -41,6 +41,7 @@ import {
   updateUser,
   type UserRole,
   type UserStatus,
+  type VideoPreviewMode,
   verifyPassword,
   verifySmsCode,
   verifyCode,
@@ -184,6 +185,24 @@ export const setWideGridPreferenceAction = async (enabled: boolean) => {
   const userId = session?.user?.id;
   if (!userId || userId === 'env-admin') { return; }
   await updateUser(userId, { wideGridEnabled: enabled });
+};
+
+export const getVideoPreviewPreferenceAction = async () => {
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || userId === 'env-admin') { return null; }
+  const user = await findUserById(userId);
+  return user?.videoPreviewMode ?? 'smart';
+};
+
+export const setVideoPreviewPreferenceAction = async (mode: VideoPreviewMode) => {
+  if (!['off', 'smart', 'all'].includes(mode)) {
+    throw new Error('Invalid video preview preference');
+  }
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId || userId === 'env-admin') { return; }
+  await updateUser(userId, { videoPreviewMode: mode });
 };
 
 export const logClientAuthUpdate = async (data: Session | null | undefined) =>

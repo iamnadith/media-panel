@@ -6,6 +6,7 @@ export { hashPassword, passwordMatches } from './password';
 
 export type UserRole = 'superadmin' | 'admin' | 'user';
 export type UserStatus = 'active' | 'disabled';
+export type VideoPreviewMode = 'off' | 'smart' | 'all';
 
 export type AppUser = {
   id: string
@@ -27,6 +28,7 @@ export type AppUser = {
   totpLastUsedCounter?: number
   loginVerificationNonce?: string
   wideGridEnabled?: boolean
+  videoPreviewMode?: VideoPreviewMode
   createdAt: Date
   updatedAt: Date
 };
@@ -52,6 +54,7 @@ type UserRow = {
   totp_last_used_counter: number | null
   login_verification_nonce: string | null
   wide_grid_enabled: boolean | null
+  video_preview_mode: VideoPreviewMode | null
   created_at: Date
   updated_at: Date
 };
@@ -89,6 +92,7 @@ export const ensureAuthTables = async () => {
       totp_last_used_counter INTEGER,
       login_verification_nonce TEXT,
       wide_grid_enabled BOOLEAN,
+      video_preview_mode TEXT NOT NULL DEFAULT 'smart',
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
@@ -102,7 +106,8 @@ export const ensureAuthTables = async () => {
       ADD COLUMN IF NOT EXISTS totp_secret TEXT,
       ADD COLUMN IF NOT EXISTS totp_last_used_counter INTEGER,
       ADD COLUMN IF NOT EXISTS login_verification_nonce TEXT,
-      ADD COLUMN IF NOT EXISTS wide_grid_enabled BOOLEAN;
+      ADD COLUMN IF NOT EXISTS wide_grid_enabled BOOLEAN,
+      ADD COLUMN IF NOT EXISTS video_preview_mode TEXT NOT NULL DEFAULT 'smart';
 
     CREATE TABLE IF NOT EXISTS ${AUTH_CODES_TABLE} (
       id UUID PRIMARY KEY,
@@ -151,6 +156,7 @@ const mapUser = (row: UserRow): AppUser => ({
   totpLastUsedCounter: row.totp_last_used_counter ?? undefined,
   loginVerificationNonce: row.login_verification_nonce ?? undefined,
   wideGridEnabled: row.wide_grid_enabled ?? undefined,
+  videoPreviewMode: row.video_preview_mode ?? 'smart',
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -193,7 +199,7 @@ const publicFields = `
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
   login_verification_nonce, (password_hash IS NOT NULL) AS has_password,
-  wide_grid_enabled,
+  wide_grid_enabled, video_preview_mode,
   created_at, updated_at
 `;
 
@@ -419,6 +425,7 @@ export const updateUser = async (
     totpLastUsedCounter: number | null
     loginVerificationNonce: string | null
     wideGridEnabled: boolean
+    videoPreviewMode: VideoPreviewMode
   }>,
 ) => {
   await ensureAuthTables();
@@ -456,6 +463,9 @@ export const updateUser = async (
   }
   if (updates.wideGridEnabled !== undefined) {
     add('wide_grid_enabled', updates.wideGridEnabled);
+  }
+  if (updates.videoPreviewMode !== undefined) {
+    add('video_preview_mode', updates.videoPreviewMode);
   }
   if (setters.length === 0) { throw new Error('No user changes supplied'); }
   values.push(id);
