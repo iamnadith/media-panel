@@ -2,8 +2,9 @@
 
 import { RefObject, useEffect, useId, useState } from 'react';
 
-// Images are prepared before they enter the viewport, while previews use their
-// stricter lifecycle. One shared observer keeps large grids inexpensive.
+// Images are prepared before they enter the viewport and remain mounted after
+// that point. Video previews use their own stricter mount/unmount lifecycle.
+// One shared observer keeps initial large-grid activation inexpensive.
 const PRELOAD_AHEAD_PX = 700;
 const RELEASE_BEHIND_PX = 250;
 
@@ -33,6 +34,10 @@ const isInPreloadRange = (
 };
 
 const setEntryRange = (entry: Entry, isInRange: boolean) => {
+  // Image components are intentionally sticky for the current page visit. A
+  // loaded image should not disappear and need to decode again when scrolling
+  // back to it. Video posters still unmount only after their preview is ready.
+  if (!isInRange) { return; }
   if (entry.isInRange === isInRange) { return; }
   entry.isInRange = isInRange;
   entry.setInRange(isInRange);
@@ -68,14 +73,14 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
 };
 
 const onPageHide = () => {
-  entries.forEach(entry => setEntryRange(entry, false));
+  // Keep image mounts intact for bfcache/app-return restores. Preview videos
+  // are released separately by useVideoPreviewLifecycle.
 };
 
 const onPageShow = () => requestAnimationFrame(refreshRanges);
 
 const onVisibilityChange = () => {
-  if (document.hidden) { onPageHide(); }
-  else { onPageShow(); }
+  if (!document.hidden) { onPageShow(); }
 };
 
 const attachPageListeners = () => {
