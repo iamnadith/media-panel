@@ -30,3 +30,20 @@ export const getCompatibilityPlaybackUrl = (
     return query ? `${url}?${query}` : url;
   }
 };
+
+export const isMatroskaPlaybackUrl = (sourceUrl: string) => {
+  const withoutQuery = sourceUrl.split(/[?#]/, 1)[0] ?? '';
+  return withoutQuery.toLocaleLowerCase().endsWith('.mkv');
+};
+
+export const shouldPreferMobileCompatibilityPlayback = ({
+  sourceUrl,
+  isMobile,
+  nativeMatroskaSupport,
+}: {
+  sourceUrl: string
+  isMobile: boolean
+  nativeMatroskaSupport: CanPlayTypeResult
+}) => isMobile &&
+  isMatroskaPlaybackUrl(sourceUrl) &&
+  nativeMatroskaSupport === '';

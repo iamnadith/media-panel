@@ -20,6 +20,14 @@ export const shouldPreloadGridPreview = (
   autoplaySmartPreviews || Boolean(supportsHover)
 );
 
+export const shouldSuspendDetailSmartPreviews = (
+  videoPreviewMode: 'off' | 'smart' | 'all',
+  suspendOnMainPlayback: boolean,
+  isMainVideoPlaying: boolean,
+) => videoPreviewMode === 'smart' &&
+  suspendOnMainPlayback &&
+  isMainVideoPlaying;
+
 export const getSmartPreviewIds = (
   cards: SmartPreviewCard[],
   activeId: string,

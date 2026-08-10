@@ -198,6 +198,7 @@ export default function MediaDetailPage({
             primaryTag={tag}
             priority
             preloadSubtitleManifest
+            broadcastDetailVideoPlayback
             prefetchRelatedLinks
             recent={recent}
             year={year}
@@ -230,6 +231,7 @@ export default function MediaDetailPage({
           selectedMedia={photo}
           {...categoryPathParams}
           autoplaySmartPreviews
+          suspendSmartPreviewsOnMainPlayback
           animateOnFirstLoadOnly
         />}
       />

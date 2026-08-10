@@ -82,7 +82,14 @@ import {
   parseSubtitleManifest,
   SubtitleTrack,
 } from './subtitle-manifest';
-import { getCompatibilityPlaybackUrl } from './compatibility-playback';
+import {
+  getCompatibilityPlaybackUrl,
+  shouldPreferMobileCompatibilityPlayback,
+} from './compatibility-playback';
+import {
+  DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
+  type DetailMainVideoPlayback,
+} from './detail-video-playback';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
@@ -190,6 +197,7 @@ export default function MediaLarge({
   swipeNextPath,
   resolveOptimizedPlaybackUrl = true,
   preloadSubtitleManifest = false,
+  broadcastDetailVideoPlayback = false,
 }: {
   photo: Media
   className?: string
@@ -227,6 +235,7 @@ export default function MediaLarge({
   swipeNextPath?: string
   resolveOptimizedPlaybackUrl?: boolean
   preloadSubtitleManifest?: boolean
+  broadcastDetailVideoPlayback?: boolean
 }) {
   const router = useRouter();
   const isVideo = isVideoMedia(photo);
@@ -244,6 +253,7 @@ export default function MediaLarge({
   const videoRef = useRef<HTMLVideoElement>(null);
   const { videoPreviewMode = 'smart' } = useAppState();
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
+  const [isPreparingFullVideo, setIsPreparingFullVideo] = useState(false);
   const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
     useState(false);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
@@ -263,6 +273,10 @@ export default function MediaLarge({
     photoId: string
     url?: string
   }>();
+  const compatibilityResolutionRef = useRef<{
+    photoId: string
+    promise: Promise<string | undefined>
+  } | undefined>(undefined);
   const [shouldUseCompatibilityPlayback, setShouldUseCompatibilityPlayback] =
     useState(false);
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[] | null>(null);
@@ -306,6 +320,7 @@ export default function MediaLarge({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
+    setIsPreparingFullVideo(false);
     setIsMainVideoActuallyPlaying(false);
     setFailedGeneratedPreviewSrc(undefined);
     setReadyPreviewSrc(undefined);
@@ -321,6 +336,25 @@ export default function MediaLarge({
     setFullVideoPlaybackActive(true);
     return () => setFullVideoPlaybackActive(false);
   }, [isMainVideoActuallyPlaying, isVideoFullscreen]);
+
+  useEffect(() => {
+    if (!broadcastDetailVideoPlayback || !isVideo) { return; }
+    const dispatch = (playing: boolean) => window.dispatchEvent(
+      new CustomEvent<DetailMainVideoPlayback>(
+        DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
+        { detail: { mediaId: photo.id, playing } },
+      ),
+    );
+    dispatch(isMainVideoActuallyPlaying);
+    return () => {
+      if (isMainVideoActuallyPlaying) { dispatch(false); }
+    };
+  }, [
+    broadcastDetailVideoPlayback,
+    isMainVideoActuallyPlaying,
+    isVideo,
+    photo.id,
+  ]);
 
   // Inline full-video playback should not pause previews elsewhere on the
   // page. Only an actual browser/video fullscreen session owns playback.
@@ -384,12 +418,56 @@ export default function MediaLarge({
     () => getCompatibilityPlaybackUrl(previewSrc ?? photo.url),
     [photo.url, previewSrc],
   );
+  const resolveAvailableCompatibilityPlayback = useCallback(() => {
+    if (!resolveOptimizedPlaybackUrl) {
+      return Promise.resolve(undefined);
+    }
+    if (compatibilityResolutionRef.current?.photoId === photo.id) {
+      return compatibilityResolutionRef.current.promise;
+    }
+    const check = async (url: string) => {
+      try {
+        const response = await fetch(url, {
+          headers: { Range: 'bytes=0-0' },
+          cache: 'no-store',
+        });
+        return response.ok;
+      } catch {
+        return false;
+      }
+    };
+    const promise = (async () => {
+      if (await check(compatibilityMp4Url)) {
+        return compatibilityMp4Url;
+      }
+      const webm = getCompatibilityPlaybackUrl(
+        previewSrc ?? photo.url,
+        'webm',
+      );
+      return await check(webm) ? webm : undefined;
+    })();
+    compatibilityResolutionRef.current = {
+      photoId: photo.id,
+      promise,
+    };
+    return promise;
+  }, [
+    compatibilityMp4Url,
+    photo.id,
+    photo.url,
+    previewSrc,
+    resolveOptimizedPlaybackUrl,
+  ]);
+  const hasResolvedCompatibilityPlayback =
+    resolvedPlayback?.photoId === photo.id;
+  const confirmedCompatibilityPlaybackUrl =
+    hasResolvedCompatibilityPlayback
+      ? resolvedPlayback.url
+      : undefined;
   const compatibilityPlaybackUrl = resolveOptimizedPlaybackUrl
-    ? (
-      resolvedPlayback?.photoId === photo.id && resolvedPlayback.url
-        ? resolvedPlayback.url
-        : compatibilityMp4Url
-    )
+    ? (hasResolvedCompatibilityPlayback
+      ? resolvedPlayback.url
+      : compatibilityMp4Url)
     : undefined;
   const automaticPreviewSrc = previewSrc &&
     failedGeneratedPreviewSrc !== previewSrc
@@ -531,58 +609,32 @@ export default function MediaLarge({
     if (isLangMenuOpen) { fetchSubtitleManifest(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLangMenuOpen]);
-  // Resolve an optimized playback URL if available (e.g., -stream.mp4/-stream.webm)
+  // Resolve compatibility media before the user reaches the play control. A
+  // confirmed stream lets unsupported mobile MKV playback skip the original
+  // browser failure entirely.
   useEffect(() => {
     if (
       !isVideo ||
       !resolveOptimizedPlaybackUrl ||
-      (!isPreviewActive && !isFullVideoPlaying)
+      (!isPreviewActive && !isFullVideoPlaying && !shouldLoadPreviewImage)
     ) { return; }
     let cancelled = false;
-    const resolve = async () => {
-      try {
-        const check = async (url: string) => {
-          try {
-            const res = await fetch(url, {
-              headers: { Range: 'bytes=0-0' },
-              cache: 'no-store',
-            });
-            return res.ok;
-          } catch { return false; }
-        };
-        const mp4 = compatibilityMp4Url;
-        if (await check(mp4)) {
-          if (!cancelled) {
-            setResolvedPlayback({ photoId: photo.id, url: mp4 });
-          }
-          return;
-        }
-        const webm = getCompatibilityPlaybackUrl(
-          previewSrc ?? photo.url,
-          'webm',
-        );
-        if (await check(webm)) {
-          if (!cancelled) {
-            setResolvedPlayback({ photoId: photo.id, url: webm });
-          }
-          return;
-        }
+    resolveAvailableCompatibilityPlayback()
+      .then(url => {
+        if (!cancelled) { setResolvedPlayback({ photoId: photo.id, url }); }
+      })
+      .catch(() => {
         if (!cancelled) { setResolvedPlayback({ photoId: photo.id }); }
-      } catch {
-        if (!cancelled) { setResolvedPlayback({ photoId: photo.id }); }
-      }
-    };
-    resolve();
+      });
     return () => { cancelled = true; };
   }, [
     photo.id,
     isVideo,
-    photo.url,
-    previewSrc,
-    compatibilityMp4Url,
     resolveOptimizedPlaybackUrl,
     isPreviewActive,
     isFullVideoPlaying,
+    shouldLoadPreviewImage,
+    resolveAvailableCompatibilityPlayback,
   ]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
@@ -1286,6 +1338,7 @@ export default function MediaLarge({
               type="button"
               data-media-play-overlay="true"
               aria-label="Play video"
+              disabled={isPreparingFullVideo}
               className={clsx(
                 'absolute inset-0 grid place-items-center',
                 'z-20',
@@ -1293,19 +1346,57 @@ export default function MediaLarge({
                 'cursor-pointer',
               )}
               onClick={async () => {
-                flushSync(() => {
-                  setIsFullVideoPlaying(true);
-                  setIsPiPLocked(false);
-                });
-                const v = videoRef.current;
-                if (!v) { return; }
-                try { v.load?.(); } catch {}
-                await VideoPlaybackManager.requestPlay(v, {
-                  preferPiP: VideoPlaybackManager.isPiPActive(),
-                });
+                if (isPreparingFullVideo) { return; }
+                setIsPreparingFullVideo(true);
+                try {
+                  const previewVideo = videoRef.current;
+                  const capabilityVideo = previewVideo ??
+                    document.createElement('video');
+                  const isMobile = window.matchMedia('(pointer: coarse)')
+                    .matches || window.innerWidth < 768;
+                  const preferCompatibility =
+                    shouldPreferMobileCompatibilityPlayback({
+                      sourceUrl: photo.url,
+                      isMobile,
+                      nativeMatroskaSupport: capabilityVideo.canPlayType(
+                        'video/x-matroska',
+                      ),
+                    });
+                  const compatibilityUrl = preferCompatibility
+                    ? (
+                      confirmedCompatibilityPlaybackUrl ??
+                      await resolveAvailableCompatibilityPlayback()
+                    )
+                    : undefined;
+                  flushSync(() => {
+                    if (compatibilityUrl) {
+                      setResolvedPlayback({
+                        photoId: photo.id,
+                        url: compatibilityUrl,
+                      });
+                    }
+                    setShouldUseCompatibilityPlayback(Boolean(
+                      preferCompatibility && compatibilityUrl,
+                    ));
+                    setIsFullVideoPlaying(true);
+                    setIsPiPLocked(false);
+                  });
+                  const video = videoRef.current;
+                  if (!video) { return; }
+                  try { video.load?.(); } catch {}
+                  await VideoPlaybackManager.requestPlay(video, {
+                    preferPiP: VideoPlaybackManager.isPiPActive(),
+                  });
+                } finally {
+                  setIsPreparingFullVideo(false);
+                }
               }}
             >
-              <span className="inline-flex items-center justify-center rounded-full bg-black/70 text-white w-16 h-16">
+              <span className={clsx(
+                'inline-flex items-center justify-center rounded-full',
+                'bg-black/70 text-white w-16 h-16',
+                isPreparingFullVideo && 'animate-pulse',
+              )}>
                 <LuPlay size={28} />
               </span>
             </button>

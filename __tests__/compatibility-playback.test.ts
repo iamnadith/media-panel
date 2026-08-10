@@ -1,4 +1,8 @@
-import { getCompatibilityPlaybackUrl } from '@/media/compatibility-playback';
+import {
+  getCompatibilityPlaybackUrl,
+  isMatroskaPlaybackUrl,
+  shouldPreferMobileCompatibilityPlayback,
+} from '@/media/compatibility-playback';
 
 describe('getCompatibilityPlaybackUrl', () => {
   it('derives a stream URL from an original video', () => {
@@ -23,5 +27,28 @@ describe('getCompatibilityPlaybackUrl', () => {
       '/media/319492365194-preview.mp4?download=1',
       'webm',
     )).toBe('/media/319492365194-stream.webm?download=1');
+  });
+
+  it('recognizes Matroska URLs with case and query parameters', () => {
+    expect(isMatroskaPlaybackUrl('/media/video.MKV?token=abc')).toBe(true);
+    expect(isMatroskaPlaybackUrl('/media/video.mp4')).toBe(false);
+  });
+
+  it('starts with compatibility only for unsupported mobile Matroska', () => {
+    expect(shouldPreferMobileCompatibilityPlayback({
+      sourceUrl: '/media/video.mkv',
+      isMobile: true,
+      nativeMatroskaSupport: '',
+    })).toBe(true);
+    expect(shouldPreferMobileCompatibilityPlayback({
+      sourceUrl: '/media/video.mkv',
+      isMobile: true,
+      nativeMatroskaSupport: 'maybe',
+    })).toBe(false);
+    expect(shouldPreferMobileCompatibilityPlayback({
+      sourceUrl: '/media/video.mkv',
+      isMobile: false,
+      nativeMatroskaSupport: '',
+    })).toBe(false);
   });
 });

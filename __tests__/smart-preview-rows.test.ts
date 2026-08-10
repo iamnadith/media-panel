@@ -2,6 +2,7 @@ import {
   getSmartPreviewIds,
   shouldAutoplayGridPreview,
   shouldPreloadGridPreview,
+  shouldSuspendDetailSmartPreviews,
 } from '@/media/smart-preview-rows';
 
 const cards = [
@@ -16,6 +17,12 @@ const cards = [
 ];
 
 describe('smart preview row selection', () => {
+  it('suspends only detail smart previews while the main video plays', () => {
+    expect(shouldSuspendDetailSmartPreviews('smart', true, true)).toBe(true);
+    expect(shouldSuspendDetailSmartPreviews('all', true, true)).toBe(false);
+    expect(shouldSuspendDetailSmartPreviews('smart', false, true)).toBe(false);
+    expect(shouldSuspendDetailSmartPreviews('smart', true, false)).toBe(false);
+  });
   it('autoplays and preloads detail smart previews without interaction', () => {
     expect(shouldAutoplayGridPreview('smart', true, false)).toBe(true);
     expect(shouldPreloadGridPreview('smart', true, false)).toBe(true);

@@ -16,7 +16,12 @@ import {
   getSmartPreviewIds,
   shouldAutoplayGridPreview,
   shouldPreloadGridPreview,
+  shouldSuspendDetailSmartPreviews,
 } from './smart-preview-rows';
+import {
+  DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
+  type DetailMainVideoPlayback,
+} from './detail-video-playback';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
@@ -49,6 +54,7 @@ export default function MediaGrid({
   small,
   selectable = true,
   autoplaySmartPreviews = false,
+  suspendSmartPreviewsOnMainPlayback = false,
   onLastMediaVisible,
   onAnimationComplete,
   ...categories
@@ -66,6 +72,7 @@ export default function MediaGrid({
   small?: boolean
   selectable?: boolean
   autoplaySmartPreviews?: boolean
+  suspendSmartPreviewsOnMainPlayback?: boolean
   onLastMediaVisible?: () => void
   onAnimationComplete?: () => void
 } & MediaSetCategory) {
@@ -76,6 +83,29 @@ export default function MediaGrid({
     supportsHover,
   } = useAppState();
   const [smartPreviewIds, setSmartPreviewIds] = useState<Set<string>>(new Set());
+  const [isMainVideoPlaying, setIsMainVideoPlaying] = useState(false);
+  useEffect(() => {
+    if (!suspendSmartPreviewsOnMainPlayback) { return; }
+    const syncMainVideoPlayback = (event: Event) => {
+      const { playing } = (
+        event as CustomEvent<DetailMainVideoPlayback>
+      ).detail;
+      setIsMainVideoPlaying(playing);
+    };
+    window.addEventListener(
+      DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
+      syncMainVideoPlayback,
+    );
+    return () => window.removeEventListener(
+      DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
+      syncMainVideoPlayback,
+    );
+  }, [suspendSmartPreviewsOnMainPlayback]);
+  const areSmartPreviewsSuspended = shouldSuspendDetailSmartPreviews(
+    videoPreviewMode,
+    suspendSmartPreviewsOnMainPlayback,
+    isMainVideoPlaying,
+  );
   useEffect(() => {
     const syncActivePreviews = (event: Event) => {
       const { activeIds } = (
@@ -208,19 +238,21 @@ export default function MediaGrid({
                 priority: prioritizeInitialMedia ? index < 2 : undefined,
                 initiallyLoadPreviewImage:
                   prioritizeInitialMedia && index < 6,
-                preloadVideoPreview: shouldPreloadGridPreview(
-                  videoPreviewMode,
-                  autoplaySmartPreviews,
-                  supportsHover,
-                ),
+                preloadVideoPreview: !areSmartPreviewsSuspended &&
+                  shouldPreloadGridPreview(
+                    videoPreviewMode,
+                    autoplaySmartPreviews,
+                    supportsHover,
+                  ),
                 onVisible: index === photos.length - 1
                   ? onLastMediaVisible
                   : undefined,
-                autoPreviewEnabled: shouldAutoplayGridPreview(
-                  videoPreviewMode,
-                  autoplaySmartPreviews,
-                  smartPreviewIds.has(photo.id),
-                ),
+                autoPreviewEnabled: !areSmartPreviewsSuspended &&
+                  shouldAutoplayGridPreview(
+                    videoPreviewMode,
+                    autoplaySmartPreviews,
+                    smartPreviewIds.has(photo.id),
+                  ),
                 // Smart mode is coordinated at grid level: a desktop hover
                 // activates the complete row and mobile activates three rows.
                 hoverPreviewEnabled: videoPreviewMode === 'off',
