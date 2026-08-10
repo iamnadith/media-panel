@@ -77,6 +77,7 @@ import useVideoPreviewLifecycle, {
 import useMediaPreload from './useMediaPreload';
 import { FULL_IMAGE_LOAD_AHEAD_VIEWPORTS } from './loading-policy';
 import { getSubtitleManifestBaseUrl } from './subtitle-manifest';
+import { getCompatibilityPlaybackUrl } from './compatibility-playback';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
@@ -257,10 +258,6 @@ export default function MediaLarge({
   }>();
   const [shouldUseCompatibilityPlayback, setShouldUseCompatibilityPlayback] =
     useState(false);
-  const compatibilityPlaybackUrl = resolveOptimizedPlaybackUrl &&
-    resolvedPlayback?.photoId === photo.id
-    ? resolvedPlayback.url
-    : undefined;
   const [subtitleTracks, setSubtitleTracks] = useState<{ src: string, lang: string, label?: string }[] | null>(null);
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const langBtnRef = useRef<HTMLButtonElement>(null);
@@ -376,6 +373,17 @@ export default function MediaLarge({
   const mediaAspectRatio = getMediaAspectRatio(photo);
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
+  const compatibilityMp4Url = useMemo(
+    () => getCompatibilityPlaybackUrl(previewSrc ?? photo.url),
+    [photo.url, previewSrc],
+  );
+  const compatibilityPlaybackUrl = resolveOptimizedPlaybackUrl
+    ? (
+      resolvedPlayback?.photoId === photo.id && resolvedPlayback.url
+        ? resolvedPlayback.url
+        : compatibilityMp4Url
+    )
+    : undefined;
   const automaticPreviewSrc = previewSrc &&
     failedGeneratedPreviewSrc !== previewSrc
     ? previewSrc
@@ -519,28 +527,6 @@ export default function MediaLarge({
     let cancelled = false;
     const resolve = async () => {
       try {
-        const makeCandidate = (ext: string) => {
-          try {
-            const u = new URL(previewSrc ?? photo.url);
-            const last = u.pathname.split('/').pop() || '';
-            const base = last.replace(/-preview\.[^.]+$/i, '') ||
-              (last.includes('.')
-                ? last.substring(0, last.lastIndexOf('.'))
-                : last);
-            u.pathname = u.pathname.replace(last, `${base}-stream.${ext}`);
-            return u.toString();
-          } catch {
-            const sourceUrl = previewSrc ?? photo.url;
-            const pathOnly = (sourceUrl.split('?')[0] || sourceUrl);
-            const parts = pathOnly.split('/');
-            const file = parts.pop() || '';
-            const base = file.replace(/-preview\.[^.]+$/i, '') ||
-              (file.includes('.')
-                ? file.substring(0, file.lastIndexOf('.'))
-                : file);
-            return [...parts, `${base}-stream.${ext}`].join('/');
-          }
-        };
         const check = async (url: string) => {
           try {
             const res = await fetch(url, {
@@ -550,14 +536,17 @@ export default function MediaLarge({
             return res.ok;
           } catch { return false; }
         };
-        const mp4 = makeCandidate('mp4');
+        const mp4 = compatibilityMp4Url;
         if (await check(mp4)) {
           if (!cancelled) {
             setResolvedPlayback({ photoId: photo.id, url: mp4 });
           }
           return;
         }
-        const webm = makeCandidate('webm');
+        const webm = getCompatibilityPlaybackUrl(
+          previewSrc ?? photo.url,
+          'webm',
+        );
         if (await check(webm)) {
           if (!cancelled) {
             setResolvedPlayback({ photoId: photo.id, url: webm });
@@ -576,6 +565,7 @@ export default function MediaLarge({
     isVideo,
     photo.url,
     previewSrc,
+    compatibilityMp4Url,
     resolveOptimizedPlaybackUrl,
     isPreviewActive,
     isFullVideoPlaying,
