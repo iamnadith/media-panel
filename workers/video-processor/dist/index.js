@@ -7,7 +7,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
 import { getEmbeddedSubtitleTracks, } from './subtitles.js';
-import { getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
+import { getCanonicalMp4Strategy, getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
@@ -204,9 +204,12 @@ const generateCompatibilityStream = async (inputPath, outputPath, metadata) => n
         ]
         : [
             '-preset', 'veryfast',
-            '-crf', '18',
+            '-crf', '14',
             '-pix_fmt', 'yuv420p',
+            '-profile:v', 'high',
             '-tag:v', 'avc1',
+            '-profile:a', 'aac_low',
+            '-b:a', '320k',
         ];
     command
         .outputOptions([...commonOptions, ...codecOptions])
@@ -216,7 +219,7 @@ const generateCompatibilityStream = async (inputPath, outputPath, metadata) => n
         .run();
 });
 const generateCanonicalMp4 = async (inputPath, outputPath, metadata) => new Promise((resolve, reject) => {
-    const strategy = getCompatibilityStreamStrategy(metadata);
+    const strategy = getCanonicalMp4Strategy(metadata);
     const command = ffmpeg(inputPath);
     if (strategy === 'remux') {
         command.videoCodec('copy').audioCodec('copy').outputOptions([

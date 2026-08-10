@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  getCanonicalMp4Strategy,
   getCompatibilityStreamStrategy,
   needsCompatibilityStream,
 } from '../src/compatibility-stream.js';
@@ -11,6 +12,13 @@ test('MKV and HEVC sources receive a mobile-safe stream', () => {
     audioCodec: 'aac',
   }), true);
   assert.equal(getCompatibilityStreamStrategy({
+    videoCodec: 'hevc',
+    audioCodec: 'aac',
+  }), 'transcode');
+});
+
+test('HEVC can be preserved in canonical MP4 without being used as mobile fallback', () => {
+  assert.equal(getCanonicalMp4Strategy({
     videoCodec: 'hevc',
     audioCodec: 'aac',
   }), 'remux');

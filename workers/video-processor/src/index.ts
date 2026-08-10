@@ -11,6 +11,7 @@ import {
   type EmbeddedSubtitleTrack,
 } from './subtitles.js';
 import {
+  getCanonicalMp4Strategy,
   getCompatibilityStreamStrategy,
   needsCompatibilityStream,
 } from './compatibility-stream.js';
@@ -300,9 +301,12 @@ const generateCompatibilityStream = async (
     ]
     : [
       '-preset', 'veryfast',
-      '-crf', '18',
+      '-crf', '14',
       '-pix_fmt', 'yuv420p',
+      '-profile:v', 'high',
       '-tag:v', 'avc1',
+      '-profile:a', 'aac_low',
+      '-b:a', '320k',
     ];
   command
     .outputOptions([...commonOptions, ...codecOptions])
@@ -317,7 +321,7 @@ const generateCanonicalMp4 = async (
   outputPath: string,
   metadata: VideoMetadata,
 ) => new Promise<void>((resolve, reject) => {
-  const strategy = getCompatibilityStreamStrategy(metadata);
+  const strategy = getCanonicalMp4Strategy(metadata);
   const command = ffmpeg(inputPath);
   if (strategy === 'remux') {
     command.videoCodec('copy').audioCodec('copy').outputOptions([

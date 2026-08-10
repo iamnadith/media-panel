@@ -1,5 +1,5 @@
 const MP4_LIKE_EXTENSIONS = new Set(['mp4', 'm4v', 'mov']);
-const MOBILE_VIDEO_CODECS = new Set([
+const MP4_VIDEO_CODECS = new Set([
     'h264',
     'avc1',
     'hevc',
@@ -7,11 +7,20 @@ const MOBILE_VIDEO_CODECS = new Set([
     'hev1',
     'hvc1',
 ]);
+const MOBILE_VIDEO_CODECS = new Set(['h264', 'avc1']);
 const MOBILE_AUDIO_CODECS = new Set(['aac', 'mp3']);
 export const getCompatibilityStreamStrategy = (metadata) => {
     const videoCodec = metadata.videoCodec?.toLowerCase() || '';
     const audioCodec = metadata.audioCodec?.toLowerCase();
     return MOBILE_VIDEO_CODECS.has(videoCodec) &&
+        (!audioCodec || MOBILE_AUDIO_CODECS.has(audioCodec))
+        ? 'remux'
+        : 'transcode';
+};
+export const getCanonicalMp4Strategy = (metadata) => {
+    const videoCodec = metadata.videoCodec?.toLowerCase() || '';
+    const audioCodec = metadata.audioCodec?.toLowerCase();
+    return MP4_VIDEO_CODECS.has(videoCodec) &&
         (!audioCodec || MOBILE_AUDIO_CODECS.has(audioCodec))
         ? 'remux'
         : 'transcode';
