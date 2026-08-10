@@ -9,6 +9,11 @@ const MP4_VIDEO_CODECS = new Set([
 ]);
 const MOBILE_VIDEO_CODECS = new Set(['h264', 'avc1']);
 const MOBILE_AUDIO_CODECS = new Set(['aac', 'mp3']);
+export const MOBILE_COMPATIBILITY_ENCODING = {
+    crf: '20',
+    preset: 'veryfast',
+    audioBitrate: '192k',
+};
 export const getCompatibilityStreamStrategy = (metadata) => {
     const videoCodec = metadata.videoCodec?.toLowerCase() || '';
     const audioCodec = metadata.audioCodec?.toLowerCase();

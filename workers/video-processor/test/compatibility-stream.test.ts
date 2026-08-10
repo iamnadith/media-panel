@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  MOBILE_COMPATIBILITY_ENCODING,
   getCanonicalMp4Strategy,
   getCompatibilityStreamStrategy,
   needsCompatibilityStream,
 } from '../src/compatibility-stream.js';
+
+test('uses the balanced fast mobile compatibility encoding profile', () => {
+  assert.deepEqual(MOBILE_COMPATIBILITY_ENCODING, {
+    crf: '20',
+    preset: 'veryfast',
+    audioBitrate: '192k',
+  });
+});
 
 test('MKV and HEVC sources receive a mobile-safe stream', () => {
   assert.equal(needsCompatibilityStream('mkv', {

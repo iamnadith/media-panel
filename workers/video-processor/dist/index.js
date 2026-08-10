@@ -7,7 +7,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
 import { getEmbeddedSubtitleTracks, } from './subtitles.js';
-import { getCanonicalMp4Strategy, getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
+import { MOBILE_COMPATIBILITY_ENCODING, getCanonicalMp4Strategy, getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
@@ -184,40 +184,42 @@ const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => 
     await fs.rm(tempDir, { recursive: true, force: true });
     return { posterBuffer, previewBuffer };
 };
-const generateCompatibilityStream = async (inputPath, outputPath, metadata) => new Promise((resolve, reject) => {
+const generateCompatibilityStream = async (inputPath, outputPath, metadata) => {
     const strategy = getCompatibilityStreamStrategy(metadata);
-    const command = ffmpeg(inputPath)
-        .videoCodec(strategy === 'remux' ? 'copy' : 'libx264')
-        .audioCodec(strategy === 'remux' ? 'copy' : 'aac');
-    const commonOptions = [
-        '-map', '0:v:0',
-        '-map', '0:a:0?',
-        '-sn',
-        '-movflags', '+faststart',
-        '-max_muxing_queue_size', '1024',
-    ];
-    const codecOptions = strategy === 'remux'
-        ? [
-            '-tag:v', metadata.videoCodec?.toLowerCase() === 'hevc'
-                ? 'hvc1'
-                : 'avc1',
-        ]
-        : [
-            '-preset', 'veryfast',
-            '-crf', '14',
-            '-pix_fmt', 'yuv420p',
-            '-profile:v', 'high',
-            '-tag:v', 'avc1',
-            '-profile:a', 'aac_low',
-            '-b:a', '320k',
+    return new Promise((resolve, reject) => {
+        const command = ffmpeg(inputPath)
+            .videoCodec(strategy === 'remux' ? 'copy' : 'libx264')
+            .audioCodec(strategy === 'remux' ? 'copy' : 'aac');
+        const commonOptions = [
+            '-map', '0:v:0',
+            '-map', '0:a:0?',
+            '-sn',
+            '-movflags', '+faststart',
+            '-max_muxing_queue_size', '1024',
         ];
-    command
-        .outputOptions([...commonOptions, ...codecOptions])
-        .output(outputPath)
-        .on('end', () => resolve())
-        .on('error', reject)
-        .run();
-});
+        const codecOptions = strategy === 'remux'
+            ? [
+                '-tag:v', metadata.videoCodec?.toLowerCase() === 'hevc'
+                    ? 'hvc1'
+                    : 'avc1',
+            ]
+            : [
+                '-preset', MOBILE_COMPATIBILITY_ENCODING.preset,
+                '-crf', MOBILE_COMPATIBILITY_ENCODING.crf,
+                '-pix_fmt', 'yuv420p',
+                '-profile:v', 'high',
+                '-tag:v', 'avc1',
+                '-profile:a', 'aac_low',
+                '-b:a', MOBILE_COMPATIBILITY_ENCODING.audioBitrate,
+            ];
+        command
+            .outputOptions([...commonOptions, ...codecOptions])
+            .output(outputPath)
+            .on('end', () => resolve())
+            .on('error', reject)
+            .run();
+    });
+};
 const generateCanonicalMp4 = async (inputPath, outputPath, metadata) => new Promise((resolve, reject) => {
     const strategy = getCanonicalMp4Strategy(metadata);
     const command = ffmpeg(inputPath);

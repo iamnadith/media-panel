@@ -17,6 +17,12 @@ const MOBILE_AUDIO_CODECS = new Set(['aac', 'mp3']);
 
 export type CompatibilityStreamStrategy = 'remux' | 'transcode';
 
+export const MOBILE_COMPATIBILITY_ENCODING = {
+  crf: '20',
+  preset: 'veryfast',
+  audioBitrate: '192k',
+} as const;
+
 export const getCompatibilityStreamStrategy = (
   metadata: CompatibilityMetadata,
 ): CompatibilityStreamStrategy => {
