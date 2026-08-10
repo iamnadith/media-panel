@@ -11,8 +11,13 @@ on:
       - workers/video-processor/**
   workflow_dispatch:
     inputs:
+      run_once:
+        description: Process one claimed batch and exit successfully
+        required: false
+        type: boolean
+        default: true
       run_minutes:
-        description: Max runtime in minutes for the processor job
+        description: Max runtime when run_once is disabled
         required: false
         default: '55'
 
@@ -87,6 +92,19 @@ jobs:
 
       - name: Run processor
         shell: bash
-        run: timeout "${RUN_MINUTES}m" npm run start
+        run: |
+          if [ "${RUN_ONCE}" = "1" ]; then
+            npm run start
+            exit 0
+          fi
+
+          set +e
+          timeout "${RUN_MINUTES}m" npm run start
+          status=$?
+          set -e
+          if [ "${status}" -ne 0 ] && [ "${status}" -ne 124 ]; then
+            exit "${status}"
+          fi
         env:
+          RUN_ONCE: ${{ inputs.run_once && '1' || '0' }}
           RUN_MINUTES: ${{ inputs.run_minutes || '55' }}
