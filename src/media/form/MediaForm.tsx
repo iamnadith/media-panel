@@ -626,11 +626,8 @@ export default function MediaForm({
     }
   };
 
-  const footerForField = (key: keyof MediaFormData) => {
-    switch (key) {
-      case 'url':
-        return photoStorageUrls
-          ? <SmallDisclosure label="Optimized and linked file set">
+  const renderStorageFilesPanel = () => photoStorageUrls
+    ? <SmallDisclosure label="Optimized and linked file set">
             <div className="space-y-1">
               {photoStorageUrls
                 .map(({ url, size }) => {
@@ -687,9 +684,14 @@ export default function MediaForm({
                 })}
             </div>
           </SmallDisclosure>
-          : type === 'edit'
-            ? <div className="text-sm text-dim">Loading optimized file set...</div>
-          : undefined;
+    : type === 'edit'
+      ? <div className="text-sm text-dim">Loading linked files...</div>
+      : undefined;
+
+  const footerForField = (key: keyof MediaFormData) => {
+    switch (key) {
+      case 'url':
+        return isVideoForm ? undefined : renderStorageFilesPanel();
     }
   };
 
@@ -1061,6 +1063,8 @@ export default function MediaForm({
                       {getSectionDescription(section, isVideoForm)}
                     </div>
                   </div>
+                  {section === 'storage' && isVideoForm && isEditMode &&
+                    renderStorageFilesPanel()}
                   <div className="space-y-5">
                     {fields.map(([key, {
                       label,

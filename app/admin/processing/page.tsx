@@ -4,13 +4,12 @@ import AdminProcessingTable, {
 } from '@/admin/AdminProcessingTable';
 import {
   getUnregisteredStorageUploads,
-  getUnregisteredStorageUploadsCached,
-  getUnregisteredStorageUploadsCountCached,
+  getUnregisteredStorageUploadsCount,
 } from '@/admin/processing/server';
 import {
-  getPendingMediaProcessingCached,
-  getPendingMediaProcessingCountCached,
-} from '@/media/cache';
+  getPendingMediaProcessing,
+  getPendingMediaProcessingCount,
+} from '@/media/query';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -59,16 +58,16 @@ export default async function AdminProcessingPage({
     videoProcessingUploads,
     processingTotal,
   ] = await Promise.all([
-    getUnregisteredStorageUploadsCached(
+    getUnregisteredStorageUploads(
       PROCESSING_PAGE_SIZE,
       (registrationPage - 1) * PROCESSING_PAGE_SIZE,
     ).catch(() => []),
-    getUnregisteredStorageUploadsCountCached().catch(() => 0),
-    getPendingMediaProcessingCached(
+    getUnregisteredStorageUploadsCount().catch(() => 0),
+    getPendingMediaProcessing(
       PROCESSING_PAGE_SIZE,
       (processingPage - 1) * PROCESSING_PAGE_SIZE,
     ).catch(() => []),
-    getPendingMediaProcessingCountCached().catch(() => 0),
+    getPendingMediaProcessingCount().catch(() => 0),
   ]);
 
   const registeringUrls = registrationUploads.map(registrationRowToStatus);

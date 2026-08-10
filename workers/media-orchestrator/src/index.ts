@@ -91,12 +91,16 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'registration-safe-v10';
+const WORKER_BUILD_ID = 'registration-safe-v12';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
+export const DRIVE_COPY_REQUEST_TIMEOUT_MS = 15_000;
 
 const encoder = new TextEncoder();
+
+export const isAllowedStreamDerivativeKey = (key: string) =>
+  /^[a-zA-Z0-9._@-]+-stream\.(mp4|webm)$/i.test(key);
 
 type SubtitleManifestTrack = {
   src: string
@@ -257,6 +261,18 @@ export const shouldVerifyExistingRegistrationDestination = ({
 }) => destinationKey !== sourceKey && (
   targetRecordedAsRegistered || trackedMediaId === mediaId
 );
+
+export const shouldWaitForTrackedRegistrationDestination = ({
+  shouldVerifyExistingTarget,
+  registrationStatus,
+  targetAlreadyRegistered,
+}: {
+  shouldVerifyExistingTarget: boolean
+  registrationStatus: string | undefined
+  targetAlreadyRegistered: boolean
+}) => shouldVerifyExistingTarget &&
+  registrationStatus === 'registering' &&
+  !targetAlreadyRegistered;
 
 export const waitForVerifiedStorageCopy = async ({
   sourceSize,
@@ -873,6 +889,7 @@ const copyObject = async (
         `${driveApiBaseUrl(env)}/api/v1/storage/copy`,
         {
           method: 'POST',
+          signal: AbortSignal.timeout(DRIVE_COPY_REQUEST_TIMEOUT_MS),
           headers: driveHeaders(env, {
             'Content-Type': 'application/json',
           }),
@@ -971,28 +988,8 @@ const countPendingVideos = async (env: Env) => {
     SELECT COUNT(*)::int AS count
     FROM media
     WHERE transcode_status='pending'
-      AND (
-        NOT (poster_url IS NOT NULL AND preview_url IS NOT NULL)
-        OR transcode_error='Queued for embedded subtitle extraction'
-      )
   `) as unknown as { count: number }[];
   return rows[0]?.count ?? 0;
-};
-
-const clearResolvedVideoProcessingStatuses = async (env: Env) => {
-  const sql = sqlForEnv(env);
-  await sql`
-    UPDATE media
-    SET
-      transcode_status='ready',
-      transcode_error=NULL,
-      updated_at=now()
-    WHERE transcode_status IN ('pending', 'processing', 'failed')
-      AND poster_url IS NOT NULL
-      AND preview_url IS NOT NULL
-      AND transcode_error IS DISTINCT FROM
-        'Queued for embedded subtitle extraction'
-  `;
 };
 
 const getExpectedRegistrationKeyForHint = async (
@@ -1583,8 +1580,8 @@ const retryStaleProcessing = async (env: Env) => {
   await sql`
     UPDATE media
     SET
-      transcode_status='failed',
-      transcode_error='Processing stalled and was marked failed',
+      transcode_status='pending',
+      transcode_error='Previous processing attempt stalled; queued for retry',
       updated_at=now()
     WHERE transcode_status='processing'
       AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
@@ -1698,7 +1695,11 @@ const ensureScanLeaseTable = async (env: Env) => {
   }
 };
 
-const SCAN_LEASE_MINUTES = 15;
+const getScanLeaseMinutes = (env: Env) => getNumber(
+  env.STALE_REGISTRATION_MINUTES,
+  5,
+  { min: 1, max: 60 },
+);
 
 const acquireScanLease = async (env: Env) => {
   await ensureScanLeaseTable(env);
@@ -1713,7 +1714,7 @@ const acquireScanLease = async (env: Env) => {
     ) VALUES (
       'registration',
       ${leaseToken},
-      now() + (${String(SCAN_LEASE_MINUTES)} || ' minutes')::interval,
+      now() + (${String(getScanLeaseMinutes(env))} || ' minutes')::interval,
       now()
     )
     ON CONFLICT (lock_name) DO UPDATE SET
@@ -1732,7 +1733,7 @@ const renewScanLease = async (env: Env, leaseToken: string) => {
     UPDATE worker_scan_lease
     SET
       lease_until=now() +
-        (${String(SCAN_LEASE_MINUTES)} || ' minutes')::interval,
+        (${String(getScanLeaseMinutes(env))} || ' minutes')::interval,
       updated_at=now()
     WHERE lock_name='registration'
       AND lease_token=${leaseToken}
@@ -1834,7 +1835,6 @@ const scanAndRegisterWithLease = async (
   await clearStaleRegistrationStatuses(env);
   await clearResolvedRegistrationStatuses(env);
   await clearOldCompletedRegistrationStatuses(env);
-  await clearResolvedVideoProcessingStatuses(env);
   await retryStaleProcessing(env);
 
   const registerBatchSize = getNumber(env.REGISTER_BATCH_SIZE, 1, {
@@ -2214,6 +2214,15 @@ const scanAndRegisterWithLease = async (
           : undefined;
         const targetAlreadyRegistered = shouldVerifyExistingTarget &&
           isVerifiedStorageCopy(object.size, recordedTargetSize);
+        if (shouldWaitForTrackedRegistrationDestination({
+          shouldVerifyExistingTarget,
+          registrationStatus: existingRegistration?.status,
+          targetAlreadyRegistered,
+        })) {
+          throw new Error(
+            `Copied destination is not readable in storage: ${registrationKey}`,
+          );
+        }
         const shouldUpsertMediaRow =
           existingMediaForId?.url !== targetRegistrationUrl;
         if (targetAlreadyRegistered) {
@@ -2383,10 +2392,6 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       FROM media
       WHERE transcode_status='pending'
         AND media_type='video'
-        AND (
-          NOT (poster_url IS NOT NULL AND preview_url IS NOT NULL)
-          OR transcode_error='Queued for embedded subtitle extraction'
-        )
       ORDER BY created_at DESC
       LIMIT ${limit}
     )
@@ -2560,6 +2565,39 @@ const completeVideoJob = async (
   });
 };
 
+const proxyVideoStreamMultipartUpload = async (
+  env: Env,
+  body: Record<string, unknown>,
+) => {
+  if (!isDriveStorageEnabled(env)) {
+    return json(503, { error: 'Direct stream upload requires Drive storage' });
+  }
+  const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const action = typeof body.action === 'string' ? body.action.trim() : '';
+  if (!isAllowedStreamDerivativeKey(key)) {
+    return json(400, { error: 'Invalid stream derivative key' });
+  }
+  if (!['start', 'part', 'complete', 'abort'].includes(action)) {
+    return json(400, { error: 'Invalid multipart action' });
+  }
+  const response = await fetch(
+    `${driveApiBaseUrl(env)}/api/v1/storage/multipart`,
+    {
+      method: 'POST',
+      headers: driveHeaders(env, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        ...body,
+        action,
+        key,
+        projectId: env.DRIVE_STORAGE_PROJECT_ID,
+        bucket: env.DRIVE_STORAGE_BUCKET,
+      }),
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  return json(response.status, data);
+};
+
 const failVideoJob = async (
   env: Env,
   body: { photoId?: string, transcodeError?: string },
@@ -2709,6 +2747,41 @@ export default {
       } catch (error: any) {
         return json(500, { error: error?.message || 'Complete failed' });
       }
+    }
+
+    if (
+      url.pathname === '/jobs/storage/multipart' &&
+      request.method === 'POST'
+    ) {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      try {
+        const body = await request.json().catch(() => ({})) as
+          Record<string, unknown>;
+        return await proxyVideoStreamMultipartUpload(env, body);
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Stream upload failed' });
+      }
+    }
+
+    if (
+      url.pathname === '/jobs/storage/status' &&
+      request.method === 'GET'
+    ) {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      const key = url.searchParams.get('key')?.trim() || '';
+      if (!isAllowedStreamDerivativeKey(key)) {
+        return json(400, { error: 'Invalid stream derivative key' });
+      }
+      const size = await storageObjectSize(env, key);
+      return json(200, {
+        exists: size !== undefined,
+        size,
+        url: size !== undefined ? urlForKey(env, key) : undefined,
+      });
     }
 
     if (url.pathname === '/jobs/fail' && request.method === 'POST') {

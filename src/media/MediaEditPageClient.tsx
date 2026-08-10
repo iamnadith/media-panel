@@ -76,7 +76,12 @@ export default function MediaEditPageClient({
 
   useEffect(() => {
     refreshStorageUrls().catch(() => undefined);
-  }, [refreshStorageUrls]);
+    if (!isVideo) { return; }
+    const interval = window.setInterval(() => {
+      refreshStorageUrls().catch(() => undefined);
+    }, 5000);
+    return () => window.clearInterval(interval);
+  }, [isVideo, refreshStorageUrls]);
 
   return (
     <AdminChildPage

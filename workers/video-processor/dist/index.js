@@ -7,6 +7,8 @@ import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
 import { getEmbeddedSubtitleTracks, } from './subtitles.js';
+import { needsCompatibilityStream } from './compatibility-stream.js';
+import { uploadStreamDerivative } from './multipart-upload.js';
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '15000', 10);
@@ -104,6 +106,7 @@ const probeVideo = async (inputPath) => new Promise((resolve, reject) => {
             return;
         }
         const videoStream = data.streams?.find(stream => stream.codec_type === 'video');
+        const audioStream = data.streams?.find(stream => stream.codec_type === 'audio');
         const parseMaybeNumber = (v) => {
             if (typeof v === 'number') {
                 return Number.isFinite(v) ? v : undefined;
@@ -132,6 +135,8 @@ const probeVideo = async (inputPath) => new Promise((resolve, reject) => {
                 frameRate,
                 mediaWidth: videoStream?.width,
                 mediaHeight: videoStream?.height,
+                videoCodec: videoStream?.codec_name,
+                audioCodec: audioStream?.codec_name,
             },
             subtitleTracks: getEmbeddedSubtitleTracks(data.streams),
         });
@@ -177,6 +182,29 @@ const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => 
     await fs.rm(tempDir, { recursive: true, force: true });
     return { posterBuffer, previewBuffer };
 };
+const generateCompatibilityStream = async (inputPath, outputPath) => new Promise((resolve, reject) => {
+    ffmpeg(inputPath)
+        .videoCodec('libx264')
+        .audioCodec('aac')
+        .outputOptions([
+        '-map', '0:v:0',
+        '-map', '0:a:0?',
+        '-sn',
+        '-movflags', '+faststart',
+        '-preset', 'veryfast',
+        '-crf', '23',
+        '-pix_fmt', 'yuv420p',
+        '-tag:v', 'avc1',
+        '-max_muxing_queue_size', '1024',
+    ])
+        .output(outputPath)
+        .on('end', () => resolve())
+        .on('error', reject)
+        .run();
+});
+const streamDerivativeExists = async (key) => orchestratorRequest(`/jobs/storage/status?key=${encodeURIComponent(key)}`)
+    .then(response => response.json())
+    .then(data => Boolean(data.exists));
 const extractEmbeddedSubtitles = async (inputPath, fileNameBase, tracks) => {
     if (tracks.length === 0) {
         return [];
@@ -311,6 +339,42 @@ const processJob = async (job) => {
             photoId: job.photoId,
             ...metadata,
         });
+        const streamKey = `${job.fileNameBase}-stream.mp4`;
+        if (needsCompatibilityStream(job.extension, metadata) &&
+            !await streamDerivativeExists(streamKey)) {
+            await heartbeatJob(job, 'Generating mobile-compatible video stream');
+            const streamPath = path.join(tempDir, streamKey);
+            await generateCompatibilityStream(inputPath, streamPath);
+            const streamBytes = (await fs.stat(streamPath)).size;
+            log('job:stream-ready', {
+                photoId: job.photoId,
+                streamKey,
+                streamBytes,
+            });
+            await heartbeatJob(job, 'Uploading mobile-compatible video stream');
+            let lastProgressPercent = -1;
+            await uploadStreamDerivative({
+                request: orchestratorRequest,
+                filePath: streamPath,
+                key: streamKey,
+                contentType: 'video/mp4',
+                onProgress: (completed, total) => {
+                    const percent = total > 0 ? Math.floor(completed / total * 10) * 10 : 100;
+                    if (percent !== lastProgressPercent) {
+                        lastProgressPercent = percent;
+                        log('job:stream-upload-progress', {
+                            photoId: job.photoId,
+                            percent,
+                        });
+                    }
+                },
+            });
+            log('job:stream-uploaded', {
+                photoId: job.photoId,
+                streamKey,
+                streamBytes,
+            });
+        }
         await heartbeatJob(job, 'Generating poster and preview');
         const { posterBuffer, previewBuffer } = await generateDerivatives(inputPath, job.fileNameBase, metadata.durationSeconds);
         await heartbeatJob(job, 'Extracting embedded subtitles');

@@ -246,7 +246,9 @@ export default function MediaLarge({
     photoId: string
     url?: string
   }>();
-  const playbackUrl = resolveOptimizedPlaybackUrl &&
+  const [shouldUseCompatibilityPlayback, setShouldUseCompatibilityPlayback] =
+    useState(false);
+  const compatibilityPlaybackUrl = resolveOptimizedPlaybackUrl &&
     resolvedPlayback?.photoId === photo.id
     ? resolvedPlayback.url
     : undefined;
@@ -295,6 +297,7 @@ export default function MediaLarge({
     setFailedGeneratedPreviewSrc(undefined);
     setReadyPreviewSrc(undefined);
     setReadyPreviewActivationId(undefined);
+    setShouldUseCompatibilityPlayback(false);
   }, [photo.id]);
 
   useEffect(() => {
@@ -371,7 +374,11 @@ export default function MediaLarge({
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
   const currentVideoUrl = isFullVideoPlaying
-    ? (playbackUrl || photo.url)
+    ? (
+      shouldUseCompatibilityPlayback && compatibilityPlaybackUrl
+        ? compatibilityPlaybackUrl
+        : photo.url
+    )
     : (automaticPreviewSrc || '');
   const {
     isActive: isPreviewActive,
@@ -1151,7 +1158,9 @@ export default function MediaLarge({
                       }
                     }}
                     onError={() => {
-                      if (!isFullVideoPlaying) {
+                      if (isFullVideoPlaying) {
+                        setShouldUseCompatibilityPlayback(true);
+                      } else {
                         setFailedGeneratedPreviewSrc(automaticPreviewSrc);
                       }
                     }}
@@ -1287,6 +1296,49 @@ export default function MediaLarge({
                 <LuPlay size={28} />
               </span>
             </button>
+          )}
+          {isVideo && isFullVideoPlaying &&
+            (subtitleTracks?.length ?? 0) > 0 && (
+            <div
+              data-video-caption-controls="true"
+              className={clsx(
+                'absolute bottom-14 right-3 z-30',
+                'flex items-center gap-1.5 rounded-lg',
+                'bg-black/75 p-1.5 text-white shadow-lg backdrop-blur-sm',
+              )}
+            >
+              <button
+                type="button"
+                aria-label={captionsOn ? 'Hide subtitles' : 'Show subtitles'}
+                aria-pressed={captionsOn}
+                className={clsx(
+                  'grid size-8 place-items-center rounded-md',
+                  'hover:bg-white/15 focus-visible:bg-white/15',
+                )}
+                onClick={toggleCaptions}
+              >
+                {captionsOn
+                  ? <LuCaptionsOff size={18} />
+                  : <LuCaptions size={18} />}
+              </button>
+              <select
+                aria-label="Subtitle track"
+                value={activeCaptionIndex}
+                className={clsx(
+                  'h-8 max-w-40 rounded-md border-0',
+                  'bg-black/40 px-2 text-xs text-white',
+                )}
+                onChange={event => changeCaptionLanguage(
+                  Number(event.currentTarget.value),
+                )}
+              >
+                {(subtitleTracks || []).map((track, index) => (
+                  <option key={track.src} value={index}>
+                    {track.label || track.lang || `Track ${index + 1}`}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>}
       <div className={clsx(
