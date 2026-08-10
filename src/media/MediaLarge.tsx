@@ -1310,49 +1310,6 @@ export default function MediaLarge({
               </span>
             </button>
           )}
-          {isVideo && isFullVideoPlaying &&
-            (subtitleTracks?.length ?? 0) > 0 && (
-            <div
-              data-video-caption-controls="true"
-              className={clsx(
-                'absolute bottom-14 right-3 z-30',
-                'flex items-center gap-1.5 rounded-lg',
-                'bg-black/75 p-1.5 text-white shadow-lg backdrop-blur-sm',
-              )}
-            >
-              <button
-                type="button"
-                aria-label={captionsOn ? 'Hide subtitles' : 'Show subtitles'}
-                aria-pressed={captionsOn}
-                className={clsx(
-                  'grid size-8 place-items-center rounded-md',
-                  'hover:bg-white/15 focus-visible:bg-white/15',
-                )}
-                onClick={toggleCaptions}
-              >
-                {captionsOn
-                  ? <LuCaptionsOff size={18} />
-                  : <LuCaptions size={18} />}
-              </button>
-              <select
-                aria-label="Subtitle track"
-                value={activeCaptionIndex}
-                className={clsx(
-                  'h-8 max-w-40 rounded-md border-0',
-                  'bg-black/40 px-2 text-xs text-white',
-                )}
-                onChange={event => changeCaptionLanguage(
-                  Number(event.currentTarget.value),
-                )}
-              >
-                {(subtitleTracks || []).map((track, index) => (
-                  <option key={track.src} value={index}>
-                    {track.label || track.lang || `Track ${index + 1}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
         </div>}
       <div className={clsx(
         'absolute inset-0',
@@ -1787,7 +1744,9 @@ export default function MediaLarge({
                       {isVideo && (subtitleTracks?.length ?? 0) > 0 && (
                         <LoaderButton
                           tooltip={captionsOn ? 'Hide Subtitles' : 'Show Subtitles'}
-                          icon={captionsOn ? <LuCaptionsOff size={15} /> : <LuCaptions size={15} />}
+                          icon={captionsOn
+                            ? <LuCaptions size={15} />
+                            : <LuCaptionsOff size={15} />}
                           onClick={toggleCaptions}
                           styleAs="link"
                           className="text-medium translate-y-[0.25px]"
@@ -1799,7 +1758,12 @@ export default function MediaLarge({
                           <button
                             type="button"
                             aria-label="Subtitle language"
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 text-sm rounded text-medium translate-y-[-3px] translate-x-[-4px] hover:underline border border-transparent focus:outline-none"
+                            className={clsx(
+                              'inline-flex h-5 max-w-28 items-center gap-0.5',
+                              'truncate rounded px-1 text-xs leading-none',
+                              'text-medium -translate-y-px',
+                              'hover:underline focus:outline-none',
+                            )}
                             ref={langBtnRef}
                             onClick={() => {
                               setIsLangMenuOpen(v => {
@@ -1817,11 +1781,17 @@ export default function MediaLarge({
                               const t = (subtitleTracks || [])[activeCaptionIndex];
                               return (t?.label || t?.lang || `Track ${activeCaptionIndex + 1}`);
                             })()}
-                            {isLangMenuOpen ? <LuChevronUp size={14} /> : <LuChevronDown size={14} />}
+                            {isLangMenuOpen
+                              ? <LuChevronUp className="shrink-0" size={12} />
+                              : <LuChevronDown className="shrink-0" size={12} />}
                           </button>
                           {isLangMenuOpen && langMenuRect && typeof document !== 'undefined' && createPortal(
                             <div
-                              className="z-[2000] rounded bg-main shadow-md p-1 text-sm min-w-[160px] max-h-24 overflow-auto overscroll-contain border border-gray-200/0 dark:border-gray-700/0"
+                              className={clsx(
+                                'z-[2000] min-w-[136px] max-h-24',
+                                'overflow-auto overscroll-contain rounded',
+                                'bg-main p-1 text-xs shadow-md',
+                              )}
                               data-subtitle-lang-menu
                               style={{ position: 'fixed', top: langMenuRect.top, left: Math.max(8, langMenuRect.left - 160) }}
                             >
