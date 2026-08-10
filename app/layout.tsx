@@ -113,10 +113,6 @@ export default function RootLayout({
                         'use server';
                         revalidatePath('/admin', 'layout');
                       }}
-                      onBatchActionComplete={async () => {
-                        'use server';
-                        revalidatePath('/admin', 'layout');
-                      }}
                     />
                     <div className={clsx(
                       'mx-3 mb-3',
