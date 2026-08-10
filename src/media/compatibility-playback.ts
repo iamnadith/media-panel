@@ -47,3 +47,21 @@ export const shouldPreferMobileCompatibilityPlayback = ({
 }) => isMobile &&
   isMatroskaPlaybackUrl(sourceUrl) &&
   nativeMatroskaSupport === '';
+
+export const selectInitialVideoPlaybackUrl = ({
+  sourceUrl,
+  compatibilityUrl,
+  isMobile,
+  nativeMatroskaSupport,
+}: {
+  sourceUrl: string
+  compatibilityUrl?: string
+  isMobile: boolean
+  nativeMatroskaSupport: CanPlayTypeResult
+}) => compatibilityUrl && shouldPreferMobileCompatibilityPlayback({
+  sourceUrl,
+  isMobile,
+  nativeMatroskaSupport,
+})
+  ? compatibilityUrl
+  : sourceUrl;

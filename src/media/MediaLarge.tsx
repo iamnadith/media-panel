@@ -84,7 +84,7 @@ import {
 } from './subtitle-manifest';
 import {
   getCompatibilityPlaybackUrl,
-  shouldPreferMobileCompatibilityPlayback,
+  selectInitialVideoPlaybackUrl,
 } from './compatibility-playback';
 import {
   DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
@@ -269,14 +269,6 @@ export default function MediaLarge({
   const [hasTextTracks, setHasTextTracks] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
-  const [resolvedPlayback, setResolvedPlayback] = useState<{
-    photoId: string
-    url?: string
-  }>();
-  const compatibilityResolutionRef = useRef<{
-    photoId: string
-    promise: Promise<string | undefined>
-  } | undefined>(undefined);
   const [shouldUseCompatibilityPlayback, setShouldUseCompatibilityPlayback] =
     useState(false);
   const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[] | null>(null);
@@ -418,56 +410,8 @@ export default function MediaLarge({
     () => getCompatibilityPlaybackUrl(previewSrc ?? photo.url),
     [photo.url, previewSrc],
   );
-  const resolveAvailableCompatibilityPlayback = useCallback(() => {
-    if (!resolveOptimizedPlaybackUrl) {
-      return Promise.resolve(undefined);
-    }
-    if (compatibilityResolutionRef.current?.photoId === photo.id) {
-      return compatibilityResolutionRef.current.promise;
-    }
-    const check = async (url: string) => {
-      try {
-        const response = await fetch(url, {
-          headers: { Range: 'bytes=0-0' },
-          cache: 'no-store',
-        });
-        return response.ok;
-      } catch {
-        return false;
-      }
-    };
-    const promise = (async () => {
-      if (await check(compatibilityMp4Url)) {
-        return compatibilityMp4Url;
-      }
-      const webm = getCompatibilityPlaybackUrl(
-        previewSrc ?? photo.url,
-        'webm',
-      );
-      return await check(webm) ? webm : undefined;
-    })();
-    compatibilityResolutionRef.current = {
-      photoId: photo.id,
-      promise,
-    };
-    return promise;
-  }, [
-    compatibilityMp4Url,
-    photo.id,
-    photo.url,
-    previewSrc,
-    resolveOptimizedPlaybackUrl,
-  ]);
-  const hasResolvedCompatibilityPlayback =
-    resolvedPlayback?.photoId === photo.id;
-  const confirmedCompatibilityPlaybackUrl =
-    hasResolvedCompatibilityPlayback
-      ? resolvedPlayback.url
-      : undefined;
   const compatibilityPlaybackUrl = resolveOptimizedPlaybackUrl
-    ? (hasResolvedCompatibilityPlayback
-      ? resolvedPlayback.url
-      : compatibilityMp4Url)
+    ? compatibilityMp4Url
     : undefined;
   const automaticPreviewSrc = previewSrc &&
     failedGeneratedPreviewSrc !== previewSrc
@@ -609,33 +553,6 @@ export default function MediaLarge({
     if (isLangMenuOpen) { fetchSubtitleManifest(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLangMenuOpen]);
-  // Resolve compatibility media before the user reaches the play control. A
-  // confirmed stream lets unsupported mobile MKV playback skip the original
-  // browser failure entirely.
-  useEffect(() => {
-    if (
-      !isVideo ||
-      !resolveOptimizedPlaybackUrl ||
-      (!isPreviewActive && !isFullVideoPlaying && !shouldLoadPreviewImage)
-    ) { return; }
-    let cancelled = false;
-    resolveAvailableCompatibilityPlayback()
-      .then(url => {
-        if (!cancelled) { setResolvedPlayback({ photoId: photo.id, url }); }
-      })
-      .catch(() => {
-        if (!cancelled) { setResolvedPlayback({ photoId: photo.id }); }
-      });
-    return () => { cancelled = true; };
-  }, [
-    photo.id,
-    isVideo,
-    resolveOptimizedPlaybackUrl,
-    isPreviewActive,
-    isFullVideoPlaying,
-    shouldLoadPreviewImage,
-    resolveAvailableCompatibilityPlayback,
-  ]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1354,29 +1271,21 @@ export default function MediaLarge({
                     document.createElement('video');
                   const isMobile = window.matchMedia('(pointer: coarse)')
                     .matches || window.innerWidth < 768;
-                  const preferCompatibility =
-                    shouldPreferMobileCompatibilityPlayback({
-                      sourceUrl: photo.url,
-                      isMobile,
-                      nativeMatroskaSupport: capabilityVideo.canPlayType(
-                        'video/x-matroska',
-                      ),
-                    });
-                  const compatibilityUrl = preferCompatibility
-                    ? (
-                      confirmedCompatibilityPlaybackUrl ??
-                      await resolveAvailableCompatibilityPlayback()
-                    )
-                    : undefined;
+                  const selectedPlaybackUrl = selectInitialVideoPlaybackUrl({
+                    sourceUrl: photo.url,
+                    compatibilityUrl: compatibilityPlaybackUrl,
+                    isMobile,
+                    nativeMatroskaSupport: capabilityVideo.canPlayType(
+                      'video/x-matroska',
+                    ),
+                  });
+                  const preferCompatibility = Boolean(
+                    compatibilityPlaybackUrl &&
+                    selectedPlaybackUrl === compatibilityPlaybackUrl,
+                  );
                   flushSync(() => {
-                    if (compatibilityUrl) {
-                      setResolvedPlayback({
-                        photoId: photo.id,
-                        url: compatibilityUrl,
-                      });
-                    }
                     setShouldUseCompatibilityPlayback(Boolean(
-                      preferCompatibility && compatibilityUrl,
+                      preferCompatibility,
                     ));
                     setIsFullVideoPlaying(true);
                     setIsPiPLocked(false);

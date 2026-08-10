@@ -1,6 +1,7 @@
 import {
   getCompatibilityPlaybackUrl,
   isMatroskaPlaybackUrl,
+  selectInitialVideoPlaybackUrl,
   shouldPreferMobileCompatibilityPlayback,
 } from '@/media/compatibility-playback';
 
@@ -50,5 +51,14 @@ describe('getCompatibilityPlaybackUrl', () => {
       isMobile: false,
       nativeMatroskaSupport: '',
     })).toBe(false);
+  });
+
+  it('selects the generated MP4 without an availability fetch', () => {
+    expect(selectInitialVideoPlaybackUrl({
+      sourceUrl: '/media/video.mkv',
+      compatibilityUrl: '/media/video-stream.mp4',
+      isMobile: true,
+      nativeMatroskaSupport: '',
+    })).toBe('/media/video-stream.mp4');
   });
 });
