@@ -1,7 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { createWriteStream, existsSync, promises as fs } from 'node:fs';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
@@ -26,6 +26,8 @@ const HEARTBEAT_INTERVAL_MS = parseInt(
   process.env.HEARTBEAT_INTERVAL_MS || '5000',
   10,
 );
+const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
+const DOWNLOAD_ATTEMPTS = 3;
 
 const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
@@ -476,28 +478,56 @@ const processJob = async (job: VideoJob) => {
     heartbeat = setInterval(() => {
       void heartbeatJob(job, 'Video processing in progress');
     }, HEARTBEAT_INTERVAL_MS);
-    const response = await fetch(job.sourceUrl);
-    if (!response.ok) {
-      throw new Error(`Failed to download source video (${response.status})`);
+    for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
+      const controller = new AbortController();
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      const resetIdleTimer = () => {
+        if (idleTimer) { clearTimeout(idleTimer); }
+        idleTimer = setTimeout(() => controller.abort(), DOWNLOAD_IDLE_TIMEOUT_MS);
+      };
+      try {
+        const response = await fetch(job.sourceUrl, { signal: controller.signal });
+        if (!response.ok) {
+          throw new Error(`Failed to download source video (${response.status})`);
+        }
+        if (!response.body) {
+          throw new Error('Source video download returned no response body');
+        }
+        const contentLength = Number(response.headers.get('content-length'));
+        log('job:download-started', {
+          photoId: job.photoId,
+          attempt,
+          contentLength: Number.isFinite(contentLength) ? contentLength : undefined,
+        });
+        resetIdleTimer();
+        const progress = new Transform({
+          transform(chunk, _encoding, callback) {
+            resetIdleTimer();
+            callback(null, chunk);
+          },
+        });
+        await pipeline(
+          Readable.fromWeb(response.body as never),
+          progress,
+          createWriteStream(inputPath),
+        );
+        break;
+      } catch (error) {
+        if (attempt >= DOWNLOAD_ATTEMPTS) {
+          if (controller.signal.aborted) {
+            throw new Error('Source download stalled with no byte progress');
+          }
+          throw error;
+        }
+        log('job:download-retry', {
+          photoId: job.photoId,
+          attempt,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        if (idleTimer) { clearTimeout(idleTimer); }
+      }
     }
-    if (!response.body) {
-      throw new Error('Source video download returned no response body');
-    }
-    const contentLength = Number(response.headers.get('content-length'));
-    log('job:download-started', {
-      photoId: job.photoId,
-      contentLength: Number.isFinite(contentLength) ? contentLength : undefined,
-    });
-    // Do not buffer the source in Node. Large originals can be several GB and
-    // Buffer.from(await response.arrayBuffer()) can exhaust process memory (or
-    // hit Node's Buffer size limit) before ffmpeg starts.
-    await pipeline(
-      // Node's and DOM's ReadableStream declarations differ slightly in the
-      // current TypeScript dependency graph, although Node fetch returns a
-      // standards-compatible stream at runtime.
-      Readable.fromWeb(response.body as never),
-      createWriteStream(inputPath),
-    );
     log('job:downloaded', {
       photoId: job.photoId,
       inputPath,

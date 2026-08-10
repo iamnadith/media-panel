@@ -2699,11 +2699,15 @@ const failVideoJob = async (
   }
 
   const sql = sqlForEnv(env);
+  const errorMessage = body.transcodeError || 'Background processing failed';
+  const retryDownload = /source download stalled|fetch failed/i.test(errorMessage);
   await sql`
     UPDATE media
     SET
-      transcode_status='failed',
-      transcode_error=${body.transcodeError || 'Background processing failed'},
+      transcode_status=${retryDownload ? 'pending' : 'failed'},
+      transcode_error=${retryDownload
+        ? `Transient download failure; queued for retry: ${errorMessage}`
+        : errorMessage},
       updated_at=now()
     WHERE id=${photoId}
   `;
