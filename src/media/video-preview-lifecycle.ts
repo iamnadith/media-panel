@@ -302,7 +302,8 @@ export default function useVideoPreviewLifecycle({
   const [previewState, setPreviewState] = useState<{
     activeKey?: string
     exitingKey?: string
-  }>({});
+    activationId: number
+  }>({ activationId: 0 });
   const exitFrame = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -324,16 +325,22 @@ export default function useVideoPreviewLifecycle({
             cancelAnimationFrame(exitFrame.current);
             exitFrame.current = undefined;
           }
-          setPreviewState({ activeKey: activationKey });
+          setPreviewState(state => ({
+            activeKey: activationKey,
+            activationId: state.activationId + 1,
+          }));
           return;
         }
         // Insert the poster in this render, then remove the video on the next
         // frame. This prevents a blank frame as previews leave the viewport.
-        setPreviewState({ exitingKey: activationKey });
+        setPreviewState(state => ({
+          exitingKey: activationKey,
+          activationId: state.activationId,
+        }));
         exitFrame.current = requestAnimationFrame(() => {
           exitFrame.current = undefined;
           setPreviewState(state => state.exitingKey === activationKey
-            ? {}
+            ? { activationId: state.activationId }
             : state);
         });
       },
@@ -374,5 +381,6 @@ export default function useVideoPreviewLifecycle({
   return {
     isActive: enabled && previewState.activeKey === activationKey,
     isExiting: enabled && previewState.exitingKey === activationKey,
+    activationId: previewState.activationId,
   };
 }

@@ -232,6 +232,8 @@ export default function MediaLarge({
   const [failedGeneratedPreviewSrc, setFailedGeneratedPreviewSrc] =
     useState<string>();
   const [readyPreviewSrc, setReadyPreviewSrc] = useState<string>();
+  const [readyPreviewActivationId, setReadyPreviewActivationId] =
+    useState<number>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -291,6 +293,7 @@ export default function MediaLarge({
     setIsMainVideoActuallyPlaying(false);
     setFailedGeneratedPreviewSrc(undefined);
     setReadyPreviewSrc(undefined);
+    setReadyPreviewActivationId(undefined);
   }, [photo.id]);
 
   useEffect(() => {
@@ -372,6 +375,7 @@ export default function MediaLarge({
   const {
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
+    activationId: previewActivationId,
   } = useVideoPreviewLifecycle({
     ref,
     enabled: Boolean(
@@ -383,6 +387,9 @@ export default function MediaLarge({
     preloadUrl: automaticPreviewSrc,
   });
   const shouldRenderPreview = isPreviewActive || isPreviewExiting;
+  const isAutomaticPreviewReady =
+    readyPreviewSrc === automaticPreviewSrc &&
+    readyPreviewActivationId === previewActivationId;
   // Full-mode tiles are large, so prepare several upcoming images before the
   // user reaches them. Video previews use a separate strict viewport hook.
   const fullImagePreloadDistance = typeof window === 'undefined'
@@ -1032,54 +1039,40 @@ export default function MediaLarge({
             />}
         </ZoomControls>
         : <div className={clsx(
-          'relative w-full h-full',
+          'relative w-full',
+          !isVideo && 'h-full',
           areMediaMatted && 'flex items-center justify-center',
-        )}>
+        )} style={isVideo ? { aspectRatio: mediaAspectRatio } : undefined}>
           {isVideo
-            ? !isFullVideoPlaying && !shouldRenderPreview
-              ? <>
-                {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
-                  ? <ImageLarge
-                    key={`poster-${photo.id}`}
-                    className="max-h-full w-full"
-                    classNameFallback="bg-black"
-                    classNameImage={clsx(
-                      'max-h-full w-full',
-                      areMediaMatted ? 'object-contain' : 'object-cover',
-                      'rounded-md bg-black',
-                    )}
-                    src={posterSrc}
-                    aspectRatio={mediaAspectRatio}
-                    alt={altTextForMedia(photo)}
-                    loading="eager"
-                    fetchPriority={priority ? 'high' : 'low'}
-                    onError={() => setPosterFailedMediaId(photo.id)}
-                  />
-                  : <div
-                    key={`poster-fallback-${photo.id}`}
-                    className="max-h-full w-full rounded-md bg-black"
-                    style={{ aspectRatio: mediaAspectRatio }}
-                  />}
-              </>
-              : <>
-                  {!isFullVideoPlaying && shouldLoadVideoPoster &&
-                    posterSrc && !hasPosterFailed &&
-                    <ImageLarge
+            ? <>
+                {!isFullVideoPlaying && (
+                  posterSrc && shouldLoadVideoPoster && !hasPosterFailed
+                    ? <div
                       key={`poster-${photo.id}`}
-                      className="absolute inset-0 z-0 max-h-full w-full"
-                      classNameFallback="bg-black"
-                      classNameImage={clsx(
-                        'absolute inset-0 z-0 max-h-full w-full',
-                        areMediaMatted ? 'object-contain' : 'object-cover',
-                        'rounded-md bg-black',
-                      )}
-                      src={posterSrc}
-                      aspectRatio={mediaAspectRatio}
-                      alt={altTextForMedia(photo)}
-                      loading="eager"
-                      fetchPriority={priority ? 'high' : 'low'}
-                      onError={() => setPosterFailedMediaId(photo.id)}
-                    />}
+                      className="absolute inset-0 z-0"
+                    >
+                      <ImageLarge
+                        className="h-full w-full"
+                        classNameFallback="bg-black"
+                        classNameImage={clsx(
+                          'h-full w-full',
+                          areMediaMatted ? 'object-contain' : 'object-cover',
+                          'rounded-md bg-black',
+                        )}
+                        src={posterSrc}
+                        aspectRatio={mediaAspectRatio}
+                        alt={altTextForMedia(photo)}
+                        loading="eager"
+                        fetchPriority={priority ? 'high' : 'low'}
+                        onError={() => setPosterFailedMediaId(photo.id)}
+                      />
+                    </div>
+                    : <div
+                      key={`poster-fallback-${photo.id}`}
+                      className="absolute inset-0 z-0 max-h-full w-full rounded-md bg-black"
+                    />
+                )}
+                {(isFullVideoPlaying || shouldRenderPreview) &&
                   <video
                     ref={videoRef}
                     className={clsx(
@@ -1089,7 +1082,7 @@ export default function MediaLarge({
                       !isFullVideoPlaying &&
                         'transition-opacity duration-150',
                       !isFullVideoPlaying &&
-                        readyPreviewSrc !== automaticPreviewSrc &&
+                        !isAutomaticPreviewReady &&
                         'opacity-0',
                     )}
                     key={[
@@ -1123,30 +1116,42 @@ export default function MediaLarge({
                     onEnded={() => setIsMainVideoActuallyPlaying(false)}
                     preload={isFullVideoPlaying ? 'metadata' : 'auto'}
                     onLoadStart={() => {
-                      if (!isFullVideoPlaying) { setReadyPreviewSrc(undefined); }
+                      if (!isFullVideoPlaying) {
+                        setReadyPreviewSrc(undefined);
+                        setReadyPreviewActivationId(undefined);
+                      }
                     }}
                     onLoadedData={() => {
                       if (!isFullVideoPlaying && automaticPreviewSrc) {
                         setReadyPreviewSrc(automaticPreviewSrc);
+                        setReadyPreviewActivationId(previewActivationId);
                       }
                     }}
                     onCanPlay={event => {
                       if (!isFullVideoPlaying) {
                         void event.currentTarget.play().catch(() => {
                           setReadyPreviewSrc(undefined);
+                          setReadyPreviewActivationId(undefined);
                         });
                       }
                     }}
                     onPlaying={() => {
                       if (!isFullVideoPlaying && automaticPreviewSrc) {
                         setReadyPreviewSrc(automaticPreviewSrc);
+                        setReadyPreviewActivationId(previewActivationId);
                       }
                     }}
                     onWaiting={() => {
-                      if (!isFullVideoPlaying) { setReadyPreviewSrc(undefined); }
+                      if (!isFullVideoPlaying) {
+                        setReadyPreviewSrc(undefined);
+                        setReadyPreviewActivationId(undefined);
+                      }
                     }}
                     onStalled={() => {
-                      if (!isFullVideoPlaying) { setReadyPreviewSrc(undefined); }
+                      if (!isFullVideoPlaying) {
+                        setReadyPreviewSrc(undefined);
+                        setReadyPreviewActivationId(undefined);
+                      }
                     }}
                     onError={() => {
                       if (!isFullVideoPlaying) {
@@ -1218,7 +1223,7 @@ export default function MediaLarge({
                     </>;
                   })()}
                   Sorry, your browser does not support embedded videos.
-                  </video>
+                  </video>}
                 </>
             : shouldLoadPreviewImage
               ? <ImageLarge

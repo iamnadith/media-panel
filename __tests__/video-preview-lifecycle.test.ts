@@ -49,7 +49,7 @@ function PreviewProbe({
   requiresCapableDevice?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { isActive } = useVideoPreviewLifecycle({
+  const { activationId, isActive } = useVideoPreviewLifecycle({
     ref,
     enabled,
     preloadEnabled,
@@ -58,7 +58,7 @@ function PreviewProbe({
   });
   return createElement(
     'div',
-    { ref, 'data-testid': id },
+    { ref, 'data-testid': id, 'data-activation-id': activationId },
     createElement('img', { alt: 'Poster' }),
     isActive
       ? createElement('video', { 'data-testid': `${id}-preview` })
@@ -144,6 +144,7 @@ describe('video preview lifecycle policy', () => {
     });
     expect(screen.getByTestId('card-preview')).toBeTruthy();
     expect(screen.getByAltText('Poster')).toBeTruthy();
+    expect(card.getAttribute('data-activation-id')).toBe('1');
 
     act(() => window.dispatchEvent(new Event('scroll')));
     expect(screen.getByTestId('card-preview')).toBeTruthy();
@@ -153,11 +154,13 @@ describe('video preview lifecycle policy', () => {
       MockIntersectionObserver.instance?.trigger(card, 0);
     });
     expect(screen.queryByTestId('card-preview')).toBeNull();
+    expect(card.getAttribute('data-activation-id')).toBe('1');
 
     act(() => {
       MockIntersectionObserver.instance?.trigger(card, 0.01);
     });
     expect(screen.getByTestId('card-preview')).toBeTruthy();
+    expect(card.getAttribute('data-activation-id')).toBe('2');
 
     unmount();
   });
