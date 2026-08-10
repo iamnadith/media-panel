@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { needsCompatibilityStream } from '../src/compatibility-stream.js';
+import {
+  getCompatibilityStreamStrategy,
+  needsCompatibilityStream,
+} from '../src/compatibility-stream.js';
 
 test('MKV and HEVC sources receive a mobile-safe stream', () => {
   assert.equal(needsCompatibilityStream('mkv', {
     videoCodec: 'hevc',
     audioCodec: 'aac',
   }), true);
+  assert.equal(getCompatibilityStreamStrategy({
+    videoCodec: 'hevc',
+    audioCodec: 'aac',
+  }), 'remux');
 });
 
 test('browser-safe H264/AAC MP4 sources do not need a duplicate stream', () => {
@@ -21,4 +28,8 @@ test('incompatible audio in an MP4 still receives a safe stream', () => {
     videoCodec: 'h264',
     audioCodec: 'dts',
   }), true);
+  assert.equal(getCompatibilityStreamStrategy({
+    videoCodec: 'h264',
+    audioCodec: 'dts',
+  }), 'transcode');
 });

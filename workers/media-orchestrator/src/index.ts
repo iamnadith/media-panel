@@ -29,6 +29,7 @@ type ClaimJobRow = {
   id: string
   url: string
   extension: string
+  transcode_error: string | null
 };
 
 type RegistrationStatusRow = {
@@ -91,7 +92,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'registration-safe-v12';
+const WORKER_BUILD_ID = 'registration-safe-v13';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -2398,7 +2399,7 @@ const claimVideoJobs = async (env: Env, limit: number) => {
     UPDATE media p
     SET transcode_status='processing', updated_at=now()
     WHERE p.id IN (SELECT id FROM cte)
-    RETURNING p.id, p.url, p.extension
+    RETURNING p.id, p.url, p.extension, p.transcode_error
   `) as unknown as ClaimJobRow[];
 
   return Promise.all(rows.map(async row => {
@@ -2411,6 +2412,7 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       sourceUrl,
       fileNameBase: getFileParts(row.url).fileNameBase,
       extension: row.extension,
+      processingReason: row.transcode_error || undefined,
     };
   }));
 };

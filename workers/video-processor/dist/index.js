@@ -7,7 +7,7 @@ import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
 import { getEmbeddedSubtitleTracks, } from './subtitles.js';
-import { needsCompatibilityStream } from './compatibility-stream.js';
+import { getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
@@ -182,21 +182,32 @@ const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => 
     await fs.rm(tempDir, { recursive: true, force: true });
     return { posterBuffer, previewBuffer };
 };
-const generateCompatibilityStream = async (inputPath, outputPath) => new Promise((resolve, reject) => {
-    ffmpeg(inputPath)
-        .videoCodec('libx264')
-        .audioCodec('aac')
-        .outputOptions([
+const generateCompatibilityStream = async (inputPath, outputPath, metadata) => new Promise((resolve, reject) => {
+    const strategy = getCompatibilityStreamStrategy(metadata);
+    const command = ffmpeg(inputPath)
+        .videoCodec(strategy === 'remux' ? 'copy' : 'libx264')
+        .audioCodec(strategy === 'remux' ? 'copy' : 'aac');
+    const commonOptions = [
         '-map', '0:v:0',
         '-map', '0:a:0?',
         '-sn',
         '-movflags', '+faststart',
-        '-preset', 'veryfast',
-        '-crf', '23',
-        '-pix_fmt', 'yuv420p',
-        '-tag:v', 'avc1',
         '-max_muxing_queue_size', '1024',
-    ])
+    ];
+    const codecOptions = strategy === 'remux'
+        ? [
+            '-tag:v', metadata.videoCodec?.toLowerCase() === 'hevc'
+                ? 'hvc1'
+                : 'avc1',
+        ]
+        : [
+            '-preset', 'veryfast',
+            '-crf', '18',
+            '-pix_fmt', 'yuv420p',
+            '-tag:v', 'avc1',
+        ];
+    command
+        .outputOptions([...commonOptions, ...codecOptions])
         .output(outputPath)
         .on('end', () => resolve())
         .on('error', reject)
@@ -340,16 +351,22 @@ const processJob = async (job) => {
             ...metadata,
         });
         const streamKey = `${job.fileNameBase}-stream.mp4`;
+        const rebuildCompatibilityStream = job.processingReason?.toLowerCase().includes('compatibility stream') ??
+            false;
         if (needsCompatibilityStream(job.extension, metadata) &&
-            !await streamDerivativeExists(streamKey)) {
-            await heartbeatJob(job, 'Generating mobile-compatible video stream');
+            (rebuildCompatibilityStream || !await streamDerivativeExists(streamKey))) {
+            const streamStrategy = getCompatibilityStreamStrategy(metadata);
+            await heartbeatJob(job, streamStrategy === 'remux'
+                ? 'Remuxing original-quality compatibility stream'
+                : 'Generating mobile-compatible video stream');
             const streamPath = path.join(tempDir, streamKey);
-            await generateCompatibilityStream(inputPath, streamPath);
+            await generateCompatibilityStream(inputPath, streamPath, metadata);
             const streamBytes = (await fs.stat(streamPath)).size;
             log('job:stream-ready', {
                 photoId: job.photoId,
                 streamKey,
                 streamBytes,
+                streamStrategy,
             });
             await heartbeatJob(job, 'Uploading mobile-compatible video stream');
             let lastProgressPercent = -1;
