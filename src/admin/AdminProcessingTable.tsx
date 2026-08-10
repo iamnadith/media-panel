@@ -48,7 +48,10 @@ function RegistrationThumb({
   title: string
   extension?: string
 }) {
-  const isVideoUpload = ['mp4', 'mov', 'webm', 'mkv']
+  const isVideoUpload = [
+    'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+    'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+  ]
     .includes((extension || '').toLowerCase());
   const isImageUpload = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif']
     .includes((extension || '').toLowerCase());

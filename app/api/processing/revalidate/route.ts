@@ -1,11 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isAutomationApiAuthorized } from '@/auth/api';
 import { revalidateAllKeysAndPaths, revalidateMedia } from '@/media/cache';
+import { PROCESSING_ORCHESTRATOR_SECRET } from '@/app/config';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
-  if (!await isAutomationApiAuthorized(req)) {
+  const bearer = req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (
+    !await isAutomationApiAuthorized(req) &&
+    (!PROCESSING_ORCHESTRATOR_SECRET || bearer !== PROCESSING_ORCHESTRATOR_SECRET)
+  ) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

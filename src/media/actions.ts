@@ -134,7 +134,10 @@ import {
   clearWorkerRegistrationTrackingForMedia,
 } from '@/admin/processing/server';
 
-const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'] as const;
+const VIDEO_FILE_EXTENSIONS = [
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+] as const;
 const VIDEO_EXTENSION_SET = new Set<string>(VIDEO_FILE_EXTENSIONS);
 const GENERATED_MEDIA_ID_PATTERN = /^\d{12}$/;
 const GENERATED_MEDIA_TITLE_PATTERN = /^\d{12}(?:[-_].*)?$/;

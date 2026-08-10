@@ -25,7 +25,10 @@ import {
   UNIQUE_MEDIA_NAMES,
 } from '@/app/config';
 
-const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
+const VIDEO_EXTENSIONS = new Set([
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+]);
 const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
 const PREVIEW_MAX_WIDTH = 720;

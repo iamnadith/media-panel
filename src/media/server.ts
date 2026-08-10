@@ -37,7 +37,10 @@ import { getCompatibleExifValue } from '@/utility/exif';
 const IMAGE_WIDTH_BLUR = 200;
 const IMAGE_WIDTH_DEFAULT = 200;
 const IMAGE_QUALITY_DEFAULT = 80;
-const VIDEO_FILE_EXTENSIONS = ['mp4', 'mov', 'webm', 'mkv'];
+const VIDEO_FILE_EXTENSIONS = [
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+];
 const VIDEO_INLINE_METADATA_MAX_BYTES = 250 * 1024 * 1024;
 
 const getRemoteContentLength = async (url: string) =>

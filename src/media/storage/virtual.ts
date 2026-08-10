@@ -7,7 +7,10 @@ import {
 import { formatDateFromPostgresString } from '@/utility/date';
 import { createHash } from 'crypto';
 
-const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
+const VIDEO_EXTENSIONS = new Set([
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+]);
 const GENERATED_VIDEO_SUFFIX_REGEX =
   /-(poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
 const VIRTUAL_VIDEO_ID_PREFIX = 'v';

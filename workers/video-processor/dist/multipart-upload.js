@@ -36,11 +36,12 @@ const uploadPart = async ({ filePath, start, end, url, }) => {
     }
     throw new Error('Stream part upload failed');
 };
-export const uploadStreamDerivative = async ({ request, filePath, key, contentType, onProgress, }) => {
+export const uploadStreamDerivative = async ({ request, filePath, key, photoId, contentType, onProgress, }) => {
     const { size } = await fs.stat(filePath);
     const start = await requestJson(request, {
         action: 'start',
         key,
+        photoId,
         contentType,
     });
     if (!start.uploadId) {
@@ -64,6 +65,7 @@ export const uploadStreamDerivative = async ({ request, filePath, key, contentTy
                 const part = await requestJson(request, {
                     action: 'part',
                     key,
+                    photoId,
                     uploadId: start.uploadId,
                     partNumber: plan.partNumber,
                 });
@@ -89,6 +91,7 @@ export const uploadStreamDerivative = async ({ request, filePath, key, contentTy
         await requestJson(request, {
             action: 'complete',
             key,
+            photoId,
             uploadId: start.uploadId,
             parts,
         });
@@ -98,6 +101,7 @@ export const uploadStreamDerivative = async ({ request, filePath, key, contentTy
         await requestJson(request, {
             action: 'abort',
             key,
+            photoId,
             uploadId: start.uploadId,
         }).catch(() => undefined);
         throw error;

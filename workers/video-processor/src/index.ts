@@ -37,6 +37,8 @@ type VideoJob = {
   fileNameBase: string
   extension: string
   processingReason?: string
+  sourceKey?: string
+  canonicalOutputKey?: string
 };
 
 type ClaimResponse = {
@@ -308,6 +310,38 @@ const generateCompatibilityStream = async (
     .run();
 });
 
+const generateCanonicalMp4 = async (
+  inputPath: string,
+  outputPath: string,
+  metadata: VideoMetadata,
+) => new Promise<void>((resolve, reject) => {
+  const strategy = getCompatibilityStreamStrategy(metadata);
+  const command = ffmpeg(inputPath);
+  if (strategy === 'remux') {
+    command.videoCodec('copy').audioCodec('copy').outputOptions([
+      '-map', '0:v:0',
+      '-map', '0:a:0?',
+      '-sn',
+      '-movflags', '+faststart',
+      '-tag:v', metadata.videoCodec?.toLowerCase() === 'hevc' ? 'hvc1' : 'avc1',
+    ]);
+  } else {
+    command.videoCodec('libx264').audioCodec('alac').outputOptions([
+      '-map', '0:v:0',
+      '-map', '0:a:0?',
+      '-sn',
+      '-movflags', '+faststart',
+      '-qp', '0',
+      '-preset', 'veryfast',
+    ]);
+  }
+  command
+    .output(outputPath)
+    .on('end', () => resolve())
+    .on('error', reject)
+    .run();
+});
+
 const streamDerivativeExists = async (key: string) =>
   orchestratorRequest(
     `/jobs/storage/status?key=${encodeURIComponent(key)}`,
@@ -474,12 +508,44 @@ const processJob = async (job: VideoJob) => {
       photoId: job.photoId,
       ...metadata,
     });
+    if (job.canonicalOutputKey) {
+      await heartbeatJob(job, 'Creating original-quality canonical MP4');
+      const canonicalPath = path.join(tempDir, `${job.fileNameBase}.mp4`);
+      await generateCanonicalMp4(inputPath, canonicalPath, metadata);
+      const canonicalSize = (await fs.stat(canonicalPath)).size;
+      await heartbeatJob(job, 'Uploading canonical MP4');
+      await uploadStreamDerivative({
+        request: orchestratorRequest,
+        filePath: canonicalPath,
+        key: job.canonicalOutputKey,
+        photoId: job.photoId,
+        contentType: 'video/mp4',
+      });
+      await orchestratorRequest('/jobs/canonical/commit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          photoId: job.photoId,
+          key: job.canonicalOutputKey,
+          size: canonicalSize,
+        }),
+      });
+      log('job:canonical-mp4-committed', {
+        photoId: job.photoId,
+        key: job.canonicalOutputKey,
+        bytes: canonicalSize,
+      });
+    }
     const streamKey = `${job.fileNameBase}-stream.mp4`;
+    const compatibilityStrategy = getCompatibilityStreamStrategy(metadata);
+    const compatibilityRequired = job.canonicalOutputKey
+      ? compatibilityStrategy === 'transcode'
+      : needsCompatibilityStream(job.extension, metadata);
     const rebuildCompatibilityStream =
       job.processingReason?.toLowerCase().includes('compatibility stream') ??
       false;
     if (
-      needsCompatibilityStream(job.extension, metadata) &&
+      compatibilityRequired &&
       (rebuildCompatibilityStream || !await streamDerivativeExists(streamKey))
     ) {
       const streamStrategy = getCompatibilityStreamStrategy(metadata);
@@ -504,6 +570,7 @@ const processJob = async (job: VideoJob) => {
         request: orchestratorRequest,
         filePath: streamPath,
         key: streamKey,
+        photoId: job.photoId,
         contentType: 'video/mp4',
         onProgress: (completed, total) => {
           const percent = total > 0 ? Math.floor(completed / total * 10) * 10 : 100;

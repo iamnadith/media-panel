@@ -73,6 +73,13 @@ export const ACCEPTED_VIDEO_FILE_TYPES: string[] = [
   'video/quicktime',
   'video/webm',
   'video/x-matroska',
+  'video/x-msvideo',
+  'video/mp2t',
+  'video/mpeg',
+  'video/x-ms-wmv',
+  'video/x-flv',
+  'video/3gpp',
+  'video/ogg',
 ];
 
 export const ACCEPTED_MEDIA_FILE_TYPES: string[] = [

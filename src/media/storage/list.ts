@@ -14,6 +14,17 @@ const MEDIA_EXTENSIONS = new Set([
   'mov',
   'webm',
   'mkv',
+  'm4v',
+  'avi',
+  'ts',
+  'm2ts',
+  'mts',
+  'mpg',
+  'mpeg',
+  'wmv',
+  'flv',
+  '3gp',
+  'ogv',
 ]);
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;

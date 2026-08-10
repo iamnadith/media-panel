@@ -93,6 +93,15 @@ const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
   webm: 'video/webm',
   mkv: 'video/x-matroska',
   avi: 'video/x-msvideo',
+  ts: 'video/mp2t',
+  m2ts: 'video/mp2t',
+  mts: 'video/mp2t',
+  mpg: 'video/mpeg',
+  mpeg: 'video/mpeg',
+  wmv: 'video/x-ms-wmv',
+  flv: 'video/x-flv',
+  '3gp': 'video/3gpp',
+  ogv: 'video/ogg',
 };
 
 const getVideoMimeType = (extension?: string | null) => {
@@ -380,6 +389,21 @@ export default function MediaLarge({
         : photo.url
     )
     : (automaticPreviewSrc || '');
+  useEffect(() => {
+    if (
+      !isFullVideoPlaying ||
+      !shouldUseCompatibilityPlayback ||
+      !compatibilityPlaybackUrl
+    ) { return; }
+    const video = videoRef.current;
+    if (!video || video.src === compatibilityPlaybackUrl) { return; }
+    video.src = compatibilityPlaybackUrl;
+    video.load();
+  }, [
+    compatibilityPlaybackUrl,
+    isFullVideoPlaying,
+    shouldUseCompatibilityPlayback,
+  ]);
   const {
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
@@ -1157,9 +1181,17 @@ export default function MediaLarge({
                         setReadyPreviewActivationId(undefined);
                       }
                     }}
-                    onError={() => {
+                    onError={event => {
                       if (isFullVideoPlaying) {
                         setShouldUseCompatibilityPlayback(true);
+                        if (compatibilityPlaybackUrl) {
+                          const video = event.currentTarget;
+                          if (video.src !== compatibilityPlaybackUrl) {
+                            video.src = compatibilityPlaybackUrl;
+                            video.load();
+                            void video.play().catch(() => undefined);
+                          }
+                        }
                       } else {
                         setFailedGeneratedPreviewSrc(automaticPreviewSrc);
                       }

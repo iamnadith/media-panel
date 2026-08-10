@@ -2,7 +2,10 @@ import { Media, MediaDbInsert } from '..';
 import { getFileNamePartsFromStorageUrl } from '@/platforms/storage';
 import { doesMediaUrlHaveOptimizedFiles } from '../storage';
 
-const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
+const VIDEO_EXTENSIONS = new Set([
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+]);
 
 const resolveExtension = (photo: Media | MediaDbInsert) => {
   const { fileExtension } = getFileNamePartsFromStorageUrl(photo.url);

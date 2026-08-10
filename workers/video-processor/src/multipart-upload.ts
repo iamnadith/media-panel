@@ -67,12 +67,14 @@ export const uploadStreamDerivative = async ({
   request,
   filePath,
   key,
+  photoId,
   contentType,
   onProgress,
 }: {
   request: MultipartRequest
   filePath: string
   key: string
+  photoId: string
   contentType: string
   onProgress?: (completed: number, total: number) => void
 }) => {
@@ -80,6 +82,7 @@ export const uploadStreamDerivative = async ({
   const start = await requestJson(request, {
     action: 'start',
     key,
+    photoId,
     contentType,
   });
   if (!start.uploadId) {
@@ -105,6 +108,7 @@ export const uploadStreamDerivative = async ({
         const part = await requestJson(request, {
           action: 'part',
           key,
+          photoId,
           uploadId: start.uploadId,
           partNumber: plan.partNumber,
         });
@@ -133,6 +137,7 @@ export const uploadStreamDerivative = async ({
     await requestJson(request, {
       action: 'complete',
       key,
+      photoId,
       uploadId: start.uploadId,
       parts,
     });
@@ -141,6 +146,7 @@ export const uploadStreamDerivative = async ({
     await requestJson(request, {
       action: 'abort',
       key,
+      photoId,
       uploadId: start.uploadId,
     }).catch(() => undefined);
     throw error;

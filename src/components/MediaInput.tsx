@@ -164,7 +164,10 @@ export default function MediaInput({
                     const isVideoByMime =
                       normalizedMime.startsWith('video/') ||
                       ACCEPTED_VIDEO_FILE_TYPES.some(type => type === normalizedMime);
-                    const isVideoByExtension = ['mp4', 'mov', 'webm', 'mkv']
+                    const isVideoByExtension = [
+                      'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts',
+                      'm2ts', 'mts', 'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+                    ]
                       .includes((inputExtension ?? '').toLowerCase());
                     const mediaType: MediaType =
                       isVideoByMime || isVideoByExtension

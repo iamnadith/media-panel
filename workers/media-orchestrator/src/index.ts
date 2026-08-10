@@ -32,6 +32,12 @@ type ClaimJobRow = {
   transcode_error: string | null
 };
 
+type CanonicalMediaRow = {
+  id: string
+  url: string
+  extension: string
+};
+
 type RegistrationStatusRow = {
   url: string
   file_name?: string | null
@@ -78,21 +84,21 @@ export interface Env {
 }
 
 const MEDIA_EXTENSIONS = new Set([
-  'jpg',
-  'jpeg',
-  'png',
-  'mp4',
-  'mov',
-  'webm',
-  'mkv',
+  'jpg', 'jpeg', 'png',
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
 ]);
-const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'webm', 'mkv']);
+const VIDEO_EXTENSIONS = new Set([
+  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
+  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+]);
+const PRESERVED_VIDEO_EXTENSIONS = new Set(['mp4', 'mkv']);
 const GENERATED_MEDIA_SUFFIX_REGEX =
   /-(sm|md|lg|poster|preview|stream|subtitles(?:\.[a-z0-9_-]+)?)$/i;
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'registration-safe-v13';
+const WORKER_BUILD_ID = 'registration-safe-v14';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -102,6 +108,12 @@ const encoder = new TextEncoder();
 
 export const isAllowedStreamDerivativeKey = (key: string) =>
   /^[a-zA-Z0-9._@-]+-stream\.(mp4|webm)$/i.test(key);
+
+export const isAllowedProcessorUploadKey = (
+  key: string,
+  photoId: string,
+) => isAllowedStreamDerivativeKey(key) ||
+  key.split('/').pop()?.toLowerCase() === `${photoId.toLowerCase()}.mp4`;
 
 type SubtitleManifestTrack = {
   src: string
@@ -174,7 +186,9 @@ const driveApiBaseUrl = (env: Env) => {
 
 const revalidateMediaPanel = async (env: Env, photoId?: string) => {
   const baseUrl = env.MEDIA_PANEL_BASE_URL?.trim().replace(/\/+$/, '');
-  const secret = env.AUTOMATION_API_SECRET?.trim();
+  const secret = (
+    env.AUTOMATION_API_SECRET || env.ORCHESTRATOR_SHARED_SECRET
+  )?.trim();
   if (!baseUrl || !secret) { return; }
 
   await fetch(`${baseUrl}/api/processing/revalidate`, {
@@ -2410,9 +2424,14 @@ const claimVideoJobs = async (env: Env, limit: number) => {
     return {
       photoId: row.id,
       sourceUrl,
+      sourceKey,
       fileNameBase: getFileParts(row.url).fileNameBase,
       extension: row.extension,
       processingReason: row.transcode_error || undefined,
+      canonicalOutputKey: sourceKey &&
+        !PRESERVED_VIDEO_EXTENSIONS.has(row.extension.toLowerCase())
+        ? sourceKey.replace(/\.[^/.]+$/, '.mp4')
+        : undefined,
     };
   }));
 };
@@ -2575,9 +2594,10 @@ const proxyVideoStreamMultipartUpload = async (
     return json(503, { error: 'Direct stream upload requires Drive storage' });
   }
   const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
   const action = typeof body.action === 'string' ? body.action.trim() : '';
-  if (!isAllowedStreamDerivativeKey(key)) {
-    return json(400, { error: 'Invalid stream derivative key' });
+  if (!photoId || !isAllowedProcessorUploadKey(key, photoId)) {
+    return json(400, { error: 'Invalid processor upload key' });
   }
   if (!['start', 'part', 'complete', 'abort'].includes(action)) {
     return json(400, { error: 'Invalid multipart action' });
@@ -2598,6 +2618,75 @@ const proxyVideoStreamMultipartUpload = async (
   );
   const data = await response.json().catch(() => ({}));
   return json(response.status, data);
+};
+
+const commitCanonicalVideo = async (
+  env: Env,
+  body: Record<string, unknown>,
+) => {
+  const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
+  const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const expectedSize = Number(body.size);
+  if (!photoId || !key || !Number.isFinite(expectedSize) || expectedSize <= 0) {
+    return json(400, { error: 'photoId, key, and size are required' });
+  }
+  if (!isAllowedProcessorUploadKey(key, photoId)) {
+    return json(400, { error: 'Invalid canonical media key' });
+  }
+  const sql = sqlForEnv(env);
+  const mediaRows = await sql`
+    SELECT id, url, extension FROM media WHERE id=${photoId} LIMIT 1
+  ` as unknown as CanonicalMediaRow[];
+  const media = mediaRows[0];
+  if (!media || PRESERVED_VIDEO_EXTENSIONS.has(media.extension.toLowerCase())) {
+    return json(409, { error: 'Media does not require canonical MP4 conversion' });
+  }
+  const sourceKey = keyFromStorageUrl(env, media.url);
+  const expectedKey = sourceKey.replace(/\.[^/.]+$/, '.mp4');
+  if (!sourceKey || key !== expectedKey) {
+    return json(400, { error: 'Canonical MP4 key does not match the media source' });
+  }
+  const storedSize = await storageObjectSize(env, key);
+  if (!isVerifiedStorageCopy(expectedSize, storedSize)) {
+    return json(409, { error: 'Canonical MP4 is not fully readable in storage' });
+  }
+  await ensureRegisteredUploadFileMapTable(env);
+  const maps = await sql`
+    SELECT original_file_name FROM registered_upload_file_map
+    WHERE media_id=${photoId} LIMIT 1
+  ` as unknown as Array<{ original_file_name: string }>;
+  const originalFileName = maps[0]?.original_file_name ||
+    getFileParts(media.url).fileName;
+  const canonicalUrl = urlForKey(env, key);
+  await sql.transaction(tx => [
+    tx`
+      UPDATE media SET url=${canonicalUrl}, extension='mp4', updated_at=now()
+      WHERE id=${photoId} AND url=${media.url}
+    `,
+    tx`
+      INSERT INTO registered_upload_file_map (
+        media_id, original_file_name, stored_file_name, stored_url, source_url
+      ) VALUES (
+        ${photoId}, ${originalFileName}, ${getFileParts(key).fileName},
+        ${canonicalUrl}, ${media.url}
+      )
+      ON CONFLICT (media_id) DO UPDATE SET
+        original_file_name=EXCLUDED.original_file_name,
+        stored_file_name=EXCLUDED.stored_file_name,
+        stored_url=EXCLUDED.stored_url,
+        source_url=EXCLUDED.source_url,
+        updated_at=now()
+    `,
+  ]);
+  if (sourceKey !== key) {
+    await deleteObject(env, sourceKey).catch(error => {
+      console.warn('Canonical MP4 committed; source cleanup deferred', {
+        photoId, sourceKey, key, error,
+      });
+    });
+  }
+  await revalidateMediaPanel(env, photoId).catch(() => undefined);
+  return json(200, { success: true, url: canonicalUrl });
 };
 
 const failVideoJob = async (
@@ -2784,6 +2873,16 @@ export default {
         size,
         url: size !== undefined ? urlForKey(env, key) : undefined,
       });
+    }
+
+    if (url.pathname === '/jobs/canonical/commit' && request.method === 'POST') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      return commitCanonicalVideo(
+        env,
+        await request.json().catch(() => ({})) as Record<string, unknown>,
+      );
     }
 
     if (url.pathname === '/jobs/fail' && request.method === 'POST') {
