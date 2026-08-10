@@ -8,7 +8,9 @@ Credentials are never written to the state file.
 from __future__ import annotations
 
 import argparse
+import base64
 import concurrent.futures
+import ctypes
 import json
 import mimetypes
 import os
@@ -26,12 +28,14 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from ctypes import wintypes
 
 
 STATE_VERSION = 2
 DEFAULT_STATE_NAME = "upload-data.json"
 DEFAULT_STATE_PATH = Path(__file__).resolve().parent / DEFAULT_STATE_NAME
 SETTINGS_PATH = Path(__file__).resolve().parent / "uploader-settings.json"
+CREDENTIALS_PATH = Path(__file__).resolve().parent / "credentials.json"
 PRINT_LOCK = threading.Lock()
 
 
@@ -544,6 +548,91 @@ def save_gui_settings(settings: dict[str, Any]) -> None:
     os.replace(temporary, SETTINGS_PATH)
 
 
+class DataBlob(ctypes.Structure):
+    _fields_ = [
+        ("cbData", wintypes.DWORD),
+        ("pbData", ctypes.POINTER(ctypes.c_ubyte)),
+    ]
+
+
+def protect_api_key(value: str) -> str:
+    if os.name != "nt":
+        return "plain:" + base64.b64encode(value.encode("utf-8")).decode("ascii")
+    raw = value.encode("utf-8")
+    source_buffer = ctypes.create_string_buffer(raw)
+    source = DataBlob(
+        len(raw),
+        ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_ubyte)),
+    )
+    protected = DataBlob()
+    if not ctypes.windll.crypt32.CryptProtectData(
+        ctypes.byref(source),
+        "Media Panel Drive Uploader",
+        None,
+        None,
+        None,
+        0,
+        ctypes.byref(protected),
+    ):
+        raise UploadError("Windows could not encrypt the Drive API key")
+    try:
+        encrypted = ctypes.string_at(protected.pbData, protected.cbData)
+        return "dpapi:" + base64.b64encode(encrypted).decode("ascii")
+    finally:
+        ctypes.windll.kernel32.LocalFree(protected.pbData)
+
+
+def unprotect_api_key(value: str) -> str:
+    if value.startswith("plain:"):
+        return base64.b64decode(value[6:]).decode("utf-8")
+    if not value.startswith("dpapi:") or os.name != "nt":
+        raise UploadError("This credential cannot be decrypted on this computer")
+    raw = base64.b64decode(value[6:])
+    source_buffer = ctypes.create_string_buffer(raw)
+    source = DataBlob(
+        len(raw),
+        ctypes.cast(source_buffer, ctypes.POINTER(ctypes.c_ubyte)),
+    )
+    decrypted = DataBlob()
+    if not ctypes.windll.crypt32.CryptUnprotectData(
+        ctypes.byref(source), None, None, None, None, 0, ctypes.byref(decrypted)
+    ):
+        raise UploadError(
+            "Windows could not decrypt this API key for the current user"
+        )
+    try:
+        return ctypes.string_at(decrypted.pbData, decrypted.cbData).decode("utf-8")
+    finally:
+        ctypes.windll.kernel32.LocalFree(decrypted.pbData)
+
+
+def load_credential_store() -> dict[str, Any]:
+    backup = CREDENTIALS_PATH.with_name(f"{CREDENTIALS_PATH.name}.bak")
+    for path in (CREDENTIALS_PATH, backup):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if data.get("version") == 1 and isinstance(data.get("profiles"), dict):
+                if path == backup:
+                    log(f"Recovered credential profiles from {backup}")
+                return data
+        except (OSError, json.JSONDecodeError, AttributeError):
+            continue
+    return {"version": 1, "selected": "", "profiles": {}}
+
+
+def save_credential_store(data: dict[str, Any]) -> None:
+    temporary = CREDENTIALS_PATH.with_name(f"{CREDENTIALS_PATH.name}.tmp")
+    backup = CREDENTIALS_PATH.with_name(f"{CREDENTIALS_PATH.name}.bak")
+    with temporary.open("w", encoding="utf-8", newline="\n") as output:
+        json.dump(data, output, indent=2, sort_keys=True)
+        output.write("\n")
+        output.flush()
+        os.fsync(output.fileno())
+    if CREDENTIALS_PATH.exists():
+        shutil.copy2(CREDENTIALS_PATH, backup)
+    os.replace(temporary, CREDENTIALS_PATH)
+
+
 def launch_gui() -> int:
     try:
         import tkinter as tk
@@ -553,6 +642,8 @@ def launch_gui() -> int:
         return 2
 
     settings = load_gui_settings()
+    credential_store = load_credential_store()
+    profiles: dict[str, dict[str, str]] = credential_store["profiles"]
     root = tk.Tk()
     self_test = os.getenv("MEDIA_PANEL_UPLOADER_GUI_SELF_TEST") == "1"
     if self_test:
@@ -561,18 +652,13 @@ def launch_gui() -> int:
     root.geometry("860x680")
     root.minsize(720, 560)
 
-    drive_url = tk.StringVar(value=str(
-        settings.get("drive_url") or os.getenv("DRIVE_STORAGE_BASE_URL", "")
-    ))
+    profile_name = tk.StringVar(value=str(credential_store.get("selected", "")))
+    drive_url = tk.StringVar(value=os.getenv("DRIVE_STORAGE_BASE_URL", ""))
     api_key = tk.StringVar(value=os.getenv("DRIVE_STORAGE_API_KEY", ""))
-    project_id = tk.StringVar(value=str(
-        settings.get("project_id") or
-        os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID", "")
-    ))
-    bucket = tk.StringVar(value=str(
-        settings.get("bucket") or
-        os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_BUCKET", "")
-    ))
+    project_id = tk.StringVar(
+        value=os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID", "")
+    )
+    bucket = tk.StringVar(value=os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_BUCKET", ""))
     source_folder = tk.StringVar(value=str(settings.get("source_folder", "")))
     recursive = tk.BooleanVar(value=bool(settings.get("recursive", True)))
     retry_forever = tk.BooleanVar(value=bool(settings.get("retry_forever", True)))
@@ -594,11 +680,23 @@ def launch_gui() -> int:
         widget.grid(row=row, column=1, sticky="ew", padx=(10, 0), pady=5)
         return widget
 
-    entry(0, "Drive storage URL", drive_url)
-    key_entry = entry(1, "Drive API key", api_key, True)
-    entry(2, "Drive project ID", project_id)
-    entry(3, "Drive bucket", bucket)
-    source_entry = entry(4, "Source folder", source_folder)
+    ttk.Label(form, text="Credential profile").grid(
+        row=0, column=0, sticky="w", pady=5
+    )
+    profile_picker = ttk.Combobox(
+        form,
+        textvariable=profile_name,
+        values=sorted(profiles),
+    )
+    profile_picker.grid(row=0, column=1, sticky="ew", padx=(10, 0), pady=5)
+    profile_actions = ttk.Frame(form)
+    profile_actions.grid(row=0, column=2, sticky="e", padx=(8, 0), pady=5)
+
+    entry(1, "Drive storage URL", drive_url)
+    key_entry = entry(2, "Drive API key", api_key, True)
+    entry(3, "Drive project ID", project_id)
+    entry(4, "Drive bucket", bucket)
+    source_entry = entry(5, "Source folder", source_folder)
 
     def choose_folder() -> None:
         selected = filedialog.askdirectory(
@@ -610,16 +708,16 @@ def launch_gui() -> int:
             source_folder.set(selected)
 
     ttk.Button(form, text="Browse…", command=choose_folder).grid(
-        row=4, column=2, padx=(8, 0), pady=5
+        row=5, column=2, padx=(8, 0), pady=5
     )
     ttk.Checkbutton(
         form,
         text="Show API key",
         variable=show_key,
         command=lambda: key_entry.configure(show="" if show_key.get() else "•"),
-    ).grid(row=5, column=1, sticky="w")
+    ).grid(row=6, column=1, sticky="w")
     options = ttk.Frame(form)
-    options.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+    options.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(8, 0))
     ttk.Checkbutton(
         options, text="Include subfolders", variable=recursive,
     ).pack(side="left", padx=(0, 18))
@@ -630,6 +728,100 @@ def launch_gui() -> int:
     ttk.Spinbox(
         options, from_=1, to=16, width=4, textvariable=workers,
     ).pack(side="left", padx=(6, 0))
+
+    def load_profile(_event: object = None) -> None:
+        name = profile_name.get().strip()
+        profile = profiles.get(name)
+        if not profile:
+            return
+        try:
+            secret = unprotect_api_key(str(profile.get("api_key", "")))
+        except (UploadError, ValueError) as error:
+            messagebox.showerror("Unable to load profile", str(error))
+            return
+        drive_url.set(str(profile.get("drive_url", "")))
+        api_key.set(secret)
+        project_id.set(str(profile.get("project_id", "")))
+        bucket.set(str(profile.get("bucket", "")))
+        credential_store["selected"] = name
+        save_credential_store(credential_store)
+        status.set(f"Loaded credential profile: {name}")
+
+    def save_profile(notify=True) -> bool:
+        name = profile_name.get().strip()
+        if not name:
+            messagebox.showerror("Profile name required", "Enter a credential profile name.")
+            return False
+        values = (
+            drive_url.get().strip().rstrip("/"),
+            api_key.get().strip(),
+            project_id.get().strip(),
+            bucket.get().strip(),
+        )
+        if not all(values):
+            messagebox.showerror(
+                "Incomplete profile",
+                "Enter the Drive URL, API key, project ID, and bucket.",
+            )
+            return False
+        url, secret, project, bucket_name = values
+        try:
+            encrypted_key = protect_api_key(secret)
+        except UploadError as error:
+            messagebox.showerror("Unable to save profile", str(error))
+            return False
+        profiles[name] = {
+            "drive_url": url,
+            "api_key": encrypted_key,
+            "project_id": project,
+            "bucket": bucket_name,
+            "updated_at": utc_now(),
+        }
+        credential_store["selected"] = name
+        save_credential_store(credential_store)
+        profile_picker.configure(values=sorted(profiles))
+        status.set(f"Saved credential profile: {name}")
+        if notify:
+            messagebox.showinfo("Profile saved", f"Saved credentials for {name}.")
+        return True
+
+    def new_profile() -> None:
+        profile_name.set("")
+        drive_url.set("")
+        api_key.set("")
+        project_id.set("")
+        bucket.set("")
+        profile_picker.focus_set()
+        status.set("Enter a name and settings for the new profile")
+
+    def delete_profile() -> None:
+        name = profile_name.get().strip()
+        if name not in profiles:
+            return
+        if not messagebox.askyesno(
+            "Delete credential profile",
+            f"Delete the saved credentials for {name}?",
+        ):
+            return
+        del profiles[name]
+        credential_store["selected"] = ""
+        save_credential_store(credential_store)
+        profile_picker.configure(values=sorted(profiles))
+        new_profile()
+        status.set(f"Deleted credential profile: {name}")
+
+    ttk.Button(profile_actions, text="New", command=new_profile).pack(side="left")
+    ttk.Button(profile_actions, text="Save", command=save_profile).pack(
+        side="left", padx=(5, 0)
+    )
+    ttk.Button(profile_actions, text="Delete", command=delete_profile).pack(
+        side="left", padx=(5, 0)
+    )
+    profile_picker.bind("<<ComboboxSelected>>", load_profile)
+    if profiles:
+        if profile_name.get() not in profiles:
+            profile_name.set(sorted(profiles)[0])
+        load_profile()
 
     activity = ttk.LabelFrame(root, text="Upload activity", padding=8)
     activity.grid(row=1, column=0, sticky="nsew", padx=14, pady=8)
@@ -691,11 +883,12 @@ def launch_gui() -> int:
         if not values:
             return
         url, secret, project, bucket_name, folder = values
+        if not profile_name.get().strip():
+            profile_name.set(project or "Default")
+        if not save_profile(notify=False):
+            return
         worker_count = max(1, min(16, workers.get()))
         save_gui_settings({
-            "drive_url": url,
-            "project_id": project,
-            "bucket": bucket_name,
             "source_folder": folder,
             "recursive": recursive.get(),
             "retry_forever": retry_forever.get(),
