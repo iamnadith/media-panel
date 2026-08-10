@@ -18,20 +18,16 @@ import { Metadata } from 'next/types';
 import { ThemeProvider } from 'next-themes';
 import Nav from '@/app/Nav';
 import Footer from '@/app/Footer';
-import CommandK from '@/cmdk/CommandK';
 import SwrConfigClient from '@/swr/SwrConfigClient';
-import ShareModals from '@/share/ShareModals';
 import { revalidatePath } from 'next/cache';
-import RecipeModal from '@/recipe/RecipeModal';
 import ThemeColors from '@/app/ThemeColors';
 import AppTextProvider from '@/i18n/state/AppTextProvider';
 import SharedHoverProvider from '@/components/shared-hover/SharedHoverProvider';
 import { PATH_FEED_JSON, PATH_RSS_XML } from '@/app/path';
 import SelectMediaProvider from '@/admin/select/SelectMediaProvider';
-import AdminBatchEditPanel from '@/admin/select/AdminBatchEditPanel';
 import Script from 'next/script';
-import GlobalMediaUpload from '@/media/GlobalMediaUpload';
 import MobilePullGesture from '@/app/MobilePullGesture';
+import DeferredGlobalFeatures from '@/app/DeferredGlobalFeatures';
 
 import '../tailwind.css';
 import { Geist } from "next/font/google";
@@ -112,9 +108,12 @@ export default function RootLayout({
                 <SwrConfigClient>
                   <SharedHoverProvider>
                     <MobilePullGesture />
-                    <GlobalMediaUpload
-                      shouldResize={false}
+                    <DeferredGlobalFeatures
                       onLastUpload={async () => {
+                        'use server';
+                        revalidatePath('/admin', 'layout');
+                      }}
+                      onBatchActionComplete={async () => {
                         'use server';
                         revalidatePath('/admin', 'layout');
                       }}
@@ -125,26 +124,16 @@ export default function RootLayout({
                     )}>
                       <Nav />
                       <main>
-                        <ShareModals />
-                        <RecipeModal />
                         <div className={clsx(
                           'min-h-[16rem] sm:min-h-[30rem]',
                           'mb-12',
                           'space-y-5',
                         )}>
-                          <AdminBatchEditPanel
-                            onBatchActionComplete={async () => {
-                              'use server';
-                              // Update upload count in admin nav
-                              revalidatePath('/admin', 'layout');
-                            }}
-                          />
                           {children}
                         </div>
                       </main>
                       <Footer />
                     </div>
-                    <CommandK />
                   </SharedHoverProvider>
                 </SwrConfigClient>
                 <Analytics debug={false} />
