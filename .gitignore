@@ -44,6 +44,8 @@ __pycache__/
 /tools/media-panel-folder-uploader/upload-data.json.tmp
 /tools/media-panel-folder-uploader/upload-data.json.bak
 /tools/media-panel-folder-uploader/upload-data.json.lock
+/tools/media-panel-folder-uploader/uploader-settings.json
+/tools/media-panel-folder-uploader/uploader-settings.json.tmp
 
 # Environment files and local deployment values
 .env

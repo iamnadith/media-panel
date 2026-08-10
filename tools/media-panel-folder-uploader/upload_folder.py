@@ -12,11 +12,15 @@ import concurrent.futures
 import json
 import mimetypes
 import os
+import queue
 import re
 import shutil
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timezone
@@ -24,9 +28,10 @@ from pathlib import Path
 from typing import Any
 
 
-STATE_VERSION = 1
+STATE_VERSION = 2
 DEFAULT_STATE_NAME = "upload-data.json"
 DEFAULT_STATE_PATH = Path(__file__).resolve().parent / DEFAULT_STATE_NAME
+SETTINGS_PATH = Path(__file__).resolve().parent / "uploader-settings.json"
 PRINT_LOCK = threading.Lock()
 
 
@@ -62,8 +67,37 @@ def sanitize_file_name(name: str) -> str:
     return f"{stem}.{extension.lower()}" if extension else stem
 
 
+def folder_identity(folder: Path) -> str:
+    resolved = str(folder.resolve())
+    return resolved.casefold() if os.name == "nt" else resolved
+
+
+def new_folder_state(
+    folder: Path,
+    drive_url: str,
+    project_id: str,
+    bucket: str,
+) -> dict[str, Any]:
+    return {
+        "folder": str(folder),
+        "drive_url": drive_url.rstrip("/"),
+        "project_id": project_id,
+        "bucket": bucket,
+        "created_at": utc_now(),
+        "updated_at": utc_now(),
+        "files": {},
+    }
+
+
 class StateStore:
-    def __init__(self, path: Path, folder: Path, base_url: str) -> None:
+    def __init__(
+        self,
+        path: Path,
+        folder: Path,
+        drive_url: str,
+        project_id: str,
+        bucket: str,
+    ) -> None:
         self.path = path
         self.backup_path = path.with_name(f"{path.name}.bak")
         if path.exists() or self.backup_path.exists():
@@ -74,36 +108,66 @@ class StateStore:
                     self.backup_path.read_text(encoding="utf-8")
                 )
                 log(f"Recovered upload state from {self.backup_path}")
-            if self.data.get("version") != STATE_VERSION:
+            loaded_version = self.data.get("version")
+            migrated_from_panel_version = loaded_version == 1
+            if loaded_version == 1:
+                old_data = self.data
+                old_folder = Path(str(old_data.get("folder", folder))).resolve()
+                self.root = {
+                    "version": STATE_VERSION,
+                    "created_at": old_data.get("created_at", utc_now()),
+                    "updated_at": utc_now(),
+                    "folders": {folder_identity(old_folder): old_data},
+                }
+            elif loaded_version == STATE_VERSION:
+                self.root = self.data
+            else:
                 raise UploadError(f"Unsupported state version in {path}")
-            recorded_folder = Path(str(self.data.get("folder", ""))).resolve()
-            if recorded_folder != folder:
-                raise UploadError(
-                    f"{path} tracks {recorded_folder}, not {folder}. "
-                    "Use --state with a different data file for another folder."
+            identity = folder_identity(folder)
+            self.data = self.root.setdefault("folders", {}).setdefault(
+                identity,
+                new_folder_state(folder, drive_url, project_id, bucket),
+            )
+            recorded_url = str(
+                self.data.get("drive_url") or (
+                    "" if migrated_from_panel_version
+                    else self.data.get("base_url", "")
                 )
-            recorded_url = str(self.data.get("base_url", "")).rstrip("/")
-            if recorded_url and recorded_url != base_url.rstrip("/"):
+            ).rstrip("/")
+            if recorded_url and recorded_url != drive_url.rstrip("/"):
                 raise UploadError(
-                    f"{path} tracks {recorded_url}, not {base_url}. "
-                    "Use the original URL or a different --state file."
+                    f"{path} tracks {recorded_url}, not {drive_url}."
                 )
+            for field, actual in (("project_id", project_id), ("bucket", bucket)):
+                recorded = str(self.data.get(field, ""))
+                if recorded and recorded != actual:
+                    raise UploadError(
+                        f"{path} tracks {field}={recorded}, not {actual}."
+                    )
+                self.data[field] = actual
+            self.data["drive_url"] = drive_url.rstrip("/")
+            self.data.pop("base_url", None)
         else:
-            self.data = {
+            self.data = new_folder_state(
+                folder,
+                drive_url,
+                project_id,
+                bucket,
+            )
+            self.root = {
                 "version": STATE_VERSION,
-                "folder": str(folder),
-                "base_url": base_url,
                 "created_at": utc_now(),
                 "updated_at": utc_now(),
-                "files": {},
+                "folders": {folder_identity(folder): self.data},
             }
 
     def save(self) -> None:
         self.data["updated_at"] = utc_now()
+        self.root["updated_at"] = utc_now()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_name(f"{self.path.name}.tmp")
         with temporary.open("w", encoding="utf-8", newline="\n") as output:
-            json.dump(self.data, output, indent=2, sort_keys=True)
+            json.dump(self.root, output, indent=2, sort_keys=True)
             output.write("\n")
             output.flush()
             os.fsync(output.fileno())
@@ -171,22 +235,43 @@ def process_is_running(pid: int) -> bool:
         return False
 
 
-class PanelClient:
-    def __init__(self, base_url: str, cookie: str, timeout: int) -> None:
-        self.endpoint = f"{base_url.rstrip('/')}/api/storage/multipart"
-        self.cookie = cookie.strip()
+class DriveClient:
+    def __init__(
+        self,
+        drive_url: str,
+        api_key: str,
+        project_id: str,
+        bucket: str,
+        timeout: int,
+    ) -> None:
+        parsed = urllib.parse.urlsplit(drive_url.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise UploadError("Drive URL must be a full http:// or https:// URL")
+        self.endpoint = urllib.parse.urlunsplit((
+            parsed.scheme,
+            parsed.netloc,
+            "/api/v1/storage/multipart",
+            "",
+            "",
+        ))
+        self.api_key = api_key.strip()
+        self.project_id = project_id.strip()
+        self.bucket = bucket.strip()
         self.timeout = timeout
 
     def multipart(self, payload: dict[str, Any]) -> dict[str, Any]:
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "media-panel-folder-uploader/2",
+            "Authorization": f"Bearer {self.api_key}",
+            "X-Drive-Project": self.project_id,
+            "X-Drive-Bucket": self.bucket,
+        }
         request = urllib.request.Request(
             self.endpoint,
             data=json.dumps(payload).encode("utf-8"),
             method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Cookie": self.cookie,
-                "User-Agent": "media-panel-folder-uploader/1",
-            },
+            headers=headers,
         )
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
@@ -194,21 +279,21 @@ class PanelClient:
         except urllib.error.HTTPError as error:
             body = error.read().decode("utf-8", errors="replace")
             raise UploadError(
-                f"Panel API returned HTTP {error.code}: {body or error.reason}"
+                f"Drive API returned HTTP {error.code}: {body or error.reason}"
             ) from error
         except (urllib.error.URLError, TimeoutError, OSError) as error:
-            raise UploadError(f"Unable to reach panel API: {error}") from error
+            raise UploadError(f"Unable to reach Drive API: {error}") from error
         try:
             data = json.loads(body or "{}")
         except json.JSONDecodeError as error:
-            raise UploadError(f"Panel API returned invalid JSON: {body[:300]}") from error
+            raise UploadError(f"Drive API returned invalid JSON: {body[:300]}") from error
         if data.get("error"):
             raise UploadError(str(data["error"]))
         return data
 
 
 def put_part(
-    client: PanelClient,
+    client: DriveClient,
     file_path: Path,
     key: str,
     upload_id: str,
@@ -259,7 +344,6 @@ def discover_files(
     folder: Path,
     state_path: Path,
     recursive: bool,
-    cookie_path: Path | None = None,
 ) -> list[Path]:
     candidates = folder.rglob("*") if recursive else folder.glob("*")
     excluded = {
@@ -268,8 +352,6 @@ def discover_files(
         state_path.with_name(f"{state_path.name}.bak").resolve(),
         state_path.with_name(f"{state_path.name}.lock").resolve(),
     }
-    if cookie_path:
-        excluded.add(cookie_path.resolve())
     return sorted(
         path for path in candidates
         if path.is_file()
@@ -335,7 +417,7 @@ def sync_manifest(store: StateStore, folder: Path, files: list[Path]) -> None:
 
 
 def upload_file(
-    client: PanelClient,
+    client: DriveClient,
     store: StateStore,
     folder: Path,
     record: dict[str, Any],
@@ -445,22 +527,295 @@ def upload_file(
     log(f"DONE   {record['source']} ({format_bytes(size)})")
 
 
+def load_gui_settings() -> dict[str, Any]:
+    try:
+        data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_gui_settings(settings: dict[str, Any]) -> None:
+    temporary = SETTINGS_PATH.with_name(f"{SETTINGS_PATH.name}.tmp")
+    temporary.write_text(
+        json.dumps(settings, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, SETTINGS_PATH)
+
+
+def launch_gui() -> int:
+    try:
+        import tkinter as tk
+        from tkinter import filedialog, messagebox, ttk
+    except ImportError as error:
+        log(f"Tkinter is required for the uploader GUI: {error}")
+        return 2
+
+    settings = load_gui_settings()
+    root = tk.Tk()
+    self_test = os.getenv("MEDIA_PANEL_UPLOADER_GUI_SELF_TEST") == "1"
+    if self_test:
+        root.withdraw()
+    root.title("Media Panel Direct Drive Uploader")
+    root.geometry("860x680")
+    root.minsize(720, 560)
+
+    drive_url = tk.StringVar(value=str(
+        settings.get("drive_url") or os.getenv("DRIVE_STORAGE_BASE_URL", "")
+    ))
+    api_key = tk.StringVar(value=os.getenv("DRIVE_STORAGE_API_KEY", ""))
+    project_id = tk.StringVar(value=str(
+        settings.get("project_id") or
+        os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID", "")
+    ))
+    bucket = tk.StringVar(value=str(
+        settings.get("bucket") or
+        os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_BUCKET", "")
+    ))
+    source_folder = tk.StringVar(value=str(settings.get("source_folder", "")))
+    recursive = tk.BooleanVar(value=bool(settings.get("recursive", True)))
+    retry_forever = tk.BooleanVar(value=bool(settings.get("retry_forever", True)))
+    workers = tk.IntVar(value=int(settings.get("workers", 4)))
+    show_key = tk.BooleanVar()
+    status = tk.StringVar(value="Ready")
+    events: queue.Queue[tuple[str, object]] = queue.Queue()
+    child: subprocess.Popen[str] | None = None
+
+    root.columnconfigure(0, weight=1)
+    root.rowconfigure(1, weight=1)
+    form = ttk.LabelFrame(root, text="Direct Drive connection", padding=14)
+    form.grid(row=0, column=0, sticky="ew", padx=14, pady=(14, 8))
+    form.columnconfigure(1, weight=1)
+
+    def entry(row: int, label: str, variable: tk.StringVar, secret=False):
+        ttk.Label(form, text=label).grid(row=row, column=0, sticky="w", pady=5)
+        widget = ttk.Entry(form, textvariable=variable, show="•" if secret else "")
+        widget.grid(row=row, column=1, sticky="ew", padx=(10, 0), pady=5)
+        return widget
+
+    entry(0, "Drive storage URL", drive_url)
+    key_entry = entry(1, "Drive API key", api_key, True)
+    entry(2, "Drive project ID", project_id)
+    entry(3, "Drive bucket", bucket)
+    source_entry = entry(4, "Source folder", source_folder)
+
+    def choose_folder() -> None:
+        selected = filedialog.askdirectory(
+            title="Select folder to upload",
+            initialdir=source_folder.get() or None,
+            mustexist=True,
+        )
+        if selected:
+            source_folder.set(selected)
+
+    ttk.Button(form, text="Browse…", command=choose_folder).grid(
+        row=4, column=2, padx=(8, 0), pady=5
+    )
+    ttk.Checkbutton(
+        form,
+        text="Show API key",
+        variable=show_key,
+        command=lambda: key_entry.configure(show="" if show_key.get() else "•"),
+    ).grid(row=5, column=1, sticky="w")
+    options = ttk.Frame(form)
+    options.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+    ttk.Checkbutton(
+        options, text="Include subfolders", variable=recursive,
+    ).pack(side="left", padx=(0, 18))
+    ttk.Checkbutton(
+        options, text="Retry until all complete", variable=retry_forever,
+    ).pack(side="left", padx=(0, 18))
+    ttk.Label(options, text="Parallel parts").pack(side="left")
+    ttk.Spinbox(
+        options, from_=1, to=16, width=4, textvariable=workers,
+    ).pack(side="left", padx=(6, 0))
+
+    activity = ttk.LabelFrame(root, text="Upload activity", padding=8)
+    activity.grid(row=1, column=0, sticky="nsew", padx=14, pady=8)
+    activity.columnconfigure(0, weight=1)
+    activity.rowconfigure(0, weight=1)
+    output = tk.Text(activity, wrap="word", state="disabled", font=("Consolas", 10))
+    scroll = ttk.Scrollbar(activity, command=output.yview)
+    output.configure(yscrollcommand=scroll.set)
+    output.grid(row=0, column=0, sticky="nsew")
+    scroll.grid(row=0, column=1, sticky="ns")
+
+    controls = ttk.Frame(root, padding=(14, 4, 14, 14))
+    controls.grid(row=2, column=0, sticky="ew")
+    controls.columnconfigure(1, weight=1)
+    progress = ttk.Progressbar(controls, mode="indeterminate", length=150)
+    progress.grid(row=0, column=0, padx=(0, 12))
+    ttk.Label(controls, textvariable=status).grid(row=0, column=1, sticky="w")
+
+    def append(text: str) -> None:
+        output.configure(state="normal")
+        output.insert("end", text)
+        output.see("end")
+        output.configure(state="disabled")
+
+    def validate() -> tuple[str, str, str, str, str] | None:
+        values = (
+            drive_url.get().strip().rstrip("/"),
+            api_key.get().strip(),
+            project_id.get().strip(),
+            bucket.get().strip(),
+            source_folder.get().strip(),
+        )
+        url, secret, project, bucket_name, folder = values
+        if not url.startswith(("http://", "https://")):
+            messagebox.showerror("Invalid Drive URL", "Enter a full http:// or https:// URL.")
+            return None
+        if not secret or not project or not bucket_name:
+            messagebox.showerror(
+                "Missing Drive settings",
+                "Enter the Drive API key, project ID, and bucket.",
+            )
+            return None
+        if not folder or not Path(folder).expanduser().is_dir():
+            messagebox.showerror("Invalid source", "Select an existing source folder.")
+            return None
+        return values
+
+    def read_output(process: subprocess.Popen[str]) -> None:
+        assert process.stdout is not None
+        for line in iter(process.stdout.readline, ""):
+            events.put(("log", line))
+        events.put(("finished", process.wait()))
+
+    def start() -> None:
+        nonlocal child
+        if child and child.poll() is None:
+            return
+        values = validate()
+        if not values:
+            return
+        url, secret, project, bucket_name, folder = values
+        worker_count = max(1, min(16, workers.get()))
+        save_gui_settings({
+            "drive_url": url,
+            "project_id": project,
+            "bucket": bucket_name,
+            "source_folder": folder,
+            "recursive": recursive.get(),
+            "retry_forever": retry_forever.get(),
+            "workers": worker_count,
+        })
+        command = [
+            sys.executable, "-u", str(Path(__file__).resolve()), folder,
+            "--drive-url", url,
+            "--project-id", project,
+            "--bucket", bucket_name,
+            "--part-workers", str(worker_count),
+            "--max-rounds", "0" if retry_forever.get() else "5",
+        ]
+        if recursive.get():
+            command.append("--recursive")
+        environment = os.environ.copy()
+        environment["DRIVE_STORAGE_API_KEY"] = secret
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            child = subprocess.Popen(
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=environment,
+                creationflags=flags,
+            )
+        except OSError as error:
+            messagebox.showerror("Unable to start uploader", str(error))
+            child = None
+            return
+        append("\n=== Direct Drive upload started ===\n")
+        status.set("Uploading…")
+        progress.start(12)
+        start_button.configure(state="disabled")
+        stop_button.configure(state="normal")
+        threading.Thread(target=read_output, args=(child,), daemon=True).start()
+
+    def stop() -> None:
+        if child and child.poll() is None:
+            status.set("Stopping…")
+            child.terminate()
+
+    start_button = ttk.Button(controls, text="Start upload", command=start)
+    start_button.grid(row=0, column=2, padx=(8, 6))
+    stop_button = ttk.Button(controls, text="Stop", command=stop, state="disabled")
+    stop_button.grid(row=0, column=3)
+
+    def poll() -> None:
+        nonlocal child
+        try:
+            while True:
+                event, value = events.get_nowait()
+                if event == "log":
+                    append(str(value))
+                else:
+                    code = int(value)
+                    progress.stop()
+                    start_button.configure(state="normal")
+                    stop_button.configure(state="disabled")
+                    status.set(
+                        "All files uploaded; awaiting worker scan"
+                        if code == 0 else f"Stopped with code {code}"
+                    )
+                    child = None
+        except queue.Empty:
+            pass
+        root.after(100, poll)
+
+    def close() -> None:
+        if child and child.poll() is None:
+            if not messagebox.askyesno(
+                "Upload active",
+                "Stop uploading and close? Completed parts are already saved.",
+            ):
+                return
+            child.terminate()
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    root.after(100, poll)
+    if self_test:
+        root.update_idletasks()
+        root.destroy()
+        return 0
+    root.mainloop()
+    return 0
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Upload every file in a folder with persistent resume state."
     )
-    parser.add_argument("folder", type=Path, help="Folder containing files")
+    parser.add_argument("folder", type=Path, nargs="?", help="Folder containing files")
+    parser.add_argument("--gui", action="store_true", help="Open the desktop GUI")
     parser.add_argument(
+        "--drive-url",
         "--base-url",
-        default=os.getenv("MEDIA_PANEL_URL", ""),
-        help="Media-panel URL (or MEDIA_PANEL_URL)",
+        dest="drive_url",
+        default=os.getenv("DRIVE_STORAGE_BASE_URL", ""),
+        help="Drive storage URL (or DRIVE_STORAGE_BASE_URL)",
     )
     parser.add_argument(
-        "--cookie",
-        default=os.getenv("MEDIA_PANEL_COOKIE", ""),
-        help="Authenticated Cookie header (or MEDIA_PANEL_COOKIE)",
+        "--drive-api-key",
+        dest="drive_api_key",
+        default=os.getenv("DRIVE_STORAGE_API_KEY", ""),
+        help="Drive API key (or DRIVE_STORAGE_API_KEY)",
     )
-    parser.add_argument("--cookie-file", type=Path)
+    parser.add_argument(
+        "--project-id",
+        default=os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID", ""),
+        help="Drive project ID (or NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID)",
+    )
+    parser.add_argument(
+        "--bucket",
+        default=os.getenv("NEXT_PUBLIC_DRIVE_STORAGE_BUCKET", ""),
+        help="Drive bucket (or NEXT_PUBLIC_DRIVE_STORAGE_BUCKET)",
+    )
     parser.add_argument("--state", type=Path, help="JSON state file path")
     parser.add_argument("--recursive", action="store_true")
     parser.add_argument("--part-size-mb", type=int, default=8)
@@ -480,46 +835,60 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    if args.gui or args.folder is None:
+        return launch_gui()
     folder = args.folder.expanduser().resolve()
     if not folder.is_dir():
         raise UploadError(f"Folder does not exist: {folder}")
     state_path = (args.state or DEFAULT_STATE_PATH).expanduser().resolve()
-    cookie_path = args.cookie_file.expanduser().resolve() if args.cookie_file else None
-    files = discover_files(folder, state_path, args.recursive, cookie_path)
+    files = discover_files(folder, state_path, args.recursive)
     if args.dry_run:
         log(f"Found {len(files)} file(s) in {folder}")
         for path in files:
             log(f"  {path.relative_to(folder)} ({format_bytes(path.stat().st_size)})")
         return 0
-    if not args.base_url:
-        raise UploadError("Set --base-url or MEDIA_PANEL_URL")
-    cookie = args.cookie
-    if cookie_path:
-        cookie = cookie_path.read_text(encoding="utf-8").strip()
-    if not cookie:
-        raise UploadError(
-            "Set --cookie, --cookie-file, or MEDIA_PANEL_COOKIE to an "
-            "authenticated browser Cookie header"
-        )
-    cookie = re.sub(r"^cookie\s*:\s*", "", cookie.strip(), flags=re.I)
+    required = {
+        "Drive URL": args.drive_url,
+        "Drive API key": args.drive_api_key,
+        "Drive project ID": args.project_id,
+        "Drive bucket": args.bucket,
+    }
+    missing = [name for name, value in required.items() if not str(value).strip()]
+    if missing:
+        raise UploadError(f"Missing required setting(s): {', '.join(missing)}")
     if args.part_size_mb < 5:
         raise UploadError("--part-size-mb must be at least 5")
 
     with StateLock(state_path):
-        return run_uploads(args, folder, state_path, cookie_path, files, cookie)
+        return run_uploads(
+            args,
+            folder,
+            state_path,
+            files,
+        )
 
 
 def run_uploads(
     args: argparse.Namespace,
     folder: Path,
     state_path: Path,
-    cookie_path: Path | None,
     files: list[Path],
-    cookie: str,
 ) -> int:
-    store = StateStore(state_path, folder, args.base_url.rstrip("/"))
+    store = StateStore(
+        state_path,
+        folder,
+        args.drive_url,
+        args.project_id,
+        args.bucket,
+    )
     sync_manifest(store, folder, files)
-    client = PanelClient(args.base_url, cookie, args.request_timeout)
+    client = DriveClient(
+        args.drive_url,
+        args.drive_api_key,
+        args.project_id,
+        args.bucket,
+        args.request_timeout,
+    )
     round_number = 0
     while True:
         round_number += 1
@@ -528,7 +897,7 @@ def run_uploads(
         sync_manifest(
             store,
             folder,
-            discover_files(folder, state_path, args.recursive, cookie_path),
+            discover_files(folder, state_path, args.recursive),
         )
         pending = [
             record for record in store.data["files"].values()
