@@ -8,13 +8,28 @@ import AnimateItems from '@/components/AnimateItems';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
+import { getSmartPreviewIds } from './smart-preview-rows';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
+
+type SmartPreviewActivationDetail = {
+  activeIds: string[]
+}
+
+const getDocumentLayoutTop = (card: HTMLElement) => {
+  let element = card.parentElement;
+  let top = 0;
+  while (element) {
+    top += element.offsetTop;
+    element = element.offsetParent as HTMLElement | null;
+  }
+  return top;
+};
 
 export default function MediaGrid({
   photos,
@@ -55,65 +70,51 @@ export default function MediaGrid({
     supportsHover,
   } = useAppState();
   const [smartPreviewIds, setSmartPreviewIds] = useState<Set<string>>(new Set());
-  const smartGridId = useId();
-  const interactionFrames = useRef<number[]>([]);
   useEffect(() => {
-    const clearPreviousGrid = (event: Event) => {
-      const activeGridId = (event as CustomEvent<string>).detail;
-      if (activeGridId !== smartGridId) {
-        setSmartPreviewIds(current => current.size === 0 ? current : new Set());
-      }
+    const syncActivePreviews = (event: Event) => {
+      const { activeIds } = (
+        event as CustomEvent<SmartPreviewActivationDetail>
+      ).detail;
+      const activeIdSet = new Set(activeIds);
+      const nextIds = new Set(photos
+        .map(photo => photo.id)
+        .filter(id => activeIdSet.has(id)));
+      setSmartPreviewIds(current => (
+        current.size === nextIds.size &&
+        [...current].every(id => nextIds.has(id))
+      ) ? current : nextIds);
     };
-    window.addEventListener(SMART_PREVIEW_ACTIVATION_EVENT, clearPreviousGrid);
+    window.addEventListener(SMART_PREVIEW_ACTIVATION_EVENT, syncActivePreviews);
     return () => window.removeEventListener(
       SMART_PREVIEW_ACTIVATION_EVENT,
-      clearPreviousGrid,
+      syncActivePreviews,
     );
-  }, [smartGridId]);
-  useEffect(() => () => {
-    interactionFrames.current.forEach(frame => cancelAnimationFrame(frame));
-  }, []);
-  const activateTouchedRows = (target: EventTarget | null, grid: HTMLDivElement) => {
-    if (supportsHover || videoPreviewMode !== 'smart') { return; }
-    const card = (target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-id]');
-    if (!card) { return; }
-    const cards = Array.from(grid.querySelectorAll<HTMLElement>('[data-preview-id]'));
-    // Cards are nested in individual animation wrappers, so offsetTop is
-    // local to different parents and cannot identify grid rows. Group by the
-    // actual viewport Y position instead, rounded to absorb sub-pixel layout.
-    const getRowTop = (item: HTMLElement) =>
-      Math.round(item.getBoundingClientRect().top);
-    const activeTop = getRowTop(card);
-    const rowTops = [...new Set(cards.map(getRowTop))].sort((a, b) => a - b);
-    const rowIndex = rowTops.indexOf(activeTop);
-    const allowed = new Set(rowTops.slice(Math.max(0, rowIndex - 1), rowIndex + 2));
-    window.dispatchEvent(new CustomEvent(SMART_PREVIEW_ACTIVATION_EVENT, {
-      detail: smartGridId,
-    }));
-    const nextIds = new Set(cards.filter(item => allowed.has(getRowTop(item)))
-      .map(item => item.dataset.previewId!).filter(Boolean));
-    setSmartPreviewIds(current => (
-      current.size === nextIds.size && [...current].every(id => nextIds.has(id))
-    ) ? current : nextIds);
-  };
-  const startTouchedRowsInteraction = (
+  }, [photos]);
+  const activateSmartRows = (
     target: EventTarget | null,
     grid: HTMLDivElement,
+    pointerType: string,
   ) => {
-    if (supportsHover || videoPreviewMode !== 'smart') { return; }
-    // A touch inside the currently active rows is still a new interaction.
-    // Clear the old set first so its previews stop, then center a fresh set on
-    // the newly touched card on the next frame.
-    setSmartPreviewIds(current => current.size === 0 ? current : new Set());
-    interactionFrames.current.forEach(frame => cancelAnimationFrame(frame));
-    const firstFrame = window.requestAnimationFrame(() => {
-      const secondFrame = window.requestAnimationFrame(() => {
-        interactionFrames.current = [];
-        activateTouchedRows(target, grid);
-      });
-      interactionFrames.current = [secondFrame];
-    });
-    interactionFrames.current = [firstFrame];
+    if (videoPreviewMode !== 'smart') { return; }
+    if (supportsHover ? pointerType !== 'mouse' : pointerType !== 'touch') {
+      return;
+    }
+    const card = (target as HTMLElement | null)?.closest<HTMLElement>('[data-preview-id]');
+    if (!card || !grid.contains(card)) { return; }
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(
+      '[data-media-smart-preview-card]',
+    ));
+    // Framer Motion transforms each wrapper during entrance animations, so
+    // viewport coordinates can temporarily split one visual row. offsetTop on
+    // the direct grid child is stable because transforms do not affect layout.
+    const activeIds = [...getSmartPreviewIds(cards.flatMap(item => {
+      const id = item.dataset.previewId;
+      return id ? [{ id, layoutTop: getDocumentLayoutTop(item) }] : [];
+    }), card.dataset.previewId!, !supportsHover)];
+    window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
+      SMART_PREVIEW_ACTIVATION_EVENT,
+      { detail: { activeIds } },
+    ));
   };
 
   const {
@@ -127,14 +128,26 @@ export default function MediaGrid({
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <AnimateItems
-        onPointerDown={event => startTouchedRowsInteraction(
+        onPointerDown={event => activateSmartRows(
           event.target,
           event.currentTarget,
+          event.pointerType,
         )}
-        onPointerMove={event => event.pointerType === 'touch' && activateTouchedRows(
-          document.elementFromPoint(event.clientX, event.clientY),
+        onPointerMove={event => activateSmartRows(
+          event.pointerType === 'touch'
+            ? document.elementFromPoint(event.clientX, event.clientY)
+            : event.target,
           event.currentTarget,
+          event.pointerType,
         )}
+        onPointerLeave={event => {
+          if (supportsHover && event.pointerType === 'mouse') {
+            window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
+              SMART_PREVIEW_ACTIVATION_EVENT,
+              { detail: { activeIds: [] } },
+            ));
+          }
+        }}
         className={clsx(
           'grid',
           GRID_GAP_CLASSNAME,
@@ -160,6 +173,7 @@ export default function MediaGrid({
           return <div
             key={photo.id}
             data-preview-id={photo.id}
+            data-media-smart-preview-card
             className={clsx(
               'flex relative overflow-hidden',
               'group',
@@ -186,12 +200,18 @@ export default function MediaGrid({
                 ...categories,
                 selected: photo.id === selectedMedia?.id,
                 priority: prioritizeInitialMedia ? index < 2 : undefined,
+                initiallyLoadPreviewImage:
+                  prioritizeInitialMedia && index < 6,
+                preloadVideoPreview: videoPreviewMode === 'smart' &&
+                  Boolean(supportsHover),
                 onVisible: index === photos.length - 1
                   ? onLastMediaVisible
                   : undefined,
                 autoPreviewEnabled: videoPreviewMode === 'all' ||
                   (videoPreviewMode === 'smart' && smartPreviewIds.has(photo.id)),
-                hoverPreviewEnabled: videoPreviewMode !== 'all',
+                // Smart mode is coordinated at grid level: a desktop hover
+                // activates the complete row and mobile activates three rows.
+                hoverPreviewEnabled: videoPreviewMode === 'off',
               }}
             />
             {isSelectingMedia &&

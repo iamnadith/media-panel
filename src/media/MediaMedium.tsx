@@ -20,16 +20,19 @@ import Spinner from '@/components/Spinner';
 import MediaColors from './color/MediaColors';
 import useVideoPreviewLifecycle from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
+import InlineVideoPreview from './InlineVideoPreview';
 
 export default function MediaMedium({
   photo,
   selected,
   priority,
-  prefetch = false,
+  prefetch,
   className,
   onVisible,
   debugColor,
   enableVideoPreview = true,
+  initiallyLoadPreviewImage = false,
+  preloadVideoPreview = false,
   autoPreviewEnabled = true,
   hoverPreviewEnabled = false,
   ...categories
@@ -42,15 +45,15 @@ export default function MediaMedium({
   onVisible?: () => void
   debugColor?: boolean
   enableVideoPreview?: boolean
+  initiallyLoadPreviewImage?: boolean
+  preloadVideoPreview?: boolean
   autoPreviewEnabled?: boolean
   hoverPreviewEnabled?: boolean
 } & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
   const [isHovered, setIsHovered] = useState(false);
-  const [videoReadyMediaId, setVideoReadyMediaId] = useState<string>();
   const [videoFailedMediaId, setVideoFailedMediaId] = useState<string>();
   const [posterFailedMediaId, setPosterFailedMediaId] = useState<string>();
-  const isVideoReady = videoReadyMediaId === photo.id;
   const hasVideoFailed = videoFailedMediaId === photo.id;
   const hasPosterFailed = posterFailedMediaId === photo.id;
   const posterSrc = getMediaPosterUrl(photo);
@@ -67,13 +70,20 @@ export default function MediaMedium({
       previewSrc &&
       !hasVideoFailed,
     ),
+    preloadEnabled: Boolean(
+      isVideoMedia(photo) &&
+      enableVideoPreview &&
+      preloadVideoPreview &&
+      previewSrc &&
+      !hasVideoFailed,
+    ),
     preloadUrl: previewSrc,
   });
   const shouldRenderPreview = isPreviewActive || isPreviewExiting;
   const isInPreloadRange = useMediaPreload({ ref });
-  const shouldLoadPreviewImage = Boolean(priority) || isInPreloadRange;
-  const shouldShowPoster = shouldLoadPreviewImage &&
-    (!isPreviewActive || !isVideoReady);
+  const shouldLoadPreviewImage = Boolean(priority) ||
+    initiallyLoadPreviewImage ||
+    isInPreloadRange;
 
   useVisibility({
     ref,
@@ -123,33 +133,22 @@ export default function MediaMedium({
               )}
               style={{ aspectRatio: getMediaAspectRatio(photo) }}
             >
-              {posterSrc && !hasPosterFailed && shouldShowPoster
-                ? <img
+              {posterSrc && !hasPosterFailed && shouldLoadPreviewImage
+                ? <ImageMedium
                   src={posterSrc}
+                  aspectRatio={getMediaAspectRatio(photo)}
                   alt={altTextForMedia(photo)}
-                  className="w-full h-full object-cover"
-                  loading={priority ? 'eager' : 'lazy'}
-                  fetchPriority={priority ? 'high' : 'auto'}
+                  className="absolute inset-0 w-full h-full"
+                  classNameImage="w-full h-full object-cover"
+                  loading="eager"
+                  fetchPriority={priority ? 'high' : 'low'}
                   onError={() => setPosterFailedMediaId(photo.id)}
                 />
-                : shouldShowPoster && <div className="absolute inset-0 bg-black" />}
+                : shouldLoadPreviewImage &&
+                  <div className="absolute inset-0 bg-black" />}
               {shouldRenderPreview && previewSrc && !hasVideoFailed && (
-                <video
-                  className={clsx(
-                    'absolute inset-0 w-full h-full object-cover',
-                  )}
-                  poster={posterSrc}
-                  playsInline
-                  muted
-                  loop
-                  autoPlay
-                  disablePictureInPicture
-                  disableRemotePlayback
-                  preload="auto"
+                <InlineVideoPreview
                   src={previewSrc}
-                  onLoadedData={() => {
-                    setVideoReadyMediaId(photo.id);
-                  }}
                   onError={() => setVideoFailedMediaId(photo.id)}
                 />
               )}
@@ -157,7 +156,7 @@ export default function MediaMedium({
                 className={clsx(
                   'absolute inset-0 pointer-events-none',
                   'transition-opacity duration-200',
-                  isVideoReady && !hasVideoFailed
+                  shouldRenderPreview && !hasVideoFailed
                     ? 'opacity-0 group-hover:opacity-20'
                     : 'opacity-100',
                   'bg-gradient-to-b from-black/30 via-black/10 to-black/40',
@@ -166,18 +165,18 @@ export default function MediaMedium({
             </div>
             : shouldLoadPreviewImage
               ? <ImageMedium
-              src={photo.url}
-              aspectRatio={photo.aspectRatio}
-              blurDataURL={photo.blurData}
-              blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-              className="flex object-cover w-full h-full"
-              classNameImage="object-cover w-full h-full"
-              alt={altTextForMedia(photo)}
-              priority={priority}
-              loading="eager"
-              fetchPriority={priority ? 'high' : 'low'}
-              showLoadingIndicator
-            />
+                src={photo.url}
+                aspectRatio={photo.aspectRatio}
+                blurDataURL={photo.blurData}
+                blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
+                className="flex object-cover w-full h-full"
+                classNameImage="object-cover w-full h-full"
+                alt={altTextForMedia(photo)}
+                priority={priority}
+                loading="eager"
+                fetchPriority={priority ? 'high' : 'low'}
+                showLoadingIndicator
+              />
               : <div className="w-full h-full bg-black/5" />}
         </div>}
     </LinkWithStatus>

@@ -5,8 +5,8 @@ import { RefObject, useEffect, useId, useState } from 'react';
 // Images are prepared before they enter the viewport and remain mounted after
 // that point. Video previews use their own stricter mount/unmount lifecycle.
 // One shared observer keeps initial large-grid activation inexpensive.
-const PRELOAD_AHEAD_PX = 700;
-const RELEASE_BEHIND_PX = 250;
+const PRELOAD_AHEAD_PX = 1200;
+const RELEASE_BEHIND_PX = 500;
 
 type Entry = {
   element: HTMLElement

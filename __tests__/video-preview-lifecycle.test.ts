@@ -37,15 +37,23 @@ class MockIntersectionObserver {
 
 function PreviewProbe({
   id = 'card',
+  enabled = true,
+  preloadEnabled,
+  preloadUrl,
   requiresCapableDevice = false,
 }: {
   id?: string
+  enabled?: boolean
+  preloadEnabled?: boolean
+  preloadUrl?: string
   requiresCapableDevice?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const isActive = useVideoPreviewLifecycle({
+  const { isActive } = useVideoPreviewLifecycle({
     ref,
-    enabled: true,
+    enabled,
+    preloadEnabled,
+    preloadUrl,
     requiresCapableDevice,
   });
   return createElement(
@@ -97,7 +105,7 @@ describe('video preview lifecycle policy', () => {
       deviceMemory: 4,
       hardwareConcurrency: 8,
       isMobile: false,
-    })).toBe(false);
+    })).toBe(true);
     expect(canAutoplayLargeVideoPreview({
       reducedMotion: false,
       saveData: true,
@@ -217,5 +225,39 @@ describe('video preview lifecycle policy', () => {
 
     expect(screen.getAllByTestId(/^large-\d-preview$/)).toHaveLength(5);
     unmount();
+  });
+
+  it('warms nearby desktop previews without mounting their videos', () => {
+    const rect = {
+      bottom: 300,
+      height: 200,
+      left: 0,
+      right: 300,
+      top: 100,
+      width: 300,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    };
+    const rectSpy = jest.spyOn(
+      HTMLElement.prototype,
+      'getBoundingClientRect',
+    ).mockReturnValue(rect);
+    const { unmount } = render(createElement(PreviewProbe, {
+      enabled: false,
+      preloadEnabled: true,
+      preloadUrl: 'https://example.com/preview.mp4',
+    }));
+
+    expect(screen.queryByTestId('card-preview')).toBeNull();
+    expect(document.head.querySelector(
+      'link[href="https://example.com/preview.mp4"]',
+    )).not.toBeNull();
+    expect((document.head.querySelector(
+      'link[href="https://example.com/preview.mp4"]',
+    ) as HTMLLinkElement | null)?.rel).toBe('prefetch');
+
+    unmount();
+    rectSpy.mockRestore();
   });
 });

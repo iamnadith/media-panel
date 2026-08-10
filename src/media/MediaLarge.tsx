@@ -143,6 +143,7 @@ export default function MediaLarge({
   album,
   primaryTag,
   priority,
+  initiallyLoadPreviewImage = false,
   prefetch = SHOULD_PREFETCH_ALL_LINKS,
   prefetchRelatedLinks = SHOULD_PREFETCH_ALL_LINKS,
   recent,
@@ -178,6 +179,7 @@ export default function MediaLarge({
   album?: Album
   primaryTag?: string
   priority?: boolean
+  initiallyLoadPreviewImage?: boolean
   prefetch?: boolean
   prefetchRelatedLinks?: boolean
   recent?: boolean
@@ -304,6 +306,7 @@ export default function MediaLarge({
   // page. Only an actual browser/video fullscreen session owns playback.
   useEffect(() => {
     if (!isVideo || !isFullVideoPlaying) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsVideoFullscreen(false);
       return;
     }
@@ -389,9 +392,9 @@ export default function MediaLarge({
     ref,
     preloadAheadPx: fullImagePreloadDistance,
   });
-  const shouldLoadPreviewImage = Boolean(priority) || isInPreloadRange;
-  const shouldShowPreviewPoster = !isPreviewActive ||
-    readyPreviewSrc !== automaticPreviewSrc;
+  const shouldLoadPreviewImage = Boolean(priority) ||
+    initiallyLoadPreviewImage ||
+    isInPreloadRange;
   const shouldLoadVideoPoster = shouldLoadPreviewImage &&
     Boolean(posterSrc && !hasPosterFailed);
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
@@ -1008,18 +1011,25 @@ export default function MediaLarge({
           selectImageElement={selectZoomImageElement}
           {...{ isEnabled: showZoomControls, shouldZoomOnFKeydown }}
         >
-          <ImageLarge
-            className={clsx(areMediaMatted && 'h-full')}
-            classNameImage={clsx(areMediaMatted &&
-              'object-contain w-full h-full')}
-            alt={altTextForMedia(photo)}
-            src={photo.url}
-            aspectRatio={photo.aspectRatio}
-            blurDataURL={photo.blurData}
-            blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-            priority={priority}
-            showLoadingIndicator
-          />
+          {shouldLoadPreviewImage
+            ? <ImageLarge
+              className={clsx(areMediaMatted && 'h-full')}
+              classNameImage={clsx(areMediaMatted &&
+                'object-contain w-full h-full')}
+              alt={altTextForMedia(photo)}
+              src={photo.url}
+              aspectRatio={photo.aspectRatio}
+              blurDataURL={photo.blurData}
+              blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
+              priority={priority}
+              loading="eager"
+              fetchPriority={priority ? 'high' : 'low'}
+              showLoadingIndicator
+            />
+            : <div
+              className="w-full bg-black/5"
+              style={{ aspectRatio: mediaAspectRatio }}
+            />}
         </ZoomControls>
         : <div className={clsx(
           'relative w-full h-full',
@@ -1029,18 +1039,19 @@ export default function MediaLarge({
             ? !isFullVideoPlaying && !shouldRenderPreview
               ? <>
                 {posterSrc && shouldLoadVideoPoster && !hasPosterFailed
-                  ? <img
+                  ? <ImageLarge
                     key={`poster-${photo.id}`}
-                    className={clsx(
+                    className="max-h-full w-full"
+                    classNameImage={clsx(
                       'max-h-full w-full',
                       areMediaMatted ? 'object-contain' : 'object-cover',
                       'rounded-md bg-black',
                     )}
                     src={posterSrc}
+                    aspectRatio={mediaAspectRatio}
                     alt={altTextForMedia(photo)}
-                    style={{ aspectRatio: mediaAspectRatio }}
-                    loading={priority ? 'eager' : 'lazy'}
-                    fetchPriority={priority ? 'high' : 'auto'}
+                    loading="eager"
+                    fetchPriority={priority ? 'high' : 'low'}
                     onError={() => setPosterFailedMediaId(photo.id)}
                   />
                   : <div
@@ -1050,21 +1061,21 @@ export default function MediaLarge({
                   />}
               </>
               : <>
-                  {!isFullVideoPlaying && shouldShowPreviewPoster &&
-                    shouldLoadVideoPoster &&
+                  {!isFullVideoPlaying && shouldLoadVideoPoster &&
                     posterSrc && !hasPosterFailed &&
-                    <img
+                    <ImageLarge
                       key={`poster-${photo.id}`}
-                      className={clsx(
+                      className="absolute inset-0 z-0 max-h-full w-full"
+                      classNameImage={clsx(
                         'absolute inset-0 z-0 max-h-full w-full',
                         areMediaMatted ? 'object-contain' : 'object-cover',
                         'rounded-md bg-black',
                       )}
                       src={posterSrc}
+                      aspectRatio={mediaAspectRatio}
                       alt={altTextForMedia(photo)}
-                      style={{ aspectRatio: mediaAspectRatio }}
-                      loading={priority ? 'eager' : 'lazy'}
-                      fetchPriority={priority ? 'high' : 'auto'}
+                      loading="eager"
+                      fetchPriority={priority ? 'high' : 'low'}
                       onError={() => setPosterFailedMediaId(photo.id)}
                     />}
                   <video
@@ -1073,6 +1084,11 @@ export default function MediaLarge({
                       'relative z-10 max-h-full w-full',
                       areMediaMatted ? 'object-contain' : 'object-cover',
                       'rounded-md bg-black',
+                      !isFullVideoPlaying &&
+                        'transition-opacity duration-150',
+                      !isFullVideoPlaying &&
+                        readyPreviewSrc !== automaticPreviewSrc &&
+                        'opacity-0',
                     )}
                     key={[
                       'video',
@@ -1086,7 +1102,9 @@ export default function MediaLarge({
                       return actualUrl;
                     })()}
                     style={{ aspectRatio: mediaAspectRatio }}
-                    poster={shouldLoadVideoPoster ? posterSrc : undefined}
+                    poster={isFullVideoPlaying && shouldLoadVideoPoster
+                      ? posterSrc
+                      : undefined}
                     playsInline
                     autoPlay={!isFullVideoPlaying}
                     muted={!isFullVideoPlaying}
@@ -1102,10 +1120,31 @@ export default function MediaLarge({
                     }}
                     onEnded={() => setIsMainVideoActuallyPlaying(false)}
                     preload={isFullVideoPlaying ? 'metadata' : 'auto'}
+                    onLoadStart={() => {
+                      if (!isFullVideoPlaying) { setReadyPreviewSrc(undefined); }
+                    }}
                     onLoadedData={() => {
                       if (!isFullVideoPlaying && automaticPreviewSrc) {
                         setReadyPreviewSrc(automaticPreviewSrc);
                       }
+                    }}
+                    onCanPlay={event => {
+                      if (!isFullVideoPlaying) {
+                        void event.currentTarget.play().catch(() => {
+                          setReadyPreviewSrc(undefined);
+                        });
+                      }
+                    }}
+                    onPlaying={() => {
+                      if (!isFullVideoPlaying && automaticPreviewSrc) {
+                        setReadyPreviewSrc(automaticPreviewSrc);
+                      }
+                    }}
+                    onWaiting={() => {
+                      if (!isFullVideoPlaying) { setReadyPreviewSrc(undefined); }
+                    }}
+                    onStalled={() => {
+                      if (!isFullVideoPlaying) { setReadyPreviewSrc(undefined); }
                     }}
                     onError={() => {
                       if (!isFullVideoPlaying) {

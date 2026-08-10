@@ -13,6 +13,7 @@ type DeviceCapabilities = {
 type PreviewEntry = {
   element: HTMLElement
   enabled: boolean
+  preloadEnabled: boolean
   requiresCapableDevice: boolean
   preloadUrl?: string
   isPreloaded: boolean
@@ -39,6 +40,7 @@ let isFullVideoPlaybackActive = false;
 // viewport-mounted, so decoder and playback resources are still released on
 // exit.
 const PREVIEW_PRELOAD_AHEAD_PX = 200;
+const MAX_WARM_DESKTOP_PREVIEWS = 6;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -92,8 +94,7 @@ const addPreviewPreload = (entry: PreviewEntry) => {
   let preload = preloadLinks.get(entry.preloadUrl);
   if (!preload) {
     const link = document.createElement('link');
-    link.rel = 'preload';
-    link.as = 'video';
+    link.rel = 'prefetch';
     link.href = entry.preloadUrl;
     link.setAttribute('fetchpriority', 'low');
     document.head.appendChild(link);
@@ -141,11 +142,23 @@ const updateActivePreviews = () => {
     });
     return;
   }
-  entries.forEach(entry => {
-    const shouldPreload = entry.enabled &&
+  const viewportCenter = window.innerHeight / 2;
+  const warmEntries = new Set([...entries.values()]
+    .filter(entry => entry.preloadEnabled &&
       !isFullVideoPlaybackActive &&
       !capabilities.isMobile &&
-      isInPreviewPreloadRange(entry.element);
+      isInPreviewPreloadRange(entry.element))
+    .sort((a, b) => {
+      const aRect = a.element.getBoundingClientRect();
+      const bRect = b.element.getBoundingClientRect();
+      const aCenter = aRect.top + aRect.height / 2;
+      const bCenter = bRect.top + bRect.height / 2;
+      return Math.abs(aCenter - viewportCenter) -
+        Math.abs(bCenter - viewportCenter);
+    })
+    .slice(0, MAX_WARM_DESKTOP_PREVIEWS));
+  entries.forEach(entry => {
+    const shouldPreload = warmEntries.has(entry);
     if (shouldPreload) { addPreviewPreload(entry); }
     else { removePreviewPreload(entry); }
     const shouldBeActive = entry.enabled &&
@@ -274,11 +287,13 @@ const detachGlobalListeners = () => {
 export default function useVideoPreviewLifecycle({
   ref,
   enabled,
+  preloadEnabled = false,
   requiresCapableDevice = false,
   preloadUrl,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled: boolean
+  preloadEnabled?: boolean
   requiresCapableDevice?: boolean
   preloadUrl?: string
 }) {
@@ -292,11 +307,12 @@ export default function useVideoPreviewLifecycle({
 
   useEffect(() => {
     const element = ref.current;
-    if (!element || !enabled) { return; }
+    if (!element || (!enabled && !preloadEnabled)) { return; }
     const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
     const entry: PreviewEntry = {
       element,
       enabled,
+      preloadEnabled,
       requiresCapableDevice,
       preloadUrl,
       isPreloaded: false,
@@ -345,7 +361,15 @@ export default function useVideoPreviewLifecycle({
       detachGlobalListeners();
       updateActivePreviews();
     };
-  }, [activationKey, enabled, preloadUrl, reactId, ref, requiresCapableDevice]);
+  }, [
+    activationKey,
+    enabled,
+    preloadEnabled,
+    preloadUrl,
+    reactId,
+    ref,
+    requiresCapableDevice,
+  ]);
 
   return {
     isActive: enabled && previewState.activeKey === activationKey,
