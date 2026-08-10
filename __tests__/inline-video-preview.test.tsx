@@ -3,10 +3,19 @@ import { fireEvent, render } from '@testing-library/react';
 
 describe('inline video preview', () => {
   it('stays transparent until a frame is ready and hides during buffering', () => {
-    const { container } = render(<div>
+    const playSpy = jest.spyOn(
+      HTMLMediaElement.prototype,
+      'play',
+    ).mockResolvedValue(undefined);
+    const pauseSpy = jest.spyOn(
+      HTMLMediaElement.prototype,
+      'pause',
+    ).mockImplementation(() => undefined);
+    const { container, rerender } = render(<div>
       <img src="poster.jpg" alt="Poster" />
       <InlineVideoPreview
         src="preview.mp4"
+        active
         onError={jest.fn()}
       />
     </div>);
@@ -23,5 +32,17 @@ describe('inline video preview', () => {
     fireEvent.waiting(video);
     expect(video.classList.contains('opacity-0')).toBe(true);
     expect(poster).not.toBeNull();
+
+    rerender(<div>
+      <img src="poster.jpg" alt="Poster" />
+      <InlineVideoPreview
+        src="preview.mp4"
+        active={false}
+        onError={jest.fn()}
+      />
+    </div>);
+    expect(pauseSpy).toHaveBeenCalled();
+    playSpy.mockRestore();
+    pauseSpy.mockRestore();
   });
 });

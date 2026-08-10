@@ -1,17 +1,30 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export default function InlineVideoPreview({
   src,
+  active,
   onError,
 }: {
   src: string
+  active: boolean
   onError: () => void
 }) {
   const [isReady, setIsReady] = useState(false);
+  const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) { return; }
+    if (active) {
+      void video.play().catch(() => setIsReady(false));
+    } else {
+      video.pause();
+    }
+  }, [active]);
   return <video
+    ref={ref}
     className={clsx(
       'absolute inset-0 w-full h-full object-cover',
       'transition-opacity duration-150',
@@ -20,7 +33,7 @@ export default function InlineVideoPreview({
     playsInline
     muted
     loop
-    autoPlay
+    autoPlay={active}
     disablePictureInPicture
     disableRemotePlayback
     preload="auto"
@@ -28,7 +41,9 @@ export default function InlineVideoPreview({
     onLoadStart={() => setIsReady(false)}
     onLoadedData={() => setIsReady(true)}
     onCanPlay={event => {
-      void event.currentTarget.play().catch(() => setIsReady(false));
+      if (active) {
+        void event.currentTarget.play().catch(() => setIsReady(false));
+      }
     }}
     onPlaying={() => setIsReady(true)}
     onWaiting={() => setIsReady(false)}

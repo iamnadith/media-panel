@@ -1,6 +1,7 @@
 import useVideoPreviewLifecycle, {
   canAutoplayGeneratedVideoPreview,
   canAutoplayLargeVideoPreview,
+  shouldSuspendVideoPreviews,
 } from '@/media/video-preview-lifecycle';
 import { act, render, screen } from '@testing-library/react';
 import { createElement, useRef } from 'react';
@@ -49,7 +50,7 @@ function PreviewProbe({
   requiresCapableDevice?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const { activationId, isActive } = useVideoPreviewLifecycle({
+  const { activationId, isActive, shouldMount } = useVideoPreviewLifecycle({
     ref,
     enabled,
     preloadEnabled,
@@ -60,13 +61,26 @@ function PreviewProbe({
     'div',
     { ref, 'data-testid': id, 'data-activation-id': activationId },
     createElement('img', { alt: 'Poster' }),
-    isActive
-      ? createElement('video', { 'data-testid': `${id}-preview` })
+    shouldMount
+      ? createElement('video', {
+        'data-testid': `${id}-preview`,
+        'data-active': String(isActive),
+      })
       : null,
   );
 }
 
 describe('video preview lifecycle policy', () => {
+  it('only suspends previews for active fullscreen playback', () => {
+    expect(shouldSuspendVideoPreviews({
+      isMainVideoActuallyPlaying: true,
+      isVideoFullscreen: false,
+    })).toBe(false);
+    expect(shouldSuspendVideoPreviews({
+      isMainVideoActuallyPlaying: true,
+      isVideoFullscreen: true,
+    })).toBe(true);
+  });
   it('disables previews for reduced motion', () => {
     expect(canAutoplayGeneratedVideoPreview({
       reducedMotion: true,
@@ -230,15 +244,7 @@ describe('video preview lifecycle policy', () => {
     unmount();
   });
 
-  it('warms nearby previews without mounting their visible videos', () => {
-    const loadSpy = jest.spyOn(
-      HTMLMediaElement.prototype,
-      'load',
-    ).mockImplementation(() => undefined);
-    const pauseSpy = jest.spyOn(
-      HTMLMediaElement.prototype,
-      'pause',
-    ).mockImplementation(() => undefined);
+  it('mounts the real preview ahead of the viewport without activating it', () => {
     const rect = {
       bottom: 300,
       height: 200,
@@ -260,23 +266,16 @@ describe('video preview lifecycle policy', () => {
       preloadUrl: 'https://example.com/preview.mp4',
     }));
 
-    expect(screen.queryByTestId('card-preview')).toBeNull();
-    const warmup = document.body.querySelector<HTMLVideoElement>(
-      'video[data-media-preview-warmup="true"]',
-    );
-    expect(warmup).not.toBeNull();
-    expect(warmup?.src).toBe('https://example.com/preview.mp4');
-    expect(warmup?.preload).toBe('auto');
-
-    act(() => window.dispatchEvent(new Event('scroll')));
+    const preview = screen.getByTestId('card-preview');
+    expect(preview.getAttribute('data-active')).toBe('false');
     expect(document.body.querySelector(
       'video[data-media-preview-warmup="true"]',
-    )).toBe(warmup);
-    expect(loadSpy).toHaveBeenCalledTimes(1);
+    )).toBeNull();
+
+    act(() => window.dispatchEvent(new Event('scroll')));
+    expect(screen.getByTestId('card-preview')).toBe(preview);
 
     unmount();
-    loadSpy.mockRestore();
-    pauseSpy.mockRestore();
     rectSpy.mockRestore();
   });
 });

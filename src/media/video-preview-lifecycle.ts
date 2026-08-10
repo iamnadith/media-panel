@@ -16,9 +16,10 @@ type PreviewEntry = {
   preloadEnabled: boolean
   requiresCapableDevice: boolean
   preloadUrl?: string
-  isPreloaded: boolean
+  isMounted: boolean
   intersectionRatio: number
   isActive: boolean
+  setMounted: (mounted: boolean) => void
   setActive: (active: boolean) => void
 }
 
@@ -29,19 +30,14 @@ type NavigatorWithCapabilities = Navigator & {
 
 const entries = new Map<string, PreviewEntry>();
 const idsByElement = new WeakMap<Element, string>();
-const previewWarmups = new Map<
-  string,
-  { video: HTMLVideoElement, count: number }
->();
 let observer: IntersectionObserver | undefined;
 let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
 let visibilityRefreshFrame: number | undefined;
 let isFullVideoPlaybackActive = false;
-// This only warms the network cache. The actual <video> remains strictly
-// viewport-mounted, so decoder and playback resources are still released on
-// exit.
+// Mount the real card video shortly before it enters the viewport. Reusing the
+// same element avoids a second request/decoder startup when it becomes visible.
 const PREVIEW_PRELOAD_AHEAD_PX = 1200;
 const MAX_WARM_DESKTOP_PREVIEWS = 6;
 const MAX_WARM_MOBILE_PREVIEWS = 2;
@@ -73,6 +69,14 @@ export const canAutoplayLargeVideoPreview = ({
   (deviceMemory === undefined || deviceMemory >= 4) &&
   (hardwareConcurrency === undefined || hardwareConcurrency >= 4);
 
+export const shouldSuspendVideoPreviews = ({
+  isMainVideoActuallyPlaying,
+  isVideoFullscreen,
+}: {
+  isMainVideoActuallyPlaying: boolean
+  isVideoFullscreen: boolean
+}) => isMainVideoActuallyPlaying && isVideoFullscreen;
+
 const getCurrentDeviceCapabilities = (): DeviceCapabilities => {
   const navigatorWithCapabilities = navigator as NavigatorWithCapabilities;
   return {
@@ -93,41 +97,10 @@ const isInPreviewPreloadRange = (element: HTMLElement) => {
     left < window.innerWidth;
 };
 
-const addPreviewPreload = (entry: PreviewEntry) => {
-  if (!entry.preloadUrl || entry.isPreloaded) { return; }
-  let warmup = previewWarmups.get(entry.preloadUrl);
-  if (!warmup) {
-    const video = document.createElement('video');
-    video.dataset.mediaPreviewWarmup = 'true';
-    video.style.display = 'none';
-    video.preload = 'auto';
-    video.muted = true;
-    video.playsInline = true;
-    video.disablePictureInPicture = true;
-    video.src = entry.preloadUrl;
-    document.body.appendChild(video);
-    try { video.load(); } catch {}
-    warmup = { video, count: 0 };
-    previewWarmups.set(entry.preloadUrl, warmup);
-  }
-  warmup.count += 1;
-  entry.isPreloaded = true;
-};
-
-const removePreviewPreload = (entry: PreviewEntry) => {
-  if (!entry.preloadUrl || !entry.isPreloaded) { return; }
-  const warmup = previewWarmups.get(entry.preloadUrl);
-  if (warmup) {
-    warmup.count -= 1;
-    if (warmup.count <= 0) {
-      warmup.video.pause();
-      warmup.video.removeAttribute('src');
-      try { warmup.video.load(); } catch {}
-      warmup.video.remove();
-      previewWarmups.delete(entry.preloadUrl);
-    }
-  }
-  entry.isPreloaded = false;
+const setPreviewMounted = (entry: PreviewEntry, mounted: boolean) => {
+  if (entry.isMounted === mounted) { return; }
+  entry.isMounted = mounted;
+  entry.setMounted(mounted);
 };
 
 const updateActivePreviews = () => {
@@ -146,7 +119,7 @@ const updateActivePreviews = () => {
     !allowGeneratedVideoPreview
   ) {
     entries.forEach(entry => {
-      removePreviewPreload(entry);
+      setPreviewMounted(entry, false);
       if (entry.isActive) {
         entry.isActive = false;
         entry.setActive(false);
@@ -157,6 +130,7 @@ const updateActivePreviews = () => {
   const viewportCenter = window.innerHeight / 2;
   const warmEntries = new Set([...entries.values()]
     .filter(entry => entry.preloadEnabled &&
+      Boolean(entry.preloadUrl) &&
       !isFullVideoPlaybackActive &&
       isInPreviewPreloadRange(entry.element))
     .sort((a, b) => {
@@ -171,13 +145,11 @@ const updateActivePreviews = () => {
       ? MAX_WARM_MOBILE_PREVIEWS
       : MAX_WARM_DESKTOP_PREVIEWS));
   entries.forEach(entry => {
-    const shouldPreload = warmEntries.has(entry);
-    if (shouldPreload) { addPreviewPreload(entry); }
-    else { removePreviewPreload(entry); }
     const shouldBeActive = entry.enabled &&
       entry.intersectionRatio > 0 &&
       !isFullVideoPlaybackActive &&
       (!entry.requiresCapableDevice || allowLargeVideoPreview);
+    setPreviewMounted(entry, shouldBeActive || warmEntries.has(entry));
     if (entry.isActive !== shouldBeActive) {
       entry.isActive = shouldBeActive;
       entry.setActive(shouldBeActive);
@@ -232,6 +204,7 @@ const onVisibilityOrCapabilityChange = () => updateActivePreviews();
 
 const onPageHide = () => {
   entries.forEach(entry => {
+    setPreviewMounted(entry, false);
     if (entry.isActive) {
       entry.isActive = false;
       entry.setActive(false);
@@ -316,6 +289,7 @@ export default function useVideoPreviewLifecycle({
     exitingKey?: string
     activationId: number
   }>({ activationId: 0 });
+  const [isMounted, setIsMounted] = useState(false);
   const exitFrame = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -328,9 +302,10 @@ export default function useVideoPreviewLifecycle({
       preloadEnabled,
       requiresCapableDevice,
       preloadUrl,
-      isPreloaded: false,
+      isMounted: false,
       intersectionRatio: 0,
       isActive: false,
+      setMounted: setIsMounted,
       setActive: active => {
         if (active) {
           if (exitFrame.current !== undefined) {
@@ -372,7 +347,7 @@ export default function useVideoPreviewLifecycle({
       if (exitFrame.current !== undefined) {
         cancelAnimationFrame(exitFrame.current);
       }
-      removePreviewPreload(entry);
+      setPreviewMounted(entry, false);
       if (entry.isActive) { entry.setActive(false); }
       observer?.unobserve(element);
       idsByElement.delete(element);
@@ -391,6 +366,7 @@ export default function useVideoPreviewLifecycle({
   ]);
 
   return {
+    shouldMount: (enabled || preloadEnabled) && isMounted,
     isActive: enabled && previewState.activeKey === activationKey,
     isExiting: enabled && previewState.exitingKey === activationKey,
     activationId: previewState.activationId,

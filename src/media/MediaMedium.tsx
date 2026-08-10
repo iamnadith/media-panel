@@ -59,6 +59,7 @@ export default function MediaMedium({
   const posterSrc = getMediaPosterUrl(photo);
   const previewSrc = getMediaPreviewUrl(photo);
   const {
+    shouldMount: shouldMountPreview,
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
   } = useVideoPreviewLifecycle({
@@ -79,7 +80,7 @@ export default function MediaMedium({
     ),
     preloadUrl: previewSrc,
   });
-  const shouldRenderPreview = isPreviewActive || isPreviewExiting;
+  const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const isInPreloadRange = useMediaPreload({ ref });
   const shouldLoadPreviewImage = Boolean(priority) ||
     initiallyLoadPreviewImage ||
@@ -149,6 +150,7 @@ export default function MediaMedium({
               {shouldRenderPreview && previewSrc && !hasVideoFailed && (
                 <InlineVideoPreview
                   src={previewSrc}
+                  active={isPreviewActive}
                   onError={() => setVideoFailedMediaId(photo.id)}
                 />
               )}

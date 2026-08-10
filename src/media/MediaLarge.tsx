@@ -73,10 +73,15 @@ import MediaPerformer from '@/performer/MediaPerformer';
 import MediaContentType from '@/content-type/MediaContentType';
 import useVideoPreviewLifecycle, {
   setFullVideoPlaybackActive,
+  shouldSuspendVideoPreviews,
 } from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 import { FULL_IMAGE_LOAD_AHEAD_VIEWPORTS } from './loading-policy';
-import { getSubtitleManifestBaseUrl } from './subtitle-manifest';
+import {
+  getSubtitleProxyManifestUrl,
+  parseSubtitleManifest,
+  SubtitleTrack,
+} from './subtitle-manifest';
 import { getCompatibilityPlaybackUrl } from './compatibility-playback';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
@@ -184,6 +189,7 @@ export default function MediaLarge({
   swipePreviousPath,
   swipeNextPath,
   resolveOptimizedPlaybackUrl = true,
+  preloadSubtitleManifest = false,
 }: {
   photo: Media
   className?: string
@@ -220,6 +226,7 @@ export default function MediaLarge({
   swipePreviousPath?: string
   swipeNextPath?: string
   resolveOptimizedPlaybackUrl?: boolean
+  preloadSubtitleManifest?: boolean
 }) {
   const router = useRouter();
   const isVideo = isVideoMedia(photo);
@@ -258,7 +265,7 @@ export default function MediaLarge({
   }>();
   const [shouldUseCompatibilityPlayback, setShouldUseCompatibilityPlayback] =
     useState(false);
-  const [subtitleTracks, setSubtitleTracks] = useState<{ src: string, lang: string, label?: string }[] | null>(null);
+  const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[] | null>(null);
   const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const langBtnRef = useRef<HTMLButtonElement>(null);
   const [langMenuRect, setLangMenuRect] = useState<{ top: number, left: number, width: number } | null>(null);
@@ -307,13 +314,13 @@ export default function MediaLarge({
   }, [photo.id]);
 
   useEffect(() => {
-    if (
-      !isMainVideoActuallyPlaying ||
-      (videoPreviewMode !== 'smart' && !isVideoFullscreen)
-    ) { return; }
+    if (!shouldSuspendVideoPreviews({
+      isMainVideoActuallyPlaying,
+      isVideoFullscreen,
+    })) { return; }
     setFullVideoPlaybackActive(true);
     return () => setFullVideoPlaybackActive(false);
-  }, [isMainVideoActuallyPlaying, isVideoFullscreen, videoPreviewMode]);
+  }, [isMainVideoActuallyPlaying, isVideoFullscreen]);
 
   // Inline full-video playback should not pause previews elsewhere on the
   // page. Only an actual browser/video fullscreen session owns playback.
@@ -413,6 +420,7 @@ export default function MediaLarge({
     shouldUseCompatibilityPlayback,
   ]);
   const {
+    shouldMount: shouldMountPreview,
     isActive: isPreviewActive,
     isExiting: isPreviewExiting,
     activationId: previewActivationId,
@@ -432,10 +440,23 @@ export default function MediaLarge({
     ),
     preloadUrl: automaticPreviewSrc,
   });
-  const shouldRenderPreview = isPreviewActive || isPreviewExiting;
+  const shouldRenderPreview = shouldMountPreview || isPreviewExiting;
   const isAutomaticPreviewReady =
     readyPreviewSrc === automaticPreviewSrc &&
     readyPreviewActivationId === previewActivationId;
+  useEffect(() => {
+    if (!isVideo || isFullVideoPlaying) { return; }
+    const video = videoRef.current;
+    if (!video) { return; }
+    if (isPreviewActive) {
+      void video.play().catch(() => {
+        setReadyPreviewSrc(undefined);
+        setReadyPreviewActivationId(undefined);
+      });
+    } else {
+      video.pause();
+    }
+  }, [isFullVideoPlaying, isPreviewActive, isVideo, shouldMountPreview]);
   // Full-mode tiles are large, so prepare several upcoming images before the
   // user reaches them. Video previews use a separate strict viewport hook.
   const fullImagePreloadDistance = typeof window === 'undefined'
@@ -467,32 +488,17 @@ export default function MediaLarge({
 
   const fetchSubtitleManifest = async (signal?: AbortSignal) => {
     if (!isVideo) { setSubtitleTracks(null); return; }
-    const base = getSubtitleManifestBaseUrl({
-      originalUrl: photo.url,
-      posterUrl: posterSrc,
-      previewUrl: previewSrc,
-    });
     // Add a cache-busting param to avoid stale JSON from proxies
-    const manifestUrl = `${base}-subtitles.json?t=${Date.now()}`;
+    const manifestUrl =
+      `${getSubtitleProxyManifestUrl(photo.id)}?t=${Date.now()}`;
     try {
       const res = await fetch(manifestUrl, { cache: 'no-store', signal });
       if (!res.ok) { setSubtitleTracks(null); return; }
-      const data = await res.json().catch(() => null);
-      if (!data || !Array.isArray(data.tracks)) { setSubtitleTracks(null); return; }
-      // Verify each track exists, but preserve original manifest order
-      const tracks: any[] = data.tracks;
-      const ordered: ({ src: string, lang: string, label?: string } | null)[] = new Array(tracks.length).fill(null);
-      await Promise.all(tracks.map(async (t: any, i: number) => {
-        try {
-          const r = await fetch(t.src, { method: 'HEAD', cache: 'no-store', signal });
-          if (r.ok) { ordered[i] = { src: t.src, lang: t.lang, label: t.label }; }
-        } catch { /* ignore */ }
-      }));
-      const verified = ordered.filter(Boolean) as { src: string, lang: string, label?: string }[];
-      setSubtitleTracks(verified.length > 0 ? verified : null);
+      const tracks = parseSubtitleManifest(await res.json().catch(() => null));
+      setSubtitleTracks(tracks.length > 0 ? tracks : null);
       // Adjust active index if needed
       setActiveCaptionIndex((idx) => {
-        const max = (verified.length || 1) - 1;
+        const max = (tracks.length || 1) - 1;
         return Math.min(idx, Math.max(0, max));
       });
     } catch {
@@ -500,16 +506,24 @@ export default function MediaLarge({
     }
   };
 
-  // Subtitle discovery is only needed for explicit full playback. Keeping it
-  // out of list-card startup avoids a manifest request plus track HEAD checks
-  // for every video on the page.
+  // Detail pages discover captions before playback so track elements are
+  // present on the first full-player mount. List cards still wait for explicit
+  // playback to avoid fetching a manifest for every item.
   useEffect(() => {
-    if (!isVideo || !isFullVideoPlaying) { return; }
+    if (!isVideo || (!isFullVideoPlaying && !preloadSubtitleManifest)) {
+      return;
+    }
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchSubtitleManifest(controller.signal);
     return () => controller.abort();
-  }, [photo.id, isVideo, isFullVideoPlaying, photo.url]);
+  }, [
+    photo.id,
+    isVideo,
+    isFullVideoPlaying,
+    photo.url,
+    preloadSubtitleManifest,
+  ]);
 
   // Refresh manifest each time the language menu opens
   useEffect(() => {
@@ -633,7 +647,7 @@ export default function MediaLarge({
     return () => {
       try { tracks?.removeEventListener?.('change', handler); } catch {}
     };
-  }, [isVideo]);
+  }, [isVideo, isFullVideoPlaying, subtitleTracks]);
 
   const applyCaptionState = (show: boolean, index: number) => {
     const v = videoRef.current;
@@ -712,7 +726,7 @@ export default function MediaLarge({
     return () => {
       try { tracks.removeEventListener('change', syncFromTracks); } catch {}
     };
-  }, [isVideo]);
+  }, [isVideo, isFullVideoPlaying, subtitleTracks]);
 
   // Restore last selected language for this video when tracks are available
   useEffect(() => {
@@ -1119,7 +1133,7 @@ export default function MediaLarge({
                       ? posterSrc
                       : undefined}
                     playsInline
-                    autoPlay={!isFullVideoPlaying}
+                    autoPlay={!isFullVideoPlaying && isPreviewActive}
                     muted={!isFullVideoPlaying}
                     loop={!isFullVideoPlaying}
                     controls={isFullVideoPlaying}
@@ -1134,7 +1148,7 @@ export default function MediaLarge({
                     onEnded={() => setIsMainVideoActuallyPlaying(false)}
                     preload={isFullVideoPlaying ? 'metadata' : 'auto'}
                     onLoadStart={() => {
-                      if (!isFullVideoPlaying) {
+                      if (!isFullVideoPlaying && isPreviewActive) {
                         setReadyPreviewSrc(undefined);
                         setReadyPreviewActivationId(undefined);
                       }
@@ -1146,7 +1160,7 @@ export default function MediaLarge({
                       }
                     }}
                     onCanPlay={event => {
-                      if (!isFullVideoPlaying) {
+                      if (!isFullVideoPlaying && isPreviewActive) {
                         void event.currentTarget.play().catch(() => {
                           setReadyPreviewSrc(undefined);
                           setReadyPreviewActivationId(undefined);
@@ -1207,34 +1221,11 @@ export default function MediaLarge({
                       } catch {}
                     }}
                   >
-                    {isFullVideoPlaying && (() => {
-                    // Only attach tracks for full video, never for preview
-                    const actualUrl = photo.url;
-                    const base = (() => {
-                      try {
-                        const { pathname } = new URL(actualUrl);
-                        const last = pathname.split('/').pop() || '';
-                        return actualUrl.replace(
-                          last,
-                          (last.split('.').slice(0, -1).join('.')) || last,
-                        );
-                      } catch {
-                        const pathOnly = actualUrl.split('?')[0] ?? actualUrl;
-                        const parts = pathOnly.split('/');
-                        const file = parts.pop() || '';
-                        const baseNoExt = file.includes('.')
-                          ? file.substring(0, file.lastIndexOf('.'))
-                          : file;
-                        return [...parts, baseNoExt].join('/');
-                      }
-                    })();
-                    const tracks = subtitleTracks && subtitleTracks.length > 0
-                      ? subtitleTracks
-                      : [{
-                        src: `${base}-subtitles.vtt`,
-                        lang: 'default',
-                        label: 'Subtitles',
-                      }];
+                    {isFullVideoPlaying && subtitleTracks && (() => {
+                    // Attach only manifest-backed tracks. A fabricated fallback
+                    // makes native players expose a captions menu whose file
+                    // does not exist for multi-track media.
+                    const tracks = subtitleTracks;
                     return <>
                       {tracks.map((t: any, i: number) => (
                         <track

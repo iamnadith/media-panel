@@ -197,6 +197,7 @@ export default function MediaDetailPage({
             album={album}
             primaryTag={tag}
             priority
+            preloadSubtitleManifest
             prefetchRelatedLinks
             recent={recent}
             year={year}
