@@ -185,7 +185,33 @@ const isInViewport = (element: HTMLElement) => {
     left < window.innerWidth;
 };
 
+const isVideoActuallyFullscreen = () => {
+  // Picture-in-Picture is intentionally excluded. Its player is designed to
+  // survive route navigation while normal page previews keep working.
+  const fullscreenElement = document.fullscreenElement;
+  if (
+    fullscreenElement instanceof HTMLVideoElement ||
+    fullscreenElement?.querySelector?.('video')
+  ) {
+    return true;
+  }
+  return Array.from(document.querySelectorAll('video')).some(video =>
+    (video as HTMLVideoElement & { webkitPresentationMode?: string })
+      .webkitPresentationMode === 'fullscreen',
+  );
+};
+
+const releaseStaleFullVideoPlayback = () => {
+  if (isFullVideoPlaybackActive && !isVideoActuallyFullscreen()) {
+    isFullVideoPlaybackActive = false;
+  }
+};
+
 const refreshViewportIntersections = () => {
+  // A route change can remove the full-list player before its fullscreen
+  // callback runs. Reconcile against the browser state so a stale module-level
+  // flag cannot keep newly mounted grid previews suspended.
+  releaseStaleFullVideoPlayback();
   entries.forEach(entry => {
     entry.intersectionRatio = isInViewport(entry.element) ? 1 : 0;
   });
@@ -200,9 +226,14 @@ const scheduleViewportRefresh = () => {
   });
 };
 
-const onVisibilityOrCapabilityChange = () => updateActivePreviews();
+const cancelScheduledViewportRefresh = () => {
+  if (visibilityRefreshFrame === undefined) { return; }
+  window.cancelAnimationFrame(visibilityRefreshFrame);
+  visibilityRefreshFrame = undefined;
+};
 
 const onPageHide = () => {
+  cancelScheduledViewportRefresh();
   entries.forEach(entry => {
     setPreviewMounted(entry, false);
     if (entry.isActive) {
@@ -212,7 +243,25 @@ const onPageHide = () => {
   });
 };
 
-const onPageShow = () => scheduleViewportRefresh();
+const onPageShow = () => {
+  if (document.hidden) { return; }
+  cancelScheduledViewportRefresh();
+  // Mobile browsers can suspend IntersectionObserver and animation-frame
+  // callbacks while the phone is locked. Recompute synchronously on resume so
+  // visible previews remount even when the old callback never runs.
+  refreshViewportIntersections();
+  scheduleViewportRefresh();
+};
+
+const onVisibilityOrCapabilityChange = () => {
+  if (document.hidden) { onPageHide(); }
+  else { onPageShow(); }
+};
+
+const onFullscreenChange = () => {
+  releaseStaleFullVideoPlayback();
+  refreshViewportIntersections();
+};
 
 export const setFullVideoPlaybackActive = (isActive: boolean) => {
   if (isFullVideoPlaybackActive === isActive) { return; }
@@ -248,8 +297,12 @@ const attachGlobalListeners = () => {
     capture: true,
   });
   document.addEventListener('visibilitychange', onVisibilityOrCapabilityChange);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
+  document.addEventListener('freeze', onPageHide);
+  document.addEventListener('resume', onPageShow);
   window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
+  window.addEventListener('focus', onPageShow);
   addMediaQueryListener(getReducedMotionQuery());
   addMediaQueryListener(getCoarsePointerQuery());
 };
@@ -263,8 +316,12 @@ const detachGlobalListeners = () => {
     'visibilitychange',
     onVisibilityOrCapabilityChange,
   );
+  document.removeEventListener('fullscreenchange', onFullscreenChange);
+  document.removeEventListener('freeze', onPageHide);
+  document.removeEventListener('resume', onPageShow);
   window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('pageshow', onPageShow);
+  window.removeEventListener('focus', onPageShow);
   removeMediaQueryListener(reducedMotionQuery);
   removeMediaQueryListener(coarsePointerQuery);
 };
@@ -338,6 +395,7 @@ export default function useVideoPreviewLifecycle({
     // IntersectionObserver callbacks are asynchronous. Set the initial state
     // synchronously so visible full-list cards can mount their previews on the
     // first paint instead of waiting for a later scroll or observer callback.
+    releaseStaleFullVideoPlayback();
     entry.intersectionRatio = isInViewport(element) ? 1 : 0;
     updateActivePreviews();
     getObserver()?.observe(element);

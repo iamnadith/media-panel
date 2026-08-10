@@ -17,11 +17,24 @@ export default function InlineVideoPreview({
   useEffect(() => {
     const video = ref.current;
     if (!video) { return; }
-    if (active) {
+    const playIfActive = () => {
+      if (!active || document.hidden) { return; }
       void video.play().catch(() => setIsReady(false));
-    } else {
+    };
+    const onVisibilityChange = () => playIfActive();
+    if (active) { playIfActive(); } else {
       video.pause();
     }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('resume', playIfActive);
+    window.addEventListener('pageshow', playIfActive);
+    window.addEventListener('focus', playIfActive);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('resume', playIfActive);
+      window.removeEventListener('pageshow', playIfActive);
+      window.removeEventListener('focus', playIfActive);
+    };
   }, [active]);
   return <video
     ref={ref}

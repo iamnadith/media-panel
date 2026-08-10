@@ -37,6 +37,14 @@ next-env.d.ts
 # temp files
 temp.jpg
 
+# python
+__pycache__/
+*.py[cod]
+/tools/media-panel-folder-uploader/upload-data.json
+/tools/media-panel-folder-uploader/upload-data.json.tmp
+/tools/media-panel-folder-uploader/upload-data.json.bak
+/tools/media-panel-folder-uploader/upload-data.json.lock
+
 # Environment files and local deployment values
 .env
 .env.*

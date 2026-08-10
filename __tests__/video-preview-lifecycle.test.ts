@@ -1,6 +1,7 @@
 import useVideoPreviewLifecycle, {
   canAutoplayGeneratedVideoPreview,
   canAutoplayLargeVideoPreview,
+  setFullVideoPlaybackActive,
   shouldSuspendVideoPreviews,
 } from '@/media/video-preview-lifecycle';
 import { act, render, screen } from '@testing-library/react';
@@ -177,6 +178,132 @@ describe('video preview lifecycle policy', () => {
     expect(card.getAttribute('data-activation-id')).toBe('2');
 
     unmount();
+  });
+
+  it('remounts visible previews after a mobile lock and resume', () => {
+    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hidden,
+    });
+    const rectSpy = jest.spyOn(
+      HTMLElement.prototype,
+      'getBoundingClientRect',
+    ).mockReturnValue({
+      bottom: 300,
+      height: 200,
+      left: 0,
+      right: 300,
+      top: 100,
+      width: 300,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    const { unmount } = render(createElement(PreviewProbe));
+    const card = screen.getByTestId('card');
+    act(() => {
+      MockIntersectionObserver.instance?.trigger(card, 0.8);
+    });
+    expect(screen.getByTestId('card-preview')).toBeTruthy();
+
+    act(() => {
+      hidden = true;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.queryByTestId('card-preview')).toBeNull();
+
+    act(() => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.getByTestId('card-preview')).toBeTruthy();
+    expect(card.getAttribute('data-activation-id')).toBe('2');
+
+    unmount();
+    rectSpy.mockRestore();
+    if (originalHidden) {
+      Object.defineProperty(document, 'hidden', originalHidden);
+    } else {
+      delete (document as { hidden?: boolean }).hidden;
+    }
+  });
+
+  it('releases stale full-player suppression when grid previews mount', () => {
+    const rectSpy = jest.spyOn(
+      HTMLElement.prototype,
+      'getBoundingClientRect',
+    ).mockReturnValue({
+      bottom: 300,
+      height: 200,
+      left: 0,
+      right: 300,
+      top: 100,
+      width: 300,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    const first = render(createElement(PreviewProbe, { id: 'full-card' }));
+    expect(screen.getByTestId('full-card-preview')).toBeTruthy();
+
+    act(() => setFullVideoPlaybackActive(true));
+    expect(screen.queryByTestId('full-card-preview')).toBeNull();
+    first.unmount();
+
+    const grid = render(createElement(PreviewProbe, { id: 'grid-card' }));
+    expect(screen.getByTestId('grid-card-preview')).toBeTruthy();
+
+    grid.unmount();
+    setFullVideoPlaybackActive(false);
+    rectSpy.mockRestore();
+  });
+
+  it('does not treat persistent picture-in-picture as fullscreen', () => {
+    const pictureInPictureDescriptor = Object.getOwnPropertyDescriptor(
+      document,
+      'pictureInPictureElement',
+    );
+    const pipVideo = document.createElement('video');
+    Object.defineProperty(document, 'pictureInPictureElement', {
+      configurable: true,
+      value: pipVideo,
+    });
+    const rectSpy = jest.spyOn(
+      HTMLElement.prototype,
+      'getBoundingClientRect',
+    ).mockReturnValue({
+      bottom: 300,
+      height: 200,
+      left: 0,
+      right: 300,
+      top: 100,
+      width: 300,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    });
+    const preview = render(createElement(PreviewProbe, { id: 'pip-card' }));
+
+    act(() => setFullVideoPlaybackActive(true));
+    expect(screen.queryByTestId('pip-card-preview')).toBeNull();
+    act(() => document.dispatchEvent(new Event('fullscreenchange')));
+    expect(screen.getByTestId('pip-card-preview')).toBeTruthy();
+
+    preview.unmount();
+    setFullVideoPlaybackActive(false);
+    rectSpy.mockRestore();
+    if (pictureInPictureDescriptor) {
+      Object.defineProperty(
+        document,
+        'pictureInPictureElement',
+        pictureInPictureDescriptor,
+      );
+    } else {
+      delete (document as { pictureInPictureElement?: Element })
+        .pictureInPictureElement;
+    }
   });
 
   it('mounts every visible generated preview without a numeric cap', () => {
