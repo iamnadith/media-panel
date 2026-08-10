@@ -12,7 +12,11 @@ import { ReactNode, useEffect, useState } from 'react';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
-import { getSmartPreviewIds } from './smart-preview-rows';
+import {
+  getSmartPreviewIds,
+  shouldAutoplayGridPreview,
+  shouldPreloadGridPreview,
+} from './smart-preview-rows';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
@@ -44,6 +48,7 @@ export default function MediaGrid({
   additionalTile,
   small,
   selectable = true,
+  autoplaySmartPreviews = false,
   onLastMediaVisible,
   onAnimationComplete,
   ...categories
@@ -60,6 +65,7 @@ export default function MediaGrid({
   additionalTile?: ReactNode
   small?: boolean
   selectable?: boolean
+  autoplaySmartPreviews?: boolean
   onLastMediaVisible?: () => void
   onAnimationComplete?: () => void
 } & MediaSetCategory) {
@@ -95,7 +101,7 @@ export default function MediaGrid({
     grid: HTMLDivElement,
     pointerType: string,
   ) => {
-    if (videoPreviewMode !== 'smart') { return; }
+    if (videoPreviewMode !== 'smart' || autoplaySmartPreviews) { return; }
     if (supportsHover ? pointerType !== 'mouse' : pointerType !== 'touch') {
       return;
     }
@@ -202,13 +208,19 @@ export default function MediaGrid({
                 priority: prioritizeInitialMedia ? index < 2 : undefined,
                 initiallyLoadPreviewImage:
                   prioritizeInitialMedia && index < 6,
-                preloadVideoPreview: videoPreviewMode === 'smart' &&
-                  Boolean(supportsHover),
+                preloadVideoPreview: shouldPreloadGridPreview(
+                  videoPreviewMode,
+                  autoplaySmartPreviews,
+                  supportsHover,
+                ),
                 onVisible: index === photos.length - 1
                   ? onLastMediaVisible
                   : undefined,
-                autoPreviewEnabled: videoPreviewMode === 'all' ||
-                  (videoPreviewMode === 'smart' && smartPreviewIds.has(photo.id)),
+                autoPreviewEnabled: shouldAutoplayGridPreview(
+                  videoPreviewMode,
+                  autoplaySmartPreviews,
+                  smartPreviewIds.has(photo.id),
+                ),
                 // Smart mode is coordinated at grid level: a desktop hover
                 // activates the complete row and mobile activates three rows.
                 hoverPreviewEnabled: videoPreviewMode === 'off',

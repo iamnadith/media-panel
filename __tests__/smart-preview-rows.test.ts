@@ -1,4 +1,8 @@
-import { getSmartPreviewIds } from '@/media/smart-preview-rows';
+import {
+  getSmartPreviewIds,
+  shouldAutoplayGridPreview,
+  shouldPreloadGridPreview,
+} from '@/media/smart-preview-rows';
 
 const cards = [
   { id: 'a', layoutTop: 0 },
@@ -12,6 +16,16 @@ const cards = [
 ];
 
 describe('smart preview row selection', () => {
+  it('autoplays and preloads detail smart previews without interaction', () => {
+    expect(shouldAutoplayGridPreview('smart', true, false)).toBe(true);
+    expect(shouldPreloadGridPreview('smart', true, false)).toBe(true);
+  });
+
+  it('keeps normal smart grids interaction coordinated', () => {
+    expect(shouldAutoplayGridPreview('smart', false, false)).toBe(false);
+    expect(shouldAutoplayGridPreview('smart', false, true)).toBe(true);
+  });
+
   it('selects the touched mobile row and both adjacent rows atomically', () => {
     expect([...getSmartPreviewIds(cards, 'd', true)]).toEqual([
       'a', 'b', 'c', 'd', 'e', 'f',

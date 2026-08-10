@@ -497,6 +497,7 @@ export const storeUploadedSubtitles = async ({
     );
   });
   await buildAndStoreSubtitlesManifest(fileNameBase);
+  return `${fileNameBase}-subtitles.${lang}.vtt`;
 };
 
 const storeOptimizedMedia = async (

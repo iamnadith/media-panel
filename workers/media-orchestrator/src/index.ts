@@ -91,12 +91,62 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'registration-safe-v7';
-export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 12;
+const WORKER_BUILD_ID = 'registration-safe-v10';
+export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
-export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 4;
+export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
 
 const encoder = new TextEncoder();
+
+type SubtitleManifestTrack = {
+  src: string
+  lang: string
+  label: string
+};
+
+type SubtitleUploadMetadata = {
+  fileName: string
+  lang?: string
+  label?: string
+};
+
+export const getValidSubtitleUploadMetadata = (
+  fileNameBase: string,
+  value: unknown,
+  uploadedFileNames: string[],
+) => {
+  if (!Array.isArray(value)) { return [] as Required<SubtitleUploadMetadata>[]; }
+  const uploaded = new Set(uploadedFileNames);
+  const prefix = `${fileNameBase}-subtitles.`;
+  return value.flatMap(item => {
+    if (!item || typeof item !== 'object') { return []; }
+    const candidate = item as SubtitleUploadMetadata;
+    const fileName = candidate.fileName?.trim();
+    if (
+      !fileName ||
+      !uploaded.has(fileName) ||
+      !fileName.startsWith(prefix) ||
+      !/^[a-z0-9_-]+\.vtt$/i.test(fileName.slice(prefix.length))
+    ) {
+      return [];
+    }
+    const token = fileName.slice(prefix.length, -4);
+    const lang = (candidate.lang || token || 'und').trim().slice(0, 48);
+    const label = (candidate.label || lang.toUpperCase() || 'Subtitle')
+      .trim()
+      .slice(0, 120);
+    return [{ fileName, lang, label }];
+  });
+};
+
+export const mergeSubtitleManifestTracks = (
+  existing: SubtitleManifestTrack[],
+  incoming: SubtitleManifestTrack[],
+) => {
+  const merged = new Map(existing.map(track => [track.src, track]));
+  incoming.forEach(track => merged.set(track.src, track));
+  return Array.from(merged.values());
+};
 
 const isDriveStorageEnabled = (env: Env) =>
   Boolean(
@@ -921,7 +971,10 @@ const countPendingVideos = async (env: Env) => {
     SELECT COUNT(*)::int AS count
     FROM media
     WHERE transcode_status='pending'
-      AND NOT (poster_url IS NOT NULL AND preview_url IS NOT NULL)
+      AND (
+        NOT (poster_url IS NOT NULL AND preview_url IS NOT NULL)
+        OR transcode_error='Queued for embedded subtitle extraction'
+      )
   `) as unknown as { count: number }[];
   return rows[0]?.count ?? 0;
 };
@@ -937,6 +990,8 @@ const clearResolvedVideoProcessingStatuses = async (env: Env) => {
     WHERE transcode_status IN ('pending', 'processing', 'failed')
       AND poster_url IS NOT NULL
       AND preview_url IS NOT NULL
+      AND transcode_error IS DISTINCT FROM
+        'Queued for embedded subtitle extraction'
   `;
 };
 
@@ -1052,6 +1107,17 @@ const ensureUploadRegistrationHintsColumnTypes = async (env: Env) => {
   // deployments already completed the one-time VARCHAR-to-TEXT migration;
   // repeating ALTER TABLE in every fresh Worker isolate wastes subrequests.
   await ensureUploadRegistrationHintsTable(env);
+};
+
+export const isRecoverableDriveCopyError = (error: unknown) => {
+  if (isDriveTimeoutLikeError(error)) { return true; }
+  const message = error instanceof Error
+    ? error.message
+    : String(error ?? '');
+  return (
+    message.startsWith('Copied destination is not readable in storage:') ||
+    message.startsWith('Copied destination size mismatch:')
+  );
 };
 
 const getUploadRegistrationHints = async (env: Env, urls: string[]) => {
@@ -2148,7 +2214,8 @@ const scanAndRegisterWithLease = async (
           : undefined;
         const targetAlreadyRegistered = shouldVerifyExistingTarget &&
           isVerifiedStorageCopy(object.size, recordedTargetSize);
-        let shouldUpsertMediaRow = existingMediaForId?.url !== targetRegistrationUrl;
+        const shouldUpsertMediaRow =
+          existingMediaForId?.url !== targetRegistrationUrl;
         if (targetAlreadyRegistered) {
           registrationUrl = targetRegistrationUrl;
         }
@@ -2241,15 +2308,15 @@ const scanAndRegisterWithLease = async (
         knownUrls.add(registrationUrl);
         registered += 1;
       } catch (error) {
-        const isRecoverableCopyTimeout =
+        const isRecoverableCopyDelay =
           registrationPhase === 'preparing' &&
           isDriveStorageEnabled(env) &&
-          isDriveTimeoutLikeError(error);
-        const logRegistrationIssue = isRecoverableCopyTimeout
+          isRecoverableDriveCopyError(error);
+        const logRegistrationIssue = isRecoverableCopyDelay
           ? console.warn
           : console.error;
         logRegistrationIssue(
-          isRecoverableCopyTimeout
+          isRecoverableCopyDelay
             ? 'Drive copy still completing for object'
             : 'Registration failed for object', {
           sourceUrl,
@@ -2260,12 +2327,12 @@ const scanAndRegisterWithLease = async (
           url: sourceUrl,
           fileName: originalFileName,
           uploadedAt: sourceUploadedAt,
-          status: isRecoverableCopyTimeout ? 'registering' : 'error',
+          status: isRecoverableCopyDelay ? 'registering' : 'error',
           sourceUrl: persistedSourceUrl,
           originalFileName,
           title: registrationTitle,
           extension,
-          errorMessage: isRecoverableCopyTimeout
+          errorMessage: isRecoverableCopyDelay
             ? undefined
             : error instanceof Error
               ? error.message
@@ -2316,7 +2383,10 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       FROM media
       WHERE transcode_status='pending'
         AND media_type='video'
-        AND NOT (poster_url IS NOT NULL AND preview_url IS NOT NULL)
+        AND (
+          NOT (poster_url IS NOT NULL AND preview_url IS NOT NULL)
+          OR transcode_error='Queued for embedded subtitle extraction'
+        )
       ORDER BY created_at DESC
       LIMIT ${limit}
     )
@@ -2383,6 +2453,14 @@ const completeVideoJob = async (
     : {};
   const poster = formData.get('poster');
   const preview = formData.get('preview');
+  const subtitleFiles = formData.getAll('subtitles')
+    .filter((value): value is File => value instanceof File);
+  const subtitleMetadataRaw = formData.get('subtitleTracks')?.toString();
+  const subtitleMetadata = getValidSubtitleUploadMetadata(
+    fileNameBase,
+    subtitleMetadataRaw ? JSON.parse(subtitleMetadataRaw) : [],
+    subtitleFiles.map(file => file.name),
+  );
 
   let posterUrl: string | undefined;
   let previewUrl: string | undefined;
@@ -2408,6 +2486,48 @@ const completeVideoJob = async (
       preview.type || 'video/mp4',
     );
     previewUrl = urlForKey(env, key);
+  }
+
+  const newSubtitleTracks: SubtitleManifestTrack[] = [];
+  for (const track of subtitleMetadata) {
+    const file = subtitleFiles.find(candidate => candidate.name === track.fileName);
+    if (!file) { continue; }
+    await putObject(
+      env,
+      track.fileName,
+      await file.arrayBuffer(),
+      file.type || 'text/vtt',
+    );
+    newSubtitleTracks.push({
+      src: urlForKey(env, track.fileName),
+      lang: track.lang,
+      label: track.label,
+    });
+  }
+
+  if (newSubtitleTracks.length > 0) {
+    const manifestKey = `${fileNameBase}-subtitles.json`;
+    const existingManifest = await fetch(urlForKey(env, manifestKey), {
+      cache: 'no-store',
+    })
+      .then(async response => response.ok
+        ? await response.json() as { tracks?: SubtitleManifestTrack[] }
+        : undefined)
+      .catch(() => undefined);
+    const existingTracks = Array.isArray(existingManifest?.tracks)
+      ? existingManifest.tracks.filter(track =>
+        Boolean(track?.src && track?.lang && track?.label))
+      : [];
+    const tracks = mergeSubtitleManifestTracks(
+      existingTracks,
+      newSubtitleTracks,
+    );
+    await putObject(
+      env,
+      manifestKey,
+      encoder.encode(JSON.stringify({ tracks })).buffer,
+      'application/json',
+    );
   }
 
   const sql = sqlForEnv(env);
@@ -2436,6 +2556,7 @@ const completeVideoJob = async (
     success: true,
     posterUrl,
     previewUrl,
+    subtitleTracks: newSubtitleTracks.length,
   });
 };
 

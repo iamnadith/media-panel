@@ -230,7 +230,15 @@ describe('video preview lifecycle policy', () => {
     unmount();
   });
 
-  it('warms nearby desktop previews without mounting their videos', () => {
+  it('warms nearby previews without mounting their visible videos', () => {
+    const loadSpy = jest.spyOn(
+      HTMLMediaElement.prototype,
+      'load',
+    ).mockImplementation(() => undefined);
+    const pauseSpy = jest.spyOn(
+      HTMLMediaElement.prototype,
+      'pause',
+    ).mockImplementation(() => undefined);
     const rect = {
       bottom: 300,
       height: 200,
@@ -253,14 +261,22 @@ describe('video preview lifecycle policy', () => {
     }));
 
     expect(screen.queryByTestId('card-preview')).toBeNull();
-    expect(document.head.querySelector(
-      'link[href="https://example.com/preview.mp4"]',
-    )).not.toBeNull();
-    expect((document.head.querySelector(
-      'link[href="https://example.com/preview.mp4"]',
-    ) as HTMLLinkElement | null)?.rel).toBe('prefetch');
+    const warmup = document.body.querySelector<HTMLVideoElement>(
+      'video[data-media-preview-warmup="true"]',
+    );
+    expect(warmup).not.toBeNull();
+    expect(warmup?.src).toBe('https://example.com/preview.mp4');
+    expect(warmup?.preload).toBe('auto');
+
+    act(() => window.dispatchEvent(new Event('scroll')));
+    expect(document.body.querySelector(
+      'video[data-media-preview-warmup="true"]',
+    )).toBe(warmup);
+    expect(loadSpy).toHaveBeenCalledTimes(1);
 
     unmount();
+    loadSpy.mockRestore();
+    pauseSpy.mockRestore();
     rectSpy.mockRestore();
   });
 });

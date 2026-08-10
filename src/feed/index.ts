@@ -1,9 +1,7 @@
 import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { MediaQueryOptions } from '@/db';
-import {
-  INFINITE_SCROLL_FULL_INITIAL,
-  INFINITE_SCROLL_GRID_INITIAL,
-} from '../media';
+import { INFINITE_SCROLL_GRID_INITIAL } from '../media';
+import { INFINITE_SCROLL_FULL_INITIAL } from '../media/loading-policy';
 import { SortBy } from '../media/sort';
 import { FEED_MEDIA_REQUEST_LIMIT } from './programmatic';
 

@@ -228,6 +228,7 @@ export default function MediaDetailPage({
           photos={photosGrid ?? photos}
           selectedMedia={photo}
           {...categoryPathParams}
+          autoplaySmartPreviews
           animateOnFirstLoadOnly
         />}
       />

@@ -3,6 +3,23 @@ export type SmartPreviewCard = {
   layoutTop: number
 }
 
+export const shouldAutoplayGridPreview = (
+  mode: 'off' | 'smart' | 'all',
+  autoplaySmartPreviews: boolean,
+  isSmartPreviewActive: boolean,
+) => mode === 'all' || (
+  mode === 'smart' &&
+  (autoplaySmartPreviews || isSmartPreviewActive)
+);
+
+export const shouldPreloadGridPreview = (
+  mode: 'off' | 'smart' | 'all',
+  autoplaySmartPreviews: boolean,
+  supportsHover?: boolean,
+) => mode === 'smart' && (
+  autoplaySmartPreviews || Boolean(supportsHover)
+);
+
 export const getSmartPreviewIds = (
   cards: SmartPreviewCard[],
   activeId: string,

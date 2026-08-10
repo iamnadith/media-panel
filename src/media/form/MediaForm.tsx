@@ -29,7 +29,7 @@ import {
   deleteSubtitleAction,
   getSubtitleLanguagesAction,
   getUniqueVideoLibraryOptionsAction,
-  renameSubtitleAction,
+  updateSubtitleTrackAction,
   updateMediaAction,
 } from '../actions';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
@@ -72,7 +72,7 @@ import {
   StorageListResponse,
 } from '@/platforms/storage';
 import SmallDisclosure from '@/components/SmallDisclosure';
-import { TbPhoto } from 'react-icons/tb';
+import { TbFile, TbFileText, TbJson, TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';
 import FieldsetAlbum from '@/album/FieldsetAlbum';
 const THUMBNAIL_SIZE = 300;
@@ -226,6 +226,7 @@ export default function MediaForm({
   onTitleChange,
   onFormDataChange,
   onFormStatusChange,
+  onStorageFilesChanged,
 }: {
   type?: 'create' | 'edit'
   initialMediaForm: Partial<MediaFormData>
@@ -246,6 +247,7 @@ export default function MediaForm({
   onTitleChange?: (updatedTitle: string) => void
   onFormDataChange?: (formData: Partial<MediaFormData>) => void,
   onFormStatusChange?: (pending: boolean) => void
+  onStorageFilesChanged?: () => Promise<void>
 }) {
   const router = useRouter();
   const formMode = type;
@@ -379,7 +381,41 @@ export default function MediaForm({
     Array.from(new Set([...defaultSubtitleLangs, ...existingSubtitleLangs])),
   );
   const [subtitleUploadLang, setSubtitleUploadLang] = useState('');
+  const [subtitleUploadLabel, setSubtitleUploadLabel] = useState('');
   const [subtitleRenameValues, setSubtitleRenameValues] = useState<Record<string, string>>({});
+  const [subtitleLabelValues, setSubtitleLabelValues] = useState<Record<string, string>>({});
+  const [subtitleManifestMetadata, setSubtitleManifestMetadata] = useState<
+    Record<string, { lang: string, label: string }>
+  >({});
+  useEffect(() => {
+    const manifestUrl = (photoStorageUrls || []).find(({ url }) =>
+      /-subtitles\.json$/i.test(getFileNamePartsFromStorageUrl(url).fileName))?.url;
+    if (!manifestUrl) {
+      setSubtitleManifestMetadata({});
+      return;
+    }
+    const controller = new AbortController();
+    fetch(`${manifestUrl}${manifestUrl.includes('?') ? '&' : '?'}t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+      .then(async response => response.ok
+        ? await response.json() as { tracks?: { src: string, lang: string, label?: string }[] }
+        : undefined)
+      .then(data => {
+        const metadata: Record<string, { lang: string, label: string }> = {};
+        (data?.tracks || []).forEach(track => {
+          const fileName = getFileNamePartsFromStorageUrl(track.src).fileName;
+          metadata[fileName.toLowerCase()] = {
+            lang: track.lang,
+            label: track.label || track.lang.toUpperCase(),
+          };
+        });
+        setSubtitleManifestMetadata(metadata);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [photoStorageUrls]);
   // Load saved languages from DB and merge
   useEffect(() => {
     (async () => {
@@ -428,10 +464,13 @@ export default function MediaForm({
       return {
         url,
         fileName,
-        lang: match?.[1] || 'default',
+        lang: subtitleManifestMetadata[fileName.toLowerCase()]?.lang ||
+          match?.[1] || 'default',
+        label: subtitleManifestMetadata[fileName.toLowerCase()]?.label ||
+          (match?.[1] || 'default').toUpperCase(),
       };
     }),
-  [subtitleTracks]);
+  [subtitleManifestMetadata, subtitleTracks]);
   const hasSubtitleManager = isVideoForm && isEditMode;
 
   // Update form when EXIF data
@@ -591,17 +630,24 @@ export default function MediaForm({
     switch (key) {
       case 'url':
         return photoStorageUrls
-          ? <SmallDisclosure label="Optimized file set">
+          ? <SmallDisclosure label="Optimized and linked file set">
             <div className="space-y-1">
               {photoStorageUrls
                 .map(({ url, size }) => {
                   const { fileName } = getFileNamePartsFromStorageUrl(url);
                   const mainFileName = getFileNamePartsFromStorageUrl(String((initialMediaForm as any).url || '')).fileName;
                   const canDelete = Boolean(mainFileName && mainFileName !== fileName);
+                  const FileIcon = /-subtitles\.json$/i.test(fileName)
+                    ? TbJson
+                    : /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName)
+                      ? TbFileText
+                      : /\.(jpe?g|png|webp|avif)$/i.test(fileName)
+                        ? TbPhoto
+                        : TbFile;
                   return (
                     <div key={url} className="flex items-start w-full gap-3 py-1">
                       <div className="flex items-start gap-2 min-w-0 flex-1">
-                        <TbPhoto className="text-medium shrink-0" />
+                        <FileIcon className="text-medium shrink-0" />
                         <Link
                           href={url}
                           target="_blank"
@@ -626,7 +672,10 @@ export default function MediaForm({
                               const fd = new FormData();
                               fd.set('photoId', String((initialMediaForm as any).id));
                               fd.set('assetFileName', fileName);
-                              deleteStorageAssetAction(fd).then(() => router.refresh());
+                              deleteStorageAssetAction(fd).then(async () => {
+                                await onStorageFilesChanged?.();
+                                router.refresh();
+                              });
                             }}
                           >
                             Delete
@@ -1207,10 +1256,21 @@ export default function MediaForm({
                                           placeholder="e.g. en"
                                           className="min-w-0 flex-1"
                                         />
+                                        <FieldsetWithStatus
+                                          id="subtitleLabel"
+                                          label="display name"
+                                          value={subtitleUploadLabel}
+                                          onChange={setSubtitleUploadLabel}
+                                          placeholder="e.g. English Full"
+                                          className="min-w-0 flex-1"
+                                        />
                                         <button
                                           type="submit"
                                           className="button self-start sm:self-auto"
-                                          formAction={addSubtitlesAction}
+                                          formAction={async (data) => {
+                                            await addSubtitlesAction(data);
+                                            await onStorageFilesChanged?.();
+                                          }}
                                           formEncType="multipart/form-data"
                                         >
                                           Upload Track
@@ -1221,7 +1281,7 @@ export default function MediaForm({
                                       <div className="text-sm font-medium">
                                         Current Tracks
                                       </div>
-                                      {subtitleTrackItems.map(({ url, fileName, lang }) => (
+                                      {subtitleTrackItems.map(({ url, fileName, lang, label }) => (
                                         <div
                                           key={url}
                                           className={clsx(
@@ -1243,8 +1303,7 @@ export default function MediaForm({
                                           </div>
                                           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
                                             <FieldsetWithStatus
-                                              label="rename language"
-                                              hideLabel
+                                              label="language"
                                               value={subtitleRenameValues[fileName] ?? lang}
                                               onChange={(value) => setSubtitleRenameValues(v => ({
                                                 ...v,
@@ -1259,6 +1318,16 @@ export default function MediaForm({
                                               placeholder="rename language"
                                               className="w-full sm:max-w-[14rem]"
                                             />
+                                            <FieldsetWithStatus
+                                              label="display name"
+                                              value={subtitleLabelValues[fileName] ?? label}
+                                              onChange={(value) => setSubtitleLabelValues(v => ({
+                                                ...v,
+                                                [fileName]: value,
+                                              }))}
+                                              placeholder="e.g. English Full"
+                                              className="w-full sm:max-w-[18rem]"
+                                            />
                                             <div className="flex flex-wrap gap-2">
                                               <button
                                                 type="button"
@@ -1267,17 +1336,25 @@ export default function MediaForm({
                                                   const next =
                                                     (subtitleRenameValues[fileName] ?? lang)
                                                       .trim();
-                                                  if (!next || next === lang) {
+                                                  const nextLabel =
+                                                    (subtitleLabelValues[fileName] ?? label)
+                                                      .trim();
+                                                  if (!next || !nextLabel ||
+                                                    (next === lang && nextLabel === label)) {
                                                     return;
                                                   }
-                                                  if (!/^[a-zA-Z0-9_-]{1,16}$/.test(next)) {
+                                                  if (!/^[a-zA-Z0-9_-]{1,48}$/.test(next)) {
                                                     alert('Invalid language code.');
+                                                    return;
+                                                  }
+                                                  if (nextLabel.length > 120) {
+                                                    alert('Display name is too long.');
                                                     return;
                                                   }
                                                   const didConfirm =
                                                     await confirmDialog?.({
                                                       description:
-                                                        `Change language to '${next}'?`,
+                                                        `Save '${nextLabel}' (${next})?`,
                                                       confirmLabel: 'Save',
                                                     });
                                                   if (!didConfirm) {
@@ -1287,7 +1364,8 @@ export default function MediaForm({
                                                   fd.set('photoId', String((initialMediaForm as any).id));
                                                   fd.set('subtitleFileName', fileName);
                                                   fd.set('subtitleNewLang', next);
-                                                  renameSubtitleAction(fd).then(() => {
+                                                  fd.set('subtitleNewLabel', nextLabel);
+                                                  updateSubtitleTrackAction(fd).then(async () => {
                                                     if (!subtitleLangOptions.includes(next)) {
                                                       setSubtitleLangOptions(opts =>
                                                         Array.from(new Set([
@@ -1299,6 +1377,11 @@ export default function MediaForm({
                                                       ...v,
                                                       [fileName]: next,
                                                     }));
+                                                    setSubtitleLabelValues(v => ({
+                                                      ...v,
+                                                      [fileName]: nextLabel,
+                                                    }));
+                                                    await onStorageFilesChanged?.();
                                                     router.refresh();
                                                   });
                                                 }}
@@ -1323,7 +1406,10 @@ export default function MediaForm({
                                                   fd.set('photoId', String((initialMediaForm as any).id));
                                                   fd.set('subtitleFileName', fileName);
                                                   deleteSubtitleAction(fd)
-                                                    .then(() => router.refresh());
+                                                    .then(async () => {
+                                                      await onStorageFilesChanged?.();
+                                                      router.refresh();
+                                                    });
                                                 }}
                                               >
                                                 Delete Track

@@ -75,9 +75,10 @@ import useVideoPreviewLifecycle, {
   setFullVideoPlaybackActive,
 } from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
+import { FULL_IMAGE_LOAD_AHEAD_VIEWPORTS } from './loading-policy';
+import { getSubtitleManifestBaseUrl } from './subtitle-manifest';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
-const FULL_IMAGE_PRELOAD_VIEWPORTS = 5;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
 const SWIPE_NAVIGATION_LOCK_DISTANCE = 12;
 const SWIPE_DISABLED_VIDEO_BOTTOM_HEIGHT = 96;
@@ -384,6 +385,12 @@ export default function MediaLarge({
       automaticPreviewSrc &&
       !isFullVideoPlaying,
     ),
+    preloadEnabled: Boolean(
+      isVideo &&
+      videoPreviewMode !== 'off' &&
+      automaticPreviewSrc &&
+      !isFullVideoPlaying,
+    ),
     preloadUrl: automaticPreviewSrc,
   });
   const shouldRenderPreview = isPreviewActive || isPreviewExiting;
@@ -394,7 +401,7 @@ export default function MediaLarge({
   // user reaches them. Video previews use a separate strict viewport hook.
   const fullImagePreloadDistance = typeof window === 'undefined'
     ? 0
-    : window.innerHeight * FULL_IMAGE_PRELOAD_VIEWPORTS;
+    : window.innerHeight * FULL_IMAGE_LOAD_AHEAD_VIEWPORTS;
   const isInPreloadRange = useMediaPreload({
     ref,
     preloadAheadPx: fullImagePreloadDistance,
@@ -421,21 +428,11 @@ export default function MediaLarge({
 
   const fetchSubtitleManifest = async (signal?: AbortSignal) => {
     if (!isVideo) { setSubtitleTracks(null); return; }
-    const makeBase = (u: string) => {
-      try {
-        const url = new URL(u);
-        const last = url.pathname.split('/').pop() || '';
-        const base = last.includes('.') ? last.substring(0, last.lastIndexOf('.')) : last;
-        return url.toString().replace(last, base);
-      } catch {
-        const pathOnly = (u.split('?')[0] || u);
-        const parts = pathOnly.split('/');
-        const file = parts.pop() || '';
-        const base = file.includes('.') ? file.substring(0, file.lastIndexOf('.')) : file;
-        return [...parts, base].join('/');
-      }
-    };
-    const base = makeBase(photo.url);
+    const base = getSubtitleManifestBaseUrl({
+      originalUrl: photo.url,
+      posterUrl: posterSrc,
+      previewUrl: previewSrc,
+    });
     // Add a cache-busting param to avoid stale JSON from proxies
     const manifestUrl = `${base}-subtitles.json?t=${Date.now()}`;
     try {

@@ -12,7 +12,7 @@ import { Tags } from '@/tag';
 import AiButton from './ai/AiButton';
 import useMediaFormParent from './form/useMediaFormParent';
 import ExifCaptureButton from '@/admin/ExifCaptureButton';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Recipes } from '@/recipe';
 import { Films } from '@/film';
 import { StorageListResponse } from '@/platforms/storage';
@@ -52,6 +52,11 @@ export default function MediaEditPageClient({
   const appText = useAppText();
   const isVideo = isVideoMedia(photo);
   const [photoStorageUrls, setPhotoStorageUrls] = useState<StorageListResponse>();
+  const refreshStorageUrls = useCallback(() =>
+    getStorageUrlsForMediaAction(photo.id)
+      .then(urls => setPhotoStorageUrls(urls))
+      .catch(() => setPhotoStorageUrls(undefined)),
+  [photo.id]);
 
   const {
     pending,
@@ -70,21 +75,8 @@ export default function MediaEditPageClient({
     useState<Partial<MediaFormData>>();
 
   useEffect(() => {
-    let cancelled = false;
-    getStorageUrlsForMediaAction(photo.id)
-      .then(urls => {
-        if (cancelled) { return; }
-        setPhotoStorageUrls(urls);
-      })
-      .catch(() => {
-        if (cancelled) { return; }
-        setPhotoStorageUrls(undefined);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [photo.id]);
+    refreshStorageUrls().catch(() => undefined);
+  }, [refreshStorageUrls]);
 
   return (
     <AdminChildPage
@@ -114,6 +106,7 @@ export default function MediaEditPageClient({
         type="edit"
         initialMediaForm={photoForm}
         photoStorageUrls={photoStorageUrls}
+        onStorageFilesChanged={refreshStorageUrls}
         updatedExifData={updatedExifData}
         photoAlbumTitles={photoAlbumTitles}
         albums={albums}

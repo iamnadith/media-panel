@@ -2092,17 +2092,78 @@ export const clearCacheAction = async () =>
   runAuthenticatedAdminServerAction(revalidateAllKeysAndPaths);
 
 // Add or replace subtitle sidecars for a photo
+type SubtitleManifestTrack = {
+  src: string
+  lang: string
+  label?: string
+};
+
+const readSubtitleManifestTracks = async (
+  fileNameBase: string,
+): Promise<SubtitleManifestTrack[]> => {
+  const files = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const manifestUrl = files.find(({ fileName }) =>
+    fileName.toLowerCase() === `${fileNameBase}-subtitles.json`.toLowerCase())?.url;
+  if (!manifestUrl) { return []; }
+  return fetch(manifestUrl, { cache: 'no-store' })
+    .then(async response => response.ok
+      ? (await response.json() as { tracks?: SubtitleManifestTrack[] }).tracks || []
+      : [])
+    .catch(() => []);
+};
+
+const subtitleFileNameFromUrl = (url: string) =>
+  getFileNamePartsFromStorageUrl(url).fileName;
+
+const rebuildSubtitleManifest = async (
+  fileNameBase: string,
+  previousTracks: SubtitleManifestTrack[],
+  overrides: Record<string, { lang: string, label: string }> = {},
+) => {
+  const existingByFileName = new Map(previousTracks.map(track => [
+    subtitleFileNameFromUrl(track.src).toLowerCase(),
+    track,
+  ]));
+  const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
+  const tracks = remaining
+    .filter(({ fileName }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName))
+    .map(({ fileName, url }) => {
+      const match = fileName.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
+      const fallbackLang = match?.[1] || 'default';
+      const override = overrides[fileName.toLowerCase()];
+      const previous = existingByFileName.get(fileName.toLowerCase());
+      const lang = override?.lang || previous?.lang || fallbackLang;
+      return {
+        src: url,
+        lang,
+        label: override?.label || previous?.label || lang.toUpperCase(),
+      };
+    });
+  await putFile(
+    Buffer.from(JSON.stringify({ tracks })),
+    `${fileNameBase}-subtitles.json`,
+  );
+};
+
 export const addSubtitlesAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
     const photoId = formData.get('photoId')?.toString() || '';
     const lang = (formData.get('subtitleLang')?.toString() || 'default').trim() || 'default';
+    const label = (formData.get('subtitleLabel')?.toString() || '').trim();
     const files = (formData.getAll('subtitleFiles') as unknown as File[]);
     if (!photoId || files.length === 0) { return; }
     const photo = await getMedia(photoId, true);
     if (!photo) { return; }
     const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
     const payload = await Promise.all(files.map(async f => ({ name: f.name, bytes: await f.arrayBuffer() })));
-    await storeUploadedSubtitles({ fileNameBase, files: payload, lang });
+    const previousTracks = await readSubtitleManifestTracks(fileNameBase);
+    const storedFileName = await storeUploadedSubtitles({ fileNameBase, files: payload, lang });
+    await rebuildSubtitleManifest(fileNameBase, previousTracks, {
+      [storedFileName.toLowerCase()]: {
+        lang,
+        label: label || lang.toUpperCase(),
+      },
+    });
     after(revalidateAllKeysAndPaths);
     return;
   });
@@ -2116,60 +2177,45 @@ export const deleteSubtitleAction = async (formData: FormData) =>
     if (!photo) { return; }
     // Delete the subtitle file across all storages and rebuild manifest
     const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    const previousTracks = await readSubtitleManifestTracks(fileNameBase);
     const all = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
     await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
-    // Rebuild manifest from remaining files
-    const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
-    const manifest = JSON.stringify({ tracks: remaining
-      .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
-      .map(({ fileName: fn, url }) => {
-        const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
-        const lang = match?.[1] || 'default';
-        return { src: url, lang, label: lang.toUpperCase() };
-      }) }, null, 0);
-    await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+    await rebuildSubtitleManifest(fileNameBase, previousTracks);
     after(revalidateAllKeysAndPaths);
     return;
   });
 
 // Rename a subtitle sidecar by changing its language code
-export const renameSubtitleAction = async (formData: FormData) =>
+export const updateSubtitleTrackAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
     const photoId = formData.get('photoId')?.toString() || '';
     const fileName = formData.get('subtitleFileName')?.toString() || '';
     const newLangRaw = formData.get('subtitleNewLang')?.toString() || '';
-    if (!photoId || !fileName || !newLangRaw) { return; }
+    const newLabel = (formData.get('subtitleNewLabel')?.toString() || '').trim();
+    if (!photoId || !fileName || !newLangRaw || !newLabel) { return; }
     const newLang = newLangRaw.trim();
     // Allow alphanumerics, dash and underscore
-    if (!/^[a-zA-Z0-9_-]{1,16}$/.test(newLang)) { return; }
+    if (!/^[a-zA-Z0-9_-]{1,48}$/.test(newLang) || newLabel.length > 120) { return; }
     const photo = await getMedia(photoId, true);
     if (!photo) { return; }
     const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
     const newFileName = `${fileNameBase}-subtitles.${newLang}.vtt`;
-    if (fileName === newFileName) { return; }
-
+    const previousTracks = await readSubtitleManifestTracks(fileNameBase);
     const all = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
-    const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
-    await Promise.all(targets.map(async ({ url }) => {
-      try {
+    if (fileName.toLowerCase() !== newFileName.toLowerCase()) {
+      const collision = all.some(({ fileName: candidate }) =>
+        candidate.toLowerCase() === newFileName.toLowerCase());
+      if (collision) { throw new Error('A subtitle track already uses that language code.'); }
+      const targets = all.filter(({ fileName: fn }) => fn.toLowerCase() === fileName.toLowerCase());
+      await Promise.all(targets.map(async ({ url }) => {
         const copied = await copyFile(url, newFileName);
-        if (copied) { await deleteFile(url).catch(() => undefined); }
-      } catch {
-        // best-effort per storage
-      }
-    }));
-
-    // Rebuild manifest
-    const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
-    const manifest = JSON.stringify({ tracks: remaining
-      .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
-      .map(({ fileName: fn, url }) => {
-        const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
-        const lang = match?.[1] || 'default';
-        return { src: url, lang, label: lang.toUpperCase() };
-      }) }, null, 0);
-    await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+        if (copied) { await deleteFile(url); }
+      }));
+    }
+    await rebuildSubtitleManifest(fileNameBase, previousTracks, {
+      [newFileName.toLowerCase()]: { lang: newLang, label: newLabel },
+    });
     after(revalidateAllKeysAndPaths);
     return;
   });
@@ -2206,21 +2252,17 @@ export const deleteStorageAssetAction = async (formData: FormData) =>
     if (assetFileName === mainFileName) {
       throw new Error('Refusing to delete primary media file.');
     }
+    const previousSubtitleTracks = /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i
+      .test(assetFileName)
+      ? await readSubtitleManifestTracks(fileNameBase)
+      : [];
     // Delete this asset across all configured storages
     const all = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
     const targets = all.filter(({ fileName }) => fileName.toLowerCase() === assetFileName.toLowerCase());
     await Promise.all(targets.map(({ url }) => deleteFile(url).catch(() => undefined)));
     // If deleting a subtitle, rebuild manifest
     if (/-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(assetFileName)) {
-      const remaining = await getCurrentStorageUrlsForPrefix(fileNameBase).catch(() => []);
-      const manifest = JSON.stringify({ tracks: remaining
-        .filter(({ fileName: fn }) => /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fn))
-        .map(({ fileName: fn, url }) => {
-          const match = fn.match(/-subtitles\.([a-zA-Z0-9_-]+)\.vtt$/i);
-          const lang = match?.[1] || 'default';
-          return { src: url, lang, label: lang.toUpperCase() };
-        }) }, null, 0);
-      await putFile(Buffer.from(manifest), `${fileNameBase}-subtitles.json`).catch(() => undefined);
+      await rebuildSubtitleManifest(fileNameBase, previousSubtitleTracks);
     }
     after(revalidateAllKeysAndPaths);
     return;

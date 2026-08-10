@@ -1,7 +1,5 @@
-import {
-  INFINITE_SCROLL_FULL_MULTIPLE,
-  Media,
-} from '.';
+import { Media } from '.';
+import { INFINITE_SCROLL_FULL_MULTIPLE } from './loading-policy';
 import MediaListLarge from './MediaListLarge';
 import MediaListLargeInfinite from './MediaListLargeInfinite';
 import { SortBy } from './sort';

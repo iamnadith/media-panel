@@ -1,6 +1,7 @@
 'use client';
 
 import { PATH_FULL_INFERRED } from '@/app/path';
+import { FULL_LIST_LOAD_AHEAD_VIEWPORTS } from './loading-policy';
 import InfiniteMediaScroll from './InfiniteMediaScroll';
 import MediaListLarge from './MediaListLarge';
 import { SortBy } from './sort';
@@ -25,7 +26,7 @@ export default function MediaListLargeInfinite({
       sortBy={sortBy}
       excludeFromFeeds={excludeFromFeeds}
       wrapMoreButtonInGrid
-      loadAheadViewports={6}
+      loadAheadViewports={FULL_LIST_LOAD_AHEAD_VIEWPORTS}
     >
       {({ key, photos, onLastMediaVisible, revalidateMedia }) =>
         <MediaListLarge

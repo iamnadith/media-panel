@@ -6,11 +6,13 @@ import { pipeline } from 'node:stream/promises';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
+import { getEmbeddedSubtitleTracks, } from './subtitles.js';
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '15000', 10);
 const IDLE_INTERVAL_MS = parseInt(process.env.IDLE_INTERVAL_MS || '30000', 10);
 const CLAIM_LIMIT = parseInt(process.env.CLAIM_LIMIT || '1', 10);
+const RUN_ONCE = process.env.RUN_ONCE === '1';
 const HEARTBEAT_INTERVAL_MS = parseInt(process.env.HEARTBEAT_INTERVAL_MS || '5000', 10);
 const PREVIEW_DURATION_SECONDS = 10;
 const PREVIEW_MAX_DURATION_RATIO = 0.3;
@@ -125,10 +127,13 @@ const probeVideo = async (inputPath) => new Promise((resolve, reject) => {
                 : undefined;
         }
         resolve({
-            durationSeconds,
-            frameRate,
-            mediaWidth: videoStream?.width,
-            mediaHeight: videoStream?.height,
+            metadata: {
+                durationSeconds,
+                frameRate,
+                mediaWidth: videoStream?.width,
+                mediaHeight: videoStream?.height,
+            },
+            subtitleTracks: getEmbeddedSubtitleTracks(data.streams),
         });
     });
 });
@@ -172,7 +177,50 @@ const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => 
     await fs.rm(tempDir, { recursive: true, force: true });
     return { posterBuffer, previewBuffer };
 };
-const completeJob = async (job, metadata, posterBuffer, previewBuffer) => {
+const extractEmbeddedSubtitles = async (inputPath, fileNameBase, tracks) => {
+    if (tracks.length === 0) {
+        return [];
+    }
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'processor-subs-'));
+    const extracted = [];
+    try {
+        for (const track of tracks) {
+            const fileName = `${fileNameBase}-subtitles.${track.token}.vtt`;
+            const outputPath = path.join(tempDir, fileName);
+            try {
+                await new Promise((resolve, reject) => {
+                    ffmpeg(inputPath)
+                        .outputOptions([
+                        '-map', `0:${track.streamIndex}`,
+                        '-c:s', 'webvtt',
+                        '-f', 'webvtt',
+                    ])
+                        .output(outputPath)
+                        .on('end', () => resolve())
+                        .on('error', reject)
+                        .run();
+                });
+                extracted.push({
+                    ...track,
+                    fileName,
+                    buffer: await fs.readFile(outputPath),
+                });
+            }
+            catch (error) {
+                log('job:subtitle-skipped', {
+                    streamIndex: track.streamIndex,
+                    codecName: track.codecName,
+                    error: error instanceof Error ? error.message : String(error),
+                });
+            }
+        }
+        return extracted;
+    }
+    finally {
+        await fs.rm(tempDir, { recursive: true, force: true });
+    }
+};
+const completeJob = async (job, metadata, posterBuffer, previewBuffer, subtitleFiles) => {
     const formData = new FormData();
     formData.set('photoId', job.photoId);
     formData.set('fileNameBase', job.fileNameBase);
@@ -180,6 +228,16 @@ const completeJob = async (job, metadata, posterBuffer, previewBuffer) => {
     formData.set('poster', new File([toArrayBuffer(posterBuffer)], `${job.fileNameBase}-poster.jpg`, {
         type: 'image/jpeg',
     }));
+    formData.set('subtitleTracks', JSON.stringify(subtitleFiles.map(track => ({
+        fileName: track.fileName,
+        lang: track.language,
+        label: track.label,
+    }))));
+    subtitleFiles.forEach(track => {
+        formData.append('subtitles', new File([toArrayBuffer(track.buffer)], track.fileName, {
+            type: 'text/vtt',
+        }));
+    });
     formData.set('preview', new File([toArrayBuffer(previewBuffer)], `${job.fileNameBase}-preview.mp4`, {
         type: 'video/mp4',
     }));
@@ -248,20 +306,27 @@ const processJob = async (job) => {
             inputPath,
         });
         await heartbeatJob(job, 'Probing source video');
-        const metadata = await probeVideo(inputPath);
+        const { metadata, subtitleTracks } = await probeVideo(inputPath);
         log('job:metadata', {
             photoId: job.photoId,
             ...metadata,
         });
         await heartbeatJob(job, 'Generating poster and preview');
         const { posterBuffer, previewBuffer } = await generateDerivatives(inputPath, job.fileNameBase, metadata.durationSeconds);
+        await heartbeatJob(job, 'Extracting embedded subtitles');
+        const subtitleFiles = await extractEmbeddedSubtitles(inputPath, job.fileNameBase, subtitleTracks);
         log('job:derivatives-ready', {
             photoId: job.photoId,
             posterBytes: posterBuffer.byteLength,
             previewBytes: previewBuffer.byteLength,
+            subtitleTracks: subtitleFiles.map(track => ({
+                fileName: track.fileName,
+                language: track.language,
+                label: track.label,
+            })),
         });
         await heartbeatJob(job, 'Uploading processed files');
-        await completeJob(job, metadata, posterBuffer, previewBuffer);
+        await completeJob(job, metadata, posterBuffer, previewBuffer, subtitleFiles);
         log('job:complete', {
             photoId: job.photoId,
         });
@@ -301,9 +366,14 @@ const main = async () => {
         idleIntervalMs: IDLE_INTERVAL_MS,
         heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
         claimLimit: CLAIM_LIMIT,
+        runOnce: RUN_ONCE,
         ffmpegPath,
         ffprobePath,
     });
+    if (RUN_ONCE) {
+        await runOnce();
+        return;
+    }
     while (true) {
         try {
             const processed = await runOnce();

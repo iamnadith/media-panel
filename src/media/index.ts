@@ -45,12 +45,6 @@ export const normalizeTitle = (value?: string | null) => {
   return trimmed;
 };
 
-// INFINITE SCROLL: FULL
-export const INFINITE_SCROLL_FULL_INITIAL =
-  process.env.NODE_ENV === 'development' ? 2 : 12;
-export const INFINITE_SCROLL_FULL_MULTIPLE =
-  process.env.NODE_ENV === 'development' ? 2 : 24;
-
 // INFINITE SCROLL: GRID
 export const INFINITE_SCROLL_GRID_INITIAL =
   process.env.NODE_ENV === 'development' ? 12 : 24;

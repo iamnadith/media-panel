@@ -6,12 +6,17 @@ import { pipeline } from 'node:stream/promises';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStatic from 'ffmpeg-static';
 import ffprobeStatic from 'ffprobe-static';
+import {
+  getEmbeddedSubtitleTracks,
+  type EmbeddedSubtitleTrack,
+} from './subtitles.js';
 
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
 const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '15000', 10);
 const IDLE_INTERVAL_MS = parseInt(process.env.IDLE_INTERVAL_MS || '30000', 10);
 const CLAIM_LIMIT = parseInt(process.env.CLAIM_LIMIT || '1', 10);
+const RUN_ONCE = process.env.RUN_ONCE === '1';
 const HEARTBEAT_INTERVAL_MS = parseInt(
   process.env.HEARTBEAT_INTERVAL_MS || '5000',
   10,
@@ -37,6 +42,11 @@ type VideoMetadata = {
   frameRate?: number
   mediaWidth?: number
   mediaHeight?: number
+};
+
+type SubtitleFile = EmbeddedSubtitleTrack & {
+  fileName: string
+  buffer: Buffer
 };
 
 const log = (
@@ -155,7 +165,10 @@ const getPreviewWindow = (durationSeconds?: number) => {
   };
 };
 
-const probeVideo = async (inputPath: string): Promise<VideoMetadata> =>
+const probeVideo = async (inputPath: string): Promise<{
+  metadata: VideoMetadata
+  subtitleTracks: EmbeddedSubtitleTrack[]
+}> =>
   new Promise((resolve, reject) => {
     ffmpeg(inputPath).ffprobe((error, data) => {
       if (error) {
@@ -185,10 +198,13 @@ const probeVideo = async (inputPath: string): Promise<VideoMetadata> =>
           : undefined;
       }
       resolve({
-        durationSeconds,
-        frameRate,
-        mediaWidth: videoStream?.width,
-        mediaHeight: videoStream?.height,
+        metadata: {
+          durationSeconds,
+          frameRate,
+          mediaWidth: videoStream?.width,
+          mediaHeight: videoStream?.height,
+        },
+        subtitleTracks: getEmbeddedSubtitleTracks(data.streams as any[]),
       });
     });
   });
@@ -245,11 +261,57 @@ const generateDerivatives = async (
   return { posterBuffer, previewBuffer };
 };
 
+const extractEmbeddedSubtitles = async (
+  inputPath: string,
+  fileNameBase: string,
+  tracks: EmbeddedSubtitleTrack[],
+) => {
+  if (tracks.length === 0) { return [] as SubtitleFile[]; }
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'processor-subs-'));
+  const extracted: SubtitleFile[] = [];
+
+  try {
+    for (const track of tracks) {
+      const fileName = `${fileNameBase}-subtitles.${track.token}.vtt`;
+      const outputPath = path.join(tempDir, fileName);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          ffmpeg(inputPath)
+            .outputOptions([
+              '-map', `0:${track.streamIndex}`,
+              '-c:s', 'webvtt',
+              '-f', 'webvtt',
+            ])
+            .output(outputPath)
+            .on('end', () => resolve())
+            .on('error', reject)
+            .run();
+        });
+        extracted.push({
+          ...track,
+          fileName,
+          buffer: await fs.readFile(outputPath),
+        });
+      } catch (error) {
+        log('job:subtitle-skipped', {
+          streamIndex: track.streamIndex,
+          codecName: track.codecName,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return extracted;
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
+};
+
 const completeJob = async (
   job: VideoJob,
   metadata: VideoMetadata,
   posterBuffer: Buffer,
   previewBuffer: Buffer,
+  subtitleFiles: SubtitleFile[],
 ) => {
   const formData = new FormData();
   formData.set('photoId', job.photoId);
@@ -261,6 +323,19 @@ const completeJob = async (
       type: 'image/jpeg',
     }),
   );
+  formData.set('subtitleTracks', JSON.stringify(subtitleFiles.map(track => ({
+    fileName: track.fileName,
+    lang: track.language,
+    label: track.label,
+  }))));
+  subtitleFiles.forEach(track => {
+    formData.append(
+      'subtitles',
+      new File([toArrayBuffer(track.buffer)], track.fileName, {
+        type: 'text/vtt',
+      }),
+    );
+  });
   formData.set(
     'preview',
     new File([toArrayBuffer(previewBuffer)], `${job.fileNameBase}-preview.mp4`, {
@@ -340,7 +415,7 @@ const processJob = async (job: VideoJob) => {
       inputPath,
     });
     await heartbeatJob(job, 'Probing source video');
-    const metadata = await probeVideo(inputPath);
+    const { metadata, subtitleTracks } = await probeVideo(inputPath);
     log('job:metadata', {
       photoId: job.photoId,
       ...metadata,
@@ -351,13 +426,30 @@ const processJob = async (job: VideoJob) => {
       job.fileNameBase,
       metadata.durationSeconds,
     );
+    await heartbeatJob(job, 'Extracting embedded subtitles');
+    const subtitleFiles = await extractEmbeddedSubtitles(
+      inputPath,
+      job.fileNameBase,
+      subtitleTracks,
+    );
     log('job:derivatives-ready', {
       photoId: job.photoId,
       posterBytes: posterBuffer.byteLength,
       previewBytes: previewBuffer.byteLength,
+      subtitleTracks: subtitleFiles.map(track => ({
+        fileName: track.fileName,
+        language: track.language,
+        label: track.label,
+      })),
     });
     await heartbeatJob(job, 'Uploading processed files');
-    await completeJob(job, metadata, posterBuffer, previewBuffer);
+    await completeJob(
+      job,
+      metadata,
+      posterBuffer,
+      previewBuffer,
+      subtitleFiles,
+    );
     log('job:complete', {
       photoId: job.photoId,
     });
@@ -397,9 +489,14 @@ const main = async () => {
     idleIntervalMs: IDLE_INTERVAL_MS,
     heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
     claimLimit: CLAIM_LIMIT,
+    runOnce: RUN_ONCE,
     ffmpegPath,
     ffprobePath,
   });
+  if (RUN_ONCE) {
+    await runOnce();
+    return;
+  }
   while (true) {
     try {
       const processed = await runOnce();

@@ -29,7 +29,10 @@ type NavigatorWithCapabilities = Navigator & {
 
 const entries = new Map<string, PreviewEntry>();
 const idsByElement = new WeakMap<Element, string>();
-const preloadLinks = new Map<string, { link: HTMLLinkElement, count: number }>();
+const previewWarmups = new Map<
+  string,
+  { video: HTMLVideoElement, count: number }
+>();
 let observer: IntersectionObserver | undefined;
 let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
@@ -39,8 +42,9 @@ let isFullVideoPlaybackActive = false;
 // This only warms the network cache. The actual <video> remains strictly
 // viewport-mounted, so decoder and playback resources are still released on
 // exit.
-const PREVIEW_PRELOAD_AHEAD_PX = 200;
+const PREVIEW_PRELOAD_AHEAD_PX = 1200;
 const MAX_WARM_DESKTOP_PREVIEWS = 6;
+const MAX_WARM_MOBILE_PREVIEWS = 2;
 
 const getReducedMotionQuery = () =>
   reducedMotionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -91,28 +95,36 @@ const isInPreviewPreloadRange = (element: HTMLElement) => {
 
 const addPreviewPreload = (entry: PreviewEntry) => {
   if (!entry.preloadUrl || entry.isPreloaded) { return; }
-  let preload = preloadLinks.get(entry.preloadUrl);
-  if (!preload) {
-    const link = document.createElement('link');
-    link.rel = 'prefetch';
-    link.href = entry.preloadUrl;
-    link.setAttribute('fetchpriority', 'low');
-    document.head.appendChild(link);
-    preload = { link, count: 0 };
-    preloadLinks.set(entry.preloadUrl, preload);
+  let warmup = previewWarmups.get(entry.preloadUrl);
+  if (!warmup) {
+    const video = document.createElement('video');
+    video.dataset.mediaPreviewWarmup = 'true';
+    video.style.display = 'none';
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    video.disablePictureInPicture = true;
+    video.src = entry.preloadUrl;
+    document.body.appendChild(video);
+    try { video.load(); } catch {}
+    warmup = { video, count: 0 };
+    previewWarmups.set(entry.preloadUrl, warmup);
   }
-  preload.count += 1;
+  warmup.count += 1;
   entry.isPreloaded = true;
 };
 
 const removePreviewPreload = (entry: PreviewEntry) => {
   if (!entry.preloadUrl || !entry.isPreloaded) { return; }
-  const preload = preloadLinks.get(entry.preloadUrl);
-  if (preload) {
-    preload.count -= 1;
-    if (preload.count <= 0) {
-      preload.link.remove();
-      preloadLinks.delete(entry.preloadUrl);
+  const warmup = previewWarmups.get(entry.preloadUrl);
+  if (warmup) {
+    warmup.count -= 1;
+    if (warmup.count <= 0) {
+      warmup.video.pause();
+      warmup.video.removeAttribute('src');
+      try { warmup.video.load(); } catch {}
+      warmup.video.remove();
+      previewWarmups.delete(entry.preloadUrl);
     }
   }
   entry.isPreloaded = false;
@@ -146,7 +158,6 @@ const updateActivePreviews = () => {
   const warmEntries = new Set([...entries.values()]
     .filter(entry => entry.preloadEnabled &&
       !isFullVideoPlaybackActive &&
-      !capabilities.isMobile &&
       isInPreviewPreloadRange(entry.element))
     .sort((a, b) => {
       const aRect = a.element.getBoundingClientRect();
@@ -156,7 +167,9 @@ const updateActivePreviews = () => {
       return Math.abs(aCenter - viewportCenter) -
         Math.abs(bCenter - viewportCenter);
     })
-    .slice(0, MAX_WARM_DESKTOP_PREVIEWS));
+    .slice(0, capabilities.isMobile
+      ? MAX_WARM_MOBILE_PREVIEWS
+      : MAX_WARM_DESKTOP_PREVIEWS));
   entries.forEach(entry => {
     const shouldPreload = warmEntries.has(entry);
     if (shouldPreload) { addPreviewPreload(entry); }
@@ -202,7 +215,6 @@ const isInViewport = (element: HTMLElement) => {
 
 const refreshViewportIntersections = () => {
   entries.forEach(entry => {
-    removePreviewPreload(entry);
     entry.intersectionRatio = isInViewport(entry.element) ? 1 : 0;
   });
   updateActivePreviews();
