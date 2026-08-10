@@ -25,6 +25,7 @@ export default function MediaListLargeInfinite({
       sortBy={sortBy}
       excludeFromFeeds={excludeFromFeeds}
       wrapMoreButtonInGrid
+      loadAheadViewports={6}
     >
       {({ key, photos, onLastMediaVisible, revalidateMedia }) =>
         <MediaListLarge

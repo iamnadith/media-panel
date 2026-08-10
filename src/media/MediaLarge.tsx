@@ -1042,6 +1042,7 @@ export default function MediaLarge({
                   ? <ImageLarge
                     key={`poster-${photo.id}`}
                     className="max-h-full w-full"
+                    classNameFallback="bg-black"
                     classNameImage={clsx(
                       'max-h-full w-full',
                       areMediaMatted ? 'object-contain' : 'object-cover',
@@ -1066,6 +1067,7 @@ export default function MediaLarge({
                     <ImageLarge
                       key={`poster-${photo.id}`}
                       className="absolute inset-0 z-0 max-h-full w-full"
+                      classNameFallback="bg-black"
                       classNameImage={clsx(
                         'absolute inset-0 z-0 max-h-full w-full',
                         areMediaMatted ? 'object-contain' : 'object-cover',

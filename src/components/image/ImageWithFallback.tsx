@@ -7,6 +7,7 @@ import { clsx}  from 'clsx/lite';
 import Image, { ImageProps } from 'next/image';
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import Spinner from '../Spinner';
+import { isImageLoaded } from './image-loading';
 
 export default function ImageWithFallback({
   ref: refProp,
@@ -14,6 +15,7 @@ export default function ImageWithFallback({
   classNameImage = 'object-cover h-full',
   blurDataURL,
   blurCompatibilityLevel = 'low',
+  classNameFallback,
   priority,
   showLoadingIndicator = false,
   ...props
@@ -21,6 +23,7 @@ export default function ImageWithFallback({
   ref?: RefObject<HTMLImageElement | null>
   blurCompatibilityLevel?: 'none' | 'low' | 'high'
   classNameImage?: string
+  classNameFallback?: string
   showLoadingIndicator?: boolean
 }) {
   const ref = useRef<HTMLImageElement>(null);
@@ -36,13 +39,16 @@ export default function ImageWithFallback({
   const onError = useCallback(() => setDidError(true), []);
 
   useEffect(() => {
-    if (
-      !ref.current?.complete ||
-      (ref.current?.naturalWidth ?? 0) === 0
-    ) {
+    const image = ref.current;
+    if (isImageLoaded(image)) {
+      // Eager offscreen images can finish before React attaches onLoad. Sync
+      // from the DOM so their fallback cannot remain over a decoded image.
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setFadeFallbackTransition(true);
+      setIsLoading(false);
+      return;
     }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFadeFallbackTransition(true);
   }, []);
 
   const getBlurClass = () => {
@@ -76,7 +82,8 @@ export default function ImageWithFallback({
           'overflow-hidden',
           fadeFallbackTransition &&
             'transition-opacity duration-300 ease-in',
-          !(BLUR_ENABLED && blurDataURL) && 'bg-main',
+          !(BLUR_ENABLED && blurDataURL) &&
+            (classNameFallback ?? 'bg-main'),
           (isLoading || didError || shouldDebugImageFallbacks)
             ? 'opacity-100'
             : 'opacity-0',
@@ -93,7 +100,7 @@ export default function ImageWithFallback({
           }} />
           :  <div className={clsx(
             'w-full h-full',
-            'bg-gray-100/50 dark:bg-gray-900/50',
+            classNameFallback ?? 'bg-gray-100/50 dark:bg-gray-900/50',
           )} />}
       </div>
       {showLoadingIndicator && isLoading && !didError &&

@@ -38,6 +38,7 @@ export default function InfiniteMediaScroll({
   film,
   focal,
   wrapMoreButtonInGrid,
+  loadAheadViewports = 1,
   useCachedMedia = true,
   includeHiddenMedia,
   includeMissingStorageStatus,
@@ -51,6 +52,7 @@ export default function InfiniteMediaScroll({
   query?: string
   cacheKey: string
   wrapMoreButtonInGrid?: boolean
+  loadAheadViewports?: number
   useCachedMedia?: boolean
   includeHiddenMedia?: boolean
   includeMissingStorageStatus?: boolean
@@ -126,6 +128,9 @@ export default function InfiniteMediaScroll({
   const [isMoreButtonVisible, setIsMoreButtonVisible] = useState(false);
   
   const isLoadingOrValidating = isLoading || isValidating;
+  const loadAheadPx = typeof window === 'undefined'
+    ? 800
+    : Math.max(800, window.innerHeight * loadAheadViewports);
 
   const isFinished = useMemo(() =>
     data && data[data.length - 1]?.length < itemsPerPage
@@ -150,7 +155,7 @@ export default function InfiniteMediaScroll({
 
   useVisibility({
     ref: buttonContainerRef,
-    rootMargin: '800px 0px',
+    rootMargin: `${loadAheadPx}px 0px`,
     onVisible: () => {
       setIsMoreButtonVisible(true);
       setHasStartedLoading(true);
