@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'processing-source-fallback-v20';
+const WORKER_BUILD_ID = 'processing-source-list-v21';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -1628,8 +1628,17 @@ export const shouldMarkProcessingSourceMissing = ({
   (status === 'pending' || status === 'processing') &&
   (!sourceKey || (!isListed && exists === false));
 
-const processingSourceExists = (env: Env, key: string) =>
-  storageObjectExists(env, key, DELETION_STORAGE_TIMEOUT_MS);
+const processingSourceExists = async (env: Env, key: string) => {
+  if (isDriveStorageEnabled(env)) {
+    const keys = await listDriveKeysForPrefix(
+      env,
+      key,
+      DELETION_STORAGE_TIMEOUT_MS,
+    );
+    return keys.includes(key);
+  }
+  return storageObjectExists(env, key, DELETION_STORAGE_TIMEOUT_MS);
+};
 
 const markProcessingSourceMissing = async (env: Env, mediaId: string) => {
   const sql = sqlForEnv(env);
