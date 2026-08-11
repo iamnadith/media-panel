@@ -3,16 +3,23 @@ import { APP_CONFIGURATION } from '@/app/config';
 import { testConnectionsAction } from '@/admin/actions';
 import { generateAuthSecret } from '@/auth';
 import { getProcessingSettingsSafe } from '@/processing/settings';
+import { getSiteAccessSettingsSafe } from '@/auth/site-access';
 
 export default async function AdminAppConfigurationServer({
   simplifiedView,
 }: {
   simplifiedView?: boolean
 }) {
-  const [connectionErrors, secret, processingSettings] = await Promise.all([
+  const [
+    connectionErrors,
+    secret,
+    processingSettings,
+    siteAccessSettings,
+  ] = await Promise.all([
     testConnectionsAction().catch(() => ({})),
     generateAuthSecret(),
     getProcessingSettingsSafe(),
+    getSiteAccessSettingsSafe(),
   ]);
 
   return (
@@ -21,6 +28,7 @@ export default async function AdminAppConfigurationServer({
       ...connectionErrors,
       secret,
       processingSettings,
+      siteAccessSettings,
       simplifiedView,
     }} />
   );

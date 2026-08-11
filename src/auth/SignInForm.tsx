@@ -39,11 +39,13 @@ export default function SignInForm({
   includeTitle = true,
   shouldRedirect = true,
   googleSignInEnabled = false,
+  newRegistrationsEnabled = true,
   className,
 }: {
   includeTitle?: boolean
   shouldRedirect?: boolean
   googleSignInEnabled?: boolean
+  newRegistrationsEnabled?: boolean
   className?: string
 }) {
   const params = useSearchParams();
@@ -264,10 +266,14 @@ export default function SignInForm({
         </form>
       </>}
       {!needsTwoFactor &&
-        <div className="flex w-full justify-between gap-3 text-sm">
-          <LinkWithStatus href="/sign-up" className="link">
-            {appText.auth.createAccount}
-          </LinkWithStatus>
+        <div className={clsx(
+          'flex w-full gap-3 text-sm',
+          newRegistrationsEnabled ? 'justify-between' : 'justify-end',
+        )}>
+          {newRegistrationsEnabled &&
+            <LinkWithStatus href="/sign-up" className="link">
+              {appText.auth.createAccount}
+            </LinkWithStatus>}
           <LinkWithStatus href="/password-reset" className="link">
             {appText.auth.forgotPassword}
           </LinkWithStatus>

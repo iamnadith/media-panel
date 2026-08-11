@@ -1,11 +1,17 @@
 import {
   isPathProtected,
   PATH_ADMIN,
+  PATH_ADMIN_PHOTOS,
   PATH_ACCESS_DENIED,
+  PATH_OG,
+  PATH_OG_SAMPLE,
   PATH_SETUP,
   PATH_VERIFY_LOGIN,
+  PREFIX_PHOTO,
+  PREFIX_TAG,
 } from '@/app/path';
 import NextAuth, { User } from 'next-auth';
+import { NextResponse } from 'next/server';
 import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import {
@@ -34,6 +40,8 @@ import {
   isGoogleSuperAdminSetup,
 } from './google-setup';
 import { isGoogleAuthConfigured } from './config';
+import { getSiteAccessSettingsForAuthorization } from './site-access';
+import { isPathAllowedWithoutSessionInPrivateMode } from './site-access-routes';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -67,7 +75,11 @@ export const {
         if (typeof email === 'string' && typeof password === 'string') {
           const user = await verifyPassword(email, password).catch(() => undefined);
           if (user) {
-            if (!user.twoFactorEnabled) { return toAuthUser(user); }
+            const { loginVerificationRequired } =
+              await getSiteAccessSettingsForAuthorization();
+            if (!user.twoFactorEnabled && !loginVerificationRequired) {
+              return toAuthUser(user);
+            }
             if (typeof twoFactorCode !== 'string') { return null; }
             if (twoFactorMethod === 'sms') {
               if (!user.mobileVerified || !user.mobileNumber) { return null; }
@@ -120,7 +132,10 @@ export const {
       }
       const existing = await findUserByGoogleSub(googleSub) ??
         await findUserByEmail(email);
-      return existing?.status !== 'disabled';
+      if (existing) { return existing.status !== 'disabled'; }
+      const { newRegistrationsEnabled } =
+        await getSiteAccessSettingsForAuthorization();
+      return newRegistrationsEnabled;
     },
     async jwt({ token, user, account, profile }) {
       try {
@@ -135,6 +150,9 @@ export const {
         }
         if (account?.provider === 'google' && profile?.sub && profile.email) {
           const allowInitialSuperAdmin = await isGoogleSuperAdminSetup();
+          const { newRegistrationsEnabled } = allowInitialSuperAdmin
+            ? { newRegistrationsEnabled: true }
+            : await getSiteAccessSettingsForAuthorization();
           const appUser = await upsertGoogleUser({
             googleSub: profile.sub,
             email: profile.email,
@@ -143,6 +161,7 @@ export const {
               ? `${profile.picture ?? ''}` || undefined
               : undefined,
             allowInitialSuperAdmin,
+            allowNewUser: newRegistrationsEnabled,
           });
           if (allowInitialSuperAdmin) {
             await clearGoogleSuperAdminSetup();
@@ -214,7 +233,16 @@ export const {
         return Response.redirect(new URL(PATH_SETUP, request.nextUrl));
       }
 
-      const isUrlProtected = isPathProtected(pathname);
+      const siteAccess = await getSiteAccessSettingsForAuthorization();
+      const isPrivateModePublicPath =
+        isPathAllowedWithoutSessionInPrivateMode(
+          pathname,
+          siteAccess.newRegistrationsEnabled,
+        );
+      const isUrlProtected = isPathProtected(pathname) || (
+        siteAccess.siteVisibility === 'private' &&
+        !isPrivateModePublicPath
+      );
       const isUserLoggedIn = Boolean(
         auth?.user?.id && auth.user.status === 'active',
       );
@@ -222,8 +250,13 @@ export const {
       const isAdminPath = pathname.startsWith('/admin');
       const isVerifyLoginPath = pathname.startsWith(PATH_VERIFY_LOGIN);
       const isAdmin = hasCapability(auth?.user?.role, 'edit');
-      if (isPendingTwoFactor && isUrlProtected && !isVerifyLoginPath) {
-        return Response.redirect(new URL(PATH_VERIFY_LOGIN, request.nextUrl));
+      if (isPendingTwoFactor && !isVerifyLoginPath) {
+        return pathname.startsWith('/api/')
+          ? Response.json(
+            { error: 'Sign-in verification required' },
+            { status: 401 },
+          )
+          : Response.redirect(new URL(PATH_VERIFY_LOGIN, request.nextUrl));
       }
       if (isUserLoggedIn && !isPendingTwoFactor && isVerifyLoginPath) {
         return Response.redirect(new URL(PATH_ADMIN, request.nextUrl));
@@ -231,7 +264,35 @@ export const {
       if (isAdminPath && isUserLoggedIn && !isAdmin) {
         return Response.redirect(new URL(PATH_ACCESS_DENIED, request.nextUrl));
       }
-      return !isUrlProtected || (isAdminPath ? isAdmin : isUserLoggedIn);
+      const isAllowed = !isUrlProtected || (
+        isAdminPath ? isAdmin : isUserLoggedIn
+      );
+      if (!isAllowed) {
+        return pathname.startsWith('/api/')
+          ? Response.json({ error: 'Unauthorized' }, { status: 401 })
+          : false;
+      }
+      if (pathname === PATH_ADMIN) {
+        return Response.redirect(new URL(PATH_ADMIN_PHOTOS, request.nextUrl));
+      }
+      if (pathname === PATH_OG) {
+        return Response.redirect(new URL(PATH_OG_SAMPLE, request.nextUrl));
+      }
+      const photoAlias = pathname.match(/^\/photos\/(.+)$/);
+      if (photoAlias?.[1]) {
+        return NextResponse.rewrite(new URL(
+          `${PREFIX_PHOTO}/${photoAlias[1]}`,
+          request.nextUrl,
+        ));
+      }
+      const tagAlias = pathname.match(/^\/t\/(.+)$/);
+      if (tagAlias?.[1]) {
+        return NextResponse.rewrite(new URL(
+          `${PREFIX_TAG}/${tagAlias[1]}`,
+          request.nextUrl,
+        ));
+      }
+      return true;
     },
   },
   pages: {

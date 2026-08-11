@@ -9,6 +9,7 @@ import { getAppText } from '@/i18n/state/server';
 import AuthPageShell from '@/auth/AuthPageShell';
 import { hasActiveSuperAdmin } from '@/auth/users';
 import { isGoogleAuthConfigured } from '@/auth/config';
+import { getSiteAccessSettingsForAuthorization } from '@/auth/site-access';
 
 export default async function SignInPage() {
   if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
@@ -24,12 +25,20 @@ export default async function SignInPage() {
       : PATH_ROOT);
   }
 
-  const appText = await getAppText();
+  const [appText, siteAccessSettings] = await Promise.all([
+    getAppText(),
+    getSiteAccessSettingsForAuthorization(),
+  ]);
   
   return (
     <AuthPageShell>
-      <SignInForm googleSignInEnabled={isGoogleAuthConfigured()} />
-      <LinkWithStatus
+      <SignInForm
+        googleSignInEnabled={isGoogleAuthConfigured()}
+        newRegistrationsEnabled={
+          siteAccessSettings.newRegistrationsEnabled
+        }
+      />
+      {siteAccessSettings.siteVisibility === 'public' && <LinkWithStatus
         href={PATH_ROOT}
         className={clsx(
           'flex items-center gap-2.5',
@@ -38,7 +47,7 @@ export default async function SignInPage() {
       >
         <IoArrowBack className="translate-y-[1px]" />
         {appText.nav.home}
-      </LinkWithStatus>
+      </LinkWithStatus>}
     </AuthPageShell>
   );
 }

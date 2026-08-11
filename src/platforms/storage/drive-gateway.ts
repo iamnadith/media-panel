@@ -177,6 +177,10 @@ export const driveObjectExists = async (key: string) => {
     DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
   );
   if (response.status === 404) { return false; }
+  if (response.status === 405 || response.status === 501) {
+    const objects = await driveList(key, 10000);
+    return objects.some(object => object.fileName === key);
+  }
   if (!response.ok) {
     throw new Error(await readDriveError(
       response,

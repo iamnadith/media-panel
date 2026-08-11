@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'deletion-timeouts-v16';
+const WORKER_BUILD_ID = 'drive-head-fallback-v17';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -539,6 +539,33 @@ const keyFromStorageUrl = (env: Env, url: string) => {
   return urlWithoutQuery.slice(base.length).replace(/^\/+/, '').split('/').map(decodeURIComponent).join('/');
 };
 
+const listDriveKeysForPrefix = async (
+  env: Env,
+  prefix: string,
+  timeoutMs = DELETION_STORAGE_TIMEOUT_MS,
+) => {
+  const listUrl = new URL(`${driveApiBaseUrl(env)}/api/v1/storage/list`);
+  listUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
+  listUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
+  listUrl.searchParams.set('prefix', prefix);
+  listUrl.searchParams.set('limit', '10000');
+  const response = await fetch(listUrl.toString(), {
+    headers: driveHeaders(env),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) {
+    throw new Error(`Drive deletion list failed (${response.status})`);
+  }
+  const data = await response.json() as {
+    objects?: Array<{ key?: string, fileName?: string, url?: string }>
+  };
+  return (data.objects || []).flatMap(item => {
+    const itemKey = item.key || item.fileName ||
+      (item.url ? keyFromStorageUrl(env, item.url) : '');
+    return itemKey ? [itemKey] : [];
+  });
+};
+
 const driveObjectExists = async (
   env: Env,
   key: string,
@@ -553,6 +580,10 @@ const driveObjectExists = async (
     },
   );
   if (response.status === 404) { return false; }
+  if (response.status === 405 || response.status === 501) {
+    const keys = await listDriveKeysForPrefix(env, key, timeoutMs);
+    return keys.includes(key);
+  }
   if (!response.ok) {
     throw new Error(`Drive source check failed (${response.status})`);
   }
@@ -1227,26 +1258,7 @@ export const buildDeletionPrefixes = (
 
 const listObjectsForPrefix = async (env: Env, prefix: string) => {
   if (isDriveStorageEnabled(env)) {
-    const listUrl = new URL(`${driveApiBaseUrl(env)}/api/v1/storage/list`);
-    listUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
-    listUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
-    listUrl.searchParams.set('prefix', prefix);
-    listUrl.searchParams.set('limit', '10000');
-    const response = await fetch(listUrl.toString(), {
-      headers: driveHeaders(env),
-      signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
-    });
-    if (!response.ok) {
-      throw new Error(`Drive deletion list failed (${response.status})`);
-    }
-    const data = await response.json() as {
-      objects?: Array<{ key?: string, fileName?: string, url?: string }>
-    };
-    return (data.objects || []).flatMap(item => {
-      const key = item.key || item.fileName ||
-        (item.url ? keyFromStorageUrl(env, item.url) : '');
-      return key ? [key] : [];
-    });
+    return listDriveKeysForPrefix(env, prefix);
   }
 
   const keys: string[] = [];

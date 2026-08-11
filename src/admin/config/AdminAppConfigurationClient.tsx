@@ -43,6 +43,11 @@ import {
   PROCESSING_SETTINGS_DEFAULTS,
   ProcessingSettings,
 } from '@/processing/settings-schema';
+import SiteAccessConfigurationForm from './SiteAccessConfigurationForm';
+import {
+  SITE_ACCESS_SETTINGS_DEFAULTS,
+  type SiteAccessSettings,
+} from '@/auth/site-access-schema';
 
 export default function AdminAppConfigurationClient({
   // Storage
@@ -153,12 +158,14 @@ export default function AdminAppConfigurationClient({
   simplifiedView,
   isAnalyzingConfiguration,
   processingSettings = PROCESSING_SETTINGS_DEFAULTS,
+  siteAccessSettings = SITE_ACCESS_SETTINGS_DEFAULTS,
 }: AppConfiguration &
   { secret: string } &
   Partial<Awaited<ReturnType<typeof testConnectionsAction>>> & {
     simplifiedView?: boolean
     isAnalyzingConfiguration?: boolean
     processingSettings?: ProcessingSettings
+    siteAccessSettings?: SiteAccessSettings
   }) {
   const [hasScrolled, setHasScrolled] = useState(false);
   const hasPrimaryStorageProvider =
@@ -387,6 +394,10 @@ export default function AdminAppConfigurationClient({
             </div>}
             {renderEnvVars(['AUTH_SECRET'])}
           </ChecklistRow>
+          <div className="p-3 sm:p-4">
+            <div className="pb-3 font-bold text-main">Site access</div>
+            <SiteAccessConfigurationForm settings={siteAccessSettings} />
+          </div>
         </>;
       case 'Processing':
         return <>

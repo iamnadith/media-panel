@@ -79,6 +79,7 @@ import {
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
 import { isGoogleAuthConfigured } from './config';
+import { getSiteAccessSettingsForAuthorization } from './site-access';
 
 const requireGoogleAuth = () => {
   if (!isGoogleAuthConfigured()) {
@@ -100,7 +101,11 @@ export const signInAction = async (
       : formValue(formData, 'twoFactorCode');
     const requestedTwoFactorMethod = formValue(formData, 'twoFactorMethod');
     const dbUser = await verifyPassword(identifier, password);
-    if (dbUser?.twoFactorEnabled) {
+    const loginVerificationRequired = dbUser
+      ? (await getSiteAccessSettingsForAuthorization())
+        .loginVerificationRequired
+      : false;
+    if (dbUser && (dbUser.twoFactorEnabled || loginVerificationRequired)) {
       const available: TwoFactorMethod[] = [
         ...(dbUser.totpEnabled ? ['authenticator' as const] : []),
         'email',
@@ -294,6 +299,11 @@ export const signUpAction = async (
 ) => {
   try {
     if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
+    const { newRegistrationsEnabled } =
+      await getSiteAccessSettingsForAuthorization();
+    if (!newRegistrationsEnabled) {
+      return 'New account registrations are disabled';
+    }
     const name = formValue(formData, 'name');
     const email = formValue(formData, 'email').toLowerCase();
     const username = formValue(formData, 'username');
@@ -692,7 +702,7 @@ export const saveUserAction = async (formData: FormData) => {
       }
       const mobileChanged = existingUser.mobileNumber !== (mobileNumber || undefined);
       await updateUser(id, {
-        name,
+        ...(name !== existingUser.name && { name }),
         email,
         username,
         role,
@@ -778,7 +788,7 @@ export const saveProfileAction = async (
       return 'Password is not strong enough';
     }
     await updateUser(user.id, {
-      name,
+      ...(name !== user.name && { name }),
       email,
       username,
       ...(!user.googleLinked && {

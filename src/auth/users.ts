@@ -13,6 +13,7 @@ export type VideoPreviewMode = 'off' | 'smart' | 'all';
 export type AppUser = {
   id: string
   name: string
+  nameManuallySet: boolean
   email: string
   username?: string
   role: UserRole
@@ -38,6 +39,7 @@ export type AppUser = {
 type UserRow = {
   id: string
   name: string
+  name_manually_set: boolean
   email: string
   username: string | null
   password_hash: string | null
@@ -77,6 +79,7 @@ export const ensureAuthTables = async () => {
     CREATE TABLE IF NOT EXISTS ${AUTH_USERS_TABLE} (
       id UUID PRIMARY KEY,
       name TEXT NOT NULL,
+      name_manually_set BOOLEAN NOT NULL DEFAULT TRUE,
       email TEXT NOT NULL UNIQUE,
       username TEXT UNIQUE,
       password_hash TEXT,
@@ -100,6 +103,7 @@ export const ensureAuthTables = async () => {
     );
 
     ALTER TABLE ${AUTH_USERS_TABLE}
+      ADD COLUMN IF NOT EXISTS name_manually_set BOOLEAN NOT NULL DEFAULT TRUE,
       ADD COLUMN IF NOT EXISTS profile_image_url TEXT,
       ADD COLUMN IF NOT EXISTS mobile_number TEXT,
       ADD COLUMN IF NOT EXISTS mobile_verified BOOLEAN NOT NULL DEFAULT FALSE,
@@ -210,6 +214,7 @@ export const ensureAuthTables = async () => {
 const mapUser = (row: UserRow): AppUser => ({
   id: row.id,
   name: row.name,
+  nameManuallySet: row.name_manually_set,
   email: row.email,
   username: row.username ?? undefined,
   role: row.role,
@@ -266,7 +271,8 @@ const generateCode = () =>
   String(crypto.randomInt(0, 1_000_000)).padStart(6, '0');
 
 const publicFields = `
-  id, name, email, username, role, status, email_verified, google_linked,
+  id, name, name_manually_set, email, username, role, status,
+  email_verified, google_linked,
   google_sub, profile_image_url, mobile_number, mobile_verified,
   two_factor_enabled, totp_enabled, totp_secret, totp_last_used_counter,
   login_verification_nonce, (password_hash IS NOT NULL) AS has_password,
@@ -275,7 +281,8 @@ const publicFields = `
 `;
 
 const userListFields = `
-  id, name, email, username, role, status, email_verified, google_linked,
+  id, name, name_manually_set, email, username, role, status,
+  email_verified, google_linked,
   profile_image_url, mobile_number, mobile_verified, two_factor_enabled,
   totp_enabled, totp_last_used_counter,
   (password_hash IS NOT NULL) AS has_password,
@@ -620,12 +627,14 @@ export const upsertGoogleUser = async ({
   name,
   profileImageUrl,
   allowInitialSuperAdmin = false,
+  allowNewUser = true,
 }: {
   googleSub: string
   email: string
   name: string
   profileImageUrl?: string
   allowInitialSuperAdmin?: boolean
+  allowNewUser?: boolean
 }) => {
   await ensureAuthTables();
   return withPostgresTransaction(async client => {
@@ -652,7 +661,10 @@ export const upsertGoogleUser = async ({
       const { rows } = await client.query<UserRow>(`
         UPDATE ${AUTH_USERS_TABLE}
         SET email=$2,
-            name=COALESCE(NULLIF($3, ''), name),
+            name=CASE
+              WHEN name_manually_set THEN name
+              ELSE COALESCE(NULLIF($3, ''), name)
+            END,
             email_verified=TRUE,
             google_linked=TRUE,
             profile_image_url=$4,
@@ -695,13 +707,18 @@ export const upsertGoogleUser = async ({
       return mapUser(rows[0]);
     }
 
+    if (!allowNewUser && !isInitialSuperAdmin) {
+      throw new Error('New account registrations are disabled');
+    }
+
     const { rows } = await client.query<UserRow>(`
       INSERT INTO ${AUTH_USERS_TABLE} (
-        id, name, email, password_hash, role, status,
+        id, name, name_manually_set, email, password_hash, role, status,
         email_verified, google_linked, google_sub, profile_image_url,
         mobile_verified, two_factor_enabled
       ) VALUES (
-        $1, $2, $3, NULL, $4, 'active', TRUE, TRUE, $5, $6, FALSE, FALSE
+        $1, $2, FALSE, $3, NULL, $4, 'active', TRUE, TRUE, $5, $6,
+        FALSE, FALSE
       )
       RETURNING ${publicFields}
     `, [
@@ -764,7 +781,10 @@ export const updateUser = async (
     setters.push(`${field}=$${values.length}`);
   };
 
-  if (updates.name !== undefined) { add('name', updates.name.trim()); }
+  if (updates.name !== undefined) {
+    add('name', updates.name.trim());
+    add('name_manually_set', true);
+  }
   if (updates.email !== undefined) { add('email', normalizeEmail(updates.email)); }
   if (updates.username !== undefined) { add('username', updates.username.trim() || null); }
   if (updates.password !== undefined) { add('password_hash', hashPassword(updates.password)); }
