@@ -5,15 +5,131 @@ import {
   DRIVE_COPY_VISIBILITY_ATTEMPTS,
   DRIVE_COPY_VISIBILITY_DELAY_MS,
   DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS,
+  detectStorageProvider,
   findAvailableMediaId,
+  getValidSubtitleUploadMetadata,
   isDeferredSourceCleanupSafe,
+  isAllowedStreamDerivativeKey,
+  isAllowedProcessorUploadKey,
   isProtectedRegistrationDestination,
+  isRecoverableDriveCopyError,
   isVerifiedStorageCopy,
+  mergeSubtitleManifestTracks,
   runSafeRegistrationCommit,
+  shouldMarkProcessingSourceMissing,
+  shouldRetryInterruptedJob,
   shouldVerifyExistingRegistrationDestination,
+  shouldWaitForTrackedRegistrationDestination,
   stableMediaIdForUrl,
   waitForVerifiedStorageCopy,
 } from '../src/index.ts';
+
+test('storage provider is detected without a preference variable', () => {
+  assert.equal(detectStorageProvider({
+    DRIVE_STORAGE_BASE_URL: 'https://drive.example/storage',
+    DRIVE_STORAGE_API_KEY: 'drive-key',
+    DRIVE_STORAGE_PROJECT_ID: 'project',
+    DRIVE_STORAGE_BUCKET: 'media',
+  }), 'drive');
+  assert.equal(detectStorageProvider({
+    R2_PUBLIC_BASE_URL: 'https://media.example',
+    R2_ACCOUNT_ID: 'account',
+    R2_BUCKET: 'media',
+    R2_ACCESS_KEY_ID: 'r2-key',
+    R2_SECRET_ACCESS_KEY: 'r2-secret',
+  }), 'cloudflare-r2');
+  assert.equal(detectStorageProvider({
+    DRIVE_STORAGE_BASE_URL: 'https://drive.example/storage',
+    R2_PUBLIC_BASE_URL: 'https://media.example',
+  }), 'cloudflare-r2');
+});
+
+test('active processing rows are failed only after storage confirms missing', () => {
+  assert.equal(shouldMarkProcessingSourceMissing({
+    status: 'pending',
+    sourceKey: 'uploads/video.mp4',
+    isListed: false,
+    exists: false,
+  }), true);
+  assert.equal(shouldMarkProcessingSourceMissing({
+    status: 'processing',
+    sourceKey: 'uploads/video.mp4',
+    isListed: true,
+  }), false);
+  assert.equal(shouldMarkProcessingSourceMissing({
+    status: 'pending',
+    sourceKey: 'uploads/video.mp4',
+    isListed: false,
+    exists: undefined,
+  }), false);
+  assert.equal(shouldMarkProcessingSourceMissing({
+    status: 'ready',
+    sourceKey: '',
+    isListed: false,
+  }), false);
+});
+
+test('processor termination returns the claimed job to the retry queue', () => {
+  assert.equal(
+    shouldRetryInterruptedJob('Processor interrupted by SIGTERM'),
+    true,
+  );
+  assert.equal(shouldRetryInterruptedJob('Unsupported video codec'), false);
+});
+
+test('processor stream uploads are restricted to safe derivative keys', () => {
+  assert.equal(isAllowedStreamDerivativeKey('124399888136-stream.mp4'), true);
+  assert.equal(isAllowedStreamDerivativeKey('show-name-stream.webm'), true);
+  assert.equal(isAllowedStreamDerivativeKey('../source.mkv'), false);
+  assert.equal(isAllowedStreamDerivativeKey('124399888136-preview.mp4'), false);
+});
+
+test('canonical processor uploads keep the media ID and plain mp4 name', () => {
+  assert.equal(isAllowedProcessorUploadKey(
+    'uploads/folder/123456789012.mp4',
+    '123456789012',
+  ), true);
+  assert.equal(isAllowedProcessorUploadKey(
+    'uploads/folder/123456789012-converted.mp4',
+    '123456789012',
+  ), false);
+  assert.equal(isAllowedProcessorUploadKey(
+    'uploads/folder/other.mp4',
+    '123456789012',
+  ), false);
+});
+
+test('subtitle upload metadata keeps named multi-track files and rejects unrelated paths', () => {
+  assert.deepEqual(getValidSubtitleUploadMetadata(
+    '124399888136',
+    [
+      { fileName: '124399888136-subtitles.eng.vtt', lang: 'eng', label: 'English Full' },
+      { fileName: '124399888136-subtitles.eng-2.vtt', lang: 'eng', label: 'English Signs' },
+      { fileName: '../outside.vtt', lang: 'eng', label: 'Unsafe' },
+    ],
+    [
+      '124399888136-subtitles.eng.vtt',
+      '124399888136-subtitles.eng-2.vtt',
+      '../outside.vtt',
+    ],
+  ), [
+    { fileName: '124399888136-subtitles.eng.vtt', lang: 'eng', label: 'English Full' },
+    { fileName: '124399888136-subtitles.eng-2.vtt', lang: 'eng', label: 'English Signs' },
+  ]);
+});
+
+test('new extracted subtitle metadata updates matching tracks and preserves manual tracks', () => {
+  assert.deepEqual(mergeSubtitleManifestTracks(
+    [
+      { src: 'https://storage/1-subtitles.eng.vtt', lang: 'eng', label: 'Old English' },
+      { src: 'https://storage/1-subtitles.custom.vtt', lang: 'custom', label: 'Custom' },
+    ],
+    [{ src: 'https://storage/1-subtitles.eng.vtt', lang: 'eng', label: 'English Full' }],
+  ), [
+    { src: 'https://storage/1-subtitles.eng.vtt', lang: 'eng', label: 'English Full' },
+    { src: 'https://storage/1-subtitles.custom.vtt', lang: 'custom', label: 'Custom' },
+  ]);
+});
 
 test('media ID allocation retries instead of overwriting an occupied ID', async () => {
   const candidates = ['111111111111', '222222222222'];
@@ -75,14 +191,44 @@ test('copy verification tolerates delayed Drive destination visibility', async (
 test('Drive copy verification covers the observed visibility delay', () => {
   const coveredDelay =
     (DRIVE_COPY_VISIBILITY_ATTEMPTS - 1) * DRIVE_COPY_VISIBILITY_DELAY_MS;
-  assert.ok(coveredDelay >= 30_000);
+  assert.ok(coveredDelay >= 120_000);
 });
 
 test('a retry waits for a tracked destination before copying again', () => {
   const coveredDelay =
     (DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS - 1) *
     DRIVE_COPY_VISIBILITY_DELAY_MS;
-  assert.ok(coveredDelay >= 9_000);
+  assert.ok(coveredDelay >= 30_000);
+});
+
+test('an in-flight tracked Drive copy is not started a second time', () => {
+  assert.equal(shouldWaitForTrackedRegistrationDestination({
+    shouldVerifyExistingTarget: true,
+    registrationStatus: 'registering',
+    targetAlreadyRegistered: false,
+  }), true);
+  assert.equal(shouldWaitForTrackedRegistrationDestination({
+    shouldVerifyExistingTarget: true,
+    registrationStatus: 'registering',
+    targetAlreadyRegistered: true,
+  }), false);
+  assert.equal(shouldWaitForTrackedRegistrationDestination({
+    shouldVerifyExistingTarget: true,
+    registrationStatus: 'error',
+    targetAlreadyRegistered: false,
+  }), false);
+});
+
+test('delayed Drive copy visibility remains recoverable', () => {
+  assert.equal(isRecoverableDriveCopyError(new Error(
+    'Copied destination is not readable in storage: uploads/123.mkv',
+  )), true);
+  assert.equal(isRecoverableDriveCopyError(new Error(
+    'Copied destination size mismatch: source=100 destination=50',
+  )), true);
+  assert.equal(isRecoverableDriveCopyError(new Error(
+    'Drive copy failed (403)',
+  )), false);
 });
 
 test('a generated retry destination is not treated as a separate upload', () => {
