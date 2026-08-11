@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'locked-delete-override-v22';
+const WORKER_BUILD_ID = 'idempotent-fast-delete-v23';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -1421,6 +1421,22 @@ const processMediaDeletion = async (
           try {
             await deleteObject(env, key);
           } catch (error) {
+            // A storage gateway can fail after the authoritative object delete
+            // has already committed (for example, during lock/inventory
+            // bookkeeping). Confirm the object itself before failing the
+            // whole media deletion and retrying already-removed keys forever.
+            try {
+              if (!await storageObjectExists(
+                env,
+                key,
+                DELETION_STORAGE_TIMEOUT_MS,
+              )) {
+                return;
+              }
+            } catch {
+              // Preserve the original mutation failure when verification is
+              // unavailable; a later queue attempt can safely retry it.
+            }
             throw new Error(`Storage delete failed for ${key}: ${error}`);
           }
         }));
