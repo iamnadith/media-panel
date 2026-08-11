@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'drive-head-fallback-v17';
+const WORKER_BUILD_ID = 'idempotent-deletion-v18';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -1144,6 +1144,7 @@ const deleteObject = async (
       },
     );
     if (!response.ok) {
+      if (response.status === 404) { return; }
       const text = await response.text().catch(() => '');
       throw new Error(`Drive delete failed (${response.status})${text ? `: ${text}` : ''}`);
     }
@@ -1396,17 +1397,11 @@ const processMediaDeletion = async (
         .forEach(key => keys.add(key));
     }
 
-    // Delete sequentially to keep Drive/R2 load predictable and make retries
-    // resume safely from any object that remains.
+    // Drive and R2 deletes are idempotent. Avoid existence probes here because
+    // older Drive gateways reject HEAD and list fallbacks multiply latency.
+    // The prefix verification below remains the source of truth.
     for (const key of keys) {
-      await deleteStorageKeyIfPresent({
-        exists: () => storageObjectExists(
-          env,
-          key,
-          DELETION_STORAGE_TIMEOUT_MS,
-        ),
-        remove: () => deleteObject(env, key),
-      });
+      await deleteObject(env, key);
     }
 
     const remaining = new Set<string>();
