@@ -21,31 +21,56 @@ const updateFavoriteIds = (
 export default function usePersonalFavorite(mediaId?: string) {
   const { isUserSignedIn, userEmail } = useAppState();
   const [isMutating, setIsMutating] = useState(false);
+  const [optimisticState, setOptimisticState] = useState<{
+    mediaId: string
+    value: boolean
+  }>();
   const { data, isLoading, mutate } = useSWR(
     isUserSignedIn
       ? [PERSONAL_FAVORITES_KEY, userEmail]
       : null,
     () => getPersonalFavoriteIdsAction(),
   );
-  const isFavorite = Boolean(mediaId && data?.includes(mediaId));
+  const favoriteFromCache = Boolean(mediaId && data?.includes(mediaId));
+  const isFavorite = optimisticState && optimisticState.mediaId === mediaId
+    ? optimisticState.value
+    : favoriteFromCache;
 
   const toggle = useCallback(async () => {
     if (!mediaId || !isUserSignedIn || isMutating) { return; }
+    const previousValue = isFavorite;
+    const nextValue = !previousValue;
+    setOptimisticState({ mediaId, value: nextValue });
     setIsMutating(true);
+    void mutate(
+      (currentIds?: string[]) => updateFavoriteIds(
+        currentIds,
+        mediaId,
+        nextValue,
+      ),
+      { revalidate: false },
+    );
     try {
-      await mutate(async (currentIds?: string[]) => {
-        const nextIsFavorite = await togglePersonalFavoriteAction(mediaId);
-        return updateFavoriteIds(currentIds, mediaId, nextIsFavorite);
-      }, {
-        optimisticData: (currentIds?: string[]) => updateFavoriteIds(
+      const confirmedValue = await togglePersonalFavoriteAction(mediaId);
+      await mutate(
+        (currentIds?: string[]) => updateFavoriteIds(
           currentIds,
           mediaId,
-          !isFavorite,
+          confirmedValue,
         ),
-        rollbackOnError: true,
-        revalidate: false,
-      });
+        { revalidate: false },
+      );
+    } catch {
+      await mutate(
+        (currentIds?: string[]) => updateFavoriteIds(
+          currentIds,
+          mediaId,
+          previousValue,
+        ),
+        { revalidate: false },
+      );
     } finally {
+      setOptimisticState(undefined);
       setIsMutating(false);
     }
   }, [isFavorite, isMutating, isUserSignedIn, mediaId, mutate]);

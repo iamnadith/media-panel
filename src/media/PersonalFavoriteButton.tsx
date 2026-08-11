@@ -41,7 +41,7 @@ export default function PersonalFavoriteButton({
     return (
       <span className={classes} aria-label="Saved to favorites">
         <IconFavs
-          size={10}
+          size={12}
           highlight
           className="stroke-white stroke-[20] [paint-order:stroke]"
         />
@@ -54,7 +54,12 @@ export default function PersonalFavoriteButton({
       type="button"
       className={clsx(
         classes,
-        'size-11 touch-manipulation select-none',
+        'appearance-none rounded-none! border-0! bg-transparent! p-0!',
+        'shadow-none! hover:border-transparent! hover:bg-transparent!',
+        'active:bg-transparent! dark:active:bg-transparent!',
+        'disabled:border-transparent! disabled:bg-transparent!',
+        'dark:disabled:bg-transparent! disabled:shadow-none!',
+        'size-9 touch-manipulation select-none',
         '[-webkit-tap-highlight-color:transparent]',
         'hover:scale-110 focus-visible:scale-110 active:scale-90',
         'disabled:opacity-50',
