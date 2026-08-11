@@ -9,6 +9,7 @@ import { getAppText } from '@/i18n/state/server';
 import { Albums, deleteAlbumConfirmationText } from '@/album';
 import AdminAlbumBadge from './AdminAlbumBadge';
 import { deleteAlbumFormAction } from '@/album/actions';
+import Authorized from '@/auth/Authorized';
 
 export default async function AdminAlbumsTable({
   albums,
@@ -29,13 +30,13 @@ export default async function AdminAlbumsTable({
             'gap-2 sm:gap-3 items-center',
           )}>
             <EditButton path={pathForAdminAlbumEdit(album)} />
-            <FormWithConfirm
+            <Authorized capability="delete"><FormWithConfirm
               action={deleteAlbumFormAction}
               confirmText={deleteAlbumConfirmationText(album, count, appText)}
             >
               <input type="hidden" name="album" value={album.id} />
               <DeleteFormButton clearLocalState />
-            </FormWithConfirm>
+            </FormWithConfirm></Authorized>
           </div>
         </Fragment>)}
     </AdminTable>

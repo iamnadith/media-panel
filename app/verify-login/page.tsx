@@ -17,7 +17,7 @@ export default async function VerifyLoginPage() {
     redirect(PATH_ADMIN);
   }
 
-  const user = session.user.id && session.user.id !== 'env-admin'
+  const user = session.user.id
     ? await findUserById(session.user.id)
     : undefined;
   const availableMethods: TwoFactorMethod[] = [

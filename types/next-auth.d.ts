@@ -3,6 +3,7 @@ declare module 'next-auth' {
     id?: string
     role?: string
     twoFactorPending?: boolean
+    status?: string
   }
 
   interface Session {
@@ -10,6 +11,7 @@ declare module 'next-auth' {
       id?: string
       role?: string
       twoFactorPending?: boolean
+      status?: string
       name?: string | null
       email?: string | null
       image?: string | null
@@ -23,6 +25,7 @@ declare module 'next-auth/jwt' {
     role?: string
     twoFactorPending?: boolean
     loginVerificationNonce?: string
+    status?: string
   }
 }
 

@@ -22,6 +22,7 @@ import {
 } from '.';
 import {
   createUser,
+  createInitialSuperAdmin,
   createVerificationCode,
   createSmsVerificationCode,
   clearLoginVerificationChallenge,
@@ -30,6 +31,10 @@ import {
   findUserById,
   getAllUsers,
   getUsersPage,
+  searchUsers,
+  isUserFavorite,
+  toggleUserFavorite,
+  hasActiveSuperAdmin,
   AUTH_USERS_CACHE_TAG,
   isEmail,
   isStrongPassword,
@@ -42,16 +47,19 @@ import {
   type UserRole,
   type UserStatus,
   type VideoPreviewMode,
+  type AppUser,
   verifyPassword,
   verifySmsCode,
   verifyCode,
 } from './users';
+import { canManageRole, hasCapability, isUserRole } from './permissions';
 import {
   PATH_ADMIN,
   PATH_ADMIN_USERS,
   PATH_PROFILE,
   PATH_ROOT,
   PATH_SIGN_IN,
+  PATH_SETUP,
 } from '@/app/path';
 import {
   buildTotpUri,
@@ -73,7 +81,7 @@ export const signInAction = async (
     const twoFactorCode = formValue(formData, 'twoFactorCode');
     const requestedTwoFactorMethod = formValue(formData, 'twoFactorMethod');
     const dbUser = await verifyPassword(identifier, password);
-    if (dbUser) {
+    if (dbUser?.twoFactorEnabled) {
       const available: TwoFactorMethod[] = [
         ...(dbUser.totpEnabled ? ['authenticator' as const] : []),
         'email',
@@ -101,7 +109,11 @@ export const signInAction = async (
             dbUser.mobileNumber,
             'login',
           );
-          await sendSmsVerificationCode(sms);
+          await sendSmsVerificationCode({
+            ...sms,
+            userId: dbUser.id,
+            purpose: 'login',
+          });
           return buildTwoFactorResponse(
             KEY_2FA_CODE_SENT,
             twoFactorMethod,
@@ -115,6 +127,7 @@ export const signInAction = async (
             'login',
           );
           await sendVerificationEmail({
+            userId: dbUser.id,
             email: dbUser.email,
             name: dbUser.name,
             code,
@@ -157,8 +170,9 @@ export const signInAction = async (
       throw error;
     }
   }
-  if (formData.get(KEY_CALLBACK_URL)) {
-    redirect(formData.get(KEY_CALLBACK_URL) as string);
+  const callbackUrl = formValue(formData, KEY_CALLBACK_URL);
+  if (callbackUrl.startsWith('/') && !callbackUrl.startsWith('//')) {
+    redirect(callbackUrl);
   }
   return KEY_CREDENTIALS_SUCCESS;
 };
@@ -167,12 +181,51 @@ export const signOutAction = async () => {
   await signOut({ redirect: false, redirectTo: PATH_ROOT });
 };
 
-export const getAuthAction = async () => auth();
+export const getAuthAction = async () => {
+  const session = await auth();
+  return session?.user?.status === 'active' ? session : null;
+};
+
+export const setupSuperAdminAction = async (
+  _prevState: string | undefined,
+  formData: FormData,
+) => {
+  try {
+    const name = formValue(formData, 'name');
+    const email = formValue(formData, 'email');
+    const username = formValue(formData, 'username');
+    const password = formValue(formData, 'password');
+    const confirmPassword = formValue(formData, 'confirmPassword');
+    if (!name || !email || !password) {
+      return 'Name, email, and password are required';
+    }
+    if (!isEmail(email)) { return 'Enter a valid email address'; }
+    if (username && !isUsername(username)) { return 'Enter a valid username'; }
+    if (!isStrongPassword(password)) {
+      return 'Use 8+ characters with uppercase, lowercase, and a number';
+    }
+    if (password !== confirmPassword) { return 'Passwords do not match'; }
+    await createInitialSuperAdmin({ name, email, username, password });
+    await signIn('credentials', {
+      email,
+      password,
+      redirectTo: PATH_ADMIN,
+    });
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    if (`${error}`.includes('Setup has already been completed')) {
+      redirect(PATH_SIGN_IN);
+    }
+    return errorMessage(error, 'Unable to complete setup');
+  }
+};
+
+export const getSetupRequiredAction = async () => !(await hasActiveSuperAdmin());
 
 export const getWideGridPreferenceAction = async () => {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId || userId === 'env-admin') { return null; }
+  if (!userId) { return null; }
   const user = await findUserById(userId);
   return user?.wideGridEnabled ?? null;
 };
@@ -183,14 +236,14 @@ export const setWideGridPreferenceAction = async (enabled: boolean) => {
   }
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId || userId === 'env-admin') { return; }
+  if (!userId) { return; }
   await updateUser(userId, { wideGridEnabled: enabled });
 };
 
 export const getVideoPreviewPreferenceAction = async () => {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId || userId === 'env-admin') { return null; }
+  if (!userId) { return null; }
   const user = await findUserById(userId);
   return user?.videoPreviewMode ?? 'smart';
 };
@@ -201,7 +254,7 @@ export const setVideoPreviewPreferenceAction = async (mode: VideoPreviewMode) =>
   }
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId || userId === 'env-admin') { return; }
+  if (!userId) { return; }
   await updateUser(userId, { videoPreviewMode: mode });
 };
 
@@ -221,6 +274,7 @@ export const signUpAction = async (
   formData: FormData,
 ) => {
   try {
+    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
     const name = formValue(formData, 'name');
     const email = formValue(formData, 'email').toLowerCase();
     const username = formValue(formData, 'username');
@@ -239,6 +293,7 @@ export const signUpAction = async (
     const user = await createUser({ name, email, username, password });
     const code = await createVerificationCode(user.id, user.email, 'signup');
     await sendVerificationEmail({
+      userId: user.id,
       email: user.email,
       name: user.name,
       code,
@@ -256,6 +311,7 @@ export const verifyEmailAction = async (
   formData: FormData,
 ) => {
   try {
+    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     const code = formValue(formData, 'code');
     const userId = await verifyCode(email, code, 'signup');
@@ -277,12 +333,14 @@ export const requestPasswordResetAction = async (
   formData: FormData,
 ) => {
   try {
+    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     if (!isEmail(email)) { return 'Enter a valid email address'; }
     const user = await findUserByEmail(email);
     if (!user) { return 'No account found for that email'; }
     const code = await createVerificationCode(user.id, user.email, 'password-reset');
     await sendVerificationEmail({
+      userId: user.id,
       email: user.email,
       name: user.name,
       code,
@@ -300,6 +358,7 @@ export const confirmPasswordResetAction = async (
   formData: FormData,
 ) => {
   try {
+    if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
     const email = formValue(formData, 'email').toLowerCase();
     const code = formValue(formData, 'code');
     const password = formValue(formData, 'password');
@@ -319,7 +378,7 @@ export const confirmPasswordResetAction = async (
 };
 
 export const signInWithGoogleAction = async () => {
-  await signIn('google', { redirectTo: '/admin/media' });
+  await signIn('google', { redirectTo: PATH_ROOT });
 };
 
 export const linkGoogleAccountAction = async () => {
@@ -394,7 +453,11 @@ export const completePendingSignInVerificationAction = async (
           user.mobileNumber,
           'login',
         );
-        await sendSmsVerificationCode(sms);
+        await sendSmsVerificationCode({
+          ...sms,
+          userId: user.id,
+          purpose: 'login',
+        });
         return buildTwoFactorResponse(
           KEY_2FA_CODE_SENT,
           twoFactorMethod,
@@ -408,6 +471,7 @@ export const completePendingSignInVerificationAction = async (
           'login',
         );
         await sendVerificationEmail({
+          userId: user.id,
           email: user.email,
           name: user.name,
           code,
@@ -452,7 +516,7 @@ export const completePendingSignInVerificationAction = async (
       user.id,
       user.loginVerificationNonce,
     );
-    redirect(PATH_ADMIN);
+    redirect(user.role === 'user' ? PATH_ROOT : PATH_ADMIN);
   } catch (error) {
     if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
     return errorMessage(error, 'Unable to complete login verification');
@@ -460,15 +524,49 @@ export const completePendingSignInVerificationAction = async (
 };
 
 export const getUsersAction = async () =>
-  runAsAdmin(() => getAllUsers());
+  runAsAdmin(actor => actor.role === 'superadmin'
+    ? getAllUsers()
+    : getUsersPage(100, 0, ['user']).then(page => page.users));
 
 export const getUsersPageAction = async (limit: number, offset: number) =>
-  runAsAdmin(() => getUsersPage(limit, offset));
+  runAsAdmin(actor => getUsersPage(
+    limit,
+    offset,
+    actor.role === 'superadmin' ? undefined : ['user'],
+  ));
+
+const parseUserSearch = (value: string) => {
+  const query = value.trim();
+  const roleMatch = query.match(
+    /^(super[\s-]*admins?|superadmins?|admins?|users?)\s*:?[\s]*/i,
+  );
+  const roleText = roleMatch?.[1]?.toLowerCase().replace(/[\s-]/g, '');
+  const role: UserRole | undefined = roleText?.startsWith('superadmin')
+    ? 'superadmin'
+    : roleText?.startsWith('admin')
+      ? 'admin'
+      : roleText?.startsWith('user')
+        ? 'user'
+        : undefined;
+  return {
+    role,
+    search: roleMatch ? query.slice(roleMatch[0].length) : query,
+  };
+};
+
+export const searchUsersCommandAction = async (value: string) =>
+  runAsAdmin(actor => {
+    const { role, search } = parseUserSearch(value);
+    const roles: UserRole[] = actor.role === 'superadmin'
+      ? role ? [role] : ['superadmin', 'admin', 'user']
+      : ['user'];
+    return searchUsers(search, roles);
+  });
 
 const getCurrentUser = async () => {
   const session = await auth();
   if (!session?.user) { throw new Error('Unauthorized'); }
-  if (session.user.id && session.user.id !== 'env-admin') {
+  if (session.user.id) {
     const user = await findUserById(session.user.id);
     if (user) { return user; }
   }
@@ -481,21 +579,47 @@ const getCurrentUser = async () => {
 
 export const getCurrentUserAction = async () => getCurrentUser();
 
-const runAsAdmin = async <T>(callback: () => Promise<T>) => {
+const getActiveUserWithCapability = async (
+  capability: Parameters<typeof hasCapability>[1],
+) => {
+  const user = await getCurrentUser();
+  if (
+    !user ||
+    user.status !== 'active' ||
+    !hasCapability(user.role, capability)
+  ) {
+    throw new Error('Unauthorized');
+  }
+  return user;
+};
+
+export const getPersonalFavoriteAction = async (mediaId: string) => {
+  if (!mediaId) { throw new Error('Media id is required'); }
+  const user = await getActiveUserWithCapability('favorite');
+  return isUserFavorite(user.id, mediaId);
+};
+
+export const togglePersonalFavoriteAction = async (mediaId: string) => {
+  if (!mediaId) { throw new Error('Media id is required'); }
+  const user = await getActiveUserWithCapability('favorite');
+  const isFavorite = await toggleUserFavorite(user.id, mediaId);
+  revalidatePath('/favorites');
+  return isFavorite;
+};
+
+const runAsAdmin = async <T>(callback: (actor: AppUser) => Promise<T>) => {
   const session = await auth();
   if (!session?.user) { throw new Error('Unauthorized'); }
-  if (
-    session.user.role !== 'admin' &&
-    session.user.role !== 'superadmin' &&
-    session.user.email !== process.env.ADMIN_EMAIL
-  ) {
+  if (!hasCapability(session.user.role, 'manage-users')) {
     throw new Error('Insufficient permissions');
   }
-  return callback();
+  const actor = await getCurrentUser();
+  if (!actor || actor.status !== 'active') { throw new Error('Unauthorized'); }
+  return callback(actor);
 };
 
 export const saveUserAction = async (formData: FormData) => {
-  await runAsAdmin(async () => {
+  await runAsAdmin(async actor => {
     const id = formValue(formData, 'id');
     const name = formValue(formData, 'name');
     const email = formValue(formData, 'email').toLowerCase();
@@ -508,6 +632,10 @@ export const saveUserAction = async (formData: FormData) => {
       ? normalizeSriLankaMobile(mobileInput)
       : '';
     if (!name || !email) { throw new Error('Name and email are required'); }
+    if (!isUserRole(role)) { throw new Error('Invalid role'); }
+    if (status !== 'active' && status !== 'disabled') {
+      throw new Error('Invalid account status');
+    }
     if (!isEmail(email)) { throw new Error('Enter a valid email address'); }
     if (username && !isUsername(username)) { throw new Error('Invalid username'); }
     if (password && !isStrongPassword(password)) {
@@ -516,6 +644,10 @@ export const saveUserAction = async (formData: FormData) => {
     if (id) {
       const existingUser = await findUserById(id);
       if (!existingUser) { throw new Error('User not found'); }
+      if (!canManageRole(actor.role, existingUser.role) ||
+          !canManageRole(actor.role, role)) {
+        throw new Error('Insufficient permissions for this role');
+      }
       const mobileChanged = existingUser.mobileNumber !== (mobileNumber || undefined);
       await updateUser(id, {
         name,
@@ -529,6 +661,9 @@ export const saveUserAction = async (formData: FormData) => {
         ...(password && { password }),
       });
     } else {
+      if (!canManageRole(actor.role, role)) {
+        throw new Error('Insufficient permissions for this role');
+      }
       if (!password) { throw new Error('Password is required for new users'); }
       await createUser({
         name,
@@ -549,10 +684,34 @@ export const saveUserAction = async (formData: FormData) => {
 };
 
 export const deleteUserAction = async (formData: FormData) => {
-  await runAsAdmin(async () => {
+  await runAsAdmin(async actor => {
+    if (!hasCapability(actor.role, 'delete')) {
+      throw new Error('Only a super admin can delete users');
+    }
     const id = formValue(formData, 'id');
     if (!id) { throw new Error('User id is required'); }
+    if (id === actor.id) { throw new Error('You cannot delete your own account'); }
     await deleteUser(id);
+  });
+  revalidatePath(PATH_ADMIN_USERS);
+  revalidateTag(AUTH_USERS_CACHE_TAG, 'max');
+};
+
+export const setUserStatusAction = async (formData: FormData) => {
+  await runAsAdmin(async actor => {
+    const id = formValue(formData, 'id');
+    const status = formValue(formData, 'status');
+    if (!id) { throw new Error('User id is required'); }
+    if (status !== 'active' && status !== 'disabled') {
+      throw new Error('Invalid account status');
+    }
+    if (id === actor.id) { throw new Error('You cannot disable your own account'); }
+    const target = await findUserById(id);
+    if (!target) { throw new Error('User not found'); }
+    if (!canManageRole(actor.role, target.role)) {
+      throw new Error('Insufficient permissions for this role');
+    }
+    await updateUser(id, { status });
   });
   revalidatePath(PATH_ADMIN_USERS);
   revalidateTag(AUTH_USERS_CACHE_TAG, 'max');
@@ -601,7 +760,11 @@ export const requestMobileVerificationAction = async (
     if (!user) { return 'Profile is only available for database users'; }
     const mobileNumber = normalizeSriLankaMobile(formValue(formData, 'mobileNumber'));
     const sms = await createSmsVerificationCode(user.id, mobileNumber, 'mobile-setup');
-    await sendSmsVerificationCode(sms);
+    await sendSmsVerificationCode({
+      ...sms,
+      userId: user.id,
+      purpose: 'mobile-setup',
+    });
     return `SENT:${sms.mobileNumber}`;
   } catch (error) {
     return errorMessage(error, 'Unable to send SMS code');

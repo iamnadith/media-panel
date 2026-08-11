@@ -1066,6 +1066,7 @@ export default function MediaLarge({
                         loading="eager"
                         fetchPriority={priority ? 'high' : 'low'}
                         onError={() => setPosterFailedMediaId(photo.id)}
+                        showLoadingIndicator
                       />
                     </div>
                     : <div

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth/server';
+import { isSessionAuthorized } from '@/auth/api';
 import { runProcessingOrchestrator } from '@/processing/orchestrator';
 
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
+  if (!await isSessionAuthorized('upload')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

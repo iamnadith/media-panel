@@ -14,8 +14,11 @@ export const PATH_FULL                  = '/full';
 export const PATH_ADMIN                 = '/admin';
 export const PATH_API                   = '/api';
 export const PATH_SIGN_IN               = '/sign-in';
+export const PATH_SETUP                 = '/setup';
+export const PATH_ACCESS_DENIED         = '/access-denied';
 export const PATH_VERIFY_LOGIN          = '/verify-login';
 export const PATH_PROFILE               = '/profile';
+export const PATH_FAVORITES             = '/favorites';
 export const PATH_OG                    = '/og';
 export const PATH_SEARCH                = '/search';
 
@@ -458,7 +461,7 @@ export const isPathMedia = (pathname = '') => {
   if (seg.length !== 1) { return false; }
   const first = seg[0];
   const reserved = new Set([
-    '', 'grid', 'full', 'admin', 'api', 'sign-in', 'og', 'home-image',
+    '', 'grid', 'full', 'admin', 'api', 'sign-in', 'setup', 'access-denied', 'og', 'home-image',
     'shot-on', 'lens', 'album', 'tag', 'category', 'studio', 'performer', 'content-type', 'recipe', 'film', 'focal', 'year', 'recents',
     'sitemap.xml', 'rss.xml', 'feed.json',
   ]);
@@ -579,6 +582,7 @@ export const isPathAdminInfo = (pathname?: string) =>
 export const isPathProtected = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN) ||
   checkPathPrefix(pathname, PATH_PROFILE) ||
+  checkPathPrefix(pathname, PATH_FAVORITES) ||
   checkPathPrefix(pathname, PATH_VERIFY_LOGIN) ||
   checkPathPrefix(pathname, pathForTag(TAG_PRIVATE)) ||
   checkPathPrefix(pathname, PATH_OG);
@@ -595,6 +599,7 @@ export const getPathComponents = (
   const maybeRootId = pathname.match(new RegExp(`^/([^/]+)`))?.[1];
   const reserved = new Set([
     'grid', 'full', 'admin', 'api', 'sign-in', 'sign-up', 'verify-email',
+    'setup', 'access-denied', 'favorites',
     'password-reset', 'profile', 'og', 'home-image',
     'verify-login',
     'shot-on', 'lens', 'album', 'tag', 'recipe', 'film', 'focal', 'year', 'recents',

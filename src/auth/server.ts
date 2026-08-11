@@ -1,7 +1,7 @@
 import {
   isPathProtected,
   PATH_ADMIN,
-  PATH_SIGN_IN,
+  PATH_ACCESS_DENIED,
   PATH_VERIFY_LOGIN,
 } from '@/app/path';
 import NextAuth, { User } from 'next-auth';
@@ -12,7 +12,10 @@ import {
   clearLoginVerificationChallenge,
   createLoginVerificationChallenge,
   ensureAuthTables,
-  findUserById,
+  findUserByEmail,
+  findUserByGoogleSub,
+  findUserSessionStateById,
+  hasActiveSuperAdmin,
   markTotpCounterUsed,
   upsertGoogleUser,
   verifyPassword,
@@ -24,6 +27,7 @@ import {
   isDatabaseQuotaExceededError,
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
+import { hasCapability, type AuthCapability } from './permissions';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -33,6 +37,7 @@ const toAuthUser = (user: AppUser): User & {
   name: user.name,
   image: user.profileImageUrl,
   role: user.role,
+  status: user.status,
   twoFactorPending: false,
 });
 
@@ -56,6 +61,7 @@ export const {
         if (typeof email === 'string' && typeof password === 'string') {
           const user = await verifyPassword(email, password).catch(() => undefined);
           if (user) {
+            if (!user.twoFactorEnabled) { return toAuthUser(user); }
             if (typeof twoFactorCode !== 'string') { return null; }
             if (twoFactorMethod === 'sms') {
               if (!user.mobileVerified || !user.mobileNumber) { return null; }
@@ -92,19 +98,7 @@ export const {
           if (user) { return toAuthUser(user); }
         }
 
-        if (
-          process.env.ADMIN_EMAIL && process.env.ADMIN_EMAIL === email &&
-          process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD === password
-        ) {
-          const user: User = {
-            id: 'env-admin',
-            email,
-            name: 'Admin User',
-          };
-          return user;
-        } else {
-          return null;
-        }
+        return null;
       },
     }),
     Google,
@@ -112,18 +106,23 @@ export const {
   callbacks: {
     async signIn({ account, profile }) {
       if (account?.provider !== 'google') { return true; }
+      if (!(await hasActiveSuperAdmin())) { return false; }
       const email = profile?.email;
       const googleSub = profile?.sub;
-      return Boolean(email && googleSub);
+      if (!email || !googleSub) { return false; }
+      const existing = await findUserByGoogleSub(googleSub) ??
+        await findUserByEmail(email);
+      return existing?.status !== 'disabled';
     },
     async jwt({ token, user, account, profile }) {
       try {
         if (user) {
           token.id = user.id;
-          token.role = 'role' in user ? user.role : 'admin';
+          token.role = 'role' in user ? user.role : 'user';
           token.twoFactorPending = 'twoFactorPending' in user
             ? Boolean(user.twoFactorPending)
             : false;
+          token.status = 'status' in user ? user.status : 'active';
           token.loginVerificationNonce = undefined;
         }
         if (account?.provider === 'google' && profile?.sub && profile.email) {
@@ -143,18 +142,28 @@ export const {
           }
           token.id = appUser.id;
           token.role = appUser.role;
+          token.status = appUser.status;
           token.picture = appUser.profileImageUrl;
           token.twoFactorPending = Boolean(loginVerificationNonce);
           token.loginVerificationNonce = loginVerificationNonce;
         }
-        if (token.id && token.id !== 'env-admin') {
-          const appUser = await findUserById(token.id as string);
-          if (!appUser) {
+        if (token.id) {
+          const appUser = await findUserSessionStateById(token.id as string);
+          if (!appUser || appUser.status !== 'active') {
+            token.id = undefined;
+            token.role = undefined;
+            token.status = undefined;
+            token.name = undefined;
+            token.email = undefined;
+            token.picture = undefined;
             token.twoFactorPending = false;
             token.loginVerificationNonce = undefined;
             return token;
           }
           token.role = appUser.role;
+          token.status = appUser.status;
+          token.name = appUser.name;
+          token.email = appUser.email;
           token.picture = appUser.profileImageUrl;
           token.twoFactorPending = Boolean(
             token.loginVerificationNonce &&
@@ -167,9 +176,6 @@ export const {
         return token;
       } catch (error) {
         if (isDatabaseQuotaExceededError(error)) {
-          if (token.id) {
-            return token;
-          }
           throw new Error(normalizeDatabaseErrorMessage(
             error,
             'Sign in is temporarily unavailable',
@@ -182,6 +188,7 @@ export const {
       if (session.user) {
         session.user.id = token.id as string;
         session.user.role = token.role as string;
+        session.user.status = token.status as string;
         session.user.image = token.picture as string | null | undefined;
         session.user.twoFactorPending = Boolean(token.twoFactorPending);
       }
@@ -191,27 +198,23 @@ export const {
       const { pathname } = request.nextUrl;
 
       const isUrlProtected = isPathProtected(pathname);
-      const isUserLoggedIn = !!auth?.user;
+      const isUserLoggedIn = Boolean(
+        auth?.user?.id && auth.user.status === 'active',
+      );
       const isPendingTwoFactor = Boolean(auth?.user?.twoFactorPending);
       const isAdminPath = pathname.startsWith('/admin');
       const isVerifyLoginPath = pathname.startsWith(PATH_VERIFY_LOGIN);
-      const isAdmin =
-        auth?.user?.role === 'admin' ||
-        auth?.user?.role === 'superadmin' ||
-        (
-          Boolean(process.env.ADMIN_EMAIL) &&
-          auth?.user?.email === process.env.ADMIN_EMAIL
-        );
+      const isAdmin = hasCapability(auth?.user?.role, 'edit');
       if (isPendingTwoFactor && isUrlProtected && !isVerifyLoginPath) {
         return Response.redirect(new URL(PATH_VERIFY_LOGIN, request.nextUrl));
       }
       if (isUserLoggedIn && !isPendingTwoFactor && isVerifyLoginPath) {
         return Response.redirect(new URL(PATH_ADMIN, request.nextUrl));
       }
-      const isRequestAuthorized = !isUrlProtected ||
-        (isAdminPath ? isAdmin : isUserLoggedIn);
-
-      return isRequestAuthorized;
+      if (isAdminPath && isUserLoggedIn && !isAdmin) {
+        return Response.redirect(new URL(PATH_ACCESS_DENIED, request.nextUrl));
+      }
+      return !isUrlProtected || (isAdminPath ? isAdmin : isUserLoggedIn);
     },
   },
   pages: {
@@ -221,16 +224,11 @@ export const {
 
 export const runAuthenticatedAdminServerAction = async <T>(
   callback: () => T,
+  capability: AuthCapability = 'edit',
 ): Promise<T> => {
   const session = await auth();
-  const isAdmin =
-    session?.user?.role === 'admin' ||
-    session?.user?.role === 'superadmin' ||
-    (
-      Boolean(process.env.ADMIN_EMAIL) &&
-      session?.user?.email === process.env.ADMIN_EMAIL
-    );
-  if (isAdmin) {
+  const isAllowed = hasCapability(session?.user?.role, capability);
+  if (isAllowed && session?.user?.status === 'active') {
     return callback();
   } else {
     throw new Error('Unauthorized server action request');

@@ -2,6 +2,7 @@
 import {
   sql,
   query,
+  type Primitive,
 } from '@/platforms/postgres';
 import { convertArrayToPostgresString } from '@/db';
 import {
@@ -1060,7 +1061,7 @@ const getMediaList = async (options: MediaQueryOptions = {}) =>
       ? { ...options, limit: 10000, offset: 0 }
       : options;
     const sql = ['SELECT p.* FROM media p'];
-    const values = [] as (string | number)[];
+    const values = [] as Primitive[];
 
     const joins = getJoinsFromOptions(dbOptions);
 

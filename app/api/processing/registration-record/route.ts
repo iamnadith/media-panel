@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth/server';
+import { isSessionAuthorized } from '@/auth/api';
 import { clearWorkerRegistrationStatusForUrl } from '@/admin/processing/server';
 
 export const runtime = 'nodejs';
 
 export async function DELETE(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user) {
+  if (!await isSessionAuthorized('delete')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

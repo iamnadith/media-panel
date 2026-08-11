@@ -50,13 +50,18 @@ export default function AdminMediaMenu({
   includeFavorite?: boolean
   showKeyCommands?: boolean
 }) {
-  const { confirmDialog, isUserSignedIn, registerAdminUpdate } = useAppState();
+  const {
+    canDelete,
+    canEdit,
+    confirmDialog,
+    registerAdminUpdate,
+  } = useAppState();
   const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
 
   useKeydownHandler({
     keys: [KEY_COMMANDS.quickEdit],
     onKeyDown: event => {
-      if (event.metaKey || !isUserSignedIn) { return; }
+      if (event.metaKey || !canEdit) { return; }
       setIsQuickEditOpen(true);
     },
   });
@@ -210,11 +215,11 @@ export default function AdminMediaMenu({
   ]);
 
   const sections = useMemo(() =>
-    [sectionMain, sectionDelete]
-  , [sectionMain, sectionDelete]);
+    canDelete ? [sectionMain, sectionDelete] : [sectionMain]
+  , [canDelete, sectionMain, sectionDelete]);
 
   return (
-    isUserSignedIn
+    canEdit
       ? <>
         <MoreMenu {...{
           ...props,

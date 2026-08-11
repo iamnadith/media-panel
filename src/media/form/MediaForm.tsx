@@ -267,7 +267,7 @@ export default function MediaForm({
     .sort((a, b) => a.localeCompare(b))
     .join(',');
 
-  const { confirmDialog, invalidateSwr, shouldDebugImageFallbacks } =
+  const { canDelete, confirmDialog, invalidateSwr, shouldDebugImageFallbacks } =
     useAppState();
 
   const appText = useAppText();
@@ -633,7 +633,8 @@ export default function MediaForm({
                 .map(({ url, size }) => {
                   const { fileName } = getFileNamePartsFromStorageUrl(url);
                   const mainFileName = getFileNamePartsFromStorageUrl(String((initialMediaForm as any).url || '')).fileName;
-                  const canDelete = Boolean(mainFileName && mainFileName !== fileName);
+                  const canDeleteFile = canDelete &&
+                    Boolean(mainFileName && mainFileName !== fileName);
                   const FileIcon = /-subtitles\.json$/i.test(fileName)
                     ? TbJson
                     : /-subtitles(\.[a-zA-Z0-9_-]+)?\.vtt$/i.test(fileName)
@@ -654,7 +655,7 @@ export default function MediaForm({
                         </Link>
                       </div>
                       <span className="w-16 text-right text-dim shrink-0 self-start">{size}</span>
-                      {canDelete && (
+                      {canDeleteFile && (
                         <div className="shrink-0 self-start">
                           <button
                             type="button"
@@ -701,6 +702,11 @@ export default function MediaForm({
     shouldHide?: FormMeta['shouldHide'],
   ) => {
     if (
+      key === 'favorite' &&
+      type === 'edit'
+    ) {
+      return true;
+    } else if (
       key === 'blurData' &&
       type === 'create' &&
       !BLUR_ENABLED &&
@@ -1038,6 +1044,12 @@ export default function MediaForm({
             name="uploadOriginalFileName"
             value={formData.uploadOriginalFileName ?? ''}
           />
+          {type === 'edit' &&
+            <input
+              type="hidden"
+              name="favorite"
+              value={formData.favorite ?? 'false'}
+            />}
           {/* Fields */}
           <AnchorSections
             className="mt-6 space-y-8"
@@ -1049,6 +1061,7 @@ export default function MediaForm({
               .map(({ section, fields }) => ({
                 id: getSectionDomId(section, isVideoForm),
                 content: <div className={clsx(
+                  'relative focus-within:z-50',
                   'rounded-[1.5rem] border border-gray-200 dark:border-gray-800',
                   'bg-white/90 dark:bg-black/35 backdrop-blur-sm',
                   'px-4 sm:px-5 py-5',
@@ -1392,9 +1405,9 @@ export default function MediaForm({
                                               >
                                                 Save Rename
                                               </button>
-                                              <button
-                                                type="button"
-                                                className="button text-error"
+                                               {canDelete && <button
+                                                 type="button"
+                                                 className="button text-error"
                                                 onClick={async () => {
                                                   const didConfirm =
                                                     await confirmDialog?.({
@@ -1417,7 +1430,7 @@ export default function MediaForm({
                                                 }}
                                               >
                                                 Delete Track
-                                              </button>
+                                               </button>}
                                             </div>
                                           </div>
                                         </div>

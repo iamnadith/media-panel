@@ -9,6 +9,7 @@ export const KEY_CREDENTIALS_SUCCESS = 'success';
 export const KEY_2FA_REQUIRED = '2FA_REQUIRED';
 export const KEY_2FA_CODE_SENT = '2FA_CODE_SENT';
 export const KEY_CALLBACK_URL = 'callbackUrl';
+export const AUTH_CODE_TTL_MINUTES = 5;
 
 export type TwoFactorMethod = 'authenticator' | 'email' | 'sms';
 

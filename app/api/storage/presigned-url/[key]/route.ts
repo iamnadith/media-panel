@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/auth/server';
+import { isSessionAuthorized } from '@/auth/api';
 import { isUploadPathnameValid } from '@/media/storage';
 import {
   CURRENT_STORAGE,
@@ -69,8 +69,7 @@ export async function GET(
   _request: NextRequest,
   context: { params: Promise<{ key: string }> },
 ) {
-  const session = await auth();
-  if (!session?.user) {
+  if (!await isSessionAuthorized('upload')) {
     return NextResponse.json({ error: 'Unauthorized upload request' }, { status: 401 });
   }
 
@@ -110,8 +109,7 @@ export async function POST(
     return NextResponse.json({ error: 'Finalize is only required for Drive storage' }, { status: 400 });
   }
 
-  const session = await auth();
-  if (!session?.user) {
+  if (!await isSessionAuthorized('upload')) {
     return NextResponse.json({ error: 'Unauthorized upload finalize request' }, { status: 401 });
   }
 

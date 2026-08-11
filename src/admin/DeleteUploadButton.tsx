@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { PATH_ADMIN_MEDIA } from '@/app/path';
 import { ComponentProps, useState } from 'react';
 import LoaderButton from '@/components/primitives/LoaderButton';
+import { useAppState } from '@/app/AppState';
 
 export default function DeleteUploadButton({
   urls,
@@ -22,8 +23,11 @@ export default function DeleteUploadButton({
   onDelete?: (didFail?: boolean) => void
 } & ComponentProps<typeof LoaderButton>) {
   const router = useRouter();
+  const { canDelete } = useAppState();
 
   const [isDeleting, setIsDeleting] = useState(false);
+
+  if (!canDelete) { return null; }
 
   return (
     <DeleteButton

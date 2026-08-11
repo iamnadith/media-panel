@@ -448,10 +448,6 @@ export const APP_CONFIGURATION = {
   currentStorage: CURRENT_STORAGE,
   // Auth
   hasAuthSecret: Boolean(process.env.AUTH_SECRET),
-  hasAdminUser: (
-    Boolean(process.env.ADMIN_EMAIL) &&
-    Boolean(process.env.ADMIN_PASSWORD)
-  ),
   // Content
   locale: APP_LOCALE,
   hasLocale: Boolean(process.env.NEXT_PUBLIC_LOCALE),
@@ -597,7 +593,6 @@ export const HAS_DEPRECATED_ENV_VARS =
 export const IS_APP_READY =
   APP_CONFIGURATION.hasDatabase &&
   APP_CONFIGURATION.hasStorageProvider &&
-  APP_CONFIGURATION.hasAuthSecret &&
-  APP_CONFIGURATION.hasAdminUser;
+  APP_CONFIGURATION.hasAuthSecret;
 
 export type AppConfiguration = typeof APP_CONFIGURATION;

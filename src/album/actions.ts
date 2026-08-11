@@ -48,7 +48,7 @@ export const deleteAlbumFormAction = async (formData: FormData) =>
     const albumId = formData.get('album') as string;
     await deleteAlbum(albumId);
     revalidateAllKeysAndPaths();
-  });
+  }, 'delete');
 
 export const deleteAlbumAction = async (
   album: Album,
@@ -60,7 +60,7 @@ export const deleteAlbumAction = async (
     if (currentPath === pathForAlbum(album)) {
       redirect(PATH_ROOT);
     }
-  });
+  }, 'delete');
 
 export const addMediaToAlbumsAction = async (
   photoIds: string[],

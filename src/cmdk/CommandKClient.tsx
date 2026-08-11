@@ -21,7 +21,9 @@ import {
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_TAGS,
   PATH_ADMIN_UPLOADS,
+  PATH_ADMIN_USERS,
   PATH_FULL_INFERRED,
+  PATH_FAVORITES,
   PATH_GRID_INFERRED,
   PATH_SIGN_IN,
   pathForAlbum,
@@ -50,7 +52,7 @@ import { IoClose, IoInvertModeSharp } from 'react-icons/io5';
 import { useAppState } from '@/app/AppState';
 import { searchMediaAction } from '@/media/actions';
 import { RiToolsFill } from 'react-icons/ri';
-import { signOutAction } from '@/auth/actions';
+import { searchUsersCommandAction } from '@/auth/actions';
 import { getKeywordsForMedia, titleForMedia } from '@/media';
 import MediaDate from '@/media/MediaDate';
 import MediaSmall from '@/media/MediaSmall';
@@ -102,6 +104,7 @@ import IconSort from '@/components/icons/IconSort';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import IconAlbum from '@/components/icons/IconAlbum';
 import { formatMediaStringEntity } from '@/media/MediaStringEntity';
+import UserAvatar from '@/components/UserAvatar';
 
 const DIALOG_TITLE = 'Global Command-K Menu';
 const DIALOG_DESCRIPTION = 'For searching photos, views, and settings';
@@ -171,6 +174,10 @@ export default function CommandKClient({
 
   const {
     isUserSignedIn,
+    canEdit,
+    canUpload,
+    canManageUsers,
+    userRole,
     clearAuthStateAndRedirectIfNecessary,
     isCommandKOpen: isOpen,
     startUpload,
@@ -268,6 +275,12 @@ export default function CommandKClient({
     queryLiveRaw.trim().toLocaleLowerCase(), [queryLiveRaw]);
   const queryDebounced = useMemo(() =>
     queryDebouncedRaw.trim().toLocaleLowerCase(), [queryDebouncedRaw]);
+  const isUserSearch = Boolean(
+    canManageUsers && queryDebounced.startsWith('users:'),
+  );
+  const isUserSearchLive = Boolean(
+    canManageUsers && queryLive.startsWith('users:'),
+  );
 
   const [isLoading, setIsLoading] = useState(false);
   const [queriedSections, setQueriedSections] = useState<CommandKSection[]>([]);
@@ -298,6 +311,55 @@ export default function CommandKClient({
   useEffect(() => {
     if (queryDebounced.length >= MINIMUM_QUERY_LENGTH && !isPending) {
       setIsLoading(true);
+      if (isUserSearch) {
+        searchUsersCommandAction(queryDebounced.slice('users:'.length))
+          .then(users => {
+            if (!isOpenRef.current) {
+              setQueriedSections([]);
+              return;
+            }
+            const roleSections = [
+              ['superadmin', 'Super admins'],
+              ['admin', 'Admins'],
+              ['user', 'Users'],
+            ] as const;
+            setQueriedSections(roleSections.map(([role, heading]) => ({
+              heading,
+              accessory: <FaRegUserCircle size={14} />,
+              items: users
+                .filter(user => user.role === role)
+                .map(user => ({
+                  label: user.name,
+                  explicitKey: user.id,
+                  keywords: [
+                    queryDebounced,
+                    user.name.toLocaleLowerCase(),
+                    user.email.toLocaleLowerCase(),
+                    user.username?.toLocaleLowerCase() ?? '',
+                    user.role,
+                  ],
+                  accessory: <UserAvatar
+                    name={user.name}
+                    email={user.email}
+                    profileImageUrl={user.profileImageUrl}
+                    sizeClass="size-8"
+                    textClassName="text-[10px]"
+                    showInitialsFallback
+                  />,
+                  annotation: user.status === 'active'
+                    ? user.email
+                    : `${user.email} · disabled`,
+                  path: `${PATH_ADMIN_USERS}?user=${encodeURIComponent(user.id)}`,
+                })),
+            })).filter(section => section.items.length > 0));
+          })
+          .catch(error => {
+            console.error(error);
+            setQueriedSections([]);
+          })
+          .finally(() => setIsLoading(false));
+        return;
+      }
       searchMediaAction(queryDebounced)
         .then(photos => {
           if (isOpenRef.current) {
@@ -326,7 +388,7 @@ export default function CommandKClient({
           setIsLoading(false);
         });
     }
-  }, [queryDebounced, isPending, appText]);
+  }, [queryDebounced, isPending, isUserSearch, appText]);
 
   useEffect(() => {
     if (queryLive === '') {
@@ -583,7 +645,7 @@ export default function CommandKClient({
     }],
   }];
 
-  if (isUserSignedIn && areAdminDebugToolsEnabled) {
+  if (canEdit && areAdminDebugToolsEnabled) {
     clientSections.push({
       heading: 'Debug Tools',
       accessory: <RiToolsFill size={16} className="translate-x-[-1px]" />,
@@ -687,6 +749,14 @@ export default function CommandKClient({
     ? [pageGrid, pageFull]
     : [pageFull, pageGrid];
 
+  if (isUserSignedIn) {
+    pageItems.push({
+      label: 'Favorites',
+      accessory: <IconFavs size={14} highlight />,
+      path: PATH_FAVORITES,
+    });
+  }
+
   const sectionPages: CommandKSection = {
     heading: appText.cmdk.pages,
     accessory: <CgFileDocument size={14} className="translate-x-[-0.5px]" />,
@@ -702,12 +772,14 @@ export default function CommandKClient({
     items: [],
   };
 
-  if (isUserSignedIn) {
-    adminSection.items.push({
-      label: appText.admin.uploadMedia,
-      annotation: <IconLock narrow />,
-      action: startUpload,
-    });
+  if (canEdit) {
+    if (canUpload) {
+      adminSection.items.push({
+        label: appText.admin.uploadMedia,
+        annotation: <IconLock narrow />,
+        action: startUpload,
+      });
+    }
     if (uploadsCount) {
       adminSection.items.push({
         label: `${appText.admin.uploadPlural} (${uploadsCount})`,
@@ -778,11 +850,28 @@ export default function CommandKClient({
         path: PATH_ADMIN_COMPONENTS,
       });
     }
+    if (canManageUsers) {
+      adminSection.items.push({
+        label: 'Manage Users',
+        annotation: <IconLock narrow />,
+        path: PATH_ADMIN_USERS,
+      });
+    }
+  }
+  if (isUserSignedIn) {
     adminSection.items.push({
       label: appText.auth.signOut,
-      action: () => signOutAction()
-        .then(clearAuthStateAndRedirectIfNecessary)
-        .then(() => setIsOpen?.(false)),
+      action: async () => {
+        setIsOpen?.(false);
+        try {
+          await fetch('/api/logout', {
+            method: 'POST',
+            credentials: 'same-origin',
+          });
+        } finally {
+          clearAuthStateAndRedirectIfNecessary?.();
+        }
+      },
     });
   } else {
     adminSection.items.push({
@@ -842,6 +931,43 @@ export default function CommandKClient({
             placeholder={appText.cmdk.placeholder}
             disabled={isPending}
           />
+          {canManageUsers &&
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setQueryLiveRaw(current => {
+                  const trimmed = current.trim();
+                  return trimmed.toLocaleLowerCase().startsWith('users:')
+                    ? trimmed.slice('users:'.length).trimStart()
+                    : `users: ${trimmed}`;
+                })}
+                className={clsx(
+                  'rounded-full border px-2 py-0.5 text-[11px]',
+                  isUserSearchLive
+                    ? 'border-main text-main'
+                    : 'border-gray-400/40 text-dim',
+                )}
+              >
+                Users
+              </button>
+              {isUserSearchLive && userRole === 'superadmin' && [
+                ['user', 'Users'],
+                ['admin', 'Admins'],
+                ['superadmin', 'Super admins'],
+              ].map(([role, label]) =>
+                <button
+                  key={role}
+                  type="button"
+                  onClick={() => setQueryLiveRaw(`users:${role} `)}
+                  className={clsx(
+                    'rounded-full border px-2 py-0.5',
+                    'text-[11px] text-dim max-sm:hidden',
+                    'border-gray-400/40',
+                  )}
+                >
+                  {label}
+                </button>)}
+            </div>}
           {isLoading && !isPending
             ? <span className="translate-y-[2px]">
               <Spinner size={16} className="-mr-1" />

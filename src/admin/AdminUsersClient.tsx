@@ -1,18 +1,34 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useState,
+  useTransition,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import { clsx } from 'clsx/lite';
-import { FiCopy, FiSettings, FiX } from 'react-icons/fi';
+import {
+  FiCopy,
+  FiSettings,
+  FiToggleLeft,
+  FiToggleRight,
+  FiX,
+} from 'react-icons/fi';
 import type { AppUser } from '@/auth/users';
-import { deleteUserAction, saveUserAction } from '@/auth/actions';
+import {
+  deleteUserAction,
+  saveUserAction,
+  setUserStatusAction,
+} from '@/auth/actions';
 import AppGrid from '@/components/AppGrid';
 import AdminTable from '@/admin/AdminTable';
 import Modal from '@/components/Modal';
 import UserAvatar from '@/components/UserAvatar';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import { ADMIN_CREATE_USER_EVENT } from './users/events';
-import { toastSuccess } from '@/toast';
+import { toastSuccess, toastWarning } from '@/toast';
 import SriLankaMobileInput from '@/components/SriLankaMobileInput';
 import AdminPagination from './AdminPagination';
 import { PATH_ADMIN_USERS } from '@/app/path';
@@ -25,13 +41,64 @@ const badgeClassName = (value: string) => clsx(
     : 'bg-gray-100 text-gray-600 dark:bg-gray-900 dark:text-gray-300',
 );
 
+function UserStatusToggle({
+  user,
+  isCurrentUser,
+}: {
+  user: AppUser
+  isCurrentUser: boolean
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const isActive = user.status === 'active';
+  const nextStatus = isActive ? 'disabled' : 'active';
+  const label = isCurrentUser
+    ? 'You cannot disable your own account'
+    : `${isActive ? 'Disable' : 'Enable'} ${user.name}`;
+  return (
+    <button
+      type="button"
+      disabled={isCurrentUser || isPending}
+      onClick={() => startTransition(async () => {
+        const formData = new FormData();
+        formData.set('id', user.id);
+        formData.set('status', nextStatus);
+        try {
+          await setUserStatusAction(formData);
+          toastSuccess(`${user.name} ${nextStatus}`);
+          router.refresh();
+        } catch (error) {
+          toastWarning(error instanceof Error
+            ? error.message
+            : 'Unable to change account status');
+        }
+      })}
+      className={clsx(
+        'inline-flex size-8 shrink-0 items-center justify-center',
+        'rounded-md border border-medium bg-transparent min-h-0 p-0',
+        'text-dim shadow-none transition-colors',
+        'hover:bg-dim hover:text-main active:bg-medium',
+        'disabled:cursor-not-allowed disabled:opacity-40',
+      )}
+      aria-label={label}
+      title={label}
+    >
+      {isActive
+        ? <FiToggleRight className="block" size={18} />
+        : <FiToggleLeft className="block" size={18} />}
+    </button>
+  );
+}
+
 function UserEditor({
   user,
   isCurrentUser,
+  currentUserRole,
   onClose,
 }: {
   user?: AppUser
   isCurrentUser: boolean
+  currentUserRole?: string
   onClose: () => void
 }) {
   const router = useRouter();
@@ -165,8 +232,10 @@ function UserEditor({
                   className="w-full text-main"
                 >
                   <option value="user">User</option>
-                  <option value="admin">Admin</option>
-                  <option value="superadmin">Super admin</option>
+                  {currentUserRole === 'superadmin' && <>
+                    <option value="admin">Admin</option>
+                    <option value="superadmin">Super admin</option>
+                  </>}
                 </select>
               </label>
               <label className="space-y-1 text-xs text-dim">
@@ -234,7 +303,7 @@ function UserEditor({
             </label>
           </section>
 
-          {user &&
+          {user && currentUserRole === 'superadmin' &&
             <section className="space-y-3">
               <div>
                 <h2 className="font-medium text-main">Account information</h2>
@@ -271,7 +340,7 @@ function UserEditor({
           </div>
           </form>
 
-          {user &&
+          {user && currentUserRole === 'superadmin' &&
             <div className="space-y-3 border-t border-medium p-4 sm:p-5">
             <div>
               <h2 className="font-medium text-red-600 dark:text-red-400">
@@ -309,15 +378,28 @@ export default function AdminUsersClient({
   pageNumber,
   pageSize,
   currentUserId,
+  currentUserRole,
+  initialEditorUser,
 }: {
   users: AppUser[]
   totalUsers: number
   pageNumber: number
   pageSize: number
   currentUserId?: string
+  currentUserRole?: string
+  initialEditorUser?: AppUser
 }) {
-  const [editorUser, setEditorUser] = useState<AppUser | null | undefined>();
-  const closeEditor = useCallback(() => setEditorUser(undefined), []);
+  const router = useRouter();
+  const [editorUser, setEditorUser] =
+    useState<AppUser | null | undefined>(initialEditorUser);
+  const closeEditor = useCallback(() => {
+    setEditorUser(undefined);
+    if (initialEditorUser) {
+      router.replace(pageNumber <= 1
+        ? PATH_ADMIN_USERS
+        : `${PATH_ADMIN_USERS}?page=${pageNumber}`);
+    }
+  }, [initialEditorUser, pageNumber, router]);
 
   useEffect(() => {
     const openCreateUser = () => setEditorUser(null);
@@ -380,6 +462,10 @@ export default function AdminUsersClient({
                     >
                       <FiSettings className="block" size={15} />
                     </button>
+                    <UserStatusToggle
+                      user={user}
+                      isCurrentUser={user.id === currentUserId}
+                    />
                   </div>
                 </Fragment>,
               )}
@@ -397,6 +483,7 @@ export default function AdminUsersClient({
               key={editorUser?.id ?? 'new-user'}
               user={editorUser ?? undefined}
               isCurrentUser={editorUser?.id === currentUserId}
+              currentUserRole={currentUserRole}
               onClose={closeEditor}
             />}
         </>

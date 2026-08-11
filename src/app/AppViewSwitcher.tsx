@@ -56,8 +56,7 @@ export default function AppViewSwitcher({
   const appText = useAppText();
 
   const {
-    isUserSignedIn,
-    isUserSignedInEager,
+    canEdit,
     setIsCommandKOpen,
     invalidateSwr,
     isWideGrid,
@@ -132,11 +131,11 @@ export default function AppViewSwitcher({
           }
           break;
         case KEY_COMMANDS.admin:
-          if (isUserSignedIn) { setIsAdminMenuOpen(true); }
+          if (canEdit) { setIsAdminMenuOpen(true); }
           break;
       }
     }
-  }, [currentSelection, isUserSignedIn, pathname, toggleGridMode]);
+  }, [currentSelection, canEdit, pathname, toggleGridMode]);
   useKeydownHandler({ onKeyDown });
 
   const [isSortMenuOpen, setIsSortMenuOpen] = useState(false);
@@ -198,20 +197,7 @@ export default function AppViewSwitcher({
       >
         {GRID_HOMEPAGE_ENABLED ? renderItemGrid : renderItemFull}
         {GRID_HOMEPAGE_ENABLED ? renderItemFull : renderItemGrid}
-        {/* Show spinner if admin is suspected to be logged in */}
-        {(isUserSignedInEager && !isUserSignedIn) &&
-          <SwitcherItem
-            icon={<Spinner />}
-            isInteractive={false}
-            noPadding
-            tooltip={{
-              ...!isAdminMenuOpen && SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
-                content: appText.nav.admin,
-                keyCommand: KEY_COMMANDS.admin,
-              },
-            }}
-          />}
-        {isUserSignedIn &&
+        {canEdit &&
           <SwitcherItem
             icon={<AdminAppMenu
               isOpen={isAdminMenuOpen}

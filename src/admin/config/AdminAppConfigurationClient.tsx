@@ -54,7 +54,6 @@ export default function AdminAppConfigurationClient({
   currentStorage,
   // Auth
   hasAuthSecret,
-  hasAdminUser,
   // Content
   locale,
   hasLocale,
@@ -380,18 +379,6 @@ export default function AdminAppConfigurationClient({
               <SecretGenerator {...{ secret }} />
             </div>}
             {renderEnvVars(['AUTH_SECRET'])}
-          </ChecklistRow>
-          <ChecklistRow
-            title="Setup admin user"
-            status={hasAdminUser}
-          >
-            Store admin email/password
-            {' '}
-            in environment variables:
-            {renderEnvVars([
-              'ADMIN_EMAIL',
-              'ADMIN_PASSWORD',
-            ])}
           </ChecklistRow>
         </>;
       case 'Content':

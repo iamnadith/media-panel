@@ -5,6 +5,8 @@ import {
   parseTwoFactorResponse,
 } from '@/auth';
 import { hashPassword, passwordMatches } from '@/auth/password';
+import { canManageRole, hasCapability } from '@/auth/permissions';
+import { AUTH_CODE_TTL_MINUTES } from '@/auth';
 
 describe('password storage', () => {
   it('creates salted scrypt hashes and verifies them', () => {
@@ -25,6 +27,40 @@ describe('password storage', () => {
 
     expect(passwordMatches('StrongPass1', legacy)).toBe(true);
     expect(passwordMatches('WrongPass1', legacy)).toBe(false);
+  });
+});
+
+describe('role permissions', () => {
+  it('keeps viewing, downloading, and favorites available to users', () => {
+    expect(hasCapability('user', 'view')).toBe(true);
+    expect(hasCapability('user', 'download')).toBe(true);
+    expect(hasCapability('user', 'favorite')).toBe(true);
+    expect(hasCapability('user', 'edit')).toBe(false);
+    expect(hasCapability('user', 'upload')).toBe(false);
+    expect(hasCapability('user', 'delete')).toBe(false);
+  });
+
+  it('allows admins to manage only ordinary users', () => {
+    expect(hasCapability('admin', 'edit')).toBe(true);
+    expect(hasCapability('admin', 'upload')).toBe(true);
+    expect(hasCapability('admin', 'delete')).toBe(false);
+    expect(canManageRole('admin', 'user')).toBe(true);
+    expect(canManageRole('admin', 'admin')).toBe(false);
+    expect(canManageRole('admin', 'superadmin')).toBe(false);
+  });
+
+  it('reserves administrator management and deletion for super admins', () => {
+    expect(hasCapability('superadmin', 'manage-admins')).toBe(true);
+    expect(hasCapability('superadmin', 'delete')).toBe(true);
+    expect(canManageRole('superadmin', 'user')).toBe(true);
+    expect(canManageRole('superadmin', 'admin')).toBe(true);
+    expect(canManageRole('superadmin', 'superadmin')).toBe(true);
+  });
+});
+
+describe('one-time verification codes', () => {
+  it('expire after five minutes', () => {
+    expect(AUTH_CODE_TTL_MINUTES).toBe(5);
   });
 });
 

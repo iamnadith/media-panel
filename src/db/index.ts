@@ -51,6 +51,7 @@ export type MediaQueryOptions = {
   limit?: number
   offset?: number
   query?: string
+  ids?: string[]
   maximumAspectRatio?: number
   takenBefore?: Date
   takenAfterInclusive?: Date
@@ -85,6 +86,7 @@ export const getWheresFromOptions = (
     takenAfterInclusive,
     updatedBefore,
     query,
+    ids,
     maximumAspectRatio,
     recent,
     year,
@@ -102,7 +104,7 @@ export const getWheresFromOptions = (
   } = options;
 
   const wheres = [] as string[];
-  const wheresValues = [] as (string | number)[];
+  const wheresValues = [] as (string | number | readonly string[])[];
   let valuesIndex = initialValuesIndex;
 
   switch (hidden) {
@@ -132,6 +134,10 @@ export const getWheresFromOptions = (
   if (query) {
     wheres.push(`${buildSearchDocument()} ILIKE $${valuesIndex++}`);
     wheresValues.push(`%${query}%`);
+  }
+  if (ids) {
+    wheres.push(`id = ANY($${valuesIndex++}::text[])`);
+    wheresValues.push(ids);
   }
   if (maximumAspectRatio) {
     wheres.push(`aspect_ratio <= $${valuesIndex++}`);

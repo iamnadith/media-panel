@@ -16,6 +16,7 @@ import { RecipeProps } from '@/recipe';
 import { getCountsForCategoriesCachedAction } from '@/category/actions';
 import { SWRKey } from '@/swr';
 import type { VideoPreviewMode } from '@/auth/users';
+import type { UserRole } from '@/auth/users';
 
 export type ConfirmDialogOptions = {
   title?: string
@@ -57,6 +58,11 @@ export type AppStateContextType = {
   setUserEmail?: Dispatch<SetStateAction<string | undefined>>
   isUserSignedIn?: boolean
   isUserSignedInEager?: boolean
+  userRole?: UserRole
+  canEdit?: boolean
+  canUpload?: boolean
+  canDelete?: boolean
+  canManageUsers?: boolean
   clearAuthStateAndRedirectIfNecessary?: () => void
   // ADMIN
   isCheckingAuth?: boolean

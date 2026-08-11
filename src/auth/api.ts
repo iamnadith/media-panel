@@ -1,4 +1,5 @@
 import { auth } from './server';
+import { hasCapability, type AuthCapability } from './permissions';
 
 const AUTOMATION_SHARED_SECRET =
   process.env.AUTOMATION_API_SECRET ??
@@ -12,9 +13,17 @@ const getBearerToken = (authorization?: string | null) => {
   return scheme.toLowerCase() === 'bearer' ? token : undefined;
 };
 
-export const isAutomationApiAuthorized = async (request: Request) => {
+export const isSessionAuthorized = async (capability: AuthCapability) => {
   const session = await auth();
-  if (session?.user) { return true; }
+  return session?.user?.status === 'active' &&
+    hasCapability(session.user.role, capability);
+};
+
+export const isAutomationApiAuthorized = async (
+  request: Request,
+  capability: AuthCapability = 'upload',
+) => {
+  if (await isSessionAuthorized(capability)) { return true; }
 
   if (!AUTOMATION_SHARED_SECRET) { return false; }
   const bearerToken = getBearerToken(request.headers.get('authorization'));

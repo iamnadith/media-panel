@@ -10,6 +10,7 @@ import { clsx } from 'clsx/lite';
 import { formatRecipe, Recipes, sortRecipes } from '@/recipe';
 import AdminRecipeBadge from './AdminRecipeBadge';
 import { getAppText } from '@/i18n/state/server';
+import Authorized from '@/auth/Authorized';
 
 export default async function AdminRecipeTable({
   recipes,
@@ -29,7 +30,7 @@ export default async function AdminRecipeTable({
             'gap-2 sm:gap-3 items-center',
           )}>
             <EditButton path={pathForAdminRecipeEdit(recipe)} />
-            <FormWithConfirm
+            <Authorized capability="delete"><FormWithConfirm
               action={deleteMediaRecipeGloballyAction}
               confirmText={
                 // eslint-disable-next-line max-len
@@ -37,7 +38,7 @@ export default async function AdminRecipeTable({
             >
               <input type="hidden" name="recipe" value={recipe} />
               <DeleteFormButton clearLocalState />
-            </FormWithConfirm>
+            </FormWithConfirm></Authorized>
           </div>
         </Fragment>)}
     </AdminTable>

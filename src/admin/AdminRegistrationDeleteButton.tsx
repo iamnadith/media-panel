@@ -6,6 +6,7 @@ import { clsx } from 'clsx/lite';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { FiTrash2 } from 'react-icons/fi';
+import { useAppState } from '@/app/AppState';
 
 export default function AdminRegistrationDeleteButton({
   url,
@@ -15,7 +16,10 @@ export default function AdminRegistrationDeleteButton({
   sourceUrl?: string
 }) {
   const router = useRouter();
+  const { canDelete } = useAppState();
   const [isDeleting, setIsDeleting] = useState(false);
+
+  if (!canDelete) { return null; }
 
   return (
     <LoaderButton

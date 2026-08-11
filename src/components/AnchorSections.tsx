@@ -2,7 +2,6 @@ import {
   ReactNode,
   useEffect,
   useRef,
-  useState,
 } from 'react';
 
 export default function AnchorSections({
@@ -20,9 +19,7 @@ export default function AnchorSections({
   onSectionChange?: (section: string) => void
 }) {
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [currentSection, setCurrentSection] = useState<string>(
-    sections[0]?.id ?? '',
-  );
+  const currentSectionRef = useRef('');
 
   useEffect(() => {
     const updateCurrentSection = () => {
@@ -32,29 +29,27 @@ export default function AnchorSections({
       const documentBottom = document.documentElement.scrollHeight;
       if (documentBottom - scrollBottom <= 80) {
         const lastSectionId = sections[sections.length - 1]?.id;
-        if (lastSectionId && lastSectionId !== currentSection) {
-          setCurrentSection(lastSectionId);
+        if (lastSectionId && lastSectionId !== currentSectionRef.current) {
+          currentSectionRef.current = lastSectionId;
           onSectionChange?.(lastSectionId);
         }
         return;
       }
 
       let activeSection = sections[0]?.id;
-      let closestDistance = Number.POSITIVE_INFINITY;
+      const activationTop = 140;
 
       sections.forEach(({ id }) => {
         const element = sectionRefs.current[id];
         if (!element) { return; }
         const rect = element.getBoundingClientRect();
-        const distance = Math.abs(rect.top - 140);
-        if (rect.top <= 180 && distance < closestDistance) {
-          closestDistance = distance;
+        if (rect.top <= activationTop) {
           activeSection = id;
         }
       });
 
-      if (activeSection && activeSection !== currentSection) {
-        setCurrentSection(activeSection);
+      if (activeSection && activeSection !== currentSectionRef.current) {
+        currentSectionRef.current = activeSection;
         onSectionChange?.(activeSection);
       }
     };
@@ -67,7 +62,7 @@ export default function AnchorSections({
       window.removeEventListener('scroll', updateCurrentSection);
       window.removeEventListener('resize', updateCurrentSection);
     };
-  }, [currentSection, onSectionChange, sections]);
+  }, [onSectionChange, sections]);
 
   return (
     <div className={className}>

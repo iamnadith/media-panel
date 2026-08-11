@@ -1,6 +1,7 @@
 import crypto from 'crypto';
-import { query } from '@/platforms/postgres';
+import { query, withPostgresTransaction } from '@/platforms/postgres';
 import { hashPassword, passwordMatches } from './password';
+import { AUTH_CODE_TTL_MINUTES } from '.';
 
 export { hashPassword, passwordMatches } from './password';
 
@@ -66,7 +67,7 @@ const AUTH_USERS_TABLE = 'auth_users';
 export const AUTH_USERS_CACHE_TAG = 'auth-users';
 const AUTH_CODES_TABLE = 'auth_verification_codes';
 const AUTH_SMS_CODES_TABLE = 'auth_sms_verification_codes';
-const CODE_TTL_MINUTES = 10;
+const AUTH_USER_FAVORITES_TABLE = 'auth_user_favorites';
 
 let authTablesReady: Promise<void> | undefined;
 
@@ -109,6 +110,33 @@ export const ensureAuthTables = async () => {
       ADD COLUMN IF NOT EXISTS wide_grid_enabled BOOLEAN,
       ADD COLUMN IF NOT EXISTS video_preview_mode TEXT NOT NULL DEFAULT 'smart';
 
+    CREATE OR REPLACE FUNCTION protect_last_active_superadmin()
+    RETURNS TRIGGER AS $$
+    BEGIN
+      IF OLD.role = 'superadmin' AND OLD.status = 'active' AND (
+        TG_OP = 'DELETE' OR
+        NEW.role <> 'superadmin' OR
+        NEW.status <> 'active'
+      ) THEN
+        PERFORM 1
+        FROM ${AUTH_USERS_TABLE}
+        WHERE id <> OLD.id AND role = 'superadmin' AND status = 'active'
+        LIMIT 1;
+        IF NOT FOUND THEN
+          RAISE EXCEPTION 'The last active super admin cannot be removed, demoted, or disabled'
+            USING ERRCODE = '23514';
+        END IF;
+      END IF;
+      RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS protect_last_active_superadmin_trigger
+      ON ${AUTH_USERS_TABLE};
+    CREATE TRIGGER protect_last_active_superadmin_trigger
+      BEFORE DELETE OR UPDATE OF role, status ON ${AUTH_USERS_TABLE}
+      FOR EACH ROW EXECUTE FUNCTION protect_last_active_superadmin();
+
     CREATE TABLE IF NOT EXISTS ${AUTH_CODES_TABLE} (
       id UUID PRIMARY KEY,
       user_id UUID NOT NULL REFERENCES ${AUTH_USERS_TABLE}(id) ON DELETE CASCADE,
@@ -117,7 +145,6 @@ export const ensureAuthTables = async () => {
       code_hash TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0,
       expires_at TIMESTAMPTZ NOT NULL,
-      consumed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
@@ -129,9 +156,17 @@ export const ensureAuthTables = async () => {
       code_hash TEXT NOT NULL,
       attempts INTEGER NOT NULL DEFAULT 0,
       expires_at TIMESTAMPTZ NOT NULL,
-      consumed_at TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+
+    CREATE TABLE IF NOT EXISTS ${AUTH_USER_FAVORITES_TABLE} (
+      user_id UUID NOT NULL REFERENCES ${AUTH_USERS_TABLE}(id) ON DELETE CASCADE,
+      media_id TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, media_id)
+    );
+    CREATE INDEX IF NOT EXISTS auth_user_favorites_user_created_idx
+      ON ${AUTH_USER_FAVORITES_TABLE}(user_id, created_at DESC);
   `).then(() => undefined);
   return authTablesReady;
 };
@@ -203,38 +238,187 @@ const publicFields = `
   created_at, updated_at
 `;
 
+const userListFields = `
+  id, name, email, username, role, status, email_verified, google_linked,
+  profile_image_url, mobile_number, mobile_verified, two_factor_enabled,
+  totp_enabled, totp_last_used_counter,
+  (password_hash IS NOT NULL) AS has_password,
+  wide_grid_enabled, video_preview_mode,
+  created_at, updated_at
+`;
+
 export const getAllUsers = async () => {
   await ensureAuthTables();
   const { rows } = await query<UserRow>(`
-    SELECT ${publicFields}
+    SELECT ${userListFields}
     FROM ${AUTH_USERS_TABLE}
     ORDER BY created_at ASC
   `);
   return rows.map(mapUser);
 };
 
-export const getUsersCount = async () => {
+export const getUsersCount = async (roles?: UserRole[]) => {
   await ensureAuthTables();
+  const roleFilter = roles?.length ? ' WHERE role = ANY($1::text[])' : '';
   const { rows } = await query<{ count: string | number }>(`
-    SELECT COUNT(*) AS count FROM ${AUTH_USERS_TABLE}
-  `);
+    SELECT COUNT(*) AS count FROM ${AUTH_USERS_TABLE}${roleFilter}
+  `, roles?.length ? [roles] : []);
   return Number(rows[0]?.count ?? 0);
 };
 
-export const getUsersPage = async (limit = 20, offset = 0) => {
+export const hasActiveSuperAdmin = async () => {
+  await ensureAuthTables();
+  const { rows } = await query<{ exists: boolean }>(`
+    SELECT EXISTS (
+      SELECT 1 FROM ${AUTH_USERS_TABLE}
+      WHERE role='superadmin' AND status='active'
+    ) AS exists
+  `);
+  return Boolean(rows[0]?.exists);
+};
+
+export const getUserFavoriteMediaIds = async (userId: string) => {
+  await ensureAuthTables();
+  const { rows } = await query<{ media_id: string }>(`
+    SELECT media_id
+    FROM ${AUTH_USER_FAVORITES_TABLE}
+    WHERE user_id=$1
+    ORDER BY created_at DESC
+  `, [userId]);
+  return rows.map(({ media_id }) => media_id);
+};
+
+export const isUserFavorite = async (userId: string, mediaId: string) => {
+  await ensureAuthTables();
+  const { rows } = await query<{ exists: boolean }>(`
+    SELECT EXISTS (
+      SELECT 1 FROM ${AUTH_USER_FAVORITES_TABLE}
+      WHERE user_id=$1 AND media_id=$2
+    ) AS exists
+  `, [userId, mediaId]);
+  return Boolean(rows[0]?.exists);
+};
+
+export const toggleUserFavorite = async (userId: string, mediaId: string) => {
+  await ensureAuthTables();
+  return withPostgresTransaction(async client => {
+    const removed = await client.query(`
+      DELETE FROM ${AUTH_USER_FAVORITES_TABLE}
+      WHERE user_id=$1 AND media_id=$2
+      RETURNING media_id
+    `, [userId, mediaId]);
+    if (removed.rowCount) { return false; }
+    await client.query(`
+      INSERT INTO ${AUTH_USER_FAVORITES_TABLE} (user_id, media_id)
+      VALUES ($1, $2)
+      ON CONFLICT DO NOTHING
+    `, [userId, mediaId]);
+    return true;
+  });
+};
+
+export const createInitialSuperAdmin = async ({
+  name,
+  email,
+  username,
+  password,
+}: {
+  name: string
+  email: string
+  username?: string
+  password: string
+}) => {
+  await ensureAuthTables();
+  return withPostgresTransaction(async client => {
+    // Serializes competing first-run requests, including requests from
+    // different application instances.
+    await client.query(`LOCK TABLE ${AUTH_USERS_TABLE} IN EXCLUSIVE MODE`);
+    const existing = await client.query<{ exists: boolean }>(`
+      SELECT EXISTS (
+        SELECT 1 FROM ${AUTH_USERS_TABLE}
+        WHERE role='superadmin' AND status='active'
+      ) AS exists
+    `);
+    if (existing.rows[0]?.exists) {
+      throw new Error('Setup has already been completed');
+    }
+    const { rows } = await client.query<UserRow>(`
+      INSERT INTO ${AUTH_USERS_TABLE} (
+        id, name, email, username, password_hash, role, status,
+        email_verified, google_linked, mobile_verified, two_factor_enabled
+      ) VALUES ($1, $2, $3, $4, $5, 'superadmin', 'active', TRUE, FALSE, FALSE, FALSE)
+      RETURNING ${publicFields}
+    `, [
+      crypto.randomUUID(),
+      name.trim(),
+      normalizeEmail(email),
+      username?.trim() || null,
+      hashPassword(password),
+    ]);
+    return mapUser(rows[0]);
+  });
+};
+
+export const getUsersPage = async (
+  limit = 20,
+  offset = 0,
+  roles?: UserRole[],
+) => {
   await ensureAuthTables();
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 100);
   const safeOffset = Math.max(Math.trunc(offset), 0);
+  const roleFilter = roles?.length ? 'WHERE role = ANY($3::text[])' : '';
+  const pageValues = roles?.length
+    ? [safeLimit, safeOffset, roles]
+    : [safeLimit, safeOffset];
   const [{ rows }, total] = await Promise.all([
     query<UserRow>(`
-      SELECT ${publicFields}
+      SELECT ${userListFields}
       FROM ${AUTH_USERS_TABLE}
+      ${roleFilter}
       ORDER BY created_at ASC
       LIMIT $1 OFFSET $2
-    `, [safeLimit, safeOffset]),
-    getUsersCount(),
+    `, pageValues),
+    getUsersCount(roles),
   ]);
   return { users: rows.map(mapUser), total };
+};
+
+export const searchUsers = async (
+  search: string,
+  roles?: UserRole[],
+  limit = 18,
+) => {
+  await ensureAuthTables();
+  const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 50);
+  const filters: string[] = [];
+  const values: (string | number | readonly string[])[] = [];
+  if (roles?.length) {
+    values.push(roles);
+    filters.push(`role = ANY($${values.length}::text[])`);
+  }
+  const normalizedSearch = search.trim();
+  if (normalizedSearch) {
+    values.push(`%${normalizedSearch}%`);
+    const searchParam = `$${values.length}`;
+    filters.push(`(
+      name ILIKE ${searchParam} OR
+      email ILIKE ${searchParam} OR
+      COALESCE(username, '') ILIKE ${searchParam}
+    )`);
+  }
+  values.push(safeLimit);
+  const { rows } = await query<UserRow>(`
+    SELECT ${userListFields}
+    FROM ${AUTH_USERS_TABLE}
+    ${filters.length ? `WHERE ${filters.join(' AND ')}` : ''}
+    ORDER BY
+      CASE role WHEN 'superadmin' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
+      name ASC,
+      email ASC
+    LIMIT $${values.length}
+  `, values);
+  return rows.map(mapUser);
 };
 
 export const findUserByEmail = async (email: string) => {
@@ -251,6 +435,51 @@ export const findUserById = async (id: string) => {
     SELECT * FROM ${AUTH_USERS_TABLE} WHERE id=$1 LIMIT 1
   `, [id]);
   return rows[0] ? mapUser(rows[0]) : undefined;
+};
+
+export type UserSessionState = Pick<
+  AppUser,
+  | 'id'
+  | 'name'
+  | 'email'
+  | 'role'
+  | 'status'
+  | 'profileImageUrl'
+  | 'loginVerificationNonce'
+>;
+
+// This is the hot path for every session-backed request. Auth tables are
+// created by setup/sign-in flows, so avoid running schema DDL before this
+// indexed lookup on every new application instance.
+export const findUserSessionStateById = async (
+  id: string,
+): Promise<UserSessionState | undefined> => {
+  const { rows } = await query<Pick<
+    UserRow,
+    | 'id'
+    | 'name'
+    | 'email'
+    | 'role'
+    | 'status'
+    | 'profile_image_url'
+    | 'login_verification_nonce'
+  >>(`
+    SELECT id, name, email, role, status, profile_image_url,
+           login_verification_nonce
+    FROM ${AUTH_USERS_TABLE}
+    WHERE id=$1
+    LIMIT 1
+  `, [id]);
+  const row = rows[0];
+  return row ? {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    status: row.status,
+    profileImageUrl: row.profile_image_url ?? undefined,
+    loginVerificationNonce: row.login_verification_nonce ?? undefined,
+  } : undefined;
 };
 
 export const findUserByIdentifier = async (identifier: string) => {
@@ -502,23 +731,24 @@ export const createSmsVerificationCode = async (
   await ensureAuthTables();
   const code = generateCode();
   const normalizedMobile = normalizeSriLankaMobile(mobileNumber);
-  await query(`
-    UPDATE ${AUTH_SMS_CODES_TABLE}
-    SET consumed_at=now()
-    WHERE user_id=$1 AND purpose=$2 AND consumed_at IS NULL
-  `, [userId, purpose]);
-  await query(`
-    INSERT INTO ${AUTH_SMS_CODES_TABLE} (
-      id, user_id, mobile_number, purpose, code_hash, expires_at
-    ) VALUES ($1, $2, $3, $4, $5, now() + ($6 || ' minutes')::interval)
-  `, [
-    crypto.randomUUID(),
-    userId,
-    normalizedMobile,
-    purpose,
-    hashSmsCode(userId, normalizedMobile, purpose, code),
-    CODE_TTL_MINUTES,
-  ]);
+  await withPostgresTransaction(async client => {
+    await client.query(`
+      DELETE FROM ${AUTH_SMS_CODES_TABLE}
+      WHERE user_id=$1 AND purpose=$2
+    `, [userId, purpose]);
+    await client.query(`
+      INSERT INTO ${AUTH_SMS_CODES_TABLE} (
+        id, user_id, mobile_number, purpose, code_hash, expires_at
+      ) VALUES ($1, $2, $3, $4, $5, now() + ($6 || ' minutes')::interval)
+    `, [
+      crypto.randomUUID(),
+      userId,
+      normalizedMobile,
+      purpose,
+      hashSmsCode(userId, normalizedMobile, purpose, code),
+      AUTH_CODE_TTL_MINUTES,
+    ]);
+  });
   return { code, mobileNumber: normalizedMobile };
 };
 
@@ -538,15 +768,19 @@ export const verifySmsCode = async (
   }>(`
     SELECT id, code_hash, attempts, expires_at
     FROM ${AUTH_SMS_CODES_TABLE}
-    WHERE user_id=$1 AND mobile_number=$2 AND purpose=$3 AND consumed_at IS NULL
+    WHERE user_id=$1 AND mobile_number=$2 AND purpose=$3
     ORDER BY created_at DESC
     LIMIT 1
   `, [userId, normalizedMobile, purpose]);
   const row = rows[0];
-  if (!row || row.expires_at.getTime() < Date.now()) {
+  if (!row || row.expires_at.getTime() <= Date.now()) {
+    if (row) {
+      await query(`DELETE FROM ${AUTH_SMS_CODES_TABLE} WHERE id=$1`, [row.id]);
+    }
     throw new Error('Verification code is invalid or expired');
   }
   if (row.attempts >= 5) {
+    await query(`DELETE FROM ${AUTH_SMS_CODES_TABLE} WHERE id=$1`, [row.id]);
     throw new Error('Too many failed attempts. Request a new code.');
   }
   if (row.code_hash !== hashSmsCode(userId, normalizedMobile, purpose, code)) {
@@ -555,25 +789,30 @@ export const verifySmsCode = async (
     `, [row.id]);
     throw new Error('Verification code is invalid');
   }
-  await query(`UPDATE ${AUTH_SMS_CODES_TABLE} SET consumed_at=now() WHERE id=$1`, [row.id]);
+  const consumed = await query(`
+    DELETE FROM ${AUTH_SMS_CODES_TABLE} WHERE id=$1 RETURNING id
+  `, [row.id]);
+  if (!consumed.rowCount) { throw new Error('Verification code was already used'); }
   return normalizedMobile;
 };
 
 export const sendSmsVerificationCode = async ({
+  userId,
   mobileNumber,
   code,
+  purpose,
 }: {
+  userId: string
   mobileNumber: string
   code: string
+  purpose: SmsVerificationPurpose
 }) => {
   const token = process.env.TEXTLK_API_TOKEN || process.env.TEXT_LK_API_TOKEN;
   const senderId = process.env.TEXTLK_SENDER_ID ||
     process.env.TEXT_LK_SENDER_ID;
-  if (!token) {
-    console.log(`[auth] SMS code for ${mobileNumber}: ${code}`);
-    return;
-  }
-  const response = await fetch('https://app.text.lk/api/v3/sms/send', {
+  try {
+    if (!token || !senderId) { throw new Error('SMS verification is not configured'); }
+    const response = await fetch('https://app.text.lk/api/v3/sms/send', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -584,10 +823,17 @@ export const sendSmsVerificationCode = async ({
       recipient: mobileNumber.replace(/^\+/, ''),
       sender_id: senderId,
       type: 'plain',
-      message: `Your Media Panel verification code is ${code}.`,
+      message: `Your Media Panel verification code is ${code}. It expires in ${AUTH_CODE_TTL_MINUTES} minutes.`,
     }),
-  });
-  if (!response.ok) { throw new Error('Unable to send SMS code'); }
+    });
+    if (!response.ok) { throw new Error('Unable to send SMS code'); }
+  } catch (error) {
+    await query(`
+      DELETE FROM ${AUTH_SMS_CODES_TABLE}
+      WHERE user_id=$1 AND purpose=$2
+    `, [userId, purpose]).catch(() => undefined);
+    throw error;
+  }
 };
 
 export const markTotpCounterUsed = async (userId: string, counter: number) => {
@@ -644,23 +890,24 @@ export const createVerificationCode = async (
   await ensureAuthTables();
   const code = generateCode();
   const normalizedEmail = normalizeEmail(email);
-  await query(`
-    UPDATE ${AUTH_CODES_TABLE}
-    SET consumed_at=now()
-    WHERE user_id=$1 AND purpose=$2 AND consumed_at IS NULL
-  `, [userId, purpose]);
-  await query(`
-    INSERT INTO ${AUTH_CODES_TABLE} (
-      id, user_id, email, purpose, code_hash, expires_at
-    ) VALUES ($1, $2, $3, $4, $5, now() + ($6 || ' minutes')::interval)
-  `, [
-    crypto.randomUUID(),
-    userId,
-    normalizedEmail,
-    purpose,
-    hashCode(userId, normalizedEmail, purpose, code),
-    CODE_TTL_MINUTES,
-  ]);
+  await withPostgresTransaction(async client => {
+    await client.query(`
+      DELETE FROM ${AUTH_CODES_TABLE}
+      WHERE user_id=$1 AND purpose=$2
+    `, [userId, purpose]);
+    await client.query(`
+      INSERT INTO ${AUTH_CODES_TABLE} (
+        id, user_id, email, purpose, code_hash, expires_at
+      ) VALUES ($1, $2, $3, $4, $5, now() + ($6 || ' minutes')::interval)
+    `, [
+      crypto.randomUUID(),
+      userId,
+      normalizedEmail,
+      purpose,
+      hashCode(userId, normalizedEmail, purpose, code),
+      AUTH_CODE_TTL_MINUTES,
+    ]);
+  });
   return code;
 };
 
@@ -680,15 +927,19 @@ export const verifyCode = async (
   }>(`
     SELECT id, user_id, code_hash, attempts, expires_at
     FROM ${AUTH_CODES_TABLE}
-    WHERE email=$1 AND purpose=$2 AND consumed_at IS NULL
+    WHERE email=$1 AND purpose=$2
     ORDER BY created_at DESC
     LIMIT 1
   `, [normalizedEmail, purpose]);
   const row = rows[0];
-  if (!row || row.expires_at.getTime() < Date.now()) {
+  if (!row || row.expires_at.getTime() <= Date.now()) {
+    if (row) {
+      await query(`DELETE FROM ${AUTH_CODES_TABLE} WHERE id=$1`, [row.id]);
+    }
     throw new Error('Verification code is invalid or expired');
   }
   if (row.attempts >= 5) {
+    await query(`DELETE FROM ${AUTH_CODES_TABLE} WHERE id=$1`, [row.id]);
     throw new Error('Too many failed attempts. Request a new code.');
   }
   if (row.code_hash !== hashCode(row.user_id, normalizedEmail, purpose, code.replace(/\D/g, ''))) {
@@ -697,16 +948,21 @@ export const verifyCode = async (
     `, [row.id]);
     throw new Error('Verification code is invalid');
   }
-  await query(`UPDATE ${AUTH_CODES_TABLE} SET consumed_at=now() WHERE id=$1`, [row.id]);
+  const consumed = await query(`
+    DELETE FROM ${AUTH_CODES_TABLE} WHERE id=$1 RETURNING id
+  `, [row.id]);
+  if (!consumed.rowCount) { throw new Error('Verification code was already used'); }
   return row.user_id;
 };
 
 export const sendVerificationEmail = async ({
+  userId,
   email,
   name,
   code,
   purpose,
 }: {
+  userId: string
   email: string
   name: string
   code: string
@@ -719,14 +975,11 @@ export const sendVerificationEmail = async ({
     : purpose === 'login'
       ? 'Your Media Panel sign-in code'
     : 'Verify your Media Panel account';
-  const text = `Hello ${name || 'there'}, your Media Panel verification code is ${code}. It expires in ${CODE_TTL_MINUTES} minutes.`;
+  const text = `Hello ${name || 'there'}, your Media Panel verification code is ${code}. It expires in ${AUTH_CODE_TTL_MINUTES} minutes.`;
 
-  if (!apiKey) {
-    console.log(`[auth] ${subject}: ${email} code=${code}`);
-    return;
-  }
-
-  const response = await fetch('https://api.resend.com/emails', {
+  try {
+    if (!apiKey || !from) { throw new Error('Email verification is not configured'); }
+    const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -738,6 +991,13 @@ export const sendVerificationEmail = async ({
       subject,
       text,
     }),
-  });
-  if (!response.ok) { throw new Error('Unable to send verification email'); }
+    });
+    if (!response.ok) { throw new Error('Unable to send verification email'); }
+  } catch (error) {
+    await query(`
+      DELETE FROM ${AUTH_CODES_TABLE}
+      WHERE user_id=$1 AND purpose=$2
+    `, [userId, purpose]).catch(() => undefined);
+    throw error;
+  }
 };

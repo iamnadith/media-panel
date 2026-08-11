@@ -26,7 +26,7 @@ import {
 import { useSearchParams } from 'next/navigation';
 import { useAppState } from '@/app/AppState';
 import { clsx } from 'clsx/lite';
-import { PATH_ADMIN_MEDIA } from '@/app/path';
+import { PATH_ROOT } from '@/app/path';
 import IconLock from '@/components/icons/IconLock';
 import { useAppText } from '@/i18n/state/client';
 import LinkWithStatus from '@/components/LinkWithStatus';
@@ -168,7 +168,10 @@ export default function SignInForm({
               <input
                 type="hidden"
                 name={KEY_CALLBACK_URL}
-                value={params.get(KEY_CALLBACK_URL) || PATH_ADMIN_MEDIA}
+                value={params.get(KEY_CALLBACK_URL)?.startsWith('/') &&
+                  !params.get(KEY_CALLBACK_URL)?.startsWith('//')
+                  ? params.get(KEY_CALLBACK_URL)!
+                  : PATH_ROOT}
               />}
           </div>
           <SubmitButtonWithStatus disabled={!isFormValid}>

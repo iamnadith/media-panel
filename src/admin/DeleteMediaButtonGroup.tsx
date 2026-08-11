@@ -32,7 +32,9 @@ export default function DeleteMediaButtonGroup({
 
   const photosText = photoQuantityText(photoIds.length, appText, false, false);
 
-  const { invalidateSwr, registerAdminUpdate } = useAppState();
+  const { canDelete, invalidateSwr, registerAdminUpdate } = useAppState();
+
+  if (!canDelete) { return null; }
 
   return (
     <DeleteButton

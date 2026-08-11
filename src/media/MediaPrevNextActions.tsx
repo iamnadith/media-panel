@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Media,
   downloadFileNameForMedia,
@@ -19,10 +19,8 @@ import useNavigateOrRunActionWithToast
 import {
   deleteMediaAction,
   syncMediaAction,
-  toggleFavoriteMediaAction,
   togglePrivateMediaAction,
 } from './actions';
-import { isMediaFav } from '@/tag';
 import Tooltip from '@/components/Tooltip';
 import {
   ALLOW_PUBLIC_DOWNLOADS,
@@ -33,6 +31,11 @@ import useKeydownHandler from '@/utility/useKeydownHandler';
 import { KEY_COMMANDS } from './key-commands';
 import { syncMediaConfirmText } from '@/admin/confirm';
 import { useAppText } from '@/i18n/state/client';
+import IconFavs from '@/components/icons/IconFavs';
+import {
+  getPersonalFavoriteAction,
+  togglePersonalFavoriteAction,
+} from '@/auth/actions';
 
 const ANIMATION_LEFT: AnimationConfig = { type: 'left', duration: 0.3 };
 const ANIMATION_RIGHT: AnimationConfig = { type: 'right', duration: 0.3 };
@@ -49,8 +52,13 @@ export default function MediaPrevNextActions({
   className?: string
   hasAiTextGeneration: boolean
 } & MediaSetCategory) {
-  const { confirmDialog, setNextMediaAnimation, isUserSignedIn } =
-    useAppState();
+  const {
+    canDelete,
+    canEdit,
+    confirmDialog,
+    setNextMediaAnimation,
+    isUserSignedIn,
+  } = useAppState();
 
   const appText = useAppText();
 
@@ -64,9 +72,41 @@ export default function MediaPrevNextActions({
     ? downloadFileNameForMedia(photo)
     : undefined;
 
-  const toggleFavorite = useCallback(() => {
-    if (photo?.id) { return toggleFavoriteMediaAction(photo.id); }
-  }, [photo]);
+  const [personalFavoriteState, setPersonalFavoriteState] = useState<{
+    mediaId?: string
+    value: boolean
+  }>({ value: false });
+  const [isFavoriteLoading, setIsFavoriteLoading] = useState(false);
+  const isPersonalFavorite = personalFavoriteState.mediaId === photo?.id
+    ? personalFavoriteState.value
+    : false;
+
+  useEffect(() => {
+    let isCurrent = true;
+    if (isUserSignedIn && photo?.id) {
+      void getPersonalFavoriteAction(photo.id)
+        .then(value => {
+          if (isCurrent) {
+            setPersonalFavoriteState({ mediaId: photo.id, value });
+          }
+        })
+        .catch(() => undefined);
+    }
+    return () => { isCurrent = false; };
+  }, [isUserSignedIn, photo?.id]);
+
+  const toggleFavorite = useCallback(async () => {
+    if (!photo?.id || isFavoriteLoading) { return; }
+    setIsFavoriteLoading(true);
+    try {
+      setPersonalFavoriteState({
+        mediaId: photo.id,
+        value: await togglePersonalFavoriteAction(photo.id),
+      });
+    } finally {
+      setIsFavoriteLoading(false);
+    }
+  }, [photo?.id, isFavoriteLoading]);
 
   const toggleHidden = useCallback(() => {
     if (photo?.id) { return togglePrivateMediaAction(photo.id); }
@@ -75,16 +115,6 @@ export default function MediaPrevNextActions({
   const navigateToMediaEdit = useNavigateOrRunActionWithToast({
     pathOrAction: photo ? pathForAdminMediaEdit(photo) : undefined,
     toastMessage: `Editing ${photoTitle} ...`,
-  });
-
-  const favoriteMedia = useNavigateOrRunActionWithToast({
-    pathOrAction: toggleFavorite,
-    toastMessage: `Favoriting ${photoTitle} ...`,
-  });
-
-  const unfavoriteMedia = useNavigateOrRunActionWithToast({
-    pathOrAction: toggleFavorite,
-    toastMessage: `Unfavoriting ${photoTitle} ...`,
   });
 
   const hideMedia = useNavigateOrRunActionWithToast({
@@ -131,7 +161,7 @@ export default function MediaPrevNextActions({
     if (e.metaKey) {
       switch (e.key.toUpperCase()) {
         case KEY_COMMANDS.delete[1]:
-          if (isUserSignedIn) {
+          if (canDelete) {
             deleteMedia();
           }
           break;
@@ -155,22 +185,22 @@ export default function MediaPrevNextActions({
           break;
           // Admin commands
         case KEY_COMMANDS.edit:
-          if (isUserSignedIn) {
+          if (canEdit) {
             navigateToMediaEdit();
           }
           break;
         case KEY_COMMANDS.favorite:
-          if (isUserSignedIn && photo && !isMediaFav(photo)) {
-            favoriteMedia();
+          if (isUserSignedIn && photo && !isPersonalFavorite) {
+            void toggleFavorite();
           }
           break;
         case KEY_COMMANDS.unfavorite:
-          if (isUserSignedIn && photo && isMediaFav(photo)) {
-            unfavoriteMedia();
+          if (isUserSignedIn && photo && isPersonalFavorite) {
+            void toggleFavorite();
           }
           break;
         case KEY_COMMANDS.togglePrivate:
-          if (isUserSignedIn && photo) {
+          if (canEdit && photo) {
             if (photo.hidden) {
               unhideMedia();
             } else {
@@ -188,7 +218,7 @@ export default function MediaPrevNextActions({
           }
           break;
         case KEY_COMMANDS.sync:
-          if (isUserSignedIn && photo) {
+          if (canEdit && photo) {
             void confirmDialog?.({
               description: syncMediaConfirmText(photo, hasAiTextGeneration),
               confirmLabel: 'Sync',
@@ -207,10 +237,12 @@ export default function MediaPrevNextActions({
     pathPrevious,
     pathNext,
     isUserSignedIn,
+    canDelete,
+    canEdit,
     navigateToMediaEdit,
     photo,
-    favoriteMedia,
-    unfavoriteMedia,
+    isPersonalFavorite,
+    toggleFavorite,
     hideMedia,
     unhideMedia,
     downloadUrl,
@@ -275,6 +307,23 @@ export default function MediaPrevNextActions({
             </span>
           </MediaLink>
         </Tooltip>
+        {isUserSignedIn && photo && <>
+          <span className="text-extra-extra-dim">/</span>
+          <Tooltip content={isPersonalFavorite
+            ? appText.admin.unfavorite
+            : appText.admin.favorite}
+          >
+            <button
+              type="button"
+              onClick={() => void toggleFavorite()}
+              disabled={isFavoriteLoading}
+              aria-pressed={isPersonalFavorite}
+              className="disabled:opacity-40"
+            >
+              <IconFavs size={14} highlight={isPersonalFavorite} />
+            </button>
+          </Tooltip>
+        </>}
       </div>
     </div>
   );

@@ -13,7 +13,7 @@ export default function SignInOrUploadClient({
   shouldResize: boolean
   onLastUpload: () => Promise<void>
 }) {
-  const { isUserSignedIn, isCheckingAuth } = useAppState();
+  const { isUserSignedIn, canUpload, isCheckingAuth } = useAppState();
 
   const appText = useAppText();
 
@@ -25,9 +25,11 @@ export default function SignInOrUploadClient({
       <div>
         {isCheckingAuth
           ? appText.utility.loading
-          : isUserSignedIn
+          : canUpload
             ? appText.onboarding.setupFirstMedia
-            : appText.onboarding.setupSignIn}
+            : isUserSignedIn
+              ? 'Your account does not have upload access.'
+              : appText.onboarding.setupSignIn}
       </div>
       {!isCheckingAuth && isUserSignedIn === false &&
         <div className="flex justify-center my-2 sm:my-4">
@@ -37,7 +39,7 @@ export default function SignInOrUploadClient({
             shouldRedirect={false}
           />
         </div>}
-      {isUserSignedIn === true &&
+      {canUpload &&
         <MediaUploadWithStatus
           inputId="admin-cta"
           shouldResize={shouldResize}

@@ -17,6 +17,8 @@ import {
   setVideoPreviewPreferenceAction,
 } from '@/auth/actions';
 import type { VideoPreviewMode } from '@/auth/users';
+import { hasCapability, isUserRole } from '@/auth/permissions';
+import type { Session } from 'next-auth';
 import useSWR, { useSWRConfig } from 'swr';
 import {
   HIGH_DENSITY_GRID,
@@ -76,9 +78,11 @@ const getInitialVideoPreviewMode = (): VideoPreviewMode => {
 export default function AppStateProvider({
   children,
   areAdminDebugToolsEnabled,
+  initialAuth,
 }: {
   children: ReactNode
   areAdminDebugToolsEnabled?: boolean
+  initialAuth?: Session | null
 }) {
   const router = useRouter();
 
@@ -129,9 +133,13 @@ export default function AppStateProvider({
   }>();
   // AUTH
   const [userEmail, setUserEmail] =
-    useState<string>();
+    useState<string | undefined>(initialAuth?.user?.status === 'active'
+      ? initialAuth.user.email ?? undefined
+      : undefined);
   const [userEmailEager, setUserEmailEager] =
-    useState<string>();
+    useState<string | undefined>(initialAuth?.user?.status === 'active'
+      ? initialAuth.user.email ?? undefined
+      : undefined);
   const isUserSignedIn = Boolean(userEmail);
   const isUserSignedInEager = Boolean(userEmailEager);
   // ADMIN
@@ -196,7 +204,14 @@ export default function AppStateProvider({
     data: auth,
     error: authError,
     isLoading: isCheckingAuth,
-  } = useSWR(SWR_KEYS.GET_AUTH, getAuthAction);
+  } = useSWR(SWR_KEYS.GET_AUTH, getAuthAction, {
+    fallbackData: initialAuth,
+    revalidateOnMount: initialAuth === undefined,
+  });
+  const userRole = auth?.user?.status === 'active' &&
+      isUserRole(auth.user.role)
+    ? auth.user.role
+    : undefined;
   useEffect(() => {
     if (auth === null || authError) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -334,7 +349,7 @@ export default function AppStateProvider({
     const userId = auth?.user?.id;
     const requestId = ++videoPreviewRequestRef.current;
     videoPreviewOwnerRef.current = undefined;
-    if (!userId || userId === 'env-admin') { return; }
+    if (!userId) { return; }
     const localAtRequest = videoPreviewModeRef.current;
     void getVideoPreviewPreferenceAction().then(preference => {
       if (videoPreviewRequestRef.current !== requestId) { return; }
@@ -351,7 +366,7 @@ export default function AppStateProvider({
     const requestId = ++gridPreferenceRequestRef.current;
     gridPreferenceOwnerRef.current = undefined;
 
-    if (!userId || userId === 'env-admin') { return; }
+    if (!userId) { return; }
 
     const preferenceAtRequest = wideGridRef.current;
     void getWideGridPreferenceAction()
@@ -443,6 +458,11 @@ export default function AppStateProvider({
         setUserEmail,
         isUserSignedIn,
         isUserSignedInEager,
+        userRole,
+        canEdit: hasCapability(userRole, 'edit'),
+        canUpload: hasCapability(userRole, 'upload'),
+        canDelete: hasCapability(userRole, 'delete'),
+        canManageUsers: hasCapability(userRole, 'manage-users'),
         clearAuthStateAndRedirectIfNecessary,
         // ADMIN
         adminUpdateTimes,

@@ -23,7 +23,7 @@ export default function AdminTagMenu({
   const appText = useAppText();
   const path = usePathname();
   const router = useRouter();
-  const { confirmDialog } = useAppState();
+  const { confirmDialog, canDelete } = useAppState();
 
   return (
     <MoreMenu
@@ -60,14 +60,14 @@ export default function AdminTagMenu({
               });
           },
         }],
-      }, {
+      }, ...(canDelete ? [{
         items: [{
           icon: <IconTrash
             className="translate-x-[-1px]"
           />,
           label: 'Delete',
           className: 'text-error *:hover:text-error',
-          color: 'red',
+          color: 'red' as const,
           action: async () => {
             const didConfirm = await confirmDialog?.({
               description: deleteTagConfirmationText(tag, count, appText),
@@ -78,7 +78,7 @@ export default function AdminTagMenu({
             return deleteMediaTagGloballyAction(tag, path);
           },
         }],
-      }]}
+      }] : [])]}
     />
   );
 }

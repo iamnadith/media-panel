@@ -20,12 +20,12 @@ export default function SelectMediaProvider({
 
   const pathname = usePathname();
 
-  const { isUserSignedIn } = useAppState();
+  const { canEdit } = useAppState();
   
   const searchParamsSelect = useClientSearchParams(
     PARAM_SELECT,
     // Only scan urls when admin is signed in
-    isUserSignedIn,
+    canEdit,
   );
 
   const [canCurrentPageSelectMedia, setCanCurrentPageSelectMedia] =
@@ -40,17 +40,17 @@ export default function SelectMediaProvider({
   , []);
 
   useEffect(() => {
-    if (isUserSignedIn) {
+    if (canEdit) {
       const doesPageHaveMediaGrids = getMediaGridElements().length > 0;
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setCanCurrentPageSelectMedia(doesPageHaveMediaGrids);
     }
-  }, [pathname, isUserSignedIn, getMediaGridElements]);
+  }, [pathname, canEdit, getMediaGridElements]);
 
   const isSelectingMedia = useMemo(() =>
-    isUserSignedIn &&
+    canEdit &&
     searchParamsSelect === 'true'
-  , [isUserSignedIn, searchParamsSelect]);
+  , [canEdit, searchParamsSelect]);
     
   const startSelectingMedia = useCallback(() =>
     canCurrentPageSelectMedia

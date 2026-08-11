@@ -5,6 +5,7 @@ import DeleteFormButton from '@/admin/DeleteFormButton';
 import { clsx } from 'clsx/lite';
 import AdminBadge from './AdminBadge';
 import { deleteMediaCategoryGloballyFormAction } from '@/media/actions';
+import Authorized from '@/auth/Authorized';
 
 type CategoryWithMeta = {
   category: string
@@ -37,13 +38,13 @@ export default async function AdminCategoriesTable({
               'flex flex-nowrap',
               'gap-2 sm:gap-3 items-center',
             )}>
-              <FormWithConfirm
+              <Authorized capability="delete"><FormWithConfirm
                 action={deleteMediaCategoryGloballyFormAction}
                 confirmText={`Remove "${category}" from all media?`}
               >
                 <input type="hidden" name="category" value={category} />
                 <DeleteFormButton clearLocalState />
-              </FormWithConfirm>
+              </FormWithConfirm></Authorized>
             </div>
           </Fragment>)}
     </AdminTable>

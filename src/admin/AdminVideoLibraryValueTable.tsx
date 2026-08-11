@@ -4,6 +4,7 @@ import { Fragment } from 'react';
 import DeleteFormButton from '@/admin/DeleteFormButton';
 import { clsx } from 'clsx/lite';
 import AdminBadge from './AdminBadge';
+import Authorized from '@/auth/Authorized';
 
 export default async function AdminVideoLibraryValueTable({
   items,
@@ -40,13 +41,13 @@ export default async function AdminVideoLibraryValueTable({
               'flex flex-nowrap',
               'gap-2 sm:gap-3 items-center',
             )}>
-              <FormWithConfirm
+              <Authorized capability="delete"><FormWithConfirm
                 action={deleteAction}
                 confirmText={`Remove "${value}" from all media ${label}?`}
               >
                 <input type="hidden" name={valueKey} value={value} />
                 <DeleteFormButton clearLocalState />
-              </FormWithConfirm>
+              </FormWithConfirm></Authorized>
             </div>
           </Fragment>)}
     </AdminTable>

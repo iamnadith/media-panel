@@ -1,14 +1,16 @@
 import { auth } from '@/auth/server';
 import SignInForm from '@/auth/SignInForm';
-import { PATH_ADMIN, PATH_ROOT, PATH_VERIFY_LOGIN } from '@/app/path';
+import { PATH_ADMIN, PATH_ROOT, PATH_SETUP, PATH_VERIFY_LOGIN } from '@/app/path';
 import { clsx } from 'clsx/lite';
 import { redirect } from 'next/navigation';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import { IoArrowBack } from 'react-icons/io5';
 import { getAppText } from '@/i18n/state/server';
 import AuthPageShell from '@/auth/AuthPageShell';
+import { hasActiveSuperAdmin } from '@/auth/users';
 
 export default async function SignInPage() {
+  if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
   const session = await auth();
 
   if (session?.user?.twoFactorPending) {
@@ -16,7 +18,9 @@ export default async function SignInPage() {
   }
 
   if (session?.user) {
-    redirect(PATH_ADMIN);
+    redirect(session.user.role === 'admin' || session.user.role === 'superadmin'
+      ? PATH_ADMIN
+      : PATH_ROOT);
   }
 
   const appText = await getAppText();

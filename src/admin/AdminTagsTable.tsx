@@ -9,6 +9,7 @@ import { pathForAdminTagEdit } from '@/app/path';
 import { clsx } from 'clsx/lite';
 import AdminTagBadge from './AdminTagBadge';
 import { getAppText } from '@/i18n/state/server';
+import Authorized from '@/auth/Authorized';
 
 export default async function AdminTagsTable({
   tags,
@@ -29,13 +30,13 @@ export default async function AdminTagsTable({
             'gap-2 sm:gap-3 items-center',
           )}>
             <EditButton path={pathForAdminTagEdit(tag)} />
-            <FormWithConfirm
+            <Authorized capability="delete"><FormWithConfirm
               action={deleteMediaTagGloballyFormAction}
               confirmText={deleteTagConfirmationText(tag, count, appText)}
             >
               <input type="hidden" name="tag" value={tag} />
               <DeleteFormButton clearLocalState />
-            </FormWithConfirm>
+            </FormWithConfirm></Authorized>
           </div>
         </Fragment>)}
     </AdminTable>

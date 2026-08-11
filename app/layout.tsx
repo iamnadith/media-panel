@@ -28,6 +28,7 @@ import SelectMediaProvider from '@/admin/select/SelectMediaProvider';
 import Script from 'next/script';
 import MobilePullGesture from '@/app/MobilePullGesture';
 import DeferredGlobalFeatures from '@/app/DeferredGlobalFeatures';
+import { authCachedSafe } from '@/auth/cache';
 
 import '../tailwind.css';
 import { Geist } from "next/font/google";
@@ -85,11 +86,12 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
+  const session = await authCachedSafe();
   return (
     <html
       lang={HTML_LANG}
@@ -100,7 +102,10 @@ export default function RootLayout({
         // Center on large screens
         '3xl:flex flex-col items-center',
       )}>
-        <AppStateProvider areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}>
+        <AppStateProvider
+          areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}
+          initialAuth={session}
+        >
           <AppTextProvider>
             <SelectMediaProvider>
               <ThemeColors />
@@ -118,7 +123,7 @@ export default function RootLayout({
                       'mx-3 mb-3',
                       'lg:mx-6 lg:mb-6',
                     )}>
-                      <Nav />
+                      <Nav session={session} />
                       <main>
                         <div className={clsx(
                           'min-h-[16rem] sm:min-h-[30rem]',

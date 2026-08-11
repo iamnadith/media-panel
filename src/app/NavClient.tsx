@@ -8,6 +8,7 @@ import AppGrid from '../components/AppGrid';
 import AppViewSwitcher, { SwitcherSelection } from '@/app/AppViewSwitcher';
 import {
   PATH_ROOT,
+  PATH_FAVORITES,
   PATH_PROFILE,
   isPathAdmin,
   isPathFull,
@@ -23,7 +24,6 @@ import {
 import { useRef, useTransition } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
-import { signOutAction } from '@/auth/actions';
 import UserAvatar from '@/components/UserAvatar';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
@@ -54,6 +54,7 @@ export default function NavClient({
   const {
     hasLoadedWithAnimations,
     isUserSignedIn,
+    isCheckingAuth,
     clearAuthStateAndRedirectIfNecessary,
   } = useAppState();
 
@@ -71,7 +72,9 @@ export default function NavClient({
       ? <Link href={linkOrAction}>{text}</Link>
       : <button onClick={linkOrAction} type="button">{text}</button>;
 
-  const effectiveUser = (!isUserSignedIn || isSigningOut) ? undefined : user;
+  const effectiveUser = (
+    isSigningOut || (!isCheckingAuth && !isUserSignedIn)
+  ) ? undefined : user;
   const isSignedIn = Boolean(effectiveUser?.email || effectiveUser?.name);
   const avatarLabel = effectiveUser?.name || effectiveUser?.email || 'Sign in';
 
@@ -108,6 +111,11 @@ export default function NavClient({
         {isSignedIn
           ? <>
             <DropdownMenu.Item asChild>
+              <Link href={PATH_FAVORITES} className="block rounded-md px-3 py-2 hover:bg-dim">
+                Favorites
+              </Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild>
               <Link href={PATH_PROFILE} className="block rounded-md px-3 py-2 hover:bg-dim">
                 Profile
               </Link>
@@ -117,8 +125,13 @@ export default function NavClient({
                 type="button"
                 className="w-full rounded-md px-3 py-2 text-left hover:bg-dim"
                 onClick={() => startSignOutTransition(async () => {
-                  await signOutAction();
-                  clearAuthStateAndRedirectIfNecessary?.();
+                  const response = await fetch('/api/logout', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                  });
+                  if (response.ok) {
+                    clearAuthStateAndRedirectIfNecessary?.();
+                  }
                 })}
               >
                 {isSigningOut ? 'Signing out...' : 'Sign out'}

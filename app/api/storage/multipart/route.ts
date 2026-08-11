@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getToken } from 'next-auth/jwt';
 import { CURRENT_STORAGE } from '@/app/config';
+import { isSessionAuthorized } from '@/auth/api';
 
 const DRIVE_BASE_URL = (process.env.DRIVE_STORAGE_BASE_URL || '').replace(/\/+$/, '');
 const DRIVE_API_BASE_URL = (() => {
@@ -28,12 +28,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Multipart upload bridge is only available for Drive storage' }, { status: 400 });
   }
 
-  const token = await getToken({
-    req: request,
-    secret: process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET,
-    secureCookie: request.nextUrl.protocol === 'https:',
-  });
-  if (!token?.sub && !token?.email) {
+  if (!await isSessionAuthorized('upload')) {
     return NextResponse.json({ error: 'Unauthorized multipart upload request' }, { status: 401 });
   }
 

@@ -1568,7 +1568,7 @@ export const deleteMediaItemsAction = async (photoIds: string[]) =>
       }
     }
     revalidateAllKeysAndPaths();
-  });
+  }, 'delete');
 
 export const deleteMediaAction = async (
   photoId: string,
@@ -1596,7 +1596,7 @@ export const deleteMediaAction = async (
     if (shouldRedirect) {
       redirect(PATH_ROOT);
     }
-  });
+  }, 'delete');
 
 export const deleteMediaTagGloballyFormAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
@@ -1604,7 +1604,7 @@ export const deleteMediaTagGloballyFormAction = async (formData: FormData) =>
     await deleteMediaTagGlobally(tag);
     revalidateMediaKey();
     revalidateAdminPaths();
-  });
+  }, 'delete');
 
 export const deleteMediaCategoryGloballyFormAction = async (
   formData: FormData,
@@ -1615,7 +1615,7 @@ export const deleteMediaCategoryGloballyFormAction = async (
     revalidateMediaKey();
     revalidateCategoriesKey();
     revalidateAdminPaths();
-  });
+  }, 'delete');
 
 export const deleteMediaStudioGloballyFormAction = async (
   formData: FormData,
@@ -1627,7 +1627,7 @@ export const deleteMediaStudioGloballyFormAction = async (
     revalidateStudiosKey();
     revalidateAdminPaths();
     redirect(PATH_ADMIN_STUDIOS);
-  });
+  }, 'delete');
 
 export const deleteMediaPerformerGloballyFormAction = async (
   formData: FormData,
@@ -1639,7 +1639,7 @@ export const deleteMediaPerformerGloballyFormAction = async (
     revalidatePerformersKey();
     revalidateAdminPaths();
     redirect(PATH_ADMIN_PERFORMERS);
-  });
+  }, 'delete');
 
 export const deleteMediaContentTypeGloballyFormAction = async (
   formData: FormData,
@@ -1651,7 +1651,7 @@ export const deleteMediaContentTypeGloballyFormAction = async (
     revalidateContentTypesKey();
     revalidateAdminPaths();
     redirect(PATH_ADMIN_CONTENT_TYPES);
-  });
+  }, 'delete');
 
 export const deleteMediaTagGloballyAction = async (
   tag: string,
@@ -1663,7 +1663,7 @@ export const deleteMediaTagGloballyAction = async (
     if (currentPath === pathForTag(tag)) {
       redirect(PATH_ROOT);
     }
-  });
+  }, 'delete');
 
 export const renameMediaTagGloballyAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
@@ -1737,7 +1737,7 @@ export const deleteMediaRecipeGloballyAction = async (formData: FormData) =>
 
     revalidateMediaKey();
     revalidateAdminPaths();
-  });
+  }, 'delete');
 
 export const renameMediaRecipeGloballyAction = async (formData: FormData) =>
   runAuthenticatedAdminServerAction(async () => {
@@ -1770,7 +1770,7 @@ export const deleteUploadsAction = async (urls: string[]) =>
       // Only refresh state when deleting multiple uploads
       revalidateAdminPaths();
     }
-  });
+  }, 'delete');
 
 // Accessed from admin photo edit page
 // will not update blur data
@@ -2187,7 +2187,7 @@ export const deleteSubtitleAction = async (formData: FormData) =>
     await rebuildSubtitleManifest(fileNameBase, previousTracks);
     after(revalidateAllKeysAndPaths);
     return;
-  });
+  }, 'delete');
 
 // Rename a subtitle sidecar by changing its language code
 export const updateSubtitleTrackAction = async (formData: FormData) =>
@@ -2241,7 +2241,7 @@ export const deleteSubtitleLanguageAction = async (code: string) =>
     if (!/^[a-zA-Z0-9_-]{1,16}$/.test(normalized)) { return; }
     await deleteSubtitleLanguage(normalized);
     return true;
-  });
+  }, 'delete');
 
 // Delete any single storage asset under the photo's base (safety: not the main file)
 export const deleteStorageAssetAction = async (formData: FormData) =>
@@ -2269,7 +2269,7 @@ export const deleteStorageAssetAction = async (formData: FormData) =>
     }
     after(revalidateAllKeysAndPaths);
     return;
-  });
+  }, 'delete');
 
 export const streamAiImageQueryAction = async (
   imageBase64: string,

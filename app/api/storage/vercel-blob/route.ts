@@ -1,4 +1,4 @@
-import { auth } from '@/auth/server';
+import { isSessionAuthorized } from '@/auth/api';
 import { revalidateAdminPaths, revalidateMediaKey } from '@/media/cache';
 import {
   ACCEPTED_MEDIA_FILE_TYPES,
@@ -16,8 +16,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       body,
       request,
       onBeforeGenerateToken: async (pathname) => {
-        const session = await auth();
-        if (session?.user) {
+        if (await isSessionAuthorized('upload')) {
           if (isUploadPathnameValid(pathname)) {
             return {
               maximumSizeInBytes: MAX_MEDIA_UPLOAD_SIZE_IN_BYTES,

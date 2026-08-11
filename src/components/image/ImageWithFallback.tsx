@@ -105,10 +105,10 @@ export default function ImageWithFallback({
       </div>
       {showLoadingIndicator && isLoading && !didError &&
         <span className={clsx(
-          'absolute right-2 bottom-2 z-10 rounded-full',
-          'bg-black/40 p-1.5 text-white',
+          'absolute inset-0 z-10 flex items-center justify-center',
+          'pointer-events-none',
         )}>
-          <Spinner size={12} color="light-gray" />
+          <Spinner size={16} color="semi-transparent" />
         </span>}
     </div>
   );

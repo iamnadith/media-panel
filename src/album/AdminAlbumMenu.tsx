@@ -17,7 +17,7 @@ export default function AdminAlbumMenu({
 }) {
   const appText = useAppText();
   const path = usePathname();
-  const { confirmDialog } = useAppState();
+  const { confirmDialog, canDelete } = useAppState();
 
   return (
     <MoreMenu
@@ -34,14 +34,14 @@ export default function AdminAlbumMenu({
           />,
           href: pathForAdminAlbumEdit(album),
         }],
-      }, {
+      }, ...(canDelete ? [{
         items: [{
           icon: <IconTrash
             className="translate-x-[-1px]"
           />,
           label: 'Delete',
           className: 'text-error *:hover:text-error',
-          color: 'red',
+          color: 'red' as const,
           action: async () => {
             const didConfirm = await confirmDialog?.({
               description: deleteAlbumConfirmationText(album, count, appText),
@@ -52,7 +52,7 @@ export default function AdminAlbumMenu({
             return deleteAlbumAction(album, path);
           },
         }],
-      }]}
+      }] : [])]}
     />
   );
 }
