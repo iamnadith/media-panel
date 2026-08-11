@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'processing-source-list-v21';
+const WORKER_BUILD_ID = 'locked-delete-override-v22';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -1141,7 +1141,12 @@ const deleteObject = async (
       `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
       {
         method: 'DELETE',
-        headers: driveHeaders(env),
+        // A media deletion is an explicit, authenticated destructive action.
+        // Ask Drive to clear stale object-operation locks after the object is
+        // deleted so an abandoned lock cannot permanently block cleanup.
+        headers: driveHeaders(env, {
+          'X-Drive-Force-Delete': 'true',
+        }),
         signal: AbortSignal.timeout(DELETION_MUTATION_TIMEOUT_MS),
       },
     );
