@@ -5,7 +5,7 @@ import useSWR from 'swr';
 import { useAppState } from '@/app/AppState';
 import {
   getPersonalFavoriteIdsAction,
-  togglePersonalFavoriteAction,
+  setPersonalFavoriteAction,
 } from './actions';
 
 const PERSONAL_FAVORITES_KEY = 'PERSONAL_FAVORITES';
@@ -51,7 +51,10 @@ export default function usePersonalFavorite(mediaId?: string) {
       { revalidate: false },
     );
     try {
-      const confirmedValue = await togglePersonalFavoriteAction(mediaId);
+      const confirmedValue = await setPersonalFavoriteAction(
+        mediaId,
+        nextValue,
+      );
       await mutate(
         (currentIds?: string[]) => updateFavoriteIds(
           currentIds,

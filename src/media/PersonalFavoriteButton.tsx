@@ -1,7 +1,7 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
-import IconFavs from '@/components/icons/IconFavs';
+import { LuStar } from 'react-icons/lu';
 import usePersonalFavorite from '@/auth/usePersonalFavorite';
 
 export default function PersonalFavoriteButton({
@@ -29,7 +29,7 @@ export default function PersonalFavoriteButton({
   ) { return null; }
 
   const classes = clsx(
-    'absolute right-2 top-2 z-30',
+    'absolute z-30',
     'inline-flex items-center justify-center text-white',
     'drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]',
     'transition-[opacity,transform] duration-150',
@@ -40,10 +40,10 @@ export default function PersonalFavoriteButton({
   if (readOnly) {
     return (
       <span className={classes} aria-label="Saved to favorites">
-        <IconFavs
+        <LuStar
           size={12}
-          highlight
-          className="stroke-white stroke-[20] [paint-order:stroke]"
+          strokeWidth={2}
+          className="fill-amber-400 text-white"
         />
       </span>
     );
@@ -76,12 +76,12 @@ export default function PersonalFavoriteButton({
         void toggle();
       }}
     >
-      <IconFavs
+      <LuStar
         size={22}
-        highlight={isFavorite}
+        strokeWidth={2}
         className={isFavorite
-          ? 'stroke-white stroke-[20] [paint-order:stroke]'
-          : 'text-white'}
+          ? 'fill-amber-400 text-white'
+          : 'fill-transparent text-white'}
       />
     </button>
   );

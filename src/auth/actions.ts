@@ -30,11 +30,12 @@ import {
   findUserByEmail,
   findUserById,
   getAllUsers,
+  getActiveUserFavoriteMediaIds,
   getUserFavoriteMediaIds,
   getUsersPage,
   searchUsers,
   isUserFavorite,
-  toggleUserFavorite,
+  setUserFavorite,
   hasActiveSuperAdmin,
   AUTH_USERS_CACHE_TAG,
   isEmail,
@@ -619,16 +620,19 @@ export const getPersonalFavoriteAction = async (mediaId: string) => {
 };
 
 export const getPersonalFavoriteIdsAction = async () => {
-  const user = await getActiveUserWithCapability('favorite');
-  return getUserFavoriteMediaIds(user.id);
+  const session = await auth();
+  if (!session?.user?.id) { throw new Error('Unauthorized'); }
+  return getActiveUserFavoriteMediaIds(session.user.id);
 };
 
-export const togglePersonalFavoriteAction = async (mediaId: string) => {
+export const setPersonalFavoriteAction = async (
+  mediaId: string,
+  isFavorite: boolean,
+) => {
   if (!mediaId) { throw new Error('Media id is required'); }
-  const user = await getActiveUserWithCapability('favorite');
-  const isFavorite = await toggleUserFavorite(user.id, mediaId);
-  revalidatePath('/favorites');
-  return isFavorite;
+  const session = await auth();
+  if (!session?.user?.id) { throw new Error('Unauthorized'); }
+  return setUserFavorite(session.user.id, mediaId, isFavorite);
 };
 
 const runAsAdmin = async <T>(callback: (actor: AppUser) => Promise<T>) => {

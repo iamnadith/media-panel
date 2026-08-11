@@ -1368,7 +1368,7 @@ export default function MediaLarge({
       <PersonalFavoriteButton
         mediaId={photo.id}
         hidden={hideFavoriteButton}
-        className="right-3 top-3"
+        className="right-1 top-1"
       />
     </div>;
 

@@ -168,6 +168,41 @@ export const ensureAuthTables = async () => {
     );
     CREATE INDEX IF NOT EXISTS auth_user_favorites_user_created_idx
       ON ${AUTH_USER_FAVORITES_TABLE}(user_id, created_at DESC);
+
+    CREATE OR REPLACE FUNCTION set_auth_user_favorite(
+      target_user_id UUID,
+      target_media_id TEXT,
+      target_is_favorite BOOLEAN
+    ) RETURNS BOOLEAN AS $$
+    BEGIN
+      PERFORM pg_advisory_xact_lock(hashtextextended(
+        target_user_id::text || ':' || target_media_id,
+        0
+      ));
+
+      PERFORM 1
+      FROM ${AUTH_USERS_TABLE}
+      WHERE id = target_user_id
+        AND status = 'active'
+        AND role IN ('superadmin', 'admin', 'user')
+      FOR SHARE;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'Unauthorized'
+          USING ERRCODE = '42501';
+      END IF;
+
+      IF target_is_favorite THEN
+        INSERT INTO ${AUTH_USER_FAVORITES_TABLE} (user_id, media_id)
+        VALUES (target_user_id, target_media_id)
+        ON CONFLICT DO NOTHING;
+      ELSE
+        DELETE FROM ${AUTH_USER_FAVORITES_TABLE}
+        WHERE user_id = target_user_id AND media_id = target_media_id;
+      END IF;
+
+      RETURN target_is_favorite;
+    END;
+    $$ LANGUAGE plpgsql;
   `).then(() => undefined);
   return authTablesReady;
 };
@@ -289,6 +324,31 @@ export const getUserFavoriteMediaIds = async (userId: string) => {
   return rows.map(({ media_id }) => media_id);
 };
 
+export const getActiveUserFavoriteMediaIds = async (userId: string) => {
+  await ensureAuthTables();
+  const { rows } = await query<{
+    status: UserStatus
+    role: UserRole
+    media_id: string | null
+  }>(`
+    SELECT users.status, users.role, favorites.media_id
+    FROM ${AUTH_USERS_TABLE} users
+    LEFT JOIN ${AUTH_USER_FAVORITES_TABLE} favorites
+      ON favorites.user_id = users.id
+    WHERE users.id=$1
+    ORDER BY favorites.created_at DESC NULLS LAST
+  `, [userId]);
+  const user = rows[0];
+  if (
+    !user ||
+    user.status !== 'active' ||
+    !['superadmin', 'admin', 'user'].includes(user.role)
+  ) {
+    throw new Error('Unauthorized');
+  }
+  return rows.flatMap(({ media_id }) => media_id ? [media_id] : []);
+};
+
 export const isUserFavorite = async (userId: string, mediaId: string) => {
   await ensureAuthTables();
   const { rows } = await query<{ exists: boolean }>(`
@@ -300,22 +360,16 @@ export const isUserFavorite = async (userId: string, mediaId: string) => {
   return Boolean(rows[0]?.exists);
 };
 
-export const toggleUserFavorite = async (userId: string, mediaId: string) => {
+export const setUserFavorite = async (
+  userId: string,
+  mediaId: string,
+  isFavorite: boolean,
+) => {
   await ensureAuthTables();
-  return withPostgresTransaction(async client => {
-    const removed = await client.query(`
-      DELETE FROM ${AUTH_USER_FAVORITES_TABLE}
-      WHERE user_id=$1 AND media_id=$2
-      RETURNING media_id
-    `, [userId, mediaId]);
-    if (removed.rowCount) { return false; }
-    await client.query(`
-      INSERT INTO ${AUTH_USER_FAVORITES_TABLE} (user_id, media_id)
-      VALUES ($1, $2)
-      ON CONFLICT DO NOTHING
-    `, [userId, mediaId]);
-    return true;
-  });
+  const { rows } = await query<{ is_favorite: boolean }>(`
+    SELECT set_auth_user_favorite($1, $2, $3) AS is_favorite
+  `, [userId, mediaId, isFavorite]);
+  return Boolean(rows[0]?.is_favorite);
 };
 
 export const createInitialSuperAdmin = async ({
