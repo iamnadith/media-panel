@@ -86,7 +86,11 @@ export const signInAction = async (
   try {
     const identifier = formValue(formData, 'email');
     const password = formValue(formData, 'password');
-    const twoFactorCode = formValue(formData, 'twoFactorCode');
+    const shouldResendTwoFactorCode =
+      formValue(formData, 'intent') === 'resend-2fa';
+    const twoFactorCode = shouldResendTwoFactorCode
+      ? ''
+      : formValue(formData, 'twoFactorCode');
     const requestedTwoFactorMethod = formValue(formData, 'twoFactorMethod');
     const dbUser = await verifyPassword(identifier, password);
     if (dbUser?.twoFactorEnabled) {

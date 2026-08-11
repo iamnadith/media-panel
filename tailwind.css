@@ -252,8 +252,10 @@ html {
     @apply
       text-[1rem] /* Prevent iOS auto-zoom behavior */
       read-only:cursor-default
-      outline-blue-600 ring-blue-600 appearance-none
-      focus:outline-2 -outline-offset-2 focus:ring-0
+      appearance-none focus:outline-none focus:ring-0
+      focus-visible:outline-1 focus-visible:-outline-offset-1
+      focus-visible:outline-gray-400/60
+      dark:focus-visible:outline-gray-600
   }
   input[type=text], input[type=email], input[type=password], select {
     @apply
@@ -301,6 +303,10 @@ html {
   button, .button {
     @apply
       cursor-pointer
+      outline-none
+      focus-visible:outline-1 focus-visible:-outline-offset-1
+      focus-visible:outline-gray-400/60
+      dark:focus-visible:outline-gray-600
       hover:no-underline
       inline-flex gap-2 items-center
       px-3
