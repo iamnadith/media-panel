@@ -207,12 +207,14 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'idempotent-deletion-v18';
+const WORKER_BUILD_ID = 'bounded-parallel-deletion-v19';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
 export const DRIVE_COPY_REQUEST_TIMEOUT_MS = 15_000;
 const DELETION_STORAGE_TIMEOUT_MS = 15_000;
+const DELETION_MUTATION_TIMEOUT_MS = 45_000;
+const DELETION_MUTATION_CONCURRENCY = 4;
 
 const encoder = new TextEncoder();
 
@@ -1140,7 +1142,7 @@ const deleteObject = async (
       {
         method: 'DELETE',
         headers: driveHeaders(env),
-        signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
+        signal: AbortSignal.timeout(DELETION_MUTATION_TIMEOUT_MS),
       },
     );
     if (!response.ok) {
@@ -1151,7 +1153,7 @@ const deleteObject = async (
     return;
   }
   await r2Request(env, 'DELETE', key, {
-    signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
+    signal: AbortSignal.timeout(DELETION_MUTATION_TIMEOUT_MS),
   });
 };
 
@@ -1387,28 +1389,46 @@ const processMediaDeletion = async (
 
   try {
     const keys = new Set(explicitKeys);
-    const listedPrefixKeys = await Promise.all(prefixes.map(async prefix => ({
-      prefix,
-      keys: await listObjectsForPrefix(env, prefix),
-    })));
+    const listedPrefixKeys = await Promise.all(prefixes.map(async prefix => {
+      try {
+        return { prefix, keys: await listObjectsForPrefix(env, prefix) };
+      } catch (error) {
+        throw new Error(`Deletion discovery failed for ${prefix}: ${error}`);
+      }
+    }));
     for (const { prefix, keys: listedKeys } of listedPrefixKeys) {
       listedKeys
         .filter(key => deletionKeyMatchesPrefix(key, prefix))
         .forEach(key => keys.add(key));
     }
 
-    // Drive and R2 deletes are idempotent. Avoid existence probes here because
-    // older Drive gateways reject HEAD and list fallbacks multiply latency.
-    // The prefix verification below remains the source of truth.
-    for (const key of keys) {
-      await deleteObject(env, key);
+    // Drive and R2 deletes are idempotent. Use small parallel batches so slow
+    // Drive bookkeeping does not multiply request time for related objects.
+    const keysToDelete = Array.from(keys);
+    for (
+      let index = 0;
+      index < keysToDelete.length;
+      index += DELETION_MUTATION_CONCURRENCY
+    ) {
+      await Promise.all(keysToDelete
+        .slice(index, index + DELETION_MUTATION_CONCURRENCY)
+        .map(async key => {
+          try {
+            await deleteObject(env, key);
+          } catch (error) {
+            throw new Error(`Storage delete failed for ${key}: ${error}`);
+          }
+        }));
     }
 
     const remaining = new Set<string>();
-    const remainingPrefixKeys = await Promise.all(prefixes.map(async prefix => ({
-      prefix,
-      keys: await listObjectsForPrefix(env, prefix),
-    })));
+    const remainingPrefixKeys = await Promise.all(prefixes.map(async prefix => {
+      try {
+        return { prefix, keys: await listObjectsForPrefix(env, prefix) };
+      } catch (error) {
+        throw new Error(`Deletion verification failed for ${prefix}: ${error}`);
+      }
+    }));
     for (const { prefix, keys: listedKeys } of remainingPrefixKeys) {
       listedKeys
         .filter(key => deletionKeyMatchesPrefix(key, prefix))
