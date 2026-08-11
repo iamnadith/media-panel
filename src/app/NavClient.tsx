@@ -24,6 +24,7 @@ import {
 import { useRef, useTransition } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
+import { signOutAction } from '@/auth/actions';
 import UserAvatar from '@/components/UserAvatar';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
@@ -125,13 +126,8 @@ export default function NavClient({
                 type="button"
                 className="w-full rounded-md px-3 py-2 text-left hover:bg-dim"
                 onClick={() => startSignOutTransition(async () => {
-                  const response = await fetch('/api/logout', {
-                    method: 'POST',
-                    credentials: 'same-origin',
-                  });
-                  if (response.ok) {
-                    clearAuthStateAndRedirectIfNecessary?.();
-                  }
+                  await signOutAction();
+                  clearAuthStateAndRedirectIfNecessary?.();
                 })}
               >
                 {isSigningOut ? 'Signing out...' : 'Sign out'}
