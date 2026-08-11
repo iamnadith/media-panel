@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef } from 'react';
 import {
   Media,
   downloadFileNameForMedia,
@@ -31,11 +31,7 @@ import useKeydownHandler from '@/utility/useKeydownHandler';
 import { KEY_COMMANDS } from './key-commands';
 import { syncMediaConfirmText } from '@/admin/confirm';
 import { useAppText } from '@/i18n/state/client';
-import IconFavs from '@/components/icons/IconFavs';
-import {
-  getPersonalFavoriteAction,
-  togglePersonalFavoriteAction,
-} from '@/auth/actions';
+import usePersonalFavorite from '@/auth/usePersonalFavorite';
 
 const ANIMATION_LEFT: AnimationConfig = { type: 'left', duration: 0.3 };
 const ANIMATION_RIGHT: AnimationConfig = { type: 'right', duration: 0.3 };
@@ -72,41 +68,10 @@ export default function MediaPrevNextActions({
     ? downloadFileNameForMedia(photo)
     : undefined;
 
-  const [personalFavoriteState, setPersonalFavoriteState] = useState<{
-    mediaId?: string
-    value: boolean
-  }>({ value: false });
-  const [isFavoriteLoading, setIsFavoriteLoading] = useState(false);
-  const isPersonalFavorite = personalFavoriteState.mediaId === photo?.id
-    ? personalFavoriteState.value
-    : false;
-
-  useEffect(() => {
-    let isCurrent = true;
-    if (isUserSignedIn && photo?.id) {
-      void getPersonalFavoriteAction(photo.id)
-        .then(value => {
-          if (isCurrent) {
-            setPersonalFavoriteState({ mediaId: photo.id, value });
-          }
-        })
-        .catch(() => undefined);
-    }
-    return () => { isCurrent = false; };
-  }, [isUserSignedIn, photo?.id]);
-
-  const toggleFavorite = useCallback(async () => {
-    if (!photo?.id || isFavoriteLoading) { return; }
-    setIsFavoriteLoading(true);
-    try {
-      setPersonalFavoriteState({
-        mediaId: photo.id,
-        value: await togglePersonalFavoriteAction(photo.id),
-      });
-    } finally {
-      setIsFavoriteLoading(false);
-    }
-  }, [photo?.id, isFavoriteLoading]);
+  const {
+    isFavorite: isPersonalFavorite,
+    toggle: toggleFavorite,
+  } = usePersonalFavorite(photo?.id);
 
   const toggleHidden = useCallback(() => {
     if (photo?.id) { return togglePrivateMediaAction(photo.id); }
@@ -307,23 +272,6 @@ export default function MediaPrevNextActions({
             </span>
           </MediaLink>
         </Tooltip>
-        {isUserSignedIn && photo && <>
-          <span className="text-extra-extra-dim">/</span>
-          <Tooltip content={isPersonalFavorite
-            ? appText.admin.unfavorite
-            : appText.admin.favorite}
-          >
-            <button
-              type="button"
-              onClick={() => void toggleFavorite()}
-              disabled={isFavoriteLoading}
-              aria-pressed={isPersonalFavorite}
-              className="disabled:opacity-40"
-            >
-              <IconFavs size={14} highlight={isPersonalFavorite} />
-            </button>
-          </Tooltip>
-        </>}
       </div>
     </div>
   );

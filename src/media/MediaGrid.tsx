@@ -22,6 +22,7 @@ import {
   DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
   type DetailMainVideoPlayback,
 } from './detail-video-playback';
+import PersonalFavoriteButton from './PersonalFavoriteButton';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
@@ -164,6 +165,9 @@ export default function MediaGrid({
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <AnimateItems
+        key={`${isWideGrid ? 'wide' : 'standard'}-${
+          isGridHighDensity ? 'high' : 'regular'
+        }`}
         onPointerDown={event => activateSmartRows(
           event.target,
           event.currentTarget,
@@ -258,6 +262,12 @@ export default function MediaGrid({
                 hoverPreviewEnabled: videoPreviewMode === 'off',
               }}
             />
+            {!isSelectingMedia &&
+              <PersonalFavoriteButton
+                mediaId={photo.id}
+                readOnly
+                className="pointer-events-none size-7"
+              />}
             {isSelectingMedia &&
               <SelectTileOverlay
                 isSelected={isSelected}

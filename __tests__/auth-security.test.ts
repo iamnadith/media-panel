@@ -8,6 +8,7 @@ import { hashPassword, passwordMatches } from '@/auth/password';
 import { canManageRole, hasCapability } from '@/auth/permissions';
 import { AUTH_CODE_TTL_MINUTES } from '@/auth';
 import { roleForNewGoogleUser } from '@/auth/google-role';
+import { getTotpIssuerFromDomain } from '@/auth/totp';
 
 describe('password storage', () => {
   it('creates salted scrypt hashes and verifies them', () => {
@@ -73,6 +74,13 @@ describe('one-time verification codes', () => {
 });
 
 describe('two-factor method state', () => {
+  it('uses the public hostname as the authenticator issuer', () => {
+    expect(getTotpIssuerFromDomain('https://media.example.com/path'))
+      .toBe('media.example.com');
+    expect(getTotpIssuerFromDomain('gallery.example.com'))
+      .toBe('gallery.example.com');
+  });
+
   it('keeps the preferred and available methods in the challenge', () => {
     const response = buildTwoFactorResponse(
       KEY_2FA_REQUIRED,

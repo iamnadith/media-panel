@@ -47,6 +47,7 @@ import {
   useState,
   useEffect,
   TouchEvent,
+  type ReactNode,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
@@ -90,6 +91,7 @@ import {
   DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
   type DetailMainVideoPlayback,
 } from './detail-video-playback';
+import PersonalFavoriteButton from './PersonalFavoriteButton';
 
 const SWIPE_NAVIGATION_DISTANCE = 50;
 const SWIPE_NAVIGATION_VERTICAL_TOLERANCE = 70;
@@ -1358,6 +1360,20 @@ export default function MediaLarge({
       : !MATTE_COLOR && 'dark:bg-gray-700/30'),
   );
   const shouldWrapInLink = !showZoomControls && !isVideo;
+  const hideFavoriteButton = isVideo && (
+    isMainVideoActuallyPlaying ||
+    (isPreviewActive && isAutomaticPreviewReady)
+  );
+
+  const renderMediaWithFavorite = (media: ReactNode) =>
+    <div className="relative">
+      {media}
+      <PersonalFavoriteButton
+        mediaId={photo.id}
+        hidden={hideFavoriteButton}
+        className="right-3 top-3"
+      />
+    </div>;
 
   return (
     <>
@@ -1365,20 +1381,20 @@ export default function MediaLarge({
         containerRef={ref}
         className={className}
         contentMain={showZoomControls
-          ? <div className={largeMediaContainerClassName}>
+          ? renderMediaWithFavorite(<div className={largeMediaContainerClassName}>
             {renderLargeMedia}
-          </div>
+          </div>)
           : shouldWrapInLink
-            ? <Link
+            ? renderMediaWithFavorite(<Link
               href={pathForMedia({ photo })}
               className={largeMediaContainerClassName}
               prefetch={prefetch}
             >
               {renderLargeMedia}
-            </Link>
-            : <div className={largeMediaContainerClassName}>
+            </Link>)
+            : renderMediaWithFavorite(<div className={largeMediaContainerClassName}>
               {renderLargeMedia}
-            </div>}
+            </div>)}
         classNameSide="relative"
         sideHiddenOnMobile={false}
         contentSide={

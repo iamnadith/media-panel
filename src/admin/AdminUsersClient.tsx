@@ -12,8 +12,6 @@ import { clsx } from 'clsx/lite';
 import {
   FiCopy,
   FiSettings,
-  FiToggleLeft,
-  FiToggleRight,
   FiX,
 } from 'react-icons/fi';
 import type { AppUser } from '@/auth/users';
@@ -74,18 +72,25 @@ function UserStatusToggle({
         }
       })}
       className={clsx(
-        'inline-flex size-8 shrink-0 items-center justify-center',
-        'rounded-md border border-medium bg-transparent min-h-0 p-0',
-        'text-dim shadow-none transition-colors',
-        'hover:bg-dim hover:text-main active:bg-medium',
+        'relative inline-flex h-5 w-9 min-h-0 shrink-0 items-center p-0',
+        'rounded-full border-0 shadow-none transition-colors duration-200',
+        isActive
+          ? 'bg-gray-900 dark:bg-gray-100'
+          : 'bg-gray-200 dark:bg-gray-800',
+        !isCurrentUser && 'cursor-pointer',
+        isPending && 'animate-pulse',
         'disabled:cursor-not-allowed disabled:opacity-40',
       )}
+      role="switch"
+      aria-checked={isActive}
       aria-label={label}
       title={label}
     >
-      {isActive
-        ? <FiToggleRight className="block" size={18} />
-        : <FiToggleLeft className="block" size={18} />}
+      <span className={clsx(
+        'block size-3.5 rounded-full bg-white shadow-sm',
+        'transition-transform duration-200 dark:bg-black',
+        isActive ? 'translate-x-[18px]' : 'translate-x-[3px]',
+      )} />
     </button>
   );
 }
@@ -446,7 +451,11 @@ export default function AdminUsersClient({
                       </span>}
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center justify-end">
+                  <div className="ml-auto flex shrink-0 items-center justify-end gap-2">
+                    <UserStatusToggle
+                      user={user}
+                      isCurrentUser={user.id === currentUserId}
+                    />
                     <button
                       type="button"
                       onClick={() => setEditorUser(user)}
@@ -462,10 +471,6 @@ export default function AdminUsersClient({
                     >
                       <FiSettings className="block" size={15} />
                     </button>
-                    <UserStatusToggle
-                      user={user}
-                      isCurrentUser={user.id === currentUserId}
-                    />
                   </div>
                 </Fragment>,
               )}

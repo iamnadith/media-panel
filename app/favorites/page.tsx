@@ -1,10 +1,15 @@
 import { redirect } from 'next/navigation';
-import Container from '@/components/Container';
-import MediaGrid from '@/media/MediaGrid';
+import EntityLink from '@/components/entity/EntityLink';
+import IconFavs from '@/components/icons/IconFavs';
+import MediaGridContainer from '@/media/MediaGridContainer';
+import MediaHeader from '@/media/MediaHeader';
+import { descriptionForMediaSet } from '@/media';
 import { getMediaNoStore } from '@/media/cache';
 import { auth } from '@/auth/server';
 import { getUserFavoriteMediaIds } from '@/auth/users';
-import { PATH_SIGN_IN } from '@/app/path';
+import { PATH_FAVORITES, PATH_SIGN_IN } from '@/app/path';
+import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
+import { getAppText } from '@/i18n/state/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,18 +23,32 @@ export default async function FavoritesPage() {
   const photos = ids.length
     ? await getMediaNoStore({ ids, limit: ids.length })
     : [];
+  const appText = await getAppText();
 
   return (
-    <Container centered={false} className="items-stretch">
-      <div className="space-y-1">
-        <h1 className="text-2xl font-bold text-main">Favorites</h1>
-        <p className="text-medium">
-          {photos.length
-            ? `${photos.length} saved ${photos.length === 1 ? 'item' : 'items'}`
-            : 'Your saved media will appear here.'}
-        </p>
-      </div>
-      {photos.length > 0 && <MediaGrid photos={photos} />}
-    </Container>
+    <MediaGridContainer
+      cacheKey="personal-favorites"
+      photos={photos}
+      count={photos.length}
+      header={<MediaHeader
+        photos={photos}
+        count={photos.length}
+        entity={<EntityLink
+          label="Favorites"
+          path={PATH_FAVORITES}
+          icon={<IconFavs size={13} highlight />}
+          contrast="high"
+          hoverType="none"
+        />}
+        entityDescription={descriptionForMediaSet(
+          photos,
+          appText,
+          'saved media',
+          false,
+          photos.length,
+        )}
+        hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
+      />}
+    />
   );
 }

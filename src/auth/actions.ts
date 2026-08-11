@@ -30,6 +30,7 @@ import {
   findUserByEmail,
   findUserById,
   getAllUsers,
+  getUserFavoriteMediaIds,
   getUsersPage,
   searchUsers,
   isUserFavorite,
@@ -64,8 +65,10 @@ import {
 import {
   buildTotpUri,
   generateTotpSecret,
+  getTotpIssuerFromDomain,
   verifyTotpCodeWithCounter,
 } from './totp';
+import { BASE_URL } from '@/app/config';
 import {
   beginGoogleSuperAdminSetup,
   clearGoogleSuperAdminSetup,
@@ -615,6 +618,11 @@ export const getPersonalFavoriteAction = async (mediaId: string) => {
   return isUserFavorite(user.id, mediaId);
 };
 
+export const getPersonalFavoriteIdsAction = async () => {
+  const user = await getActiveUserWithCapability('favorite');
+  return getUserFavoriteMediaIds(user.id);
+};
+
 export const togglePersonalFavoriteAction = async (mediaId: string) => {
   if (!mediaId) { throw new Error('Media id is required'); }
   const user = await getActiveUserWithCapability('favorite');
@@ -832,7 +840,11 @@ export const startTotpSetupAction = async () => {
   return {
     secret,
     uri: buildTotpUri({
-      issuer: 'Media Panel',
+      issuer: getTotpIssuerFromDomain(
+        process.env.NEXT_PUBLIC_DOMAIN ||
+        process.env.NEXT_PUBLIC_SITE_DOMAIN ||
+        BASE_URL,
+      ),
       account: user.email,
       secret,
     }),

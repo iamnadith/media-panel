@@ -3,6 +3,20 @@ import crypto from 'crypto';
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const TOTP_STEP_SECONDS = 30;
 
+export const getTotpIssuerFromDomain = (
+  domain: string | undefined,
+  fallback = 'Media Panel',
+) => {
+  const value = domain?.trim();
+  if (!value) { return fallback; }
+  try {
+    const url = new URL(value.includes('://') ? value : `https://${value}`);
+    return url.hostname || fallback;
+  } catch {
+    return fallback;
+  }
+};
+
 export const generateTotpSecret = (bytes = 20) => {
   const buffer = crypto.randomBytes(bytes);
   let bits = '';

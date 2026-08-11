@@ -105,6 +105,8 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     uri: string
   }>();
   const [totpQrCode, setTotpQrCode] = useState<string>();
+  const [totpResponse, setTotpResponse] = useState<string>();
+  const [isTotpEnabled, setIsTotpEnabled] = useState(user.totpEnabled);
   const [isPending, startTransition] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -116,17 +118,36 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     useActionState(verifyMobileAction, undefined);
   const [twoFactorResponse, twoFactorAction] =
     useActionState(setTwoFactorAction, undefined);
-  const [totpResponse, totpAction] =
-    useActionState(confirmTotpSetupAction, undefined);
   const [unlinkResponse, unlinkAction] =
     useActionState(unlinkGoogleAccountAction, undefined);
+
+  const totpAction = async (formData: FormData) => {
+    const response = await confirmTotpSetupAction(undefined, formData);
+    setTotpResponse(response);
+    if (response === 'SAVED') {
+      setIsTotpEnabled(true);
+      setTotpSetup(undefined);
+      setTotpQrCode(undefined);
+      setTotpCode('');
+      router.refresh();
+    }
+  };
+
+  const removeTotpAction = async () => {
+    await disableTotpAction();
+    setIsTotpEnabled(false);
+    setTotpResponse(undefined);
+    setTotpSetup(undefined);
+    setTotpQrCode(undefined);
+    setTotpCode('');
+    router.refresh();
+  };
 
   useEffect(() => {
     if (
       profileResponse === 'SAVED' ||
       mobileVerifyResponse === 'SAVED' ||
       twoFactorResponse === 'SAVED' ||
-      totpResponse === 'SAVED' ||
       unlinkResponse === 'SAVED'
     ) {
       router.refresh();
@@ -136,7 +157,6 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     profileResponse,
     router,
     twoFactorResponse,
-    totpResponse,
     unlinkResponse,
   ]);
 
@@ -162,7 +182,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
     !isMobileVerified ||
     isEditingMobile ||
     mobileNumber !== sriLankaMobileDigits(verifiedMobileNumber);
-  const showTotpSetup = !user.totpEnabled || Boolean(totpSetup);
+  const showTotpSetup = !isTotpEnabled || Boolean(totpSetup);
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -493,8 +513,8 @@ export default function ProfileClient({ user }: { user: AppUser }) {
                   {user.twoFactorEnabled ? 'Disable 2FA' : 'Enable 2FA'}
                 </SubmitButtonWithStatus>
               </form>
-              {user.totpEnabled &&
-                <form action={disableTotpAction}>
+              {isTotpEnabled &&
+                <form action={removeTotpAction}>
                   <SubmitButtonWithStatus
                     styleAs="link"
                     confirmText="Remove this authenticator?"
@@ -511,20 +531,21 @@ export default function ProfileClient({ user }: { user: AppUser }) {
                     One-time codes that work without mobile service.
                   </div>
                 </div>
-                <span className={statusClassName(user.totpEnabled)}>
-                  {user.totpEnabled ? 'Enabled' : 'Not set'}
+                <span className={statusClassName(isTotpEnabled)}>
+                  {isTotpEnabled ? 'Enabled' : 'Not set'}
                 </span>
               </div>
               {showTotpSetup &&
                 <LoaderButton
                   isLoading={isPending}
                   onClick={() => startTransition(async () => {
+                    setTotpResponse(undefined);
                     setTotpQrCode(undefined);
                     setTotpSetup(await startTotpSetupAction());
                     setTotpCode('');
                   })}
                 >
-                  {user.totpEnabled ? 'Replace authenticator' : 'Set up authenticator'}
+                  {isTotpEnabled ? 'Replace authenticator' : 'Set up authenticator'}
                 </LoaderButton>}
               {showTotpSetup && totpSetup &&
                 <div className="grid gap-4 sm:grid-cols-[160px_1fr]">
