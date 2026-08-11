@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'registration-safe-v14';
+const WORKER_BUILD_ID = 'backend-stats-v15';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -743,6 +743,88 @@ const resolveRegistrationTitle = ({
 
 const sqlForEnv = (env: Env) => neon(env.POSTGRES_URL);
 
+type BackendActivity = {
+  category: 'orchestrator' | 'registration' | 'processing' | 'processor'
+  event: string
+  status?: 'info' | 'success' | 'warning' | 'error'
+  message: string
+  mediaId?: string
+  processorId?: string
+  details?: Record<string, unknown>
+};
+
+let backendActivityLogTableReady: Promise<void> | undefined;
+const ensureBackendActivityLogTable = async (env: Env) => {
+  if (!backendActivityLogTableReady) {
+    const sql = sqlForEnv(env);
+    backendActivityLogTableReady = sql`
+      CREATE TABLE IF NOT EXISTS backend_activity_log (
+        id BIGSERIAL PRIMARY KEY,
+        category VARCHAR(32) NOT NULL,
+        event VARCHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'info',
+        message TEXT NOT NULL,
+        media_id TEXT,
+        processor_id TEXT,
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `.then(() => undefined);
+  }
+  try {
+    await backendActivityLogTableReady;
+  } catch (error) {
+    backendActivityLogTableReady = undefined;
+    throw error;
+  }
+};
+
+const logBackendActivity = async (
+  env: Env,
+  activity: BackendActivity,
+) => {
+  try {
+    await ensureBackendActivityLogTable(env);
+    const sql = sqlForEnv(env);
+    await sql`
+      INSERT INTO backend_activity_log (
+        category, event, status, message, media_id, processor_id, details
+      ) VALUES (
+        ${activity.category},
+        ${activity.event},
+        ${activity.status || 'info'},
+        ${activity.message},
+        ${activity.mediaId ?? null},
+        ${activity.processorId ?? null},
+        ${JSON.stringify(activity.details || {})}::jsonb
+      )
+    `;
+  } catch (error) {
+    console.warn('Unable to record backend activity', error);
+  }
+};
+
+const getBackendActivityLogs = async (env: Env, limit: number) => {
+  await ensureBackendActivityLogTable(env);
+  const sql = sqlForEnv(env);
+  const retentionDays = getNumber(env.REGISTRATION_HISTORY_DAYS, 14, {
+    min: 1,
+    max: 365,
+  });
+  await sql`
+    DELETE FROM backend_activity_log
+    WHERE created_at < now() - (${String(retentionDays)} || ' days')::interval
+  `;
+  return await sql`
+    SELECT
+      id, category, event, status, message, media_id, processor_id,
+      details, created_at
+    FROM backend_activity_log
+    ORDER BY created_at DESC
+    LIMIT ${limit}
+  ` as unknown as Record<string, unknown>[];
+};
+
 export const stableMediaIdForUrl = async (
   url: string,
   uploaded?: Date,
@@ -1018,6 +1100,306 @@ const deleteObject = async (
   await r2Request(env, 'DELETE', key);
 };
 
+type MediaDeletionQueueRow = {
+  media_id: string
+  title?: string | null
+  urls?: unknown
+  prefixes?: unknown
+  attempts?: number
+};
+
+let mediaDeletionQueueTableReady: Promise<void> | undefined;
+const ensureMediaDeletionQueueTable = async (env: Env) => {
+  if (!mediaDeletionQueueTableReady) {
+    const sql = sqlForEnv(env);
+    mediaDeletionQueueTableReady = sql`
+      CREATE TABLE IF NOT EXISTS media_deletion_queue (
+        media_id TEXT PRIMARY KEY,
+        title TEXT,
+        urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+        prefixes JSONB NOT NULL DEFAULT '[]'::jsonb,
+        status VARCHAR(16) NOT NULL DEFAULT 'pending',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        error_message TEXT,
+        claimed_at TIMESTAMP WITH TIME ZONE,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `.then(() => undefined);
+  }
+  try {
+    await mediaDeletionQueueTableReady;
+  } catch (error) {
+    mediaDeletionQueueTableReady = undefined;
+    throw error;
+  }
+};
+
+const stringArray = (value: unknown) => {
+  if (Array.isArray(value)) {
+    return value.filter((item): item is string => typeof item === 'string');
+  }
+  if (typeof value === 'string') {
+    try {
+      return stringArray(JSON.parse(value));
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
+export const deletionKeyMatchesPrefix = (key: string, prefix: string) => {
+  if (prefix.includes('/')) {
+    const keyWithoutExtension = key.replace(/\.[^/.]+$/, '');
+    return keyWithoutExtension === prefix ||
+      keyWithoutExtension.startsWith(`${prefix}-`);
+  }
+  const { fileNameBase } = getFileParts(key);
+  return fileNameBase === prefix || fileNameBase.startsWith(`${prefix}-`);
+};
+
+const deletionPrefixForKey = (key: string) => key.replace(/\.[^/.]+$/, '');
+
+const listObjectsForPrefix = async (env: Env, prefix: string) => {
+  if (isDriveStorageEnabled(env)) {
+    const listUrl = new URL(`${driveApiBaseUrl(env)}/api/v1/storage/list`);
+    listUrl.searchParams.set('projectId', env.DRIVE_STORAGE_PROJECT_ID || '');
+    listUrl.searchParams.set('bucket', env.DRIVE_STORAGE_BUCKET || '');
+    listUrl.searchParams.set('prefix', prefix);
+    listUrl.searchParams.set('limit', '10000');
+    const response = await fetch(listUrl.toString(), {
+      headers: driveHeaders(env),
+    });
+    if (!response.ok) {
+      throw new Error(`Drive deletion list failed (${response.status})`);
+    }
+    const data = await response.json() as {
+      objects?: Array<{ key?: string, fileName?: string, url?: string }>
+    };
+    return (data.objects || []).flatMap(item => {
+      const key = item.key || item.fileName ||
+        (item.url ? keyFromStorageUrl(env, item.url) : '');
+      return key ? [key] : [];
+    });
+  }
+
+  const keys: string[] = [];
+  let continuationToken: string | undefined;
+  while (true) {
+    const query = new URLSearchParams({
+      'list-type': '2',
+      'max-keys': '1000',
+      prefix,
+    });
+    if (continuationToken) {
+      query.set('continuation-token', continuationToken);
+    }
+    const response = await r2Request(env, 'GET', '', { query });
+    const xml = await response.text();
+    for (const match of xml.matchAll(/<Key>([\s\S]*?)<\/Key>/g)) {
+      if (match[1]) { keys.push(decodeXmlEntities(match[1])); }
+    }
+    const isTruncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+    const nextToken = xml.match(
+      /<NextContinuationToken>([\s\S]*?)<\/NextContinuationToken>/,
+    )?.[1];
+    continuationToken = nextToken ? decodeXmlEntities(nextToken) : undefined;
+    if (!isTruncated || !continuationToken) { break; }
+  }
+  return keys;
+};
+
+const claimMediaDeletion = async (env: Env) => {
+  await ensureMediaDeletionQueueTable(env);
+  const sql = sqlForEnv(env);
+  return (await sql`
+    WITH candidate AS (
+      SELECT media_id
+      FROM media_deletion_queue
+      WHERE status IN ('pending', 'failed')
+        OR (
+          status='processing' AND
+          claimed_at < now() - interval '5 minutes'
+        )
+      ORDER BY created_at ASC
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+    )
+    UPDATE media_deletion_queue queue
+    SET
+      status='processing',
+      attempts=attempts + 1,
+      error_message=NULL,
+      claimed_at=now(),
+      updated_at=now()
+    FROM candidate
+    WHERE queue.media_id=candidate.media_id
+    RETURNING queue.*
+  ` as unknown as MediaDeletionQueueRow[])[0];
+};
+
+const cleanupDeletedMediaRecords = async (
+  env: Env,
+  mediaId: string,
+  urls: string[],
+) => {
+  const sql = sqlForEnv(env);
+  await ensureRegistrationStatusTable(env);
+  await ensureRegisteredUploadFileMapTable(env);
+  await ensureUploadRegistrationHintsTable(env);
+  const tables = await sql`
+    SELECT
+      to_regclass('public.album_media')::text AS album_media,
+      to_regclass('public.auth_user_favorites')::text AS favorites
+  ` as unknown as Array<{
+    album_media?: string | null
+    favorites?: string | null
+  }>;
+  if (tables[0]?.favorites) {
+    await sql`DELETE FROM auth_user_favorites WHERE media_id=${mediaId}`;
+  }
+  if (tables[0]?.album_media) {
+    await sql`DELETE FROM album_media WHERE media_id=${mediaId}`;
+  }
+  if (urls.length > 0) {
+    await sql`
+      DELETE FROM worker_registration_status
+      WHERE media_id=${mediaId}
+        OR url = ANY(${urls})
+        OR source_url = ANY(${urls})
+    `;
+    await sql`
+      DELETE FROM upload_registration_hints
+      WHERE url = ANY(${urls})
+    `;
+  } else {
+    await sql`DELETE FROM worker_registration_status WHERE media_id=${mediaId}`;
+  }
+  await sql`DELETE FROM registered_upload_file_map WHERE media_id=${mediaId}`;
+  await sql`DELETE FROM media WHERE id=${mediaId}`;
+};
+
+const processMediaDeletion = async (
+  env: Env,
+  deletion: MediaDeletionQueueRow,
+) => {
+  const mediaId = deletion.media_id;
+  const urls = stringArray(deletion.urls);
+  const explicitKeys = urls
+    .map(url => keyFromStorageUrl(env, url))
+    .filter(Boolean);
+  const prefixes = Array.from(new Set([
+    ...stringArray(deletion.prefixes),
+    ...explicitKeys.map(deletionPrefixForKey),
+  ].filter(Boolean)));
+
+  await logBackendActivity(env, {
+    category: 'orchestrator',
+    event: 'deletion_started',
+    status: 'info',
+    message: `Deleting ${deletion.title || mediaId}`,
+    mediaId,
+    details: { prefixes, attempt: deletion.attempts || 1 },
+  });
+
+  try {
+    const keys = new Set(explicitKeys);
+    for (const prefix of prefixes) {
+      const listedKeys = await listObjectsForPrefix(env, prefix);
+      listedKeys
+        .filter(key => deletionKeyMatchesPrefix(key, prefix))
+        .forEach(key => keys.add(key));
+    }
+
+    // Delete sequentially to keep Drive/R2 load predictable and make retries
+    // resume safely from any object that remains.
+    for (const key of keys) {
+      await deleteObject(env, key).catch(async error => {
+        if (await storageObjectExists(env, key)) { throw error; }
+      });
+    }
+
+    const remaining = new Set<string>();
+    for (const prefix of prefixes) {
+      const listedKeys = await listObjectsForPrefix(env, prefix);
+      listedKeys
+        .filter(key => deletionKeyMatchesPrefix(key, prefix))
+        .forEach(key => remaining.add(key));
+    }
+    if (remaining.size > 0) {
+      throw new Error(
+        `Storage cleanup incomplete: ${remaining.size} related object(s) remain`,
+      );
+    }
+
+    await cleanupDeletedMediaRecords(env, mediaId, urls);
+    const sql = sqlForEnv(env);
+    await sql`DELETE FROM media_deletion_queue WHERE media_id=${mediaId}`;
+    await logBackendActivity(env, {
+      category: 'orchestrator',
+      event: 'deletion_completed',
+      status: 'success',
+      message: `Deleted ${deletion.title || mediaId} and ${keys.size} object(s)`,
+      mediaId,
+      details: { deletedObjects: keys.size, prefixes },
+    });
+    return true;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Deletion failed';
+    const sql = sqlForEnv(env);
+    await sql`
+      UPDATE media_deletion_queue
+      SET status='failed', error_message=${message}, updated_at=now()
+      WHERE media_id=${mediaId}
+    `;
+    await logBackendActivity(env, {
+      category: 'orchestrator',
+      event: 'deletion_failed',
+      status: 'error',
+      message,
+      mediaId,
+      details: { attempt: deletion.attempts || 1 },
+    });
+    return false;
+  }
+};
+
+const getDeletionQueueCounts = async (env: Env) => {
+  await ensureMediaDeletionQueueTable(env);
+  const sql = sqlForEnv(env);
+  const rows = await sql`
+    SELECT status, COUNT(*)::int AS count
+    FROM media_deletion_queue
+    GROUP BY status
+  ` as unknown as Array<{ status: string, count: number }>;
+  return rows.reduce<Record<string, number>>((counts, row) => {
+    counts[row.status] = row.count;
+    return counts;
+  }, {});
+};
+
+const getQueuedDeletionPrefixes = async (env: Env) => {
+  await ensureMediaDeletionQueueTable(env);
+  const sql = sqlForEnv(env);
+  const rows = await sql`
+    SELECT prefixes FROM media_deletion_queue
+  ` as unknown as Array<{ prefixes?: unknown }>;
+  return new Set(rows.flatMap(row => stringArray(row.prefixes)));
+};
+
+const drainMediaDeletionQueue = async (env: Env) => {
+  let processed = 0;
+  for (let index = 0; index < 50; index += 1) {
+    const deletion = await claimMediaDeletion(env);
+    if (!deletion) { break; }
+    const completed = await processMediaDeletion(env, deletion);
+    processed += 1;
+    if (!completed) { break; }
+  }
+  return processed;
+};
+
 const copyObject = async (
   env: Env,
   sourceKey: string,
@@ -1171,6 +1553,13 @@ const markProcessingSourceMissing = async (env: Env, mediaId: string) => {
     WHERE id=${mediaId}
       AND transcode_status IN ('pending', 'processing')
   `;
+  await logBackendActivity(env, {
+    category: 'processing',
+    event: 'source_missing',
+    status: 'error',
+    message: PROCESSING_SOURCE_MISSING_ERROR,
+    mediaId,
+  });
   await revalidateMediaPanel(env, mediaId).catch(() => undefined);
 };
 
@@ -1797,7 +2186,7 @@ const retryStaleProcessing = async (env: Env) => {
     min: 1,
     max: 24 * 60,
   });
-  await sql`
+  const rows = await sql`
     UPDATE media
     SET
       transcode_status='pending',
@@ -1805,7 +2194,15 @@ const retryStaleProcessing = async (env: Env) => {
       updated_at=now()
     WHERE transcode_status='processing'
       AND updated_at < now() - (${String(minutes)} || ' minutes')::interval
-  `;
+    RETURNING id
+  ` as unknown as { id: string }[];
+  await Promise.all(rows.map(row => logBackendActivity(env, {
+    category: 'processing',
+    event: 'job_requeued',
+    status: 'warning',
+    message: 'Stalled processing job was returned to the pending queue',
+    mediaId: row.id,
+  })));
 };
 
 let registeredUploadFileMapTableReady: Promise<void> | undefined;
@@ -2078,18 +2475,23 @@ const scanAndRegisterWithLease = async (
 
   for (let pass = 0; pass < maxRegisterPasses; pass += 1) {
     const [
-      objects,
+      listedObjects,
       rows,
       hintRows,
       registrationRows,
       registeredFileMaps,
+      queuedDeletionPrefixes,
     ] = await Promise.all([
       listAllObjects(env),
       getMediaRows(env),
       getPendingUploadRegistrationHints(env),
       getRegistrationStatusRows(env),
       getRegisteredUploadFileMapRows(env),
+      getQueuedDeletionPrefixes(env),
     ]);
+    const objects = listedObjects.filter(object =>
+      !Array.from(queuedDeletionPrefixes).some(prefix =>
+        deletionKeyMatchesPrefix(object.key, prefix)));
     const objectsByKey = new Map(objects.map(object => [object.key, object]));
     if (pass === 0) {
       missingProcessingSources = await reconcileMissingProcessingSources(
@@ -2533,6 +2935,17 @@ const scanAndRegisterWithLease = async (
           sourceUrl,
           persistedSourceUrl,
         ].filter((url): url is string => Boolean(url))).catch(() => undefined);
+        await logBackendActivity(env, {
+          category: 'registration',
+          event: 'media_registered',
+          status: 'success',
+          message: `Registered ${originalFileName}`,
+          mediaId,
+          details: {
+            extension,
+            storageProvider: detectStorageProvider(env),
+          },
+        });
         await revalidateMediaPanel(env, mediaId).catch(error => {
           console.error('Media panel revalidation failed after registration', {
             mediaId,
@@ -2574,6 +2987,18 @@ const scanAndRegisterWithLease = async (
               ? error.message
               : String(error ?? 'Registration failed'),
         }).catch(() => undefined);
+        if (!isRecoverableCopyDelay) {
+          await logBackendActivity(env, {
+            category: 'registration',
+            event: 'registration_failed',
+            status: 'error',
+            message: error instanceof Error
+              ? error.message
+              : String(error ?? 'Registration failed'),
+            mediaId,
+            details: { fileName: originalFileName, extension },
+          });
+        }
         continue;
       }
     }
@@ -2675,7 +3100,16 @@ const claimVideoJobs = async (env: Env, limit: number) => {
         : undefined,
     };
   }));
-  return jobs.filter((job): job is NonNullable<typeof job> => Boolean(job));
+  const readyJobs = jobs
+    .filter((job): job is NonNullable<typeof job> => Boolean(job));
+  await Promise.all(readyJobs.map(job => logBackendActivity(env, {
+    category: 'processing',
+    event: 'job_claimed',
+    status: 'info',
+    message: 'Backend Processor claimed the video job',
+    mediaId: job.photoId,
+  })));
+  return readyJobs;
 };
 
 const heartbeatVideoJob = async (
@@ -2930,6 +3364,19 @@ const completeVideoJob = async (
     WHERE id=${photoId}
   `;
 
+  await logBackendActivity(env, {
+    category: 'processing',
+    event: 'job_completed',
+    status: 'success',
+    message: 'Video processing completed',
+    mediaId: photoId,
+    details: {
+      posterGenerated: Boolean(posterUrl),
+      previewGenerated: Boolean(previewUrl),
+      subtitleTracks: newSubtitleTracks.length,
+    },
+  });
+
   await revalidateMediaPanel(env, photoId);
 
   return json(200, {
@@ -2963,6 +3410,17 @@ const failVideoJob = async (
     WHERE id=${photoId}
   `;
 
+  await logBackendActivity(env, {
+    category: 'processing',
+    event: retryDownload ? 'job_requeued' : 'job_failed',
+    status: retryDownload ? 'warning' : 'error',
+    message: retryDownload
+      ? 'Interrupted video job was returned to the pending queue'
+      : errorMessage,
+    mediaId: photoId,
+    details: { error: errorMessage },
+  });
+
   await revalidateMediaPanel(env, photoId);
 
   return json(200, { success: true });
@@ -2988,7 +3446,12 @@ const heartbeatProcessor = async (
       started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     )
   `;
-  await sql`
+  const presenceRows = await sql`
+    WITH previous AS MATERIALIZED (
+      SELECT state, last_seen_at
+      FROM video_processor_presence
+      WHERE processor_id=${processorId}
+    )
     INSERT INTO video_processor_presence (
       processor_id, platform, state, last_seen_at
     ) VALUES (
@@ -2999,57 +3462,125 @@ const heartbeatProcessor = async (
       platform=EXCLUDED.platform,
       state=EXCLUDED.state,
       last_seen_at=now()
-  `;
+    RETURNING
+      (SELECT state FROM previous) AS previous_state,
+      (SELECT last_seen_at FROM previous) AS previous_last_seen_at
+  ` as unknown as Array<{
+    previous_state?: string | null
+    previous_last_seen_at?: string | Date | null
+  }>;
+  const previous = presenceRows[0];
+  const previousLastSeen = previous?.previous_last_seen_at
+    ? new Date(previous.previous_last_seen_at).getTime()
+    : 0;
+  const state = body.state || 'idle';
+  const wasOffline = !previousLastSeen ||
+    Date.now() - previousLastSeen > 2 * 60 * 1000;
+  if (wasOffline || previous?.previous_state !== state) {
+    await logBackendActivity(env, {
+      category: 'processor',
+      event: wasOffline ? 'processor_connected' : 'processor_state_changed',
+      status: 'info',
+      message: wasOffline
+        ? 'Backend Processor connected'
+        : `Backend Processor state changed to ${state}`,
+      processorId,
+      details: { platform: body.platform || 'unknown', state },
+    });
+  }
   return json(200, { ok: true });
 };
 
-const status = async (
-  env: Env,
-  settings: RuntimeProcessingSettings,
-) => {
+const status = async (env: Env) => {
   const sql = sqlForEnv(env);
-  const rows = (await sql`
-    SELECT transcode_status, COUNT(*)::int AS count
-    FROM media
-    WHERE transcode_status IN ('pending', 'processing', 'failed')
-    GROUP BY transcode_status
-  `) as unknown as {
-    transcode_status: string | null
-    count: number
-  }[];
-  const counts = rows.reduce<Record<string, number>>((acc, row) => {
-    acc[row.transcode_status || 'unknown'] = row.count;
-    return acc;
-  }, {});
-  let processors: Record<string, unknown>[] = [];
-  let activeJobs: Record<string, unknown>[] = [];
-  try {
-    processors = await sql`
+  const [rows, processors, activeJobs, deletionQueue] = await Promise.all([
+    sql`
+      SELECT transcode_status, COUNT(*)::int AS count
+      FROM media
+      WHERE transcode_status IN ('pending', 'processing', 'failed')
+      GROUP BY transcode_status
+    ` as unknown as Promise<Array<{
+      transcode_status: string | null
+      count: number
+    }>>,
+    sql`
       SELECT processor_id, platform, state, last_seen_at, started_at
       FROM video_processor_presence
       WHERE last_seen_at > now() - interval '2 minutes'
       ORDER BY last_seen_at DESC
-    ` as unknown as Record<string, unknown>[];
-  } catch {
-    // The presence table is created by the first processor heartbeat.
-  }
-  activeJobs = await sql`
-    SELECT id, title, transcode_status, transcode_error, updated_at
-    FROM media
-    WHERE transcode_status IN ('pending', 'processing', 'failed')
-    ORDER BY updated_at DESC
-    LIMIT 20
-  ` as unknown as Record<string, unknown>[];
-  return { ...counts, processors, activeJobs, settings };
+    `.catch(() => []) as Promise<Record<string, unknown>[]>,
+    sql`
+      SELECT id, title, transcode_status, transcode_error, updated_at
+      FROM media
+      WHERE transcode_status IN ('pending', 'processing', 'failed')
+      ORDER BY updated_at DESC
+      LIMIT 20
+    ` as unknown as Promise<Record<string, unknown>[]>,
+    getDeletionQueueCounts(env),
+  ]);
+  const counts = rows.reduce<Record<string, number>>((acc, row) => {
+    acc[row.transcode_status || 'unknown'] = row.count;
+    return acc;
+  }, {});
+  return {
+    ...counts,
+    processors,
+    activeJobs,
+    deletionQueue,
+    build: WORKER_BUILD_ID,
+    storageProvider: detectStorageProvider(env),
+    checkedAt: new Date().toISOString(),
+  };
 };
 
 let scanInFlight: Promise<Awaited<ReturnType<typeof scanAndRegister>>> | undefined;
+let deletionDrainInFlight: Promise<number> | undefined;
+
+const startDeletionDrain = (env: Env) => {
+  if (deletionDrainInFlight) {
+    return { started: false, promise: deletionDrainInFlight };
+  }
+  const promise = drainMediaDeletionQueue(env).finally(() => {
+    if (deletionDrainInFlight === promise) {
+      deletionDrainInFlight = undefined;
+    }
+  });
+  deletionDrainInFlight = promise;
+  return { started: true, promise };
+};
 
 const startScan = (env: Env) => {
   if (scanInFlight) {
     return { started: false, promise: scanInFlight };
   }
-  const promise = scanAndRegister(env).finally(() => {
+  const promise = (async () => {
+    await logBackendActivity(env, {
+      category: 'orchestrator',
+      event: 'scan_started',
+      status: 'info',
+      message: 'Storage scan started',
+      details: { storageProvider: detectStorageProvider(env) },
+    });
+    try {
+      const result = await scanAndRegister(env);
+      await logBackendActivity(env, {
+        category: 'orchestrator',
+        event: 'scan_completed',
+        status: 'success',
+        message: 'Storage scan completed',
+        details: result,
+      });
+      return result;
+    } catch (error) {
+      await logBackendActivity(env, {
+        category: 'orchestrator',
+        event: 'scan_failed',
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Storage scan failed',
+      });
+      throw error;
+    }
+  })().finally(() => {
     if (scanInFlight === promise) {
       scanInFlight = undefined;
     }
@@ -3073,6 +3604,7 @@ export default {
     _ctx: ExecutionContext,
   ) {
     const settings = await getRuntimeProcessingSettings(env);
+    await startDeletionDrain(env).promise;
     if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
       return;
     }
@@ -3086,19 +3618,53 @@ export default {
       return json(200, { ok: true, build: WORKER_BUILD_ID });
     }
 
-    const settings = await getRuntimeProcessingSettings(env);
-    const runtimeEnv = envWithRuntimeSettings(env, settings);
-
     if (url.pathname === '/status') {
       if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        return json(200, await status(runtimeEnv, settings));
+        const [settings, snapshot] = await Promise.all([
+          getRuntimeProcessingSettings(env),
+          status(env),
+        ]);
+        return json(200, { ...snapshot, settings });
       } catch (error: any) {
         return json(500, { error: error?.message || 'Status failed' });
       }
     }
+
+    if (url.pathname === '/logs' && request.method === 'GET') {
+      if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      const rawLimit = parseInt(url.searchParams.get('limit') || '200', 10);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(rawLimit, 1), 500)
+        : 200;
+      try {
+        return json(200, {
+          logs: await getBackendActivityLogs(env, limit),
+          checkedAt: new Date().toISOString(),
+        });
+      } catch (error: any) {
+        return json(500, { error: error?.message || 'Activity logs failed' });
+      }
+    }
+
+    if (url.pathname === '/deletions/run' && request.method === 'POST') {
+      if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      const drain = startDeletionDrain(env);
+      ctx.waitUntil(drain.promise);
+      return json(drain.started ? 202 : 200, {
+        triggered: true,
+        started: drain.started,
+      });
+    }
+
+    const settings = await getRuntimeProcessingSettings(env);
+    const runtimeEnv = envWithRuntimeSettings(env, settings);
 
     if (url.pathname === '/run' || url.pathname === '/scan') {
       if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {

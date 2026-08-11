@@ -8,9 +8,11 @@ import { FiAlertCircle } from 'react-icons/fi';
 export default function AdminRegistrationErrorButton({
   title,
   errorMessage,
+  dialogTitle = 'Registration error',
 }: {
   title: string
   errorMessage: string
+  dialogTitle?: string
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -23,8 +25,8 @@ export default function AdminRegistrationErrorButton({
           'border-red-300 text-red-600 hover:text-red-700',
           'dark:border-red-800 dark:text-red-400 dark:hover:text-red-300',
         )}
-        aria-label="Show registration error"
-        title="Show registration error"
+        aria-label={`Show ${dialogTitle.toLocaleLowerCase()}`}
+        title={`Show ${dialogTitle.toLocaleLowerCase()}`}
         onClick={() => setIsOpen(true)}
       >
         <FiAlertCircle size={14} className="shrink-0" />
@@ -43,7 +45,7 @@ export default function AdminRegistrationErrorButton({
           <div className="space-y-5 p-5 sm:p-6">
             <div className="space-y-2">
               <h2 className="text-lg font-medium text-main">
-                Registration error
+                {dialogTitle}
               </h2>
               <p className="truncate text-sm text-dim" title={title}>
                 {title}

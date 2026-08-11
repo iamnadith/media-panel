@@ -48,8 +48,8 @@ import {
 } from '@/media/storage/virtual';
 import {
   getCurrentStorageUrlsForPrefix,
-  getCurrentStorageUrlsForPrefixStrict,
   getFileNamePartsFromStorageUrl,
+  storageObjectExists,
 } from '@/platforms/storage';
 
 const parseMediaRowsSafely = (
@@ -1212,19 +1212,14 @@ const pendingMediaProcessingWhere = `
 
 export const attachMissingProcessingSourceStatus = async (photos: Media[]) =>
   Promise.all(photos.map(async photo => {
-    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
-    if (!fileNameBase) {
+    if (!photo.url) {
       return {
         ...photo,
         missingStorageError: 'Source file reference is missing',
       };
     }
     try {
-      const storageUrls = await getCurrentStorageUrlsForPrefixStrict(
-        fileNameBase,
-      );
-      const sourceExists = storageUrls.some(({ url }) =>
-        normalizeStorageUrl(url) === normalizeStorageUrl(photo.url));
+      const sourceExists = await storageObjectExists(photo.url);
       return sourceExists
         ? photo
         : {

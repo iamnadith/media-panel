@@ -4,6 +4,7 @@ import {
   PutObjectCommand,
   DeleteObjectCommand,
   CopyObjectCommand,
+  HeadObjectCommand,
 } from '@aws-sdk/client-s3';
 import { StorageListResponse, generateStorageId } from '.';
 import { removeUrlProtocol } from '@/utility/url';
@@ -106,4 +107,27 @@ export const cloudflareR2Delete = async (Key: string) => {
     Bucket: CLOUDFLARE_R2_BUCKET,
     Key,
   }));
+};
+
+export const cloudflareR2ObjectExists = async (Key: string) => {
+  try {
+    await cloudflareR2Client().send(new HeadObjectCommand({
+      Bucket: CLOUDFLARE_R2_BUCKET,
+      Key,
+    }));
+    return true;
+  } catch (error) {
+    const storageError = error as {
+      name?: string
+      $metadata?: { httpStatusCode?: number }
+    };
+    if (
+      storageError.$metadata?.httpStatusCode === 404 ||
+      storageError.name === 'NotFound' ||
+      storageError.name === 'NoSuchKey'
+    ) {
+      return false;
+    }
+    throw error;
+  }
 };

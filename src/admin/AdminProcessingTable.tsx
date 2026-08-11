@@ -6,14 +6,14 @@ import ResponsiveDate from '@/components/ResponsiveDate';
 import { Media, getDisplayTranscodeStatus, titleForMedia } from '@/media';
 import MediaSmall from '@/media/MediaSmall';
 import Link from 'next/link';
-import { PATH_ADMIN_UPLOADS, pathForMedia } from '@/app/path';
+import { pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
 import AdminProcessingSyncButton from './AdminProcessingSyncButton';
 import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
 import AdminRegistrationDeleteButton from './AdminRegistrationDeleteButton';
 import AdminRegistrationErrorButton from './AdminRegistrationErrorButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
-import { Fragment, useEffect } from 'react';
+import { Fragment, useEffect, useRef, useTransition } from 'react';
 import AdminPagination from './AdminPagination';
 import { useRouter } from 'next/navigation';
 
@@ -41,6 +41,15 @@ const statusBadgeClassName = (status: string) =>
       'bg-blue-100 text-blue-700',
       'dark:bg-blue-950/50 dark:text-blue-300',
     );
+
+const getProcessingDiagnosticMessage = (photo: Media) => {
+  if (photo.missingStorageError) { return photo.missingStorageError; }
+  const message = photo.transcodeError?.trim();
+  if (!message || /^queued for background processing\.?$/i.test(message)) {
+    return undefined;
+  }
+  return message;
+};
 
 function RegistrationThumb({
   title,
@@ -210,7 +219,7 @@ function ProcessingTable({
         const statusLabel = photo.missingStorageError
           ? 'missing'
           : getDisplayTranscodeStatus(photo);
-        const statusMessage = photo.missingStorageError || photo.transcodeError;
+        const statusMessage = getProcessingDiagnosticMessage(photo);
         return (
           <Fragment key={photo.id}>
             <MediaSmall
@@ -248,15 +257,6 @@ function ProcessingTable({
                       {statusLabel}
                     </span>}
                 </div>
-                {statusMessage &&
-                  <div className={clsx(
-                    'max-w-full truncate text-xs',
-                    photo.missingStorageError ? 'text-red-600' : 'text-dim',
-                  )}
-                  title={statusMessage}
-                  >
-                    {statusMessage}
-                  </div>}
               </div>
               <div
                 className={clsx(
@@ -276,17 +276,13 @@ function ProcessingTable({
               key={`${photo.id}-actions`}
               className="flex shrink-0 flex-nowrap gap-2 items-center"
             >
-              {photo.missingStorageError
-                ? <Link
-                  href={PATH_ADMIN_UPLOADS}
-                  className={clsx(
-                    'rounded-sm border border-main px-2 py-1 text-xs',
-                    'hover:bg-medium active:bg-medium',
-                  )}
-                >
-                  Upload replacement
-                </Link>
-                : <AdminProcessingSyncButton photo={photo} />}
+              {statusMessage && <AdminRegistrationErrorButton
+                title={titleForMedia(photo, false) || photo.id}
+                errorMessage={statusMessage}
+                dialogTitle="Processing details"
+              />}
+              {!photo.missingStorageError &&
+                <AdminProcessingSyncButton photo={photo} />}
             </div>
           </Fragment>
         );
@@ -318,13 +314,23 @@ export default function AdminProcessingTable({
   processingPage: number
 }) {
   const router = useRouter();
+  const [isRefreshing, startRefresh] = useTransition();
+  const refreshInFlight = useRef(false);
   const hasRegisteringItems = registeringTotal > 0;
+
+  useEffect(() => {
+    if (!isRefreshing) { refreshInFlight.current = false; }
+  }, [isRefreshing]);
 
   useEffect(() => {
     if (registeringTotal + processingTotal === 0) { return; }
     const refresh = () => {
-      if (document.visibilityState === 'visible') {
-        router.refresh();
+      if (
+        document.visibilityState === 'visible' &&
+        !refreshInFlight.current
+      ) {
+        refreshInFlight.current = true;
+        startRefresh(() => router.refresh());
       }
     };
     const interval = window.setInterval(refresh, 5_000);

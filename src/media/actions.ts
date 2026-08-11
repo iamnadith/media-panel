@@ -2,7 +2,6 @@
 
 import {
   insertMedia,
-  deleteMedia,
   deleteMediaCategoryGlobally,
   deleteMediaContentTypeGlobally,
   deleteMediaPerformerGlobally,
@@ -59,7 +58,6 @@ import {
 import {
   blurImageFromUrl,
   convertFormDataToMediaDbInsertAndLookupRecipeTitle,
-  deleteMediaAndFiles,
   extractImageDataFromBlobPath,
   propagateRecipeTitleIfNecessary,
 } from './server';
@@ -127,12 +125,13 @@ import { getStorageUrlsForMedia } from './storage';
 import { withPostgresAdvisoryLock } from '@/platforms/postgres';
 import {
   hasProcessingOrchestrator,
+  triggerDeletionOrchestrator,
   triggerProcessingOrchestrator,
 } from '@/processing/orchestrator';
 import {
   clearWorkerRegistrationStatusForUrl,
-  clearWorkerRegistrationTrackingForMedia,
 } from '@/admin/processing/server';
+import { enqueueMediaDeletion } from './deletion';
 
 const VIDEO_FILE_EXTENSIONS = [
   'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
@@ -1555,17 +1554,18 @@ export const togglePrivateMediaAction = async (
 
 export const deleteMediaItemsAction = async (photoIds: string[]) =>
   runAuthenticatedAdminServerAction(async () => {
+    let queued = 0;
     for (const photoId of photoIds) {
       const photo = await getMedia(photoId, true);
       if (photo) {
-        const trackingUrls = [photo.url, photo.posterUrl, photo.previewUrl]
-          .filter((url): url is string => Boolean(url));
-        await clearWorkerRegistrationTrackingForMedia({
-          mediaId: photo.id,
-          urls: trackingUrls,
-        });
-        await deleteMediaAndFiles(photoId, photo.url, photo.posterUrl, photo.previewUrl);
+        await enqueueMediaDeletion(photo);
+        queued += 1;
       }
+    }
+    if (queued > 0) {
+      after(() => triggerDeletionOrchestrator().catch(error => {
+        console.error('Failed to trigger Backend Orchestrator deletion queue', error);
+      }));
     }
     revalidateAllKeysAndPaths();
   }, 'delete');
@@ -1577,21 +1577,16 @@ export const deleteMediaAction = async (
 ) =>
   runAuthenticatedAdminServerAction(async () => {
     const photo = await getMedia(photoId, true);
-    const trackingUrls = [
-      photo?.url ?? photoUrl,
-      photo?.posterUrl,
-      photo?.previewUrl,
-    ].filter((url): url is string => Boolean(url));
-    await clearWorkerRegistrationTrackingForMedia({
-      mediaId: photo?.id ?? photoId,
-      urls: trackingUrls,
+    await enqueueMediaDeletion(photo ?? {
+      id: photoId,
+      title: photoId,
+      url: photoUrl,
+      posterUrl: undefined,
+      previewUrl: undefined,
     });
-    await deleteMediaAndFiles(
-      photoId,
-      photo?.url ?? photoUrl,
-      photo?.posterUrl,
-      photo?.previewUrl,
-    );
+    after(() => triggerDeletionOrchestrator().catch(error => {
+      console.error('Failed to trigger Backend Orchestrator deletion queue', error);
+    }));
     revalidateAllKeysAndPaths();
     if (shouldRedirect) {
       redirect(PATH_ROOT);

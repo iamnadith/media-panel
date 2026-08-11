@@ -5,6 +5,7 @@ import {
   DRIVE_COPY_VISIBILITY_ATTEMPTS,
   DRIVE_COPY_VISIBILITY_DELAY_MS,
   DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS,
+  deletionKeyMatchesPrefix,
   detectStorageProvider,
   findAvailableMediaId,
   getValidSubtitleUploadMetadata,
@@ -67,6 +68,21 @@ test('active processing rows are failed only after storage confirms missing', ()
     sourceKey: '',
     isListed: false,
   }), false);
+});
+
+test('deletion prefixes cover nested media derivatives without sibling IDs', () => {
+  assert.equal(deletionKeyMatchesPrefix(
+    'uploads/token/123456789012-preview.mp4',
+    'uploads/token/123456789012',
+  ), true);
+  assert.equal(deletionKeyMatchesPrefix(
+    'uploads/token/123456789012-subtitles.json',
+    'uploads/token/123456789012',
+  ), true);
+  assert.equal(deletionKeyMatchesPrefix(
+    'uploads/token/1234567890123.mp4',
+    'uploads/token/123456789012',
+  ), false);
 });
 
 test('processor termination returns the claimed job to the retry queue', () => {

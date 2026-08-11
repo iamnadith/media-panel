@@ -16,6 +16,7 @@ import {
   PATH_ADMIN_COMPONENTS,
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
+  PATH_ADMIN_STATS,
   PATH_ADMIN_MEDIA,
   PATH_ADMIN_PROCESSING,
   PATH_ADMIN_RECIPES,
@@ -835,6 +836,11 @@ export default function CommandKClient({
       keywords: ['app insights'],
       annotation: <IconLock narrow />,
       path: PATH_ADMIN_INSIGHTS,
+    }, {
+      label: 'Stats',
+      keywords: ['backend orchestrator processors worker status logs'],
+      annotation: <IconLock narrow />,
+      path: PATH_ADMIN_STATS,
     });
     if (canManageConfiguration) { adminSection.items.push({
       label: appText.admin.appConfig,

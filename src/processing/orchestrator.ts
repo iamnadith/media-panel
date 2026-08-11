@@ -52,3 +52,21 @@ export const triggerProcessingOrchestrator = async () => {
   const result = await runProcessingOrchestrator();
   return result.triggered;
 };
+
+export const triggerDeletionOrchestrator = async () => {
+  if (!hasProcessingOrchestrator()) { return false; }
+  const baseUrl = BACKEND_ORCHESTRATOR_BASE_URL!.replace(/\/+$/, '');
+  const response = await fetch(`${baseUrl}/deletions/run`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${BACKEND_ORCHESTRATOR_SHARED_SECRET}`,
+    },
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(
+      text || `Backend deletion queue failed (${response.status})`,
+    );
+  }
+  return true;
+};

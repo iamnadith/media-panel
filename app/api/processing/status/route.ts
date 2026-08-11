@@ -6,6 +6,16 @@ import {
 } from '@/app/config';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
+const STATUS_TIMEOUT_MS = 20_000;
+
+const isTimeoutError = (error: unknown) =>
+  error instanceof Error && (
+    error.name === 'TimeoutError' ||
+    error.name === 'AbortError' ||
+    /timed? out|timeout|aborted/i.test(error.message)
+  );
 
 export async function GET() {
   if (!await isSessionAuthorized('edit')) {
@@ -23,21 +33,37 @@ export async function GET() {
           Authorization: `Bearer ${BACKEND_ORCHESTRATOR_SHARED_SECRET}`,
         },
         cache: 'no-store',
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
       },
     );
     const data = await response.json().catch(() => ({}));
     return NextResponse.json(
       response.ok
-        ? { configured: true, connected: true, ...data }
-        : { configured: true, connected: false, error: data.error },
+        ? {
+          configured: true,
+          connected: true,
+          checkedAt: new Date().toISOString(),
+          ...data,
+        }
+        : {
+          configured: true,
+          connected: false,
+          checkedAt: new Date().toISOString(),
+          errorCode: 'upstream',
+          error: data.error || `Backend Orchestrator returned ${response.status}`,
+        },
       { status: response.ok ? 200 : 502 },
     );
   } catch (error) {
+    const timedOut = isTimeoutError(error);
     return NextResponse.json({
       configured: true,
       connected: false,
-      error: error instanceof Error ? error.message : 'Connection failed',
+      checkedAt: new Date().toISOString(),
+      errorCode: timedOut ? 'timeout' : 'connection',
+      error: timedOut
+        ? 'Status check timed out'
+        : error instanceof Error ? error.message : 'Connection failed',
     }, { status: 502 });
   }
 }

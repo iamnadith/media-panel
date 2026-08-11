@@ -5,8 +5,8 @@ import Note from '@/components/Note';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
 import {
-  PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_INSIGHTS,
+  PATH_ADMIN_STATS,
   PATH_ADMIN_ALBUMS,
   PATH_ADMIN_CATEGORIES,
   PATH_ADMIN_MEDIA,
@@ -66,7 +66,6 @@ export default function AdminNavClient({
     recipesCount,
     refreshAdminData,
     setShouldLoadAdminData,
-    canManageConfiguration,
     uploadState: {
       clientUploads,
     },
@@ -253,10 +252,10 @@ export default function AdminNavClient({
                 )}
               />
             </button>
-            {(includeInsights || canManageConfiguration) && <LinkWithIconLoader
+            <LinkWithIconLoader
               href={includeInsights
                 ? PATH_ADMIN_INSIGHTS
-                : PATH_ADMIN_CONFIGURATION}
+                : PATH_ADMIN_STATS}
               className={clsx(
                 isPathAdminInfo(pathname)
                   ? 'font-bold'
@@ -265,7 +264,7 @@ export default function AdminNavClient({
               )}
               icon={<AdminAppInfoIcon />}
               loader={<Spinner className="translate-y-[-0.75px]" />}
-            />}
+            />
           </div>
           {shouldShowBanner &&
             <Note icon={<FaRegClock className="shrink-0" />}>

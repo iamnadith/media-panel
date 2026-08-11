@@ -105,7 +105,7 @@ export default function MediaPrevNextActions({
         return deleteMediaAction(photo.id, photo.url, true);
       }
     }, [photo]),
-    toastMessage: `Deleting ${photoTitle} ...`,
+    toastMessage: `Queueing ${photoTitle} for deletion ...`,
   });
 
   const refPrevious = useRef<HTMLAnchorElement | null>(null);

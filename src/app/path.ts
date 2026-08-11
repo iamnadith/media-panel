@@ -97,6 +97,7 @@ export const PATH_ADMIN_TAGS            = `${PATH_ADMIN}/tags`;
 export const PATH_ADMIN_RECIPES         = `${PATH_ADMIN}/recipes`;
 export const PATH_ADMIN_CONFIGURATION   = `${PATH_ADMIN}/configuration`;
 export const PATH_ADMIN_INSIGHTS        = `${PATH_ADMIN}/insights`;
+export const PATH_ADMIN_STATS           = `${PATH_ADMIN}/stats`;
 export const PATH_ADMIN_BASELINE        = `${PATH_ADMIN}/baseline`;
 export const PATH_ADMIN_COMPONENTS      = `${PATH_ADMIN}/components`;
 export const PATH_ADMIN_USERS           = `${PATH_ADMIN}/users`;
@@ -134,6 +135,7 @@ export const PATHS_ADMIN = [
   PATH_ADMIN_TAGS,
   PATH_ADMIN_RECIPES,
   PATH_ADMIN_INSIGHTS,
+  PATH_ADMIN_STATS,
   PATH_ADMIN_CONFIGURATION,
   PATH_ADMIN_BASELINE,
   PATH_ADMIN_COMPONENTS,
@@ -571,11 +573,15 @@ export const isPathAdminMedia = (pathname?: string) =>
 export const isPathAdminInsights = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN_INSIGHTS);
 
+export const isPathAdminStats = (pathname?: string) =>
+  checkPathPrefix(pathname, PATH_ADMIN_STATS);
+
 export const isPathAdminConfiguration = (pathname?: string) =>
   checkPathPrefix(pathname, PATH_ADMIN_CONFIGURATION);
 
 export const isPathAdminInfo = (pathname?: string) =>
   isPathAdminInsights(pathname) ||
+  isPathAdminStats(pathname) ||
   isPathAdminConfiguration(pathname);
 
 export const isPathProtected = (pathname?: string) =>

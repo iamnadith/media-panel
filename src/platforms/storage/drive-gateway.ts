@@ -166,7 +166,7 @@ export const driveFinalizeUpload = async (key: string) => {
   return response.json();
 };
 
-const driveObjectExists = async (key: string) => {
+export const driveObjectExists = async (key: string) => {
   const response = await fetchWithTimeout(
     `${DRIVE_API_BASE_URL}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
     {
@@ -176,7 +176,14 @@ const driveObjectExists = async (key: string) => {
     },
     DRIVE_UPLOAD_REQUEST_TIMEOUT_MS,
   );
-  return response.ok;
+  if (response.status === 404) { return false; }
+  if (!response.ok) {
+    throw new Error(await readDriveError(
+      response,
+      `Unable to verify Drive object (${response.status}).`,
+    ));
+  }
+  return true;
 };
 
 const driveMultipartRequest = async (

@@ -1,6 +1,10 @@
 'use client';
 
-import { PATH_ADMIN_CONFIGURATION, PATH_ADMIN_INSIGHTS } from '@/app/path';
+import {
+  PATH_ADMIN_CONFIGURATION,
+  PATH_ADMIN_INSIGHTS,
+  PATH_ADMIN_STATS,
+} from '@/app/path';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import clsx from 'clsx/lite';
 import ClearCacheButton from '@/admin/ClearCacheButton';
@@ -15,15 +19,14 @@ const ADMIN_INFO_PAGES = [{
   titleShort: 'Insights',
   path: PATH_ADMIN_INSIGHTS,
 }, {
+  title: 'Stats',
+  titleShort: 'Stats',
+  path: PATH_ADMIN_STATS,
+}, {
   title: 'Configuration',
   titleShort: 'Config',
   path: PATH_ADMIN_CONFIGURATION,
 }];
-
-const ADMIN_INFO_PAGE_WITHOUT_INSIGHTS = [{
-  title: 'App Configuration',
-  path: PATH_ADMIN_CONFIGURATION,
-}] as typeof ADMIN_INFO_PAGES;
 
 export default function AdminInfoNav({
   includeInsights,
@@ -33,11 +36,9 @@ export default function AdminInfoNav({
   const pathname = usePathname();
   const { canManageConfiguration, insightsIndicatorStatus } = useAppState();
 
-  const pages = (includeInsights
-    ? ADMIN_INFO_PAGES
-    : ADMIN_INFO_PAGE_WITHOUT_INSIGHTS)
-    .filter(({ path }) =>
-      path !== PATH_ADMIN_CONFIGURATION || canManageConfiguration);
+  const pages = ADMIN_INFO_PAGES.filter(({ path }) =>
+    (path !== PATH_ADMIN_INSIGHTS || includeInsights) &&
+    (path !== PATH_ADMIN_CONFIGURATION || canManageConfiguration));
 
   const hasMultiplePages = pages.length > 1;
 

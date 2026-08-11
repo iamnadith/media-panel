@@ -9,6 +9,40 @@ import { ComponentProps, useState } from 'react';
 import DeleteButton from './DeleteButton';
 import { useAppText } from '@/i18n/state/client';
 
+const DELETION_WAIT_TIMEOUT_MS = 2 * 60 * 1000;
+
+const waitForMediaDeletion = async (mediaIds: string[]) => {
+  const deadline = Date.now() + DELETION_WAIT_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const response = await fetch('/api/media/deletion-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mediaIds }),
+      cache: 'no-store',
+    });
+    const data = await response.json().catch(() => ({})) as {
+      error?: string
+      items?: Array<{ status?: string, error?: string }>
+    };
+    if (!response.ok) {
+      throw new Error(data.error || 'Unable to check deletion progress');
+    }
+    const items = data.items || [];
+    const failed = items.find(item => item.status === 'failed');
+    if (failed) {
+      throw new Error(failed.error || 'Backend deletion failed');
+    }
+    if (
+      items.length === mediaIds.length &&
+      items.every(item => item.status === 'completed')
+    ) {
+      return true;
+    }
+    await new Promise(resolve => window.setTimeout(resolve, 1_000));
+  }
+  return false;
+};
+
 export default function DeleteMediaButtonGroup({
   photoIds = [],
   onDelete,
@@ -46,15 +80,22 @@ export default function DeleteMediaButtonGroup({
         onClick?.();
         setIsLoading(true);
         deleteMediaItemsAction(photoIds)
-          .then(() => {
-            toastSuccess(toastText ?? `${photosText} deleted`);
+          .then(async () => {
+            const completed = await waitForMediaDeletion(photoIds);
+            toastSuccess(toastText ?? (completed
+              ? `${photosText} deleted`
+              : `${photosText} queued; cleanup is still running`));
             if (clearLocalState) {
               invalidateSwr?.();
               registerAdminUpdate?.();
             }
             onDelete?.();
           })
-          .catch(() => toastWarning(`Failed to delete ${photosText}`))
+          .catch(error => toastWarning(
+            error instanceof Error
+              ? error.message
+              : `Failed to delete ${photosText}`,
+          ))
           .finally(() => {
             setIsLoading(false);
             onFinish?.();

@@ -4,10 +4,12 @@ import {
 } from '@/app/config';
 import { generateMediaNanoid, generateNanoid } from '@/utility/nanoid';
 import {
+  CLOUDFLARE_R2_BASE_URL_PRIVATE,
   CLOUDFLARE_R2_BASE_URL_PUBLIC,
   cloudflareR2Copy,
   cloudflareR2Delete,
   cloudflareR2List,
+  cloudflareR2ObjectExists,
   cloudflareR2Put,
   isUrlFromCloudflareR2,
 } from './cloudflare-r2';
@@ -19,6 +21,8 @@ import {
   driveMove,
   drivePut,
   driveUploadFromClient,
+  driveKeyFromUrl,
+  driveObjectExists,
   isUrlFromDrive,
   isDriveStorageConfigured,
 } from './drive-gateway';
@@ -492,6 +496,35 @@ export const testStorageConnection = (
     case 'drive':
       return driveList('', 1);
   }
+};
+
+const getStorageKeyFromUrl = (url: string, storageType: StorageType) => {
+  if (storageType === 'drive') {
+    return driveKeyFromUrl(url);
+  }
+  const [urlWithoutQuery] = url.split('?');
+  const baseUrl = [
+    CLOUDFLARE_R2_BASE_URL_PUBLIC,
+    CLOUDFLARE_R2_BASE_URL_PRIVATE,
+  ].find(base => base && urlWithoutQuery.startsWith(base));
+  if (!baseUrl) {
+    throw new Error('URL is not from configured Cloudflare R2 storage');
+  }
+  return urlWithoutQuery
+    .slice(baseUrl.length)
+    .replace(/^\/+/, '')
+    .split('/')
+    .map(decodeURIComponent)
+    .join('/');
+};
+
+export const storageObjectExists = async (url: string) => {
+  const storageType = storageTypeFromUrl(url);
+  const key = getStorageKeyFromUrl(url, storageType);
+  if (!key) { return false; }
+  return storageType === 'drive'
+    ? driveObjectExists(key)
+    : cloudflareR2ObjectExists(key);
 };
 
 export const getCurrentStorageUrlsForPrefixStrict = async (
