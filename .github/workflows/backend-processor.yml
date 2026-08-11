@@ -76,12 +76,26 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Write worker env
+      - name: Prepare worker env
         shell: bash
         env:
           ORCHESTRATOR_URL: ${{ vars.BACKEND_ORCHESTRATOR_BASE_URL || secrets.BACKEND_ORCHESTRATOR_BASE_URL }}
           PROCESSOR_SECRET: ${{ secrets.BACKEND_PROCESSOR_SHARED_SECRET }}
         run: |
+          if [ -s .env ]; then
+            if ! grep -q '^BACKEND_ORCHESTRATOR_BASE_URL=.' .env; then
+              echo "Processor .env is missing BACKEND_ORCHESTRATOR_BASE_URL"
+              exit 1
+            fi
+            if ! grep -q '^BACKEND_PROCESSOR_SHARED_SECRET=.' .env; then
+              echo "Processor .env is missing BACKEND_PROCESSOR_SHARED_SECRET"
+              exit 1
+            fi
+            chmod 600 .env
+            echo "Using checked-in workers/backend-processor/.env"
+            exit 0
+          fi
+
           if [ -z "${ORCHESTRATOR_URL}" ]; then
             echo "Missing BACKEND_ORCHESTRATOR_BASE_URL GitHub variable or secret"
             exit 1
