@@ -20,7 +20,7 @@ import {
   unregisterUploadAbortController,
   unregisterUploadRetryHandler,
 } from '@/admin/upload/cancel';
-import type { UploadProgressEvent } from '@vercel/blob';
+import type { UploadProgressEvent } from '@/platforms/storage/types';
 import { createUploadTaskQueue } from '@/admin/upload/concurrency';
 
 const createUploadBatchId = () =>

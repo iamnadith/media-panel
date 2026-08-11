@@ -1,5 +1,5 @@
 import { formatBytes } from '@/utility/number';
-import type { OnUploadProgressCallback } from '@vercel/blob';
+import type { OnUploadProgressCallback } from './types';
 import { PATH_API_PRESIGNED_URL, PATH_API_STORAGE_MULTIPART } from '@/app/path';
 
 const DRIVE_LIST_TIMEOUT_MS = 2500;

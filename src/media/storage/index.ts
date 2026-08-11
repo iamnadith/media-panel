@@ -10,7 +10,7 @@ import {
   sanitizeStorageFileNameBase,
   uploadFileFromClient,
 } from '@/platforms/storage';
-import type { OnUploadProgressCallback } from '@vercel/blob';
+import type { OnUploadProgressCallback } from '@/platforms/storage/types';
 import { MediaType, isVideoMedia, type Media } from '..';
 import { buildStagedUploadKey } from './upload-key';
 

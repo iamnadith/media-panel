@@ -1,26 +1,6 @@
 import {
-  VERCEL_BLOB_BASE_URL,
-  vercelBlobCopy,
-  vercelBlobDelete,
-  vercelBlobList,
-  vercelBlobPut,
-  vercelBlobUploadFromClient,
-} from './vercel-blob';
-import type { OnUploadProgressCallback } from '@vercel/blob';
-import {
-  AWS_S3_BASE_URL,
-  awsS3Copy,
-  awsS3Delete,
-  awsS3List,
-  awsS3Put,
-  isUrlFromAwsS3,
-} from './aws-s3';
-import {
   CURRENT_STORAGE,
-  HAS_AWS_S3_STORAGE,
-  HAS_VERCEL_BLOB_STORAGE,
   HAS_CLOUDFLARE_R2_STORAGE,
-  HAS_MINIO_STORAGE,
 } from '@/app/config';
 import { generateMediaNanoid, generateNanoid } from '@/utility/nanoid';
 import {
@@ -31,14 +11,6 @@ import {
   cloudflareR2Put,
   isUrlFromCloudflareR2,
 } from './cloudflare-r2';
-import {
-  MINIO_BASE_URL,
-  minioCopy,
-  minioDelete,
-  minioList,
-  minioPut,
-  isUrlFromMinio,
-} from './minio';
 import {
   DRIVE_STORAGE_OBJECT_BASE_URL,
   driveCopy,
@@ -51,6 +23,7 @@ import {
   isDriveStorageConfigured,
 } from './drive-gateway';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
+import type { OnUploadProgressCallback } from './types';
 
 const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 30 * 1000;
 const CLIENT_UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
@@ -98,12 +71,7 @@ export type StorageListItem = {
 
 export type StorageListResponse = StorageListItem[];
 
-export type StorageType =
-  'vercel-blob' |
-  'aws-s3' |
-  'cloudflare-r2' |
-  'drive' |
-  'minio';
+export type StorageType = 'cloudflare-r2' | 'drive';
 
 export const generateStorageId = () => generateNanoid(16);
 
@@ -158,36 +126,24 @@ export const sanitizeStorageFileNameBase = (
 
 export const labelForStorage = (type: StorageType): string => {
   switch (type) {
-    case 'vercel-blob': return 'Vercel Blob';
     case 'cloudflare-r2': return 'Cloudflare R2';
-    case 'aws-s3': return 'AWS S3';
     case 'drive': return 'Drive';
-    case 'minio': return 'MinIO';
   }
 };
 
 export const baseUrlForStorage = (type: StorageType) => {
   switch (type) {
-    case 'vercel-blob': return VERCEL_BLOB_BASE_URL;
     case 'cloudflare-r2': return CLOUDFLARE_R2_BASE_URL_PUBLIC;
-    case 'aws-s3': return AWS_S3_BASE_URL;
     case 'drive': return DRIVE_STORAGE_OBJECT_BASE_URL;
-    case 'minio': return MINIO_BASE_URL;
   }
 };
 
 const listStorageForType = (type: StorageType, prefix: string, limit?: number) => {
   switch (type) {
-    case 'vercel-blob':
-      return HAS_VERCEL_BLOB_STORAGE ? vercelBlobList(prefix).catch(() => []) : Promise.resolve([]);
-    case 'aws-s3':
-      return HAS_AWS_S3_STORAGE ? awsS3List(prefix).catch(() => []) : Promise.resolve([]);
     case 'cloudflare-r2':
       return HAS_CLOUDFLARE_R2_STORAGE ? cloudflareR2List(prefix).catch(() => []) : Promise.resolve([]);
     case 'drive':
       return isDriveStorageConfigured() ? driveList(prefix, limit).catch(() => []) : Promise.resolve([]);
-    case 'minio':
-      return HAS_MINIO_STORAGE ? minioList(prefix).catch(() => []) : Promise.resolve([]);
   }
 };
 
@@ -196,13 +152,8 @@ export const storageTypeFromUrl = (url: string): StorageType => {
     return 'cloudflare-r2';
   } else if (isUrlFromDrive(url)) {
     return 'drive';
-  } else if (isUrlFromAwsS3(url)) {
-    return 'aws-s3';
-  } else if (isUrlFromMinio(url)) {
-    return 'minio';
-  } else {
-    return 'vercel-blob';
   }
+  throw new Error('Unsupported storage URL');
 };
 
 export const uploadFromClientViaPresignedUrl = async (
@@ -238,9 +189,6 @@ export const uploadFromClientViaPresignedUrl = async (
     throw new Error(errorMessage);
   }
   const url = (await presignResponse.text()).trim();
-
-  const headers: Record<string, string> = {};
-  if (CURRENT_STORAGE === 'aws-s3') headers['x-amz-acl'] = 'public-read';
 
   const totalUploadBytes = typeof file.size === 'number' ? file.size : 0;
   const uploadResponse = await new Promise<Response>((resolve, reject) => {
@@ -280,9 +228,6 @@ export const uploadFromClientViaPresignedUrl = async (
     // progress-based stall timer above is the correct failure detector.
     xhr.timeout = 0;
     xhr.responseType = 'text';
-    for (const [key, value] of Object.entries(headers)) {
-      xhr.setRequestHeader(key, value);
-    }
     resetStallTimer();
     xhr.upload.onprogress = event => {
       resetStallTimer();
@@ -341,33 +286,21 @@ export const uploadFileFromClient = async (
     onUploadProgress?: OnUploadProgressCallback
   },
 ) => {
-  return ((
-    CURRENT_STORAGE === 'drive'
-  ) ? driveUploadFromClient(
+  return CURRENT_STORAGE === 'drive'
+    ? driveUploadFromClient(
     file,
     `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
     options?.onUploadProgress,
     options?.abortSignal,
-  ) : (
-    CURRENT_STORAGE === 'cloudflare-r2' ||
-    CURRENT_STORAGE === 'aws-s3' ||
-    CURRENT_STORAGE === 'minio'
-  ) ? uploadFromClientViaPresignedUrl(
+  )
+    : uploadFromClientViaPresignedUrl(
     file,
     fileNameBase,
     extension,
     options?.addRandomSuffix ?? true,
     options?.onUploadProgress,
     options?.abortSignal,
-  )
-    : vercelBlobUploadFromClient(
-      file,
-      `${fileNameBase}${options?.addRandomSuffix === false ? '' : `-${generateStorageId()}`}.${extension}`,
-      {
-        abortSignal: options?.abortSignal,
-        onUploadProgress: options?.onUploadProgress,
-      },
-    ));
+  );
 };
 
 export const putFile = (
@@ -375,16 +308,10 @@ export const putFile = (
   fileName: string,
 ) => {
   switch (CURRENT_STORAGE) {
-    case 'vercel-blob':
-      return vercelBlobPut(file, fileName);
     case 'cloudflare-r2':
       return cloudflareR2Put(file, fileName);
-    case 'aws-s3':
-      return awsS3Put(file, fileName);
     case 'drive':
       return drivePut(file, fileName);
-    case 'minio':
-      return minioPut(file, fileName);
   }
 };
 
@@ -394,48 +321,24 @@ export const copyFile = (
 ): Promise<string> => {
   const { fileName } = getFileNamePartsFromStorageUrl(originUrl);
   switch (storageTypeFromUrl(originUrl)) {
-    case 'vercel-blob':
-      return vercelBlobCopy(
-        originUrl,
-        destinationFileName,
-        false,
-      );
     case 'cloudflare-r2':
       return cloudflareR2Copy(
         fileName,
         destinationFileName,
         false,
       );
-    case 'aws-s3':
-      return awsS3Copy(
-        fileName,
-        destinationFileName,
-        false,
-      );
     case 'drive':
       return driveCopy(originUrl, destinationFileName);
-    case 'minio':
-      return minioCopy(
-        fileName,
-        destinationFileName,
-        false,
-      );
   }
 };
 
 export const deleteFile = (url: string) => {
   const { fileName } = getFileNamePartsFromStorageUrl(url);
   switch (storageTypeFromUrl(url)) {
-    case 'vercel-blob':
-      return vercelBlobDelete(url);
     case 'cloudflare-r2':
       return cloudflareR2Delete(fileName);
-    case 'aws-s3':
-      return awsS3Delete(fileName);
     case 'drive':
       return driveDelete(url);
-    case 'minio':
-      return minioDelete(fileName);
   }
 };
 
@@ -526,11 +429,8 @@ export const moveFile = async (
 
 export const getStorageUrlsForPrefix = async (prefix = '', limit?: number) => {
   const urls = (await Promise.all([
-    listStorageForType('vercel-blob', prefix, limit),
-    listStorageForType('aws-s3', prefix, limit),
     listStorageForType('cloudflare-r2', prefix, limit),
     listStorageForType('drive', prefix, limit),
-    listStorageForType('minio', prefix, limit),
   ])).flat();
 
   const dedupedByFileName = new Map<string, StorageListItem>();
@@ -570,8 +470,16 @@ export const getCurrentStorageUrlsForPrefix = async (prefix = '', limit?: number
   });
 };
 
-export const testStorageConnection = () =>
-  getStorageUrlsForPrefix();
+export const testStorageConnection = (
+  storageType: StorageType = CURRENT_STORAGE,
+) => {
+  switch (storageType) {
+    case 'cloudflare-r2':
+      return cloudflareR2List('');
+    case 'drive':
+      return driveList('', 1);
+  }
+};
 
 
 

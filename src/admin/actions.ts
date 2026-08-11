@@ -133,7 +133,8 @@ export const testConnectionsAction = async () =>
   runAuthenticatedAdminServerAction(async () => {
     const {
       hasDatabase,
-      hasStorageProvider,
+      hasDriveStorage,
+      hasCloudflareR2Storage,
       hasRedisStorage,
       hasLocationServices,
       isAiTextGenerationEnabled,
@@ -141,13 +142,21 @@ export const testConnectionsAction = async () =>
 
     const [
       databaseError,
-      storageError,
+      driveStorageError,
+      cloudflareR2StorageError,
       redisError,
       aiError,
       locationError,
     ] = await Promise.all([
       scanForError(hasDatabase, testDatabaseConnection),
-      scanForError(hasStorageProvider, testStorageConnection),
+      scanForError(
+        hasDriveStorage,
+        () => testStorageConnection('drive'),
+      ),
+      scanForError(
+        hasCloudflareR2Storage,
+        () => testStorageConnection('cloudflare-r2'),
+      ),
       scanForError(hasRedisStorage, testRedisConnection),
       scanForError(isAiTextGenerationEnabled, testOpenAiConnection),
       scanForError(hasLocationServices, testGooglePlacesConnection),
@@ -155,7 +164,8 @@ export const testConnectionsAction = async () =>
 
     return {
       databaseError,
-      storageError,
+      driveStorageError,
+      cloudflareR2StorageError,
       redisError,
       aiError,
       locationError,

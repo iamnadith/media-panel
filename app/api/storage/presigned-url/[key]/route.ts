@@ -4,39 +4,20 @@ import { isUploadPathnameValid } from '@/media/storage';
 import {
   CURRENT_STORAGE,
   HAS_DRIVE_STORAGE,
-  HAS_AWS_S3_STORAGE,
   HAS_CLOUDFLARE_R2_STORAGE,
-  HAS_MINIO_STORAGE,
 } from '@/app/config';
 import { driveCreatePresignedUpload, driveFinalizeUpload } from '@/platforms/storage/drive-gateway';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
-  awsS3Client,
-  awsS3PutObjectCommandForKey,
-} from '@/platforms/storage/aws-s3';
-import {
   cloudflareR2Client,
   cloudflareR2PutObjectCommandForKey,
 } from '@/platforms/storage/cloudflare-r2';
-import {
-  minioClient,
-  minioPutObjectCommandForKey,
-} from '@/platforms/storage/minio';
 
 const PRESIGNED_URL_TTL_SECONDS = 60 * 60 * 4;
 export const runtime = 'nodejs';
 
 const createSignedUrlForKey = (key: string) => {
   switch (CURRENT_STORAGE) {
-    case 'aws-s3':
-      if (!HAS_AWS_S3_STORAGE) {
-        throw new Error('AWS S3 storage is not configured');
-      }
-      return getSignedUrl(
-        awsS3Client(),
-        awsS3PutObjectCommandForKey(key),
-        { expiresIn: PRESIGNED_URL_TTL_SECONDS },
-      );
     case 'cloudflare-r2':
       if (!HAS_CLOUDFLARE_R2_STORAGE) {
         throw new Error('Cloudflare R2 storage is not configured');
@@ -51,17 +32,6 @@ const createSignedUrlForKey = (key: string) => {
         throw new Error('Drive storage is not configured');
       }
       return driveCreatePresignedUpload(key).then(data => data.url);
-    case 'minio':
-      if (!HAS_MINIO_STORAGE) {
-        throw new Error('MinIO storage is not configured');
-      }
-      return getSignedUrl(
-        minioClient(),
-        minioPutObjectCommandForKey(key),
-        { expiresIn: PRESIGNED_URL_TTL_SECONDS },
-      );
-    default:
-      throw new Error(`Presigned uploads are not supported for ${CURRENT_STORAGE}`);
   }
 };
 

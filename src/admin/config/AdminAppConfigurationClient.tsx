@@ -12,7 +12,6 @@ import ChecklistRow from '@/components/ChecklistRow';
 import ChecklistGroup from '@/components/ChecklistGroup';
 import { AppConfiguration } from '@/app/config';
 import StatusIcon from '@/components/StatusIcon';
-import { labelForStorage } from '@/platforms/storage';
 import { testConnectionsAction } from '@/admin/actions';
 import ErrorNote from '@/components/ErrorNote';
 import SecretGenerator from '@/app/SecretGenerator';
@@ -45,13 +44,8 @@ export default function AdminAppConfigurationClient({
   hasDatabase,
   isPostgresSslEnabled,
   hasRedisStorage,
-  hasStorageProvider,
-  hasVercelBlobStorage,
+  hasDriveStorage,
   hasCloudflareR2Storage,
-  hasAwsS3Storage,
-  hasMinioStorage,
-  hasMultipleStorageProviders,
-  currentStorage,
   // Auth
   hasAuthSecret,
   // Content
@@ -141,7 +135,8 @@ export default function AdminAppConfigurationClient({
   secret,
   // Connection status
   databaseError,
-  storageError,
+  driveStorageError,
+  cloudflareR2StorageError,
   redisError,
   aiError,
   locationError,
@@ -155,6 +150,12 @@ export default function AdminAppConfigurationClient({
     isAnalyzingConfiguration?: boolean
   }) {
   const [hasScrolled, setHasScrolled] = useState(false);
+  const hasPrimaryStorageProvider =
+    hasDriveStorage || hasCloudflareR2Storage;
+  const arePrimaryStorageConnectionsHealthy =
+    hasPrimaryStorageProvider &&
+    !driveStorageError &&
+    !cloudflareR2StorageError;
 
   useEffect(() => {
     const handleScroll = () => { setHasScrolled(true); };
@@ -292,74 +293,61 @@ export default function AdminAppConfigurationClient({
               </>)}
           </ChecklistRow>
           <ChecklistRow
-            title={
-              hasStorageProvider && isAnalyzingConfiguration
-                ? 'Testing storage connection'
-                : !hasStorageProvider
-                  ? 'Setup storage (one of the following)'
-                  : hasMultipleStorageProviders
-                  // eslint-disable-next-line max-len
-                    ? `Setup storage (new uploads go to: ${labelForStorage(currentStorage)})`
-                    : 'Setup storage'}
-            status={hasStorageProvider}
-            isPending={hasStorageProvider && isAnalyzingConfiguration}
+            title={hasPrimaryStorageProvider && isAnalyzingConfiguration
+              ? 'Testing storage connections'
+              : 'Setup storage'}
+            status={arePrimaryStorageConnectionsHealthy}
+            isPending={
+              hasPrimaryStorageProvider && isAnalyzingConfiguration
+            }
           >
-            {storageError && renderError({
-              connection: { provider: 'Storage', error: storageError},
+            {driveStorageError && renderError({
+              connection: { provider: 'Drive', error: driveStorageError},
+            })}
+            {cloudflareR2StorageError && renderError({
+              connection: {
+                provider: 'Cloudflare R2',
+                error: cloudflareR2StorageError,
+              },
             })}
             <div>
-              {hasVercelBlobStorage
-                ? renderSubStatus('checked', 'Vercel Blob: connected')
+              {hasDriveStorage
+                ? renderSubStatus(
+                  driveStorageError ? 'missing' : 'checked',
+                  driveStorageError
+                    ? 'Drive: connection failed'
+                    : 'Drive: connected',
+                )
                 : renderSubStatus('optional', <>
-                  {labelForStorage('vercel-blob')}:
-                  {' '}
-                  <AdminLink
-                  // eslint-disable-next-line max-len
-                    href="https://vercel.com/docs/storage/vercel-blob/quickstart#create-a-blob-store"
-                    externalIcon
-                  >
-                    create store
-                  </AdminLink>
-                  {' '} 
-                  and connect to project
+                  <div>
+                    <div>Drive: add storage credentials</div>
+                    {renderEnvVars([
+                      'DRIVE_STORAGE_BASE_URL',
+                      'DRIVE_STORAGE_API_KEY',
+                      'NEXT_PUBLIC_DRIVE_STORAGE_PROJECT_ID',
+                      'NEXT_PUBLIC_DRIVE_STORAGE_BUCKET',
+                    ])}
+                  </div>
                 </>,
                 )}
               {hasCloudflareR2Storage
-                ? renderSubStatus('checked', 'Cloudflare R2: connected')
+                ? renderSubStatus(
+                  cloudflareR2StorageError ? 'missing' : 'checked',
+                  cloudflareR2StorageError
+                    ? 'Cloudflare R2: connection failed'
+                    : 'Cloudflare R2: connected',
+                )
                 : renderSubStatus('optional', <>
-                  {labelForStorage('cloudflare-r2')}:
-                  {' '}
-                  <AdminLink
-                  // eslint-disable-next-line max-len
-                    href="https://github.com/sambecker/exif-photo-blog#cloudflare-r2"
-                    externalIcon
-                  >
-                    create/configure bucket
-                  </AdminLink>
-                </>)}
-              {hasAwsS3Storage
-                ? renderSubStatus('checked', 'AWS S3: connected')
-                : renderSubStatus('optional', <>
-                  {labelForStorage('aws-s3')}:
-                  {' '}
-                  <AdminLink
-                    href="https://github.com/sambecker/exif-photo-blog#aws-s3"
-                    externalIcon
-                  >
-                    create/configure bucket
-                  </AdminLink>
-                </>)}
-              {hasMinioStorage
-                ? renderSubStatus('checked', 'MinIO: connected')
-                : renderSubStatus('optional', <>
-                  {labelForStorage('minio')}:
-                  {' '}
-                  <AdminLink
-                    href="https://github.com/sambecker/exif-photo-blog#minio"
-                    externalIcon
-                  >
-                    setup MinIO server
-                  </AdminLink>
+                  <div>
+                    <div>Cloudflare R2: add bucket credentials</div>
+                    {renderEnvVars([
+                      'CLOUDFLARE_R2_ACCESS_KEY',
+                      'CLOUDFLARE_R2_SECRET_ACCESS_KEY',
+                      'NEXT_PUBLIC_CLOUDFLARE_R2_ACCOUNT_ID',
+                      'NEXT_PUBLIC_CLOUDFLARE_R2_BUCKET',
+                      'NEXT_PUBLIC_CLOUDFLARE_R2_PUBLIC_DOMAIN',
+                    ])}
+                  </div>
                 </>)}
             </div>
           </ChecklistRow>

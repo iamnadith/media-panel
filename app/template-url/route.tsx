@@ -32,7 +32,6 @@ export function GET() {
   url.searchParams.set('teamCreateStatus', 'hidden');
   url.searchParams.set('stores', JSON.stringify([
     { type: 'postgres' },
-    { type: 'blob' },
   ]));
 
   return NextResponse.json(url.toString());
