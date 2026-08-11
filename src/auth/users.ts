@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { query, withPostgresTransaction } from '@/platforms/postgres';
 import { hashPassword, passwordMatches } from './password';
 import { AUTH_CODE_TTL_MINUTES } from '.';
+import { roleForNewGoogleUser } from './google-role';
 
 export { hashPassword, passwordMatches } from './password';
 
@@ -564,56 +565,100 @@ export const upsertGoogleUser = async ({
   email,
   name,
   profileImageUrl,
+  allowInitialSuperAdmin = false,
 }: {
   googleSub: string
   email: string
   name: string
   profileImageUrl?: string
+  allowInitialSuperAdmin?: boolean
 }) => {
   await ensureAuthTables();
-  const existingByGoogle = await findUserByGoogleSub(googleSub);
-  if (existingByGoogle) {
-    const { rows } = await query<UserRow>(`
-      UPDATE ${AUTH_USERS_TABLE}
-      SET email=$2,
-          name=COALESCE(NULLIF($3, ''), name),
-          email_verified=TRUE,
-          profile_image_url=$4,
-          updated_at=now()
-      WHERE id=$1
+  return withPostgresTransaction(async client => {
+    // Serializes first-run password and Google setup across app instances.
+    // Exactly one request can claim the initial super-admin role.
+    await client.query(`LOCK TABLE ${AUTH_USERS_TABLE} IN EXCLUSIVE MODE`);
+    const superAdmin = await client.query<{ exists: boolean }>(`
+      SELECT EXISTS (
+        SELECT 1 FROM ${AUTH_USERS_TABLE}
+        WHERE role='superadmin' AND status='active'
+      ) AS exists
+    `);
+    const hasSuperAdmin = Boolean(superAdmin.rows[0]?.exists);
+    const initialGoogleRole = roleForNewGoogleUser(
+      allowInitialSuperAdmin,
+      hasSuperAdmin,
+    );
+    const isInitialSuperAdmin = initialGoogleRole === 'superadmin';
+    const normalizedEmail = normalizeEmail(email);
+    const existingByGoogle = await client.query<UserRow>(`
+      SELECT * FROM ${AUTH_USERS_TABLE} WHERE google_sub=$1 LIMIT 1
+    `, [googleSub]);
+    if (existingByGoogle.rows[0]) {
+      const { rows } = await client.query<UserRow>(`
+        UPDATE ${AUTH_USERS_TABLE}
+        SET email=$2,
+            name=COALESCE(NULLIF($3, ''), name),
+            email_verified=TRUE,
+            google_linked=TRUE,
+            profile_image_url=$4,
+            role=CASE WHEN $5 THEN 'superadmin' ELSE role END,
+            status=CASE WHEN $5 THEN 'active' ELSE status END,
+            updated_at=now()
+        WHERE id=$1
+        RETURNING ${publicFields}
+      `, [
+        existingByGoogle.rows[0].id,
+        normalizedEmail,
+        name.trim(),
+        profileImageUrl ?? null,
+        isInitialSuperAdmin,
+      ]);
+      return mapUser(rows[0]);
+    }
+
+    const existingByEmail = await client.query<UserRow>(`
+      SELECT * FROM ${AUTH_USERS_TABLE} WHERE email=$1 LIMIT 1
+    `, [normalizedEmail]);
+    if (existingByEmail.rows[0]) {
+      const { rows } = await client.query<UserRow>(`
+        UPDATE ${AUTH_USERS_TABLE}
+        SET google_linked=TRUE,
+            google_sub=$2,
+            email_verified=TRUE,
+            profile_image_url=$3,
+            role=CASE WHEN $4 THEN 'superadmin' ELSE role END,
+            status=CASE WHEN $4 THEN 'active' ELSE status END,
+            updated_at=now()
+        WHERE id=$1
+        RETURNING ${publicFields}
+      `, [
+        existingByEmail.rows[0].id,
+        googleSub,
+        profileImageUrl ?? null,
+        isInitialSuperAdmin,
+      ]);
+      return mapUser(rows[0]);
+    }
+
+    const { rows } = await client.query<UserRow>(`
+      INSERT INTO ${AUTH_USERS_TABLE} (
+        id, name, email, password_hash, role, status,
+        email_verified, google_linked, google_sub, profile_image_url,
+        mobile_verified, two_factor_enabled
+      ) VALUES (
+        $1, $2, $3, NULL, $4, 'active', TRUE, TRUE, $5, $6, FALSE, FALSE
+      )
       RETURNING ${publicFields}
     `, [
-      existingByGoogle.id,
-      normalizeEmail(email),
-      name.trim(),
+      crypto.randomUUID(),
+      name.trim() || normalizedEmail.split('@')[0] || 'User',
+      normalizedEmail,
+      initialGoogleRole,
+      googleSub,
       profileImageUrl ?? null,
     ]);
     return mapUser(rows[0]);
-  }
-
-  const existingByEmail = await findUserByEmail(email);
-  if (existingByEmail) {
-    const { rows } = await query<UserRow>(`
-      UPDATE ${AUTH_USERS_TABLE}
-      SET google_linked=TRUE,
-          google_sub=$2,
-          email_verified=TRUE,
-          profile_image_url=$3,
-          updated_at=now()
-      WHERE id=$1
-      RETURNING ${publicFields}
-    `, [existingByEmail.id, googleSub, profileImageUrl ?? null]);
-    return mapUser(rows[0]);
-  }
-
-  return createUser({
-    name: name || email.split('@')[0] || 'User',
-    email,
-    role: 'user',
-    emailVerified: true,
-    googleLinked: true,
-    googleSub,
-    profileImageUrl,
   });
 };
 

@@ -67,6 +67,10 @@ import {
   verifyTotpCodeWithCounter,
 } from './totp';
 import {
+  beginGoogleSuperAdminSetup,
+  clearGoogleSuperAdminSetup,
+} from './google-setup';
+import {
   isDatabaseQuotaExceededError,
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
@@ -379,6 +383,18 @@ export const confirmPasswordResetAction = async (
 
 export const signInWithGoogleAction = async () => {
   await signIn('google', { redirectTo: PATH_ROOT });
+};
+
+export const setupWithGoogleAction = async () => {
+  if (await hasActiveSuperAdmin()) { redirect(PATH_SIGN_IN); }
+  await beginGoogleSuperAdminSetup();
+  try {
+    await signIn('google', { redirectTo: PATH_ROOT });
+  } catch (error) {
+    if (`${error}`.includes('NEXT_REDIRECT')) { throw error; }
+    await clearGoogleSuperAdminSetup();
+    throw error;
+  }
 };
 
 export const linkGoogleAccountAction = async () => {

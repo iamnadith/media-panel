@@ -6,7 +6,7 @@ import ErrorNote from '@/components/ErrorNote';
 import FieldsetWithStatus from '@/components/FieldsetWithStatus';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
 import LinkWithStatus from '@/components/LinkWithStatus';
-import { setupSuperAdminAction } from './actions';
+import { setupSuperAdminAction, setupWithGoogleAction } from './actions';
 import { PATH_SIGN_IN } from '@/app/path';
 
 export default function SetupForm() {
@@ -44,6 +44,16 @@ export default function SetupForm() {
           disabled={!name || !email || !password || !confirmPassword}
         >
           Create super admin
+        </SubmitButtonWithStatus>
+      </form>
+      <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-dim">
+        <span className="h-px flex-1 bg-medium" />
+        <span>or</span>
+        <span className="h-px flex-1 bg-medium" />
+      </div>
+      <form action={setupWithGoogleAction}>
+        <SubmitButtonWithStatus className="w-full justify-center">
+          Set up super admin with Google
         </SubmitButtonWithStatus>
       </form>
       <p className="text-center text-sm text-dim">

@@ -7,6 +7,7 @@ import {
 import { hashPassword, passwordMatches } from '@/auth/password';
 import { canManageRole, hasCapability } from '@/auth/permissions';
 import { AUTH_CODE_TTL_MINUTES } from '@/auth';
+import { roleForNewGoogleUser } from '@/auth/google-role';
 
 describe('password storage', () => {
   it('creates salted scrypt hashes and verifies them', () => {
@@ -55,6 +56,13 @@ describe('role permissions', () => {
     expect(canManageRole('superadmin', 'user')).toBe(true);
     expect(canManageRole('superadmin', 'admin')).toBe(true);
     expect(canManageRole('superadmin', 'superadmin')).toBe(true);
+  });
+
+  it('grants the first Google super admin role only to setup OAuth', () => {
+    expect(roleForNewGoogleUser(true, false)).toBe('superadmin');
+    expect(roleForNewGoogleUser(false, false)).toBe('user');
+    expect(roleForNewGoogleUser(true, true)).toBe('user');
+    expect(roleForNewGoogleUser(false, true)).toBe('user');
   });
 });
 

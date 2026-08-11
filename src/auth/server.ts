@@ -2,6 +2,7 @@ import {
   isPathProtected,
   PATH_ADMIN,
   PATH_ACCESS_DENIED,
+  PATH_SETUP,
   PATH_VERIFY_LOGIN,
 } from '@/app/path';
 import NextAuth, { User } from 'next-auth';
@@ -28,6 +29,10 @@ import {
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
 import { hasCapability, type AuthCapability } from './permissions';
+import {
+  clearGoogleSuperAdminSetup,
+  isGoogleSuperAdminSetup,
+} from './google-setup';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -106,10 +111,12 @@ export const {
   callbacks: {
     async signIn({ account, profile }) {
       if (account?.provider !== 'google') { return true; }
-      if (!(await hasActiveSuperAdmin())) { return false; }
       const email = profile?.email;
       const googleSub = profile?.sub;
       if (!email || !googleSub) { return false; }
+      if (!(await hasActiveSuperAdmin())) {
+        return isGoogleSuperAdminSetup();
+      }
       const existing = await findUserByGoogleSub(googleSub) ??
         await findUserByEmail(email);
       return existing?.status !== 'disabled';
@@ -126,6 +133,7 @@ export const {
           token.loginVerificationNonce = undefined;
         }
         if (account?.provider === 'google' && profile?.sub && profile.email) {
+          const allowInitialSuperAdmin = await isGoogleSuperAdminSetup();
           const appUser = await upsertGoogleUser({
             googleSub: profile.sub,
             email: profile.email,
@@ -133,7 +141,11 @@ export const {
             profileImageUrl: 'picture' in profile
               ? `${profile.picture ?? ''}` || undefined
               : undefined,
+            allowInitialSuperAdmin,
           });
+          if (allowInitialSuperAdmin) {
+            await clearGoogleSuperAdminSetup();
+          }
           const loginVerificationNonce = appUser.twoFactorEnabled
             ? await createLoginVerificationChallenge(appUser.id)
             : undefined;
@@ -194,8 +206,12 @@ export const {
       }
       return session;
     },
-    authorized({ auth, request }) {
+    async authorized({ auth, request }) {
       const { pathname } = request.nextUrl;
+
+      if (pathname !== PATH_SETUP && !(await hasActiveSuperAdmin())) {
+        return Response.redirect(new URL(PATH_SETUP, request.nextUrl));
+      }
 
       const isUrlProtected = isPathProtected(pathname);
       const isUserLoggedIn = Boolean(
