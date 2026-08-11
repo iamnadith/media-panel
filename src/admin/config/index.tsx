@@ -7,6 +7,7 @@ import { IoMdGrid } from 'react-icons/io';
 import { PiPaintBrushHousehold } from 'react-icons/pi';
 import { RiSpeedMiniLine } from 'react-icons/ri';
 import { TbBrandGoogleAnalytics } from 'react-icons/tb';
+import { LuWorkflow } from 'react-icons/lu';
 
 export interface AdminConfigSection {
   title: string;
@@ -19,6 +20,10 @@ const ADMIN_CONFIG_SECTIONS = [{
   title: 'Storage',
   required: true,
   icon: <BiData size={16} className="translate-y-[1px]" />,
+}, {
+  title: 'Processing',
+  required: true,
+  icon: <LuWorkflow size={17} />,
 }, {
   title: 'Authentication',
   required: true,

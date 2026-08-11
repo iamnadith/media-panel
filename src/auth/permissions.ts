@@ -8,6 +8,7 @@ export type AuthCapability =
   | 'upload'
   | 'manage-users'
   | 'manage-admins'
+  | 'manage-configuration'
   | 'delete';
 
 const ROLE_CAPABILITIES: Record<UserRole, ReadonlySet<AuthCapability>> = {
@@ -28,6 +29,7 @@ const ROLE_CAPABILITIES: Record<UserRole, ReadonlySet<AuthCapability>> = {
     'upload',
     'manage-users',
     'manage-admins',
+    'manage-configuration',
     'delete',
   ]),
 };

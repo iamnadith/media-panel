@@ -463,6 +463,10 @@ export default function AppStateProvider({
         canUpload: hasCapability(userRole, 'upload'),
         canDelete: hasCapability(userRole, 'delete'),
         canManageUsers: hasCapability(userRole, 'manage-users'),
+        canManageConfiguration: hasCapability(
+          userRole,
+          'manage-configuration',
+        ),
         clearAuthStateAndRedirectIfNecessary,
         // ADMIN
         adminUpdateTimes,

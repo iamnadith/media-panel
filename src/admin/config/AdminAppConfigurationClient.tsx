@@ -38,6 +38,11 @@ import { getOrderedKeyListStatus } from '@/utility/key';
 import { DEFAULT_SOCIAL_KEYS, SOCIAL_KEYS } from '@/social';
 import MaskedScroll from '@/components/MaskedScroll';
 import { IoLink } from 'react-icons/io5';
+import ProcessingConfigurationForm from './ProcessingConfigurationForm';
+import {
+  PROCESSING_SETTINGS_DEFAULTS,
+  ProcessingSettings,
+} from '@/processing/settings-schema';
 
 export default function AdminAppConfigurationClient({
   // Storage
@@ -46,6 +51,9 @@ export default function AdminAppConfigurationClient({
   hasRedisStorage,
   hasDriveStorage,
   hasCloudflareR2Storage,
+  hasProcessingOrchestrator,
+  processingOrchestratorBaseUrl,
+  hasProcessorSecret,
   // Auth
   hasAuthSecret,
   // Content
@@ -143,11 +151,13 @@ export default function AdminAppConfigurationClient({
   // Component props
   simplifiedView,
   isAnalyzingConfiguration,
+  processingSettings = PROCESSING_SETTINGS_DEFAULTS,
 }: AppConfiguration &
   { secret: string } &
   Partial<Awaited<ReturnType<typeof testConnectionsAction>>> & {
     simplifiedView?: boolean
     isAnalyzingConfiguration?: boolean
+    processingSettings?: ProcessingSettings
   }) {
   const [hasScrolled, setHasScrolled] = useState(false);
   const hasPrimaryStorageProvider =
@@ -368,6 +378,32 @@ export default function AdminAppConfigurationClient({
             </div>}
             {renderEnvVars(['AUTH_SECRET'])}
           </ChecklistRow>
+        </>;
+      case 'Processing':
+        return <>
+          <ChecklistRow
+            title="Backend Orchestrator"
+            status={hasProcessingOrchestrator}
+          >
+            {processingOrchestratorBaseUrl &&
+              renderContent(processingOrchestratorBaseUrl)}
+            Add the deployed Backend Orchestrator URL and its panel key:
+            {renderEnvVars([
+              'PROCESSING_ORCHESTRATOR_BASE_URL',
+              'PROCESSING_ORCHESTRATOR_SECRET',
+            ])}
+          </ChecklistRow>
+          <ChecklistRow
+            title="Backend Processor authentication"
+            status={hasProcessorSecret}
+          >
+            Store the key shared only by the Backend Orchestrator and Backend
+            Processors:
+            {renderEnvVars(['PROCESSOR_SHARED_SECRET'])}
+          </ChecklistRow>
+          <div className="p-3 sm:p-4">
+            <ProcessingConfigurationForm settings={processingSettings} />
+          </div>
         </>;
       case 'Content':
         return <>

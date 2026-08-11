@@ -53,6 +53,7 @@ export default function AdminAppMenu({
     tagsCount = 0,
     recipesCount = 0,
     clearAuthStateAndRedirectIfNecessary,
+    canManageConfiguration,
   } = useAppState();
 
   const {
@@ -184,18 +185,20 @@ export default function AdminAppMenu({
           : startSelectingMedia,
       });
     }
-    items.push({
-      label: showAppInsightsLink
+    if (showAppInsightsLink || canManageConfiguration) {
+      items.push({
+        label: showAppInsightsLink
         ? appText.admin.appInsights
         : appText.admin.appConfig,
-      icon: <AdminAppInfoIcon
-        size="small"
-        className="translate-x-[-0.5px]"
-      />,
-      href: showAppInsightsLink
-        ? PATH_ADMIN_INSIGHTS
-        : PATH_ADMIN_CONFIGURATION,
-    });
+        icon: <AdminAppInfoIcon
+          size="small"
+          className="translate-x-[-0.5px]"
+        />,
+        href: showAppInsightsLink
+          ? PATH_ADMIN_INSIGHTS
+          : PATH_ADMIN_CONFIGURATION,
+      });
+    }
 
     return { items };
   }, [
@@ -208,6 +211,7 @@ export default function AdminAppMenu({
     photosCountTotal,
     recipesCount,
     showAppInsightsLink,
+    canManageConfiguration,
     albumsCount,
     categoriesCount,
     tagsCount,

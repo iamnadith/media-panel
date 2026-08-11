@@ -1,14 +1,14 @@
-name: Video Processor
+name: Backend Processor
 
 on:
   push:
     paths:
-      - .github/workflows/video-processor.yml
-      - workers/video-processor/**
+      - .github/workflows/backend-processor.yml
+      - workers/backend-processor/**
   pull_request:
     paths:
-      - .github/workflows/video-processor.yml
-      - workers/video-processor/**
+      - .github/workflows/backend-processor.yml
+      - workers/backend-processor/**
   workflow_dispatch:
     inputs:
       run_once:
@@ -22,7 +22,7 @@ on:
         default: '55'
 
 concurrency:
-  group: video-processor-${{ github.event_name }}
+  group: backend-processor-${{ github.event_name }}
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: workers/video-processor
+        working-directory: workers/backend-processor
 
     steps:
       - name: Checkout
@@ -42,7 +42,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: workers/video-processor/package-lock.json
+          cache-dependency-path: workers/backend-processor/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -57,7 +57,7 @@ jobs:
 
     defaults:
       run:
-        working-directory: workers/video-processor
+        working-directory: workers/backend-processor
 
     steps:
       - name: Checkout
@@ -68,7 +68,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: workers/video-processor/package-lock.json
+          cache-dependency-path: workers/backend-processor/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -82,10 +82,6 @@ jobs:
           cat > .env <<'EOF'
           ORCHESTRATOR_BASE_URL=${{ vars.ORCHESTRATOR_BASE_URL }}
           PROCESSOR_SHARED_SECRET=${{ secrets.PROCESSOR_SHARED_SECRET }}
-          POLL_INTERVAL_MS=${{ vars.POLL_INTERVAL_MS || '5000' }}
-          IDLE_INTERVAL_MS=${{ vars.IDLE_INTERVAL_MS || '5000' }}
-          CLAIM_LIMIT=${{ vars.CLAIM_LIMIT || '1' }}
-          HEARTBEAT_INTERVAL_MS=${{ vars.HEARTBEAT_INTERVAL_MS || '5000' }}
           EOF
 
           chmod 600 .env

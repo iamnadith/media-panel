@@ -138,13 +138,26 @@ export const baseUrlForStorage = (type: StorageType) => {
   }
 };
 
-const listStorageForType = (type: StorageType, prefix: string, limit?: number) => {
+const listStorageForType = (
+  type: StorageType,
+  prefix: string,
+  limit?: number,
+  suppressErrors = true,
+) => {
+  let list: Promise<StorageListResponse>;
   switch (type) {
     case 'cloudflare-r2':
-      return HAS_CLOUDFLARE_R2_STORAGE ? cloudflareR2List(prefix).catch(() => []) : Promise.resolve([]);
+      list = HAS_CLOUDFLARE_R2_STORAGE
+        ? cloudflareR2List(prefix)
+        : Promise.resolve([]);
+      break;
     case 'drive':
-      return isDriveStorageConfigured() ? driveList(prefix, limit).catch(() => []) : Promise.resolve([]);
+      list = isDriveStorageConfigured()
+        ? driveList(prefix, limit)
+        : Promise.resolve([]);
+      break;
   }
+  return suppressErrors ? list.catch(() => []) : list;
 };
 
 export const storageTypeFromUrl = (url: string): StorageType => {
@@ -479,6 +492,23 @@ export const testStorageConnection = (
     case 'drive':
       return driveList('', 1);
   }
+};
+
+export const getCurrentStorageUrlsForPrefixStrict = async (
+  prefix = '',
+  limit?: number,
+) => {
+  const urls = await listStorageForType(
+    CURRENT_STORAGE,
+    prefix,
+    limit,
+    false,
+  );
+  return urls.slice().sort((a, b) => {
+    if (!a.uploadedAt) { return 1; }
+    if (!b.uploadedAt) { return -1; }
+    return b.uploadedAt.getTime() - a.uploadedAt.getTime();
+  });
 };
 
 

@@ -11,9 +11,15 @@ import SignInOrUploadClient from '@/admin/SignInOrUploadClient';
 import Link from 'next/link';
 import { PATH_ADMIN_CONFIGURATION } from '@/app/path';
 import { getAppText } from '@/i18n/state/server';
+import { auth } from '@/auth/server';
+import { hasCapability } from '@/auth/permissions';
 
 export default async function MediaEmptyState() {
-  const appText = await getAppText();
+  const [appText, session] = await Promise.all([getAppText(), auth()]);
+  const canManageConfiguration = hasCapability(
+    session?.user?.role,
+    'manage-configuration',
+  );
 
   return (
     <AppGrid
@@ -35,7 +41,7 @@ export default async function MediaEmptyState() {
               ? appText.onboarding.setupIncomplete
               : appText.onboarding.setupComplete}
           </div>
-          {!IS_APP_READY
+          {!IS_APP_READY && canManageConfiguration
             ? <AdminAppConfiguration simplifiedView />
             : <div className="max-w-md text-center space-y-6">
               <SignInOrUploadClient
@@ -46,7 +52,7 @@ export default async function MediaEmptyState() {
                   revalidatePath('/admin', 'layout');
                 }}
               />
-              <div>
+              {canManageConfiguration && <div>
                 {appText.onboarding.setupConfig}
                 {' '}
                 <Link
@@ -55,7 +61,7 @@ export default async function MediaEmptyState() {
                 >
                   /admin/configuration
                 </Link>
-              </div>
+              </div>}
             </div>}
         </Container>
       }

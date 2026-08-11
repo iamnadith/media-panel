@@ -31,14 +31,15 @@ export default function AdminInfoNav({
   includeInsights: boolean
 }) {
   const pathname = usePathname();
+  const { canManageConfiguration, insightsIndicatorStatus } = useAppState();
 
-  const pages = includeInsights
+  const pages = (includeInsights
     ? ADMIN_INFO_PAGES
-    : ADMIN_INFO_PAGE_WITHOUT_INSIGHTS;
+    : ADMIN_INFO_PAGE_WITHOUT_INSIGHTS)
+    .filter(({ path }) =>
+      path !== PATH_ADMIN_CONFIGURATION || canManageConfiguration);
 
   const hasMultiplePages = pages.length > 1;
-
-  const { insightsIndicatorStatus } = useAppState();
 
   return (
     <div className="flex min-w-0 items-center gap-4 min-h-9">

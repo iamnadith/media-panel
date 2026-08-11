@@ -405,6 +405,11 @@ export const APP_CONFIGURATION = {
   ),
   hasMultipleStorageProviders: HAS_MULTIPLE_STORAGE_PROVIDERS,
   currentStorage: CURRENT_STORAGE,
+  hasProcessingOrchestrator: Boolean(
+    PROCESSING_ORCHESTRATOR_BASE_URL && PROCESSING_ORCHESTRATOR_SECRET,
+  ),
+  processingOrchestratorBaseUrl: PROCESSING_ORCHESTRATOR_BASE_URL,
+  hasProcessorSecret: Boolean(process.env.PROCESSOR_SHARED_SECRET),
   // Auth
   hasAuthSecret: Boolean(process.env.AUTH_SECRET),
   // Content

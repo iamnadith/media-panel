@@ -81,12 +81,121 @@ export interface Env {
   STALE_PROCESSING_MINUTES?: string
   STALE_REGISTRATION_MINUTES?: string
   REGISTRATION_HISTORY_DAYS?: string
+  PROCESSOR_POLL_INTERVAL_MS?: string
+  PROCESSOR_IDLE_INTERVAL_MS?: string
+  PROCESSOR_HEARTBEAT_INTERVAL_MS?: string
+  PROCESSOR_CLAIM_LIMIT?: string
 }
 
+type RuntimeProcessingSettings = {
+  orchestratorEnabled: boolean
+  registrationEnabled: boolean
+  videoProcessingEnabled: boolean
+  registerBatchSize: number
+  maxRegisterPasses: number
+  staleProcessingMinutes: number
+  staleRegistrationMinutes: number
+  registrationHistoryDays: number
+  processorPollIntervalMs: number
+  processorIdleIntervalMs: number
+  processorHeartbeatIntervalMs: number
+  processorClaimLimit: number
+};
+
+let runtimeSettingsCache: {
+  expiresAt: number
+  settings: RuntimeProcessingSettings
+} | undefined;
+
+const getRuntimeProcessingSettings = async (env: Env) => {
+  if (runtimeSettingsCache && runtimeSettingsCache.expiresAt > Date.now()) {
+    return runtimeSettingsCache.settings;
+  }
+  const defaults: RuntimeProcessingSettings = {
+    orchestratorEnabled: true,
+    registrationEnabled: true,
+    videoProcessingEnabled: true,
+    registerBatchSize: getNumber(env.REGISTER_BATCH_SIZE, 1, { min: 1, max: 100 }),
+    maxRegisterPasses: getNumber(env.MAX_REGISTER_PASSES, 1, { min: 1, max: 20 }),
+    staleProcessingMinutes: getNumber(env.STALE_PROCESSING_MINUTES, 2, { min: 1, max: 1440 }),
+    staleRegistrationMinutes: getNumber(env.STALE_REGISTRATION_MINUTES, 5, { min: 1, max: 1440 }),
+    registrationHistoryDays: getNumber(env.REGISTRATION_HISTORY_DAYS, 14, { min: 1, max: 365 }),
+    processorPollIntervalMs: getNumber(env.PROCESSOR_POLL_INTERVAL_MS, 5000, { min: 1000, max: 300000 }),
+    processorIdleIntervalMs: getNumber(env.PROCESSOR_IDLE_INTERVAL_MS, 5000, { min: 1000, max: 300000 }),
+    processorHeartbeatIntervalMs: getNumber(env.PROCESSOR_HEARTBEAT_INTERVAL_MS, 5000, { min: 1000, max: 60000 }),
+    processorClaimLimit: getNumber(env.PROCESSOR_CLAIM_LIMIT, 1, { min: 1, max: 3 }),
+  };
+  try {
+    const sql = sqlForEnv(env);
+    await sql`
+      CREATE TABLE IF NOT EXISTS processing_configuration (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      )
+    `;
+    const rows = await sql`SELECT key, value FROM processing_configuration` as
+      unknown as { key: string, value: string }[];
+    const values = Object.fromEntries(rows.map(row => [row.key, row.value]));
+    const enabled = (key: string, fallback: boolean) => values[key] === undefined
+      ? fallback
+      : values[key] === 'true' || values[key] === '1';
+    const number = (key: string, fallback: number, min: number, max: number) => {
+      const parsed = Number(values[key]);
+      return Number.isFinite(parsed)
+        ? Math.min(Math.max(Math.round(parsed), min), max)
+        : fallback;
+    };
+    defaults.orchestratorEnabled = enabled('orchestratorEnabled', true);
+    defaults.registrationEnabled = enabled('registrationEnabled', true);
+    defaults.videoProcessingEnabled = enabled('videoProcessingEnabled', true);
+    defaults.registerBatchSize = number('registerBatchSize', defaults.registerBatchSize, 1, 100);
+    defaults.maxRegisterPasses = number('maxRegisterPasses', defaults.maxRegisterPasses, 1, 20);
+    defaults.staleProcessingMinutes = number('staleProcessingMinutes', defaults.staleProcessingMinutes, 1, 1440);
+    defaults.staleRegistrationMinutes = number('staleRegistrationMinutes', defaults.staleRegistrationMinutes, 1, 1440);
+    defaults.registrationHistoryDays = number('registrationHistoryDays', defaults.registrationHistoryDays, 1, 365);
+    defaults.processorPollIntervalMs = number('processorPollIntervalMs', defaults.processorPollIntervalMs, 1000, 300000);
+    defaults.processorIdleIntervalMs = number('processorIdleIntervalMs', defaults.processorIdleIntervalMs, 1000, 300000);
+    defaults.processorHeartbeatIntervalMs = number('processorHeartbeatIntervalMs', defaults.processorHeartbeatIntervalMs, 1000, 60000);
+    defaults.processorClaimLimit = number('processorClaimLimit', defaults.processorClaimLimit, 1, 3);
+  } catch (error) {
+    console.warn('Using deployed processing configuration defaults', error);
+  }
+  runtimeSettingsCache = { expiresAt: Date.now() + 30_000, settings: defaults };
+  return defaults;
+};
+
+const envWithRuntimeSettings = (
+  env: Env,
+  settings: RuntimeProcessingSettings,
+): Env => ({
+  ...env,
+  REGISTER_BATCH_SIZE: String(settings.registerBatchSize),
+  MAX_REGISTER_PASSES: String(settings.maxRegisterPasses),
+  STALE_PROCESSING_MINUTES: String(settings.staleProcessingMinutes),
+  STALE_REGISTRATION_MINUTES: String(settings.staleRegistrationMinutes),
+  REGISTRATION_HISTORY_DAYS: String(settings.registrationHistoryDays),
+});
+
 const MEDIA_EXTENSIONS = new Set([
-  'jpg', 'jpeg', 'png',
-  'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
-  'mpg', 'mpeg', 'wmv', 'flv', '3gp', 'ogv',
+  'jpg',
+  'jpeg',
+  'png',
+  'mp4',
+  'mov',
+  'webm',
+  'mkv',
+  'm4v',
+  'avi',
+  'ts',
+  'm2ts',
+  'mts',
+  'mpg',
+  'mpeg',
+  'wmv',
+  'flv',
+  '3gp',
+  'ogv',
 ]);
 const VIDEO_EXTENSIONS = new Set([
   'mp4', 'mkv', 'mov', 'm4v', 'webm', 'avi', 'ts', 'm2ts', 'mts',
@@ -165,13 +274,18 @@ export const mergeSubtitleManifestTracks = (
   return Array.from(merged.values());
 };
 
-const isDriveStorageEnabled = (env: Env) =>
-  Boolean(
+export const detectStorageProvider = (env: Env) =>
+  (
     env.DRIVE_STORAGE_BASE_URL &&
     env.DRIVE_STORAGE_API_KEY &&
     env.DRIVE_STORAGE_PROJECT_ID &&
-    env.DRIVE_STORAGE_BUCKET,
-  );
+    env.DRIVE_STORAGE_BUCKET
+  )
+    ? 'drive' as const
+    : 'cloudflare-r2' as const;
+
+const isDriveStorageEnabled = (env: Env) =>
+  detectStorageProvider(env) === 'drive';
 
 const driveObjectBaseUrl = (env: Env) =>
   `${env.DRIVE_STORAGE_BASE_URL!.replace(/\/+$/, '')}/${encodeURIComponent(env.DRIVE_STORAGE_BUCKET || '')}`;
@@ -537,6 +651,17 @@ const isDriveTimeoutLikeError = (error: unknown) => {
     message.includes('(524)') ||
     /timeout/i.test(message) ||
     /timed out/i.test(message)
+  );
+};
+
+export const isRecoverableDriveCopyError = (error: unknown) => {
+  if (isDriveTimeoutLikeError(error)) { return true; }
+  const message = error instanceof Error
+    ? error.message
+    : String(error ?? '');
+  return (
+    message.startsWith('Copied destination is not readable in storage:') ||
+    message.startsWith('Copied destination size mismatch:')
   );
 };
 
@@ -997,6 +1122,97 @@ const getMediaRows = async (env: Env) => {
   `) as unknown as MediaRow[];
 };
 
+const PROCESSING_SOURCE_MISSING_ERROR =
+  'Source file is missing from storage. Upload a replacement to retry.';
+
+export const shouldMarkProcessingSourceMissing = ({
+  status,
+  sourceKey,
+  isListed,
+  exists,
+}: {
+  status?: string | null
+  sourceKey: string
+  isListed: boolean
+  exists?: boolean
+}) =>
+  (status === 'pending' || status === 'processing') &&
+  (!sourceKey || (!isListed && exists === false));
+
+const processingSourceExists = async (env: Env, key: string) => {
+  if (isDriveStorageEnabled(env)) {
+    const response = await fetch(
+      `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
+      { method: 'HEAD', headers: driveHeaders(env) },
+    );
+    if (response.status === 404) { return false; }
+    if (!response.ok) {
+      throw new Error(`Drive source check failed (${response.status})`);
+    }
+    return true;
+  }
+  try {
+    await r2Request(env, 'HEAD', key);
+    return true;
+  } catch (error) {
+    if (/R2 request failed \(404\b/i.test(String(error))) { return false; }
+    throw error;
+  }
+};
+
+const markProcessingSourceMissing = async (env: Env, mediaId: string) => {
+  const sql = sqlForEnv(env);
+  await sql`
+    UPDATE media
+    SET
+      transcode_status='failed',
+      transcode_error=${PROCESSING_SOURCE_MISSING_ERROR},
+      updated_at=now()
+    WHERE id=${mediaId}
+      AND transcode_status IN ('pending', 'processing')
+  `;
+  await revalidateMediaPanel(env, mediaId).catch(() => undefined);
+};
+
+const reconcileMissingProcessingSources = async (
+  env: Env,
+  rows: MediaRow[],
+  listedKeys: Set<string>,
+) => {
+  let missing = 0;
+  for (const row of rows) {
+    if (row.transcode_status !== 'pending' &&
+      row.transcode_status !== 'processing') {
+      continue;
+    }
+    const sourceKey = keyFromStorageUrl(env, row.url);
+    const isListed = Boolean(sourceKey && listedKeys.has(sourceKey));
+    let exists: boolean | undefined;
+    if (sourceKey && !isListed) {
+      try {
+        exists = await processingSourceExists(env, sourceKey);
+      } catch (error) {
+        console.warn('Skipping processing source reconciliation', {
+          mediaId: row.id,
+          sourceKey,
+          error,
+        });
+        continue;
+      }
+    }
+    if (shouldMarkProcessingSourceMissing({
+      status: row.transcode_status,
+      sourceKey,
+      isListed,
+      exists,
+    })) {
+      await markProcessingSourceMissing(env, row.id);
+      missing += 1;
+    }
+  }
+  return missing;
+};
+
 const countPendingVideos = async (env: Env) => {
   const sql = sqlForEnv(env);
   const rows = (await sql`
@@ -1119,17 +1335,6 @@ const ensureUploadRegistrationHintsColumnTypes = async (env: Env) => {
   // deployments already completed the one-time VARCHAR-to-TEXT migration;
   // repeating ALTER TABLE in every fresh Worker isolate wastes subrequests.
   await ensureUploadRegistrationHintsTable(env);
-};
-
-export const isRecoverableDriveCopyError = (error: unknown) => {
-  if (isDriveTimeoutLikeError(error)) { return true; }
-  const message = error instanceof Error
-    ? error.message
-    : String(error ?? '');
-  return (
-    message.startsWith('Copied destination is not readable in storage:') ||
-    message.startsWith('Copied destination size mismatch:')
-  );
 };
 
 const getUploadRegistrationHints = async (env: Env, urls: string[]) => {
@@ -1867,6 +2072,7 @@ const scanAndRegisterWithLease = async (
 
   let registered = 0;
   let registrationRemaining = 0;
+  let missingProcessingSources = 0;
   let passes = 0;
   const attemptedRegistrationKeys = new Set<string>();
 
@@ -1885,6 +2091,13 @@ const scanAndRegisterWithLease = async (
       getRegisteredUploadFileMapRows(env),
     ]);
     const objectsByKey = new Map(objects.map(object => [object.key, object]));
+    if (pass === 0) {
+      missingProcessingSources = await reconcileMissingProcessingSources(
+        env,
+        rows,
+        new Set(objectsByKey.keys()),
+      );
+    }
     const safelyCleanedSourceKeys = new Set<string>();
     for (const fileMap of registeredFileMaps) {
       const sourceKey = keyFromStorageUrl(env, fileMap.source_url);
@@ -2238,8 +2451,7 @@ const scanAndRegisterWithLease = async (
             `Copied destination is not readable in storage: ${registrationKey}`,
           );
         }
-        const shouldUpsertMediaRow =
-          existingMediaForId?.url !== targetRegistrationUrl;
+        let shouldUpsertMediaRow = existingMediaForId?.url !== targetRegistrationUrl;
         if (targetAlreadyRegistered) {
           registrationUrl = targetRegistrationUrl;
         }
@@ -2375,6 +2587,7 @@ const scanAndRegisterWithLease = async (
     registrationPasses: passes,
     registrationRemaining,
     pendingVideos: await countPendingVideos(env),
+    missingProcessingSources,
     scanSkipped: false,
   };
 };
@@ -2387,6 +2600,7 @@ const scanAndRegister = async (env: Env) => {
       registrationPasses: 0,
       registrationRemaining: 0,
       pendingVideos: await countPendingVideos(env),
+      missingProcessingSources: 0,
       scanSkipped: true,
     };
   }
@@ -2400,6 +2614,10 @@ const scanAndRegister = async (env: Env) => {
 };
 
 const claimVideoJobs = async (env: Env, limit: number) => {
+  // Reclaim abandoned leases even when the scheduled scan has not run yet.
+  // Active processors keep updated_at fresh through their heartbeat requests.
+  await retryStaleProcessing(env);
+
   const sql = sqlForEnv(env);
   const rows = (await sql`
     WITH cte AS (
@@ -2408,6 +2626,7 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       WHERE transcode_status='pending'
         AND media_type='video'
       ORDER BY created_at DESC
+      FOR UPDATE SKIP LOCKED
       LIMIT ${limit}
     )
     UPDATE media p
@@ -2416,8 +2635,30 @@ const claimVideoJobs = async (env: Env, limit: number) => {
     RETURNING p.id, p.url, p.extension, p.transcode_error
   `) as unknown as ClaimJobRow[];
 
-  return Promise.all(rows.map(async row => {
+  const jobs = await Promise.all(rows.map(async row => {
     const sourceKey = keyFromStorageUrl(env, row.url);
+    let sourceExists = false;
+    try {
+      sourceExists = Boolean(
+        sourceKey && await processingSourceExists(env, sourceKey),
+      );
+    } catch (error) {
+      const sql = sqlForEnv(env);
+      await sql`
+        UPDATE media
+        SET
+          transcode_status='pending',
+          transcode_error=${`Unable to verify processing source: ${error instanceof Error ? error.message : String(error)}`},
+          updated_at=now()
+        WHERE id=${row.id}
+          AND transcode_status='processing'
+      `;
+      return undefined;
+    }
+    if (!sourceExists) {
+      await markProcessingSourceMissing(env, row.id);
+      return undefined;
+    }
     const sourceUrl = isDriveStorageEnabled(env) && sourceKey
       ? await createDriveSignedDownloadUrl(env, sourceKey)
       : row.url;
@@ -2434,6 +2675,7 @@ const claimVideoJobs = async (env: Env, limit: number) => {
         : undefined,
     };
   }));
+  return jobs.filter((job): job is NonNullable<typeof job> => Boolean(job));
 };
 
 const heartbeatVideoJob = async (
@@ -2456,6 +2698,118 @@ const heartbeatVideoJob = async (
   `;
 
   return json(200, { success: true });
+};
+
+const proxyVideoStreamMultipartUpload = async (
+  env: Env,
+  body: Record<string, unknown>,
+) => {
+  if (!isDriveStorageEnabled(env)) {
+    return json(503, { error: 'Direct stream upload requires Drive storage' });
+  }
+  const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
+  const action = typeof body.action === 'string' ? body.action.trim() : '';
+  if (!photoId || !isAllowedProcessorUploadKey(key, photoId)) {
+    return json(400, { error: 'Invalid processor upload key' });
+  }
+  if (!['start', 'part', 'complete', 'abort'].includes(action)) {
+    return json(400, { error: 'Invalid multipart action' });
+  }
+  const response = await fetch(
+    `${driveApiBaseUrl(env)}/api/v1/storage/multipart`,
+    {
+      method: 'POST',
+      headers: driveHeaders(env, { 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        ...body,
+        action,
+        key,
+        projectId: env.DRIVE_STORAGE_PROJECT_ID,
+        bucket: env.DRIVE_STORAGE_BUCKET,
+      }),
+    },
+  );
+  const data = await response.json().catch(() => ({}));
+  return json(response.status, data);
+};
+
+const commitCanonicalVideo = async (
+  env: Env,
+  body: Record<string, unknown>,
+) => {
+  const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
+  const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const expectedSize = Number(body.size);
+  if (!photoId || !key || !Number.isFinite(expectedSize) || expectedSize <= 0) {
+    return json(400, { error: 'photoId, key, and size are required' });
+  }
+  if (!isAllowedProcessorUploadKey(key, photoId)) {
+    return json(400, { error: 'Invalid canonical media key' });
+  }
+  const sql = sqlForEnv(env);
+  const mediaRows = await sql`
+    SELECT id, url, extension
+    FROM media
+    WHERE id=${photoId}
+    LIMIT 1
+  ` as unknown as CanonicalMediaRow[];
+  const media = mediaRows[0];
+  if (!media || PRESERVED_VIDEO_EXTENSIONS.has(media.extension.toLowerCase())) {
+    return json(409, { error: 'Media does not require canonical MP4 conversion' });
+  }
+  const sourceKey = keyFromStorageUrl(env, media.url);
+  const expectedKey = sourceKey.replace(/\.[^/.]+$/, '.mp4');
+  if (!sourceKey || key !== expectedKey) {
+    return json(400, { error: 'Canonical MP4 key does not match the media source' });
+  }
+  const storedSize = await storageObjectSize(env, key);
+  if (!isVerifiedStorageCopy(expectedSize, storedSize)) {
+    return json(409, { error: 'Canonical MP4 is not fully readable in storage' });
+  }
+  await ensureRegisteredUploadFileMapTable(env);
+  const maps = await sql`
+    SELECT original_file_name
+    FROM registered_upload_file_map
+    WHERE media_id=${photoId}
+    LIMIT 1
+  ` as unknown as Array<{ original_file_name: string }>;
+  const originalFileName = maps[0]?.original_file_name ||
+    getFileParts(media.url).fileName;
+  const canonicalUrl = urlForKey(env, key);
+  await sql.transaction(tx => [
+    tx`
+      UPDATE media
+      SET url=${canonicalUrl}, extension='mp4', updated_at=now()
+      WHERE id=${photoId} AND url=${media.url}
+    `,
+    tx`
+      INSERT INTO registered_upload_file_map (
+        media_id, original_file_name, stored_file_name, stored_url, source_url
+      ) VALUES (
+        ${photoId}, ${originalFileName}, ${getFileParts(key).fileName},
+        ${canonicalUrl}, ${media.url}
+      )
+      ON CONFLICT (media_id) DO UPDATE SET
+        original_file_name=EXCLUDED.original_file_name,
+        stored_file_name=EXCLUDED.stored_file_name,
+        stored_url=EXCLUDED.stored_url,
+        source_url=EXCLUDED.source_url,
+        updated_at=now()
+    `,
+  ]);
+  if (sourceKey !== key) {
+    await deleteObject(env, sourceKey).catch(error => {
+      console.warn('Canonical MP4 committed; source cleanup deferred', {
+        photoId,
+        sourceKey,
+        key,
+        error,
+      });
+    });
+  }
+  await revalidateMediaPanel(env, photoId).catch(() => undefined);
+  return json(200, { success: true, url: canonicalUrl });
 };
 
 const completeVideoJob = async (
@@ -2586,109 +2940,6 @@ const completeVideoJob = async (
   });
 };
 
-const proxyVideoStreamMultipartUpload = async (
-  env: Env,
-  body: Record<string, unknown>,
-) => {
-  if (!isDriveStorageEnabled(env)) {
-    return json(503, { error: 'Direct stream upload requires Drive storage' });
-  }
-  const key = typeof body.key === 'string' ? body.key.trim() : '';
-  const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
-  const action = typeof body.action === 'string' ? body.action.trim() : '';
-  if (!photoId || !isAllowedProcessorUploadKey(key, photoId)) {
-    return json(400, { error: 'Invalid processor upload key' });
-  }
-  if (!['start', 'part', 'complete', 'abort'].includes(action)) {
-    return json(400, { error: 'Invalid multipart action' });
-  }
-  const response = await fetch(
-    `${driveApiBaseUrl(env)}/api/v1/storage/multipart`,
-    {
-      method: 'POST',
-      headers: driveHeaders(env, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        ...body,
-        action,
-        key,
-        projectId: env.DRIVE_STORAGE_PROJECT_ID,
-        bucket: env.DRIVE_STORAGE_BUCKET,
-      }),
-    },
-  );
-  const data = await response.json().catch(() => ({}));
-  return json(response.status, data);
-};
-
-const commitCanonicalVideo = async (
-  env: Env,
-  body: Record<string, unknown>,
-) => {
-  const photoId = typeof body.photoId === 'string' ? body.photoId.trim() : '';
-  const key = typeof body.key === 'string' ? body.key.trim() : '';
-  const expectedSize = Number(body.size);
-  if (!photoId || !key || !Number.isFinite(expectedSize) || expectedSize <= 0) {
-    return json(400, { error: 'photoId, key, and size are required' });
-  }
-  if (!isAllowedProcessorUploadKey(key, photoId)) {
-    return json(400, { error: 'Invalid canonical media key' });
-  }
-  const sql = sqlForEnv(env);
-  const mediaRows = await sql`
-    SELECT id, url, extension FROM media WHERE id=${photoId} LIMIT 1
-  ` as unknown as CanonicalMediaRow[];
-  const media = mediaRows[0];
-  if (!media || PRESERVED_VIDEO_EXTENSIONS.has(media.extension.toLowerCase())) {
-    return json(409, { error: 'Media does not require canonical MP4 conversion' });
-  }
-  const sourceKey = keyFromStorageUrl(env, media.url);
-  const expectedKey = sourceKey.replace(/\.[^/.]+$/, '.mp4');
-  if (!sourceKey || key !== expectedKey) {
-    return json(400, { error: 'Canonical MP4 key does not match the media source' });
-  }
-  const storedSize = await storageObjectSize(env, key);
-  if (!isVerifiedStorageCopy(expectedSize, storedSize)) {
-    return json(409, { error: 'Canonical MP4 is not fully readable in storage' });
-  }
-  await ensureRegisteredUploadFileMapTable(env);
-  const maps = await sql`
-    SELECT original_file_name FROM registered_upload_file_map
-    WHERE media_id=${photoId} LIMIT 1
-  ` as unknown as Array<{ original_file_name: string }>;
-  const originalFileName = maps[0]?.original_file_name ||
-    getFileParts(media.url).fileName;
-  const canonicalUrl = urlForKey(env, key);
-  await sql.transaction(tx => [
-    tx`
-      UPDATE media SET url=${canonicalUrl}, extension='mp4', updated_at=now()
-      WHERE id=${photoId} AND url=${media.url}
-    `,
-    tx`
-      INSERT INTO registered_upload_file_map (
-        media_id, original_file_name, stored_file_name, stored_url, source_url
-      ) VALUES (
-        ${photoId}, ${originalFileName}, ${getFileParts(key).fileName},
-        ${canonicalUrl}, ${media.url}
-      )
-      ON CONFLICT (media_id) DO UPDATE SET
-        original_file_name=EXCLUDED.original_file_name,
-        stored_file_name=EXCLUDED.stored_file_name,
-        stored_url=EXCLUDED.stored_url,
-        source_url=EXCLUDED.source_url,
-        updated_at=now()
-    `,
-  ]);
-  if (sourceKey !== key) {
-    await deleteObject(env, sourceKey).catch(error => {
-      console.warn('Canonical MP4 committed; source cleanup deferred', {
-        photoId, sourceKey, key, error,
-      });
-    });
-  }
-  await revalidateMediaPanel(env, photoId).catch(() => undefined);
-  return json(200, { success: true, url: canonicalUrl });
-};
-
 const failVideoJob = async (
   env: Env,
   body: { photoId?: string, transcodeError?: string },
@@ -2700,13 +2951,13 @@ const failVideoJob = async (
 
   const sql = sqlForEnv(env);
   const errorMessage = body.transcodeError || 'Background processing failed';
-  const retryDownload = /source download stalled|fetch failed/i.test(errorMessage);
+  const retryDownload = shouldRetryInterruptedJob(errorMessage);
   await sql`
     UPDATE media
     SET
       transcode_status=${retryDownload ? 'pending' : 'failed'},
       transcode_error=${retryDownload
-        ? `Transient download failure; queued for retry: ${errorMessage}`
+        ? `Retryable processing interruption; queued for retry: ${errorMessage}`
         : errorMessage},
       updated_at=now()
     WHERE id=${photoId}
@@ -2717,7 +2968,45 @@ const failVideoJob = async (
   return json(200, { success: true });
 };
 
-const status = async (env: Env) => {
+export const shouldRetryInterruptedJob = (errorMessage: string) =>
+    /source download stalled|fetch failed|processor interrupted/i
+      .test(errorMessage);
+
+const heartbeatProcessor = async (
+  env: Env,
+  body: { processorId?: string, platform?: string, state?: string },
+) => {
+  const processorId = body.processorId?.trim().slice(0, 120);
+  if (!processorId) { return json(400, { error: 'processorId is required' }); }
+  const sql = sqlForEnv(env);
+  await sql`
+    CREATE TABLE IF NOT EXISTS video_processor_presence (
+      processor_id TEXT PRIMARY KEY,
+      platform TEXT,
+      state TEXT,
+      last_seen_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+      started_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+    )
+  `;
+  await sql`
+    INSERT INTO video_processor_presence (
+      processor_id, platform, state, last_seen_at
+    ) VALUES (
+      ${processorId}, ${body.platform || 'unknown'},
+      ${body.state || 'idle'}, now()
+    )
+    ON CONFLICT (processor_id) DO UPDATE SET
+      platform=EXCLUDED.platform,
+      state=EXCLUDED.state,
+      last_seen_at=now()
+  `;
+  return json(200, { ok: true });
+};
+
+const status = async (
+  env: Env,
+  settings: RuntimeProcessingSettings,
+) => {
   const sql = sqlForEnv(env);
   const rows = (await sql`
     SELECT transcode_status, COUNT(*)::int AS count
@@ -2728,10 +3017,30 @@ const status = async (env: Env) => {
     transcode_status: string | null
     count: number
   }[];
-  return rows.reduce<Record<string, number>>((acc, row) => {
+  const counts = rows.reduce<Record<string, number>>((acc, row) => {
     acc[row.transcode_status || 'unknown'] = row.count;
     return acc;
   }, {});
+  let processors: Record<string, unknown>[] = [];
+  let activeJobs: Record<string, unknown>[] = [];
+  try {
+    processors = await sql`
+      SELECT processor_id, platform, state, last_seen_at, started_at
+      FROM video_processor_presence
+      WHERE last_seen_at > now() - interval '2 minutes'
+      ORDER BY last_seen_at DESC
+    ` as unknown as Record<string, unknown>[];
+  } catch {
+    // The presence table is created by the first processor heartbeat.
+  }
+  activeJobs = await sql`
+    SELECT id, title, transcode_status, transcode_error, updated_at
+    FROM media
+    WHERE transcode_status IN ('pending', 'processing', 'failed')
+    ORDER BY updated_at DESC
+    LIMIT 20
+  ` as unknown as Record<string, unknown>[];
+  return { ...counts, processors, activeJobs, settings };
 };
 
 let scanInFlight: Promise<Awaited<ReturnType<typeof scanAndRegister>>> | undefined;
@@ -2763,7 +3072,11 @@ export default {
     env: Env,
     _ctx: ExecutionContext,
   ) {
-    await startScan(env).promise;
+    const settings = await getRuntimeProcessingSettings(env);
+    if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
+      return;
+    }
+    await startScan(envWithRuntimeSettings(env, settings)).promise;
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {
@@ -2773,12 +3086,15 @@ export default {
       return json(200, { ok: true, build: WORKER_BUILD_ID });
     }
 
+    const settings = await getRuntimeProcessingSettings(env);
+    const runtimeEnv = envWithRuntimeSettings(env, settings);
+
     if (url.pathname === '/status') {
       if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {
-        return json(200, await status(env));
+        return json(200, await status(runtimeEnv, settings));
       } catch (error: any) {
         return json(500, { error: error?.message || 'Status failed' });
       }
@@ -2788,12 +3104,15 @@ export default {
       if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
+      if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
+        return json(200, { triggered: false, disabled: true });
+      }
       try {
-        const trackedRegistrations = await getTrackedRegistrationStatuses(env);
+        const trackedRegistrations = await getTrackedRegistrationStatuses(runtimeEnv);
         const activeRegistrations = trackedRegistrations
           .filter(({ status }) => status === 'registering');
         if (url.pathname === '/scan') {
-          const scan = startScan(env);
+          const scan = startScan(runtimeEnv);
           const result = await scan.promise;
           return json(200, {
             triggered: true,
@@ -2802,7 +3121,7 @@ export default {
             ...result,
           });
         }
-        const scanQueued = scheduleScan(env, ctx);
+        const scanQueued = scheduleScan(runtimeEnv, ctx);
         return json(scanQueued ? 202 : 200, {
           triggered: true,
           registeringUrls: activeRegistrations.map(({ url }) => url),
@@ -2816,12 +3135,15 @@ export default {
       if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
+      if (!settings.orchestratorEnabled || !settings.videoProcessingEnabled) {
+        return json(200, { claimed: 0, jobs: [], disabled: true });
+      }
       const rawLimit = parseInt(url.searchParams.get('limit') || '1', 10);
       const limit = Number.isFinite(rawLimit)
         ? Math.min(Math.max(rawLimit, 1), 3)
         : 1;
       try {
-        const jobs = await claimVideoJobs(env, limit);
+        const jobs = await claimVideoJobs(runtimeEnv, limit);
         return json(200, {
           claimed: jobs.length,
           pendingVideos: await countPendingVideos(env),
@@ -2830,6 +3152,29 @@ export default {
       } catch (error: any) {
         return json(500, { error: error?.message || 'Claim failed' });
       }
+    }
+
+    if (url.pathname === '/jobs/config' && request.method === 'GET') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      return json(200, {
+        pollIntervalMs: settings.processorPollIntervalMs,
+        idleIntervalMs: settings.processorIdleIntervalMs,
+        heartbeatIntervalMs: settings.processorHeartbeatIntervalMs,
+        claimLimit: settings.processorClaimLimit,
+        enabled: settings.orchestratorEnabled && settings.videoProcessingEnabled,
+      });
+    }
+
+    if (url.pathname === '/processors/heartbeat' && request.method === 'POST') {
+      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+        return json(401, { error: 'Unauthorized' });
+      }
+      return heartbeatProcessor(
+        runtimeEnv,
+        await request.json().catch(() => ({})) as Record<string, string>,
+      );
     }
 
     if (url.pathname === '/jobs/complete' && request.method === 'POST') {
@@ -2878,7 +3223,6 @@ export default {
         url: size !== undefined ? urlForKey(env, key) : undefined,
       });
     }
-
     if (url.pathname === '/jobs/canonical/commit' && request.method === 'POST') {
       if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });

@@ -2,6 +2,7 @@ import {
   PROCESSING_ORCHESTRATOR_BASE_URL,
   PROCESSING_ORCHESTRATOR_SECRET,
 } from '@/app/config';
+import { getProcessingSettingsSafe } from './settings';
 
 export const hasProcessingOrchestrator = () =>
   Boolean(
@@ -15,6 +16,10 @@ export type ProcessingOrchestratorRunResult = {
 };
 
 export const runProcessingOrchestrator = async () => {
+  const settings = await getProcessingSettingsSafe();
+  if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
+    return { triggered: false } satisfies ProcessingOrchestratorRunResult;
+  }
   if (!hasProcessingOrchestrator()) {
     return { triggered: false } satisfies ProcessingOrchestratorRunResult;
   }

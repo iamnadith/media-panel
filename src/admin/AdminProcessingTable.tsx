@@ -6,15 +6,16 @@ import ResponsiveDate from '@/components/ResponsiveDate';
 import { Media, getDisplayTranscodeStatus, titleForMedia } from '@/media';
 import MediaSmall from '@/media/MediaSmall';
 import Link from 'next/link';
-import { pathForMedia } from '@/app/path';
+import { PATH_ADMIN_UPLOADS, pathForMedia } from '@/app/path';
 import MediaDate from '@/media/MediaDate';
 import AdminProcessingSyncButton from './AdminProcessingSyncButton';
 import AdminRegistrationRetryButton from './AdminRegistrationRetryButton';
 import AdminRegistrationDeleteButton from './AdminRegistrationDeleteButton';
 import AdminRegistrationErrorButton from './AdminRegistrationErrorButton';
 import { LuFileImage, LuFileVideo2, LuPlay } from 'react-icons/lu';
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import AdminPagination from './AdminPagination';
+import { useRouter } from 'next/navigation';
 
 const PROCESSING_PAGE_SIZE = 15;
 export type RegistrationItem = {
@@ -31,7 +32,7 @@ export type RegistrationItem = {
 };
 
 const statusBadgeClassName = (status: string) =>
-  status === 'error' || status === 'failed'
+  status === 'error' || status === 'failed' || status === 'missing'
     ? clsx(
       'bg-red-100 text-red-700',
       'dark:bg-red-950/50 dark:text-red-300',
@@ -206,7 +207,10 @@ function ProcessingTable({
     <div className="space-y-2">
       <AdminTable>
       {items.map(photo => {
-        const statusLabel = getDisplayTranscodeStatus(photo);
+        const statusLabel = photo.missingStorageError
+          ? 'missing'
+          : getDisplayTranscodeStatus(photo);
+        const statusMessage = photo.missingStorageError || photo.transcodeError;
         return (
           <Fragment key={photo.id}>
             <MediaSmall
@@ -244,6 +248,15 @@ function ProcessingTable({
                       {statusLabel}
                     </span>}
                 </div>
+                {statusMessage &&
+                  <div className={clsx(
+                    'max-w-full truncate text-xs',
+                    photo.missingStorageError ? 'text-red-600' : 'text-dim',
+                  )}
+                  title={statusMessage}
+                  >
+                    {statusMessage}
+                  </div>}
               </div>
               <div
                 className={clsx(
@@ -263,7 +276,17 @@ function ProcessingTable({
               key={`${photo.id}-actions`}
               className="flex shrink-0 flex-nowrap gap-2 items-center"
             >
-              <AdminProcessingSyncButton photo={photo} />
+              {photo.missingStorageError
+                ? <Link
+                  href={PATH_ADMIN_UPLOADS}
+                  className={clsx(
+                    'rounded-sm border border-main px-2 py-1 text-xs',
+                    'hover:bg-medium active:bg-medium',
+                  )}
+                >
+                  Upload replacement
+                </Link>
+                : <AdminProcessingSyncButton photo={photo} />}
             </div>
           </Fragment>
         );
@@ -294,7 +317,19 @@ export default function AdminProcessingTable({
   processingTotal: number
   processingPage: number
 }) {
+  const router = useRouter();
   const hasRegisteringItems = registeringTotal > 0;
+
+  useEffect(() => {
+    if (registeringTotal + processingTotal === 0) { return; }
+    const refresh = () => {
+      if (document.visibilityState === 'visible') {
+        router.refresh();
+      }
+    };
+    const interval = window.setInterval(refresh, 5_000);
+    return () => window.clearInterval(interval);
+  }, [processingTotal, registeringTotal, router]);
 
   return (
     <div className="space-y-4">

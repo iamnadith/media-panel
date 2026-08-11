@@ -22,6 +22,7 @@ import { FujifilmRecipe } from '@/platforms/fujifilm/recipe';
 import { MediaUpdateStatus, generateMediaUpdateStatus } from './update';
 import { AppTextState } from '@/i18n/state';
 import { MediaColorData } from './color/client';
+export { getDisplayTranscodeStatus } from './processing-status';
 
 const normalizeStoredText = (value?: string | null) => {
   if (!value) { return undefined; }
@@ -676,34 +677,6 @@ export const hasResolvedVideoProcessing = (photo: Media) =>
   isVideoMedia(photo) &&
   Boolean(photo.posterUrl) &&
   Boolean(photo.previewUrl);
-
-export const getDisplayTranscodeStatus = (photo: Media) => {
-  if (!isVideoMedia(photo)) { return undefined; }
-  if (!photo.transcodeStatus || photo.transcodeStatus === 'ready') {
-    return undefined;
-  }
-  if (hasResolvedVideoProcessing(photo)) {
-    return undefined;
-  }
-  if (photo.transcodeStatus === 'failed') {
-    return photo.transcodeStatus;
-  }
-
-  // Some processed videos still retain a stale pending/processing status.
-  // Once derived assets or processed metadata exist, treat them as ready in UI.
-  if (
-    photo.posterUrl ||
-    photo.previewUrl ||
-    photo.mediaWidth ||
-    photo.mediaHeight ||
-    photo.durationSeconds ||
-    photo.frameRate
-  ) {
-    return undefined;
-  }
-
-  return photo.transcodeStatus;
-};
 
 export const doesMediaNeedBlurCompatibility = (photo: Media) =>
   isBefore(photo.updatedAt, new Date('2024-05-07'));

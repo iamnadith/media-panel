@@ -66,6 +66,7 @@ export default function AdminNavClient({
     recipesCount,
     refreshAdminData,
     setShouldLoadAdminData,
+    canManageConfiguration,
     uploadState: {
       clientUploads,
     },
@@ -252,7 +253,7 @@ export default function AdminNavClient({
                 )}
               />
             </button>
-            <LinkWithIconLoader
+            {(includeInsights || canManageConfiguration) && <LinkWithIconLoader
               href={includeInsights
                 ? PATH_ADMIN_INSIGHTS
                 : PATH_ADMIN_CONFIGURATION}
@@ -264,7 +265,7 @@ export default function AdminNavClient({
               )}
               icon={<AdminAppInfoIcon />}
               loader={<Spinner className="translate-y-[-0.75px]" />}
-            />
+            />}
           </div>
           {shouldShowBanner &&
             <Note icon={<FaRegClock className="shrink-0" />}>

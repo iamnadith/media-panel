@@ -177,6 +177,7 @@ export default function CommandKClient({
     canEdit,
     canUpload,
     canManageUsers,
+    canManageConfiguration,
     userRole,
     clearAuthStateAndRedirectIfNecessary,
     isCommandKOpen: isOpen,
@@ -834,11 +835,12 @@ export default function CommandKClient({
       keywords: ['app insights'],
       annotation: <IconLock narrow />,
       path: PATH_ADMIN_INSIGHTS,
-    }, {
+    });
+    if (canManageConfiguration) { adminSection.items.push({
       label: appText.admin.appConfig,
       annotation: <IconLock narrow />,
       path: PATH_ADMIN_CONFIGURATION,
-    });
+    }); }
     if (areAdminDebugToolsEnabled) {
       adminSection.items.push({
         label: 'Baseline Overview',

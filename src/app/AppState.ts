@@ -63,6 +63,7 @@ export type AppStateContextType = {
   canUpload?: boolean
   canDelete?: boolean
   canManageUsers?: boolean
+  canManageConfiguration?: boolean
   clearAuthStateAndRedirectIfNecessary?: () => void
   // ADMIN
   isCheckingAuth?: boolean

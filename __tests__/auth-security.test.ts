@@ -46,6 +46,7 @@ describe('role permissions', () => {
     expect(hasCapability('admin', 'edit')).toBe(true);
     expect(hasCapability('admin', 'upload')).toBe(true);
     expect(hasCapability('admin', 'delete')).toBe(false);
+    expect(hasCapability('admin', 'manage-configuration')).toBe(false);
     expect(canManageRole('admin', 'user')).toBe(true);
     expect(canManageRole('admin', 'admin')).toBe(false);
     expect(canManageRole('admin', 'superadmin')).toBe(false);
@@ -54,6 +55,7 @@ describe('role permissions', () => {
   it('reserves administrator management and deletion for super admins', () => {
     expect(hasCapability('superadmin', 'manage-admins')).toBe(true);
     expect(hasCapability('superadmin', 'delete')).toBe(true);
+    expect(hasCapability('superadmin', 'manage-configuration')).toBe(true);
     expect(canManageRole('superadmin', 'user')).toBe(true);
     expect(canManageRole('superadmin', 'admin')).toBe(true);
     expect(canManageRole('superadmin', 'superadmin')).toBe(true);

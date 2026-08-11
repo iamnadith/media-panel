@@ -14,7 +14,6 @@ import {
   Media,
   MediaDateRangePostgres,
   normalizeStoredArray,
-  hasResolvedVideoProcessing,
 } from '@/media';
 import { Cameras, createCameraKey } from '@/camera';
 import { Tags } from '@/tag';
@@ -49,6 +48,7 @@ import {
 } from '@/media/storage/virtual';
 import {
   getCurrentStorageUrlsForPrefix,
+  getCurrentStorageUrlsForPrefixStrict,
   getFileNamePartsFromStorageUrl,
 } from '@/platforms/storage';
 
@@ -221,42 +221,8 @@ const getMissingStorageErrorForMedia = (
   return undefined;
 };
 
-const clearResolvedProcessingStatuses = async (photos: Media[]) => {
-  const resolvedIds = photos
-    .filter(photo =>
-      hasResolvedVideoProcessing(photo) &&
-      photo.transcodeStatus !== 'ready')
-    .map(photo => photo.id);
-
-  if (resolvedIds.length === 0) {
-    return photos;
-  }
-
-  const uniqueResolvedIds = Array.from(new Set(resolvedIds));
-  await query(
-    `
-      UPDATE media
-      SET
-        transcode_status='ready',
-        transcode_error=NULL,
-        updated_at=now()
-      WHERE id = ANY($1)
-    `,
-    [convertArrayToPostgresString(uniqueResolvedIds)],
-  ).catch(() => undefined);
-
-  return photos.map<Media>(photo =>
-    uniqueResolvedIds.includes(photo.id) && photo.transcodeStatus !== 'ready'
-      ? {
-        ...photo,
-        transcodeStatus: 'ready' as const,
-        transcodeError: undefined,
-      }
-      : photo);
-};
-
 const attachMissingStorageStatus = async (photos: Media[]) =>
-  clearResolvedProcessingStatuses(photos)
+  Promise.resolve(photos)
     .then(async reconciledPhotos => {
       const uniqueFileNameBases = Array.from(new Set(
         reconciledPhotos
@@ -1210,12 +1176,6 @@ export const countMediaProcessing = async () =>
       SELECT COUNT(*)::text AS count
       FROM media
       WHERE transcode_status IN ('pending','processing','failed')
-        AND poster_url IS NULL
-        AND preview_url IS NULL
-        AND media_width IS NULL
-        AND media_height IS NULL
-        AND duration_seconds IS NULL
-        AND frame_rate IS NULL
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countMediaProcessing');
 
@@ -1225,12 +1185,6 @@ export const countActiveMediaProcessing = async () =>
       SELECT COUNT(*)::text AS count
       FROM media
       WHERE transcode_status IN ('pending','processing')
-        AND poster_url IS NULL
-        AND preview_url IS NULL
-        AND media_width IS NULL
-        AND media_height IS NULL
-        AND duration_seconds IS NULL
-        AND frame_rate IS NULL
     `,
   ).then(({ rows }) => parseInt(rows[0]?.count || '0', 10)), 'countActiveMediaProcessing');
 
@@ -1254,13 +1208,37 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
 
 const pendingMediaProcessingWhere = `
   transcode_status IN ('pending','processing','failed')
-  AND poster_url IS NULL
-  AND preview_url IS NULL
-  AND media_width IS NULL
-  AND media_height IS NULL
-  AND duration_seconds IS NULL
-  AND frame_rate IS NULL
 `;
+
+export const attachMissingProcessingSourceStatus = async (photos: Media[]) =>
+  Promise.all(photos.map(async photo => {
+    const { fileNameBase } = getFileNamePartsFromStorageUrl(photo.url);
+    if (!fileNameBase) {
+      return {
+        ...photo,
+        missingStorageError: 'Source file reference is missing',
+      };
+    }
+    try {
+      const storageUrls = await getCurrentStorageUrlsForPrefixStrict(
+        fileNameBase,
+      );
+      const sourceExists = storageUrls.some(({ url }) =>
+        normalizeStorageUrl(url) === normalizeStorageUrl(photo.url));
+      return sourceExists
+        ? photo
+        : {
+          ...photo,
+          missingStorageError: 'Source file is missing from storage',
+        };
+    } catch (error) {
+      console.warn('Skipping processing source check', {
+        photoId: photo.id,
+        error,
+      });
+      return photo;
+    }
+  }));
 
 export const getPendingMediaProcessingCount = async () =>
   safelyQuery(

@@ -7,6 +7,7 @@ import {
   getUnregisteredStorageUploadsCount,
 } from '@/admin/processing/server';
 import {
+  attachMissingProcessingSourceStatus,
   getPendingMediaProcessing,
   getPendingMediaProcessingCount,
 } from '@/media/query';
@@ -66,7 +67,9 @@ export default async function AdminProcessingPage({
     getPendingMediaProcessing(
       PROCESSING_PAGE_SIZE,
       (processingPage - 1) * PROCESSING_PAGE_SIZE,
-    ).catch(() => []),
+    )
+      .then(attachMissingProcessingSourceStatus)
+      .catch(() => []),
     getPendingMediaProcessingCount().catch(() => 0),
   ]);
 

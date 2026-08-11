@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { createWriteStream, existsSync, promises as fs } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
@@ -9,13 +10,16 @@ import ffprobeStatic from 'ffprobe-static';
 import { getEmbeddedSubtitleTracks, } from './subtitles.js';
 import { MOBILE_COMPATIBILITY_ENCODING, getCanonicalMp4Strategy, getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
+import { getFfmpegProgressPercent, } from './progress.js';
 const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
 const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
-const POLL_INTERVAL_MS = parseInt(process.env.POLL_INTERVAL_MS || '15000', 10);
-const IDLE_INTERVAL_MS = parseInt(process.env.IDLE_INTERVAL_MS || '30000', 10);
-const CLAIM_LIMIT = parseInt(process.env.CLAIM_LIMIT || '1', 10);
+let POLL_INTERVAL_MS = 15_000;
+let IDLE_INTERVAL_MS = 30_000;
+let CLAIM_LIMIT = 1;
 const RUN_ONCE = process.env.RUN_ONCE === '1';
-const HEARTBEAT_INTERVAL_MS = parseInt(process.env.HEARTBEAT_INTERVAL_MS || '5000', 10);
+let HEARTBEAT_INTERVAL_MS = 5_000;
+const PROCESSOR_ID = process.env.PROCESSOR_ID ||
+    `${os.hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
 const DOWNLOAD_ATTEMPTS = 3;
 const PREVIEW_DURATION_SECONDS = 10;
@@ -45,7 +49,7 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const normalizeBaseUrl = (value) => {
     const trimmed = value.trim();
     if (!trimmed) {
-        throw new Error('Missing ORCHESTRATOR_BASE_URL in video processor env');
+        throw new Error('Missing ORCHESTRATOR_BASE_URL in backend processor env');
     }
     try {
         const url = new URL(trimmed);
@@ -78,6 +82,34 @@ const orchestratorRequest = async (pathname, init) => {
 const claimJobs = async () => orchestratorRequest(`/jobs/claim?limit=${CLAIM_LIMIT}`)
     .then(res => res.json())
     .then(data => data.jobs ?? []);
+const loadRuntimeConfig = async () => {
+    try {
+        const config = await orchestratorRequest('/jobs/config')
+            .then(response => response.json());
+        const number = (key, fallback) => {
+            const parsed = Number(config[key]);
+            return Number.isFinite(parsed) ? Math.round(parsed) : fallback;
+        };
+        POLL_INTERVAL_MS = number('pollIntervalMs', POLL_INTERVAL_MS);
+        IDLE_INTERVAL_MS = number('idleIntervalMs', IDLE_INTERVAL_MS);
+        HEARTBEAT_INTERVAL_MS = number('heartbeatIntervalMs', HEARTBEAT_INTERVAL_MS);
+        CLAIM_LIMIT = number('claimLimit', CLAIM_LIMIT);
+    }
+    catch (error) {
+        log('config:fallback', {
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
+};
+const sendProcessorPresence = () => orchestratorRequest('/processors/heartbeat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+        processorId: PROCESSOR_ID,
+        platform: `${process.platform}/${process.arch}`,
+        state: activeJobForShutdown ? 'processing' : 'idle',
+    }),
+}).then(() => undefined);
 const getPreviewWindow = (durationSeconds) => {
     const safeDuration = (typeof durationSeconds === 'number' &&
         Number.isFinite(durationSeconds) &&
@@ -144,7 +176,7 @@ const probeVideo = async (inputPath) => new Promise((resolve, reject) => {
         });
     });
 });
-const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => {
+const generateDerivatives = async (inputPath, fileNameBase, durationSeconds, onPreviewProgress) => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'processor-'));
     const posterPath = path.join(tempDir, `${fileNameBase}-poster.jpg`);
     const previewPath = path.join(tempDir, `${fileNameBase}-preview.mp4`);
@@ -173,6 +205,7 @@ const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => 
             `scale='min(${PREVIEW_MAX_WIDTH},iw)':-2`,
         ])
             .output(previewPath)
+            .on('progress', progress => onPreviewProgress?.(progress))
             .on('end', () => resolve())
             .on('error', reject)
             .run();
@@ -184,7 +217,7 @@ const generateDerivatives = async (inputPath, fileNameBase, durationSeconds) => 
     await fs.rm(tempDir, { recursive: true, force: true });
     return { posterBuffer, previewBuffer };
 };
-const generateCompatibilityStream = async (inputPath, outputPath, metadata) => {
+const generateCompatibilityStream = async (inputPath, outputPath, metadata, onProgress) => {
     const strategy = getCompatibilityStreamStrategy(metadata);
     return new Promise((resolve, reject) => {
         const command = ffmpeg(inputPath)
@@ -215,12 +248,13 @@ const generateCompatibilityStream = async (inputPath, outputPath, metadata) => {
         command
             .outputOptions([...commonOptions, ...codecOptions])
             .output(outputPath)
+            .on('progress', progress => onProgress?.(progress))
             .on('end', () => resolve())
             .on('error', reject)
             .run();
     });
 };
-const generateCanonicalMp4 = async (inputPath, outputPath, metadata) => new Promise((resolve, reject) => {
+const generateCanonicalMp4 = async (inputPath, outputPath, metadata, onProgress) => new Promise((resolve, reject) => {
     const strategy = getCanonicalMp4Strategy(metadata);
     const command = ffmpeg(inputPath);
     if (strategy === 'remux') {
@@ -244,6 +278,7 @@ const generateCanonicalMp4 = async (inputPath, outputPath, metadata) => new Prom
     }
     command
         .output(outputPath)
+        .on('progress', progress => onProgress?.(progress))
         .on('end', () => resolve())
         .on('error', reject)
         .run();
@@ -332,6 +367,24 @@ const failJob = async (job, error) => {
         }),
     }).catch(() => undefined);
 };
+let activeJobForShutdown;
+let shutdownStarted = false;
+const handleProcessorShutdown = async (signal) => {
+    if (shutdownStarted) {
+        return;
+    }
+    shutdownStarted = true;
+    log('processor:interrupted', {
+        signal,
+        photoId: activeJobForShutdown?.photoId,
+    });
+    if (activeJobForShutdown) {
+        await failJob(activeJobForShutdown, new Error(`Processor interrupted by ${signal}`));
+    }
+    process.exit(0);
+};
+process.once('SIGINT', () => { void handleProcessorShutdown('SIGINT'); });
+process.once('SIGTERM', () => { void handleProcessorShutdown('SIGTERM'); });
 const heartbeatJob = async (job, note) => orchestratorRequest('/jobs/heartbeat', {
     method: 'POST',
     headers: {
@@ -342,18 +395,44 @@ const heartbeatJob = async (job, note) => orchestratorRequest('/jobs/heartbeat',
         note,
     }),
 }).catch(() => undefined);
+const createFfmpegProgressReporter = ({ job, stage, durationSeconds, updateHeartbeat, }) => {
+    let lastPercent = -1;
+    let lastUpdateAt = 0;
+    return progress => {
+        const rawPercent = getFfmpegProgressPercent(progress, durationSeconds);
+        if (rawPercent === undefined) {
+            return;
+        }
+        const percent = Math.min(99, Math.max(0, Math.floor(rawPercent)));
+        const now = Date.now();
+        if (percent === lastPercent || (percent < lastPercent + 2 && now - lastUpdateAt < 5_000)) {
+            return;
+        }
+        lastPercent = percent;
+        lastUpdateAt = now;
+        const note = `${stage}: ${percent}%`;
+        log('job:progress', { photoId: job.photoId, stage, percent });
+        void updateHeartbeat(note);
+    };
+};
 const processJob = async (job) => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'video-job-'));
     const inputPath = path.join(tempDir, `${job.fileNameBase}.${job.extension || 'mp4'}`);
     let heartbeat;
+    let heartbeatNote = 'Starting video processing';
+    const updateHeartbeat = (note) => {
+        heartbeatNote = note;
+        return heartbeatJob(job, note);
+    };
     try {
+        activeJobForShutdown = job;
         log('job:start', {
             photoId: job.photoId,
             fileNameBase: job.fileNameBase,
         });
-        await heartbeatJob(job, 'Downloading source video');
+        await updateHeartbeat('Downloading source video: 0%');
         heartbeat = setInterval(() => {
-            void heartbeatJob(job, 'Video processing in progress');
+            void heartbeatJob(job, heartbeatNote);
         }, HEARTBEAT_INTERVAL_MS);
         for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt += 1) {
             const controller = new AbortController();
@@ -373,6 +452,8 @@ const processJob = async (job) => {
                     throw new Error('Source video download returned no response body');
                 }
                 const contentLength = Number(response.headers.get('content-length'));
+                let downloadedBytes = 0;
+                let lastDownloadPercent = -1;
                 log('job:download-started', {
                     photoId: job.photoId,
                     attempt,
@@ -382,6 +463,19 @@ const processJob = async (job) => {
                 const progress = new Transform({
                     transform(chunk, _encoding, callback) {
                         resetIdleTimer();
+                        downloadedBytes += chunk.length;
+                        if (Number.isFinite(contentLength) && contentLength > 0) {
+                            const percent = Math.min(99, Math.floor(downloadedBytes / contentLength * 100));
+                            if (percent >= lastDownloadPercent + 5) {
+                                lastDownloadPercent = percent;
+                                log('job:progress', {
+                                    photoId: job.photoId,
+                                    stage: 'Downloading source video',
+                                    percent,
+                                });
+                                void updateHeartbeat(`Downloading source video: ${percent}%`);
+                            }
+                        }
                         callback(null, chunk);
                     },
                 });
@@ -411,24 +505,44 @@ const processJob = async (job) => {
             photoId: job.photoId,
             inputPath,
         });
-        await heartbeatJob(job, 'Probing source video');
+        await updateHeartbeat('Probing source video');
         const { metadata, subtitleTracks } = await probeVideo(inputPath);
         log('job:metadata', {
             photoId: job.photoId,
             ...metadata,
         });
         if (job.canonicalOutputKey) {
-            await heartbeatJob(job, 'Creating original-quality canonical MP4');
+            await updateHeartbeat('Creating canonical MP4: 0%');
             const canonicalPath = path.join(tempDir, `${job.fileNameBase}.mp4`);
-            await generateCanonicalMp4(inputPath, canonicalPath, metadata);
+            await generateCanonicalMp4(inputPath, canonicalPath, metadata, createFfmpegProgressReporter({
+                job,
+                stage: 'Creating canonical MP4',
+                durationSeconds: metadata.durationSeconds,
+                updateHeartbeat,
+            }));
             const canonicalSize = (await fs.stat(canonicalPath)).size;
-            await heartbeatJob(job, 'Uploading canonical MP4');
+            await updateHeartbeat('Uploading canonical MP4: 0%');
+            let lastCanonicalUploadPercent = -1;
             await uploadStreamDerivative({
                 request: orchestratorRequest,
                 filePath: canonicalPath,
                 key: job.canonicalOutputKey,
                 photoId: job.photoId,
                 contentType: 'video/mp4',
+                onProgress: (completed, total) => {
+                    const percent = total > 0
+                        ? Math.floor(completed / total * 10) * 10
+                        : 100;
+                    if (percent !== lastCanonicalUploadPercent) {
+                        lastCanonicalUploadPercent = percent;
+                        log('job:progress', {
+                            photoId: job.photoId,
+                            stage: 'Uploading canonical MP4',
+                            percent,
+                        });
+                        void updateHeartbeat(`Uploading canonical MP4: ${percent}%`);
+                    }
+                },
             });
             await orchestratorRequest('/jobs/canonical/commit', {
                 method: 'POST',
@@ -455,11 +569,18 @@ const processJob = async (job) => {
         if (compatibilityRequired &&
             (rebuildCompatibilityStream || !await streamDerivativeExists(streamKey))) {
             const streamStrategy = getCompatibilityStreamStrategy(metadata);
-            await heartbeatJob(job, streamStrategy === 'remux'
+            await updateHeartbeat(streamStrategy === 'remux'
                 ? 'Remuxing original-quality compatibility stream'
                 : 'Generating mobile-compatible video stream');
             const streamPath = path.join(tempDir, streamKey);
-            await generateCompatibilityStream(inputPath, streamPath, metadata);
+            await generateCompatibilityStream(inputPath, streamPath, metadata, createFfmpegProgressReporter({
+                job,
+                stage: streamStrategy === 'remux'
+                    ? 'Remuxing compatibility stream'
+                    : 'Generating mobile-compatible stream',
+                durationSeconds: metadata.durationSeconds,
+                updateHeartbeat,
+            }));
             const streamBytes = (await fs.stat(streamPath)).size;
             log('job:stream-ready', {
                 photoId: job.photoId,
@@ -467,7 +588,7 @@ const processJob = async (job) => {
                 streamBytes,
                 streamStrategy,
             });
-            await heartbeatJob(job, 'Uploading mobile-compatible video stream');
+            await updateHeartbeat('Uploading mobile-compatible stream: 0%');
             let lastProgressPercent = -1;
             await uploadStreamDerivative({
                 request: orchestratorRequest,
@@ -483,6 +604,7 @@ const processJob = async (job) => {
                             photoId: job.photoId,
                             percent,
                         });
+                        void updateHeartbeat(`Uploading mobile-compatible stream: ${percent}%`);
                     }
                 },
             });
@@ -492,9 +614,15 @@ const processJob = async (job) => {
                 streamBytes,
             });
         }
-        await heartbeatJob(job, 'Generating poster and preview');
-        const { posterBuffer, previewBuffer } = await generateDerivatives(inputPath, job.fileNameBase, metadata.durationSeconds);
-        await heartbeatJob(job, 'Extracting embedded subtitles');
+        await updateHeartbeat('Generating poster and preview: 0%');
+        const { posterBuffer, previewBuffer } = await generateDerivatives(inputPath, job.fileNameBase, metadata.durationSeconds, createFfmpegProgressReporter({
+            job,
+            stage: 'Generating preview',
+            durationSeconds: Math.min(PREVIEW_DURATION_SECONDS, Math.max(1, (metadata.durationSeconds || 0) *
+                PREVIEW_MAX_DURATION_RATIO)),
+            updateHeartbeat,
+        }));
+        await updateHeartbeat('Extracting embedded subtitles');
         const subtitleFiles = await extractEmbeddedSubtitles(inputPath, job.fileNameBase, subtitleTracks);
         log('job:derivatives-ready', {
             photoId: job.photoId,
@@ -506,7 +634,7 @@ const processJob = async (job) => {
                 label: track.label,
             })),
         });
-        await heartbeatJob(job, 'Uploading processed files');
+        await updateHeartbeat('Uploading processed files');
         await completeJob(job, metadata, posterBuffer, previewBuffer, subtitleFiles);
         log('job:complete', {
             photoId: job.photoId,
@@ -521,6 +649,9 @@ const processJob = async (job) => {
         throw error;
     }
     finally {
+        if (activeJobForShutdown?.photoId === job.photoId) {
+            activeJobForShutdown = undefined;
+        }
         if (heartbeat) {
             clearInterval(heartbeat);
         }
@@ -541,7 +672,16 @@ const runOnce = async () => {
     return processed;
 };
 const main = async () => {
+    await loadRuntimeConfig();
+    await sendProcessorPresence().catch(() => undefined);
+    const presence = setInterval(() => {
+        void sendProcessorPresence().catch(error => log('presence:error', {
+            error: error instanceof Error ? error.message : String(error),
+        }));
+    }, Math.max(HEARTBEAT_INTERVAL_MS, 5_000));
+    presence.unref();
     log('processor:start', {
+        processorId: PROCESSOR_ID,
         orchestrator: ORCHESTRATOR_BASE_URL_NORMALIZED,
         pollIntervalMs: POLL_INTERVAL_MS,
         idleIntervalMs: IDLE_INTERVAL_MS,
