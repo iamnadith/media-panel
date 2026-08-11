@@ -30,9 +30,9 @@ export default function PersonalFavoriteButton({
 
   const classes = clsx(
     'absolute right-2 top-2 z-30',
-    'inline-flex size-8 items-center justify-center rounded-full',
-    'bg-black/45 text-white shadow-sm backdrop-blur-sm',
-    'transition-[opacity,transform,background-color] duration-150',
+    'inline-flex items-center justify-center text-white',
+    'drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]',
+    'transition-[opacity,transform] duration-150',
     hidden && 'pointer-events-none scale-90 opacity-0',
     className,
   );
@@ -40,7 +40,11 @@ export default function PersonalFavoriteButton({
   if (readOnly) {
     return (
       <span className={classes} aria-label="Saved to favorites">
-        <IconFavs size={14} highlight />
+        <IconFavs
+          size={10}
+          highlight
+          className="stroke-white stroke-[20] [paint-order:stroke]"
+        />
       </span>
     );
   }
@@ -50,13 +54,16 @@ export default function PersonalFavoriteButton({
       type="button"
       className={clsx(
         classes,
-        'hover:bg-black/65 focus-visible:outline-2',
-        'focus-visible:outline-white disabled:opacity-50',
+        'size-11 touch-manipulation select-none',
+        '[-webkit-tap-highlight-color:transparent]',
+        'hover:scale-110 focus-visible:scale-110 active:scale-90',
+        'disabled:opacity-50',
       )}
       aria-label={isFavorite
         ? 'Remove from favorites'
         : 'Add to favorites'}
       aria-pressed={isFavorite}
+      aria-busy={isLoading}
       disabled={isLoading}
       onClick={event => {
         event.preventDefault();
@@ -64,7 +71,13 @@ export default function PersonalFavoriteButton({
         void toggle();
       }}
     >
-      <IconFavs size={15} highlight={isFavorite} />
+      <IconFavs
+        size={22}
+        highlight={isFavorite}
+        className={isFavorite
+          ? 'stroke-white stroke-[20] [paint-order:stroke]'
+          : 'text-white'}
+      />
     </button>
   );
 }

@@ -1360,10 +1360,7 @@ export default function MediaLarge({
       : !MATTE_COLOR && 'dark:bg-gray-700/30'),
   );
   const shouldWrapInLink = !showZoomControls && !isVideo;
-  const hideFavoriteButton = isVideo && (
-    isMainVideoActuallyPlaying ||
-    (isPreviewActive && isAutomaticPreviewReady)
-  );
+  const hideFavoriteButton = isVideo && isMainVideoActuallyPlaying;
 
   const renderMediaWithFavorite = (media: ReactNode) =>
     <div className="relative">

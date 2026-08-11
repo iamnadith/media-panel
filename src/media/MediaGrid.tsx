@@ -266,7 +266,7 @@ export default function MediaGrid({
               <PersonalFavoriteButton
                 mediaId={photo.id}
                 readOnly
-                className="pointer-events-none size-7"
+                className="pointer-events-none"
               />}
             {isSelectingMedia &&
               <SelectTileOverlay
