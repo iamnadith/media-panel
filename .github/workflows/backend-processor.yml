@@ -78,11 +78,23 @@ jobs:
 
       - name: Write worker env
         shell: bash
+        env:
+          ORCHESTRATOR_URL: ${{ vars.BACKEND_ORCHESTRATOR_BASE_URL || secrets.BACKEND_ORCHESTRATOR_BASE_URL }}
+          PROCESSOR_SECRET: ${{ secrets.BACKEND_PROCESSOR_SHARED_SECRET }}
         run: |
-          cat > .env <<'EOF'
-          BACKEND_ORCHESTRATOR_BASE_URL=${{ vars.BACKEND_ORCHESTRATOR_BASE_URL }}
-          BACKEND_PROCESSOR_SHARED_SECRET=${{ secrets.BACKEND_PROCESSOR_SHARED_SECRET }}
-          EOF
+          if [ -z "${ORCHESTRATOR_URL}" ]; then
+            echo "Missing BACKEND_ORCHESTRATOR_BASE_URL GitHub variable or secret"
+            exit 1
+          fi
+          if [ -z "${PROCESSOR_SECRET}" ]; then
+            echo "Missing BACKEND_PROCESSOR_SHARED_SECRET GitHub secret"
+            exit 1
+          fi
+
+          printf 'BACKEND_ORCHESTRATOR_BASE_URL=%s\n' \
+            "${ORCHESTRATOR_URL}" > .env
+          printf 'BACKEND_PROCESSOR_SHARED_SECRET=%s\n' \
+            "${PROCESSOR_SECRET}" >> .env
 
           chmod 600 .env
 
