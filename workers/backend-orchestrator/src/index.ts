@@ -207,11 +207,12 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'backend-stats-v15';
+const WORKER_BUILD_ID = 'deletion-timeouts-v16';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
 export const DRIVE_COPY_REQUEST_TIMEOUT_MS = 15_000;
+const DELETION_STORAGE_TIMEOUT_MS = 15_000;
 
 const encoder = new TextEncoder();
 
@@ -538,15 +539,24 @@ const keyFromStorageUrl = (env: Env, url: string) => {
   return urlWithoutQuery.slice(base.length).replace(/^\/+/, '').split('/').map(decodeURIComponent).join('/');
 };
 
-const driveObjectExists = async (env: Env, key: string) => {
+const driveObjectExists = async (
+  env: Env,
+  key: string,
+  timeoutMs?: number,
+) => {
   const response = await fetch(
     `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
     {
       method: 'HEAD',
       headers: driveHeaders(env),
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     },
   );
-  return response.ok;
+  if (response.status === 404) { return false; }
+  if (!response.ok) {
+    throw new Error(`Drive source check failed (${response.status})`);
+  }
+  return true;
 };
 
 const storageObjectSize = async (env: Env, key: string) => {
@@ -599,16 +609,23 @@ const finalizeDriveUpload = async (env: Env, key: string) => {
   }
 };
 
-const storageObjectExists = async (env: Env, key: string) => {
+const storageObjectExists = async (
+  env: Env,
+  key: string,
+  timeoutMs?: number,
+) => {
   if (isDriveStorageEnabled(env)) {
-    return driveObjectExists(env, key);
+    return driveObjectExists(env, key, timeoutMs);
   }
 
   try {
-    await r2Request(env, 'HEAD', key);
+    await r2Request(env, 'HEAD', key, {
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (/R2 request failed \(404\b/i.test(String(error))) { return false; }
+    throw error;
   }
 };
 
@@ -939,10 +956,12 @@ const r2Request = async (
     query = new URLSearchParams(),
     body,
     headers = {},
+    signal,
   }: {
     query?: URLSearchParams
     body?: BodyInit | null
     headers?: Record<string, string>
+    signal?: AbortSignal
   } = {},
 ) => {
   const host = r2Host(env);
@@ -967,6 +986,7 @@ const r2Request = async (
     method,
     headers: requestHeaders,
     body,
+    signal,
   });
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
@@ -1089,6 +1109,7 @@ const deleteObject = async (
       {
         method: 'DELETE',
         headers: driveHeaders(env),
+        signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
       },
     );
     if (!response.ok) {
@@ -1097,7 +1118,26 @@ const deleteObject = async (
     }
     return;
   }
-  await r2Request(env, 'DELETE', key);
+  await r2Request(env, 'DELETE', key, {
+    signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
+  });
+};
+
+export const deleteStorageKeyIfPresent = async ({
+  exists,
+  remove,
+}: {
+  exists: () => Promise<boolean>
+  remove: () => Promise<void>
+}) => {
+  if (!await exists()) { return 'already-missing' as const; }
+  try {
+    await remove();
+    return 'deleted' as const;
+  } catch (error) {
+    if (!await exists()) { return 'already-missing' as const; }
+    throw error;
+  }
 };
 
 type MediaDeletionQueueRow = {
@@ -1161,6 +1201,30 @@ export const deletionKeyMatchesPrefix = (key: string, prefix: string) => {
 
 const deletionPrefixForKey = (key: string) => key.replace(/\.[^/.]+$/, '');
 
+export const buildDeletionPrefixes = (
+  mediaId: string,
+  queuedPrefixes: string[],
+  explicitKeys: string[],
+) => {
+  const explicitPrefixes = explicitKeys.map(deletionPrefixForKey);
+  const explicitNestedBases = new Set(explicitPrefixes
+    .filter(prefix => prefix.includes('/'))
+    .map(prefix => getFileParts(prefix).fileNameBase));
+  return Array.from(new Set([
+    mediaId,
+    ...explicitPrefixes,
+    ...queuedPrefixes,
+  ].filter(prefix => {
+    if (!prefix) { return false; }
+    if (prefix.includes('/')) { return true; }
+    if (prefix === mediaId) { return true; }
+    if (prefix !== mediaId && prefix.startsWith(`${mediaId}-`)) {
+      return false;
+    }
+    return !explicitNestedBases.has(prefix);
+  })));
+};
+
 const listObjectsForPrefix = async (env: Env, prefix: string) => {
   if (isDriveStorageEnabled(env)) {
     const listUrl = new URL(`${driveApiBaseUrl(env)}/api/v1/storage/list`);
@@ -1170,6 +1234,7 @@ const listObjectsForPrefix = async (env: Env, prefix: string) => {
     listUrl.searchParams.set('limit', '10000');
     const response = await fetch(listUrl.toString(), {
       headers: driveHeaders(env),
+      signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
     });
     if (!response.ok) {
       throw new Error(`Drive deletion list failed (${response.status})`);
@@ -1195,7 +1260,10 @@ const listObjectsForPrefix = async (env: Env, prefix: string) => {
     if (continuationToken) {
       query.set('continuation-token', continuationToken);
     }
-    const response = await r2Request(env, 'GET', '', { query });
+    const response = await r2Request(env, 'GET', '', {
+      query,
+      signal: AbortSignal.timeout(DELETION_STORAGE_TIMEOUT_MS),
+    });
     const xml = await response.text();
     for (const match of xml.matchAll(/<Key>([\s\S]*?)<\/Key>/g)) {
       if (match[1]) { keys.push(decodeXmlEntities(match[1])); }
@@ -1289,10 +1357,11 @@ const processMediaDeletion = async (
   const explicitKeys = urls
     .map(url => keyFromStorageUrl(env, url))
     .filter(Boolean);
-  const prefixes = Array.from(new Set([
-    ...stringArray(deletion.prefixes),
-    ...explicitKeys.map(deletionPrefixForKey),
-  ].filter(Boolean)));
+  const prefixes = buildDeletionPrefixes(
+    mediaId,
+    stringArray(deletion.prefixes),
+    explicitKeys,
+  );
 
   await logBackendActivity(env, {
     category: 'orchestrator',
@@ -1305,8 +1374,11 @@ const processMediaDeletion = async (
 
   try {
     const keys = new Set(explicitKeys);
-    for (const prefix of prefixes) {
-      const listedKeys = await listObjectsForPrefix(env, prefix);
+    const listedPrefixKeys = await Promise.all(prefixes.map(async prefix => ({
+      prefix,
+      keys: await listObjectsForPrefix(env, prefix),
+    })));
+    for (const { prefix, keys: listedKeys } of listedPrefixKeys) {
       listedKeys
         .filter(key => deletionKeyMatchesPrefix(key, prefix))
         .forEach(key => keys.add(key));
@@ -1315,14 +1387,22 @@ const processMediaDeletion = async (
     // Delete sequentially to keep Drive/R2 load predictable and make retries
     // resume safely from any object that remains.
     for (const key of keys) {
-      await deleteObject(env, key).catch(async error => {
-        if (await storageObjectExists(env, key)) { throw error; }
+      await deleteStorageKeyIfPresent({
+        exists: () => storageObjectExists(
+          env,
+          key,
+          DELETION_STORAGE_TIMEOUT_MS,
+        ),
+        remove: () => deleteObject(env, key),
       });
     }
 
     const remaining = new Set<string>();
-    for (const prefix of prefixes) {
-      const listedKeys = await listObjectsForPrefix(env, prefix);
+    const remainingPrefixKeys = await Promise.all(prefixes.map(async prefix => ({
+      prefix,
+      keys: await listObjectsForPrefix(env, prefix),
+    })));
+    for (const { prefix, keys: listedKeys } of remainingPrefixKeys) {
       listedKeys
         .filter(key => deletionKeyMatchesPrefix(key, prefix))
         .forEach(key => remaining.add(key));

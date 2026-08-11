@@ -5,7 +5,9 @@ import {
   DRIVE_COPY_VISIBILITY_ATTEMPTS,
   DRIVE_COPY_VISIBILITY_DELAY_MS,
   DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS,
+  buildDeletionPrefixes,
   deletionKeyMatchesPrefix,
+  deleteStorageKeyIfPresent,
   detectStorageProvider,
   findAvailableMediaId,
   getValidSubtitleUploadMetadata,
@@ -83,6 +85,38 @@ test('deletion prefixes cover nested media derivatives without sibling IDs', () 
     'uploads/token/1234567890123.mp4',
     'uploads/token/123456789012',
   ), false);
+});
+
+test('deletion treats an already-missing source as successfully removed', async () => {
+  let removeCalls = 0;
+  const result = await deleteStorageKeyIfPresent({
+    exists: async () => false,
+    remove: async () => { removeCalls += 1; },
+  });
+  assert.equal(result, 'already-missing');
+  assert.equal(removeCalls, 0);
+});
+
+test('deletion removes redundant nested and derivative prefix scans', () => {
+  assert.deepEqual(buildDeletionPrefixes(
+    '464439787784',
+    [
+      '464439787784',
+      '464439787784-poster',
+      '464439787784-preview',
+      'source-name',
+    ],
+    [
+      'uploads/token/464439787784.mp4',
+      '464439787784-poster.jpg',
+      '464439787784-preview.mp4',
+      'uploads/token/source-name.mp4',
+    ],
+  ), [
+    '464439787784',
+    'uploads/token/464439787784',
+    'uploads/token/source-name',
+  ]);
 });
 
 test('processor termination returns the claimed job to the retry queue', () => {

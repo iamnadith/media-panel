@@ -49,7 +49,6 @@ import {
 import {
   getCurrentStorageUrlsForPrefix,
   getFileNamePartsFromStorageUrl,
-  storageObjectExists,
 } from '@/platforms/storage';
 
 const parseMediaRowsSafely = (
@@ -1209,31 +1208,6 @@ export const claimPendingVideoTranscodes = async (limit: number) =>
 const pendingMediaProcessingWhere = `
   transcode_status IN ('pending','processing','failed')
 `;
-
-export const attachMissingProcessingSourceStatus = async (photos: Media[]) =>
-  Promise.all(photos.map(async photo => {
-    if (!photo.url) {
-      return {
-        ...photo,
-        missingStorageError: 'Source file reference is missing',
-      };
-    }
-    try {
-      const sourceExists = await storageObjectExists(photo.url);
-      return sourceExists
-        ? photo
-        : {
-          ...photo,
-          missingStorageError: 'Source file is missing from storage',
-        };
-    } catch (error) {
-      console.warn('Skipping processing source check', {
-        photoId: photo.id,
-        error,
-      });
-      return photo;
-    }
-  }));
 
 export const getPendingMediaProcessingCount = async () =>
   safelyQuery(

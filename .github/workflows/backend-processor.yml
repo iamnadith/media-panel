@@ -15,7 +15,7 @@ on:
         description: Process one claimed batch and exit successfully
         required: false
         type: boolean
-        default: true
+        default: false
       run_minutes:
         description: Max runtime when run_once is disabled
         required: false
