@@ -135,6 +135,7 @@ export const testConnectionsAction = async () =>
       hasDatabase,
       hasDriveStorage,
       hasCloudflareR2Storage,
+      currentStorage,
       hasRedisStorage,
       hasLocationServices,
       isAiTextGenerationEnabled,
@@ -150,11 +151,11 @@ export const testConnectionsAction = async () =>
     ] = await Promise.all([
       scanForError(hasDatabase, testDatabaseConnection),
       scanForError(
-        hasDriveStorage,
+        currentStorage === 'drive' && hasDriveStorage,
         () => testStorageConnection('drive'),
       ),
       scanForError(
-        hasCloudflareR2Storage,
+        currentStorage === 'cloudflare-r2' && hasCloudflareR2Storage,
         () => testStorageConnection('cloudflare-r2'),
       ),
       scanForError(hasRedisStorage, testRedisConnection),

@@ -88,7 +88,7 @@ export default function ProcessingConfigurationForm({
     <div className="divide-y divide-medium">
       <Toggle
         name="orchestratorEnabled"
-        label="Processing orchestrator"
+        label="Backend Orchestrator"
         description="Allow the panel to trigger the Cloudflare orchestrator."
         defaultChecked={settings.orchestratorEnabled}
       />

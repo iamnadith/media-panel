@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  PROCESSING_ORCHESTRATOR_SECRET,
+  BACKEND_ORCHESTRATOR_SHARED_SECRET,
 } from '@/app/config';
 import { getProcessingSettingsSafe } from '@/processing/settings';
 
@@ -20,8 +20,8 @@ const publicUrl = (input?: string) => {
 export async function POST(request: NextRequest) {
   const bearer = request.headers.get('authorization')
     ?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!PROCESSING_ORCHESTRATOR_SECRET ||
-    bearer !== PROCESSING_ORCHESTRATOR_SECRET) {
+  if (!BACKEND_ORCHESTRATOR_SHARED_SECRET ||
+    bearer !== BACKEND_ORCHESTRATOR_SHARED_SECRET) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -31,9 +31,11 @@ export async function POST(request: NextRequest) {
   const config: Record<string, string | undefined> = {
     POSTGRES_URL: value(process.env.POSTGRES_URL),
     MEDIA_PANEL_BASE_URL: panelBaseUrl,
-    AUTOMATION_API_SECRET: PROCESSING_ORCHESTRATOR_SECRET,
-    ORCHESTRATOR_SHARED_SECRET: PROCESSING_ORCHESTRATOR_SECRET,
-    PROCESSOR_SHARED_SECRET: value(process.env.PROCESSOR_SHARED_SECRET),
+    AUTOMATION_API_SECRET: BACKEND_ORCHESTRATOR_SHARED_SECRET,
+    BACKEND_ORCHESTRATOR_SHARED_SECRET,
+    BACKEND_PROCESSOR_SHARED_SECRET: value(
+      process.env.BACKEND_PROCESSOR_SHARED_SECRET,
+    ),
     DRIVE_STORAGE_BASE_URL: value(process.env.DRIVE_STORAGE_BASE_URL),
     DRIVE_STORAGE_API_KEY: value(process.env.DRIVE_STORAGE_API_KEY),
     DRIVE_STORAGE_PROJECT_ID: value(
@@ -59,17 +61,21 @@ export async function POST(request: NextRequest) {
     STALE_PROCESSING_MINUTES: String(settings.staleProcessingMinutes),
     STALE_REGISTRATION_MINUTES: String(settings.staleRegistrationMinutes),
     REGISTRATION_HISTORY_DAYS: String(settings.registrationHistoryDays),
-    PROCESSOR_POLL_INTERVAL_MS: String(settings.processorPollIntervalMs),
-    PROCESSOR_IDLE_INTERVAL_MS: String(settings.processorIdleIntervalMs),
-    PROCESSOR_HEARTBEAT_INTERVAL_MS: String(
+    BACKEND_PROCESSOR_POLL_INTERVAL_MS: String(
+      settings.processorPollIntervalMs,
+    ),
+    BACKEND_PROCESSOR_IDLE_INTERVAL_MS: String(
+      settings.processorIdleIntervalMs,
+    ),
+    BACKEND_PROCESSOR_HEARTBEAT_INTERVAL_MS: String(
       settings.processorHeartbeatIntervalMs,
     ),
-    PROCESSOR_CLAIM_LIMIT: String(settings.processorClaimLimit),
+    BACKEND_PROCESSOR_CLAIM_LIMIT: String(settings.processorClaimLimit),
   };
 
   const missing = [
     'POSTGRES_URL',
-    'PROCESSOR_SHARED_SECRET',
+    'BACKEND_PROCESSOR_SHARED_SECRET',
   ].filter(key => !config[key]);
   const hasDrive = [
     'DRIVE_STORAGE_BASE_URL',

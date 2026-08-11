@@ -82,7 +82,13 @@ function SectionTitle({
   );
 }
 
-export default function ProfileClient({ user }: { user: AppUser }) {
+export default function ProfileClient({
+  user,
+  googleSignInEnabled = false,
+}: {
+  user: AppUser
+  googleSignInEnabled?: boolean
+}) {
   const { videoPreviewMode = 'smart', setVideoPreviewMode } = useAppState();
   const router = useRouter();
   const [name, setName] = useState(user.name);
@@ -249,6 +255,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <div className="space-y-4">
+          {(user.googleLinked || googleSignInEnabled) &&
           <Container centered={false} className="items-stretch">
             <SectionTitle
               icon={<FiPlay size={16} />}
@@ -272,7 +279,7 @@ export default function ProfileClient({ user }: { user: AppUser }) {
                   <span className="font-medium text-main">{label}</span>
                 </label>)}
             </div>
-          </Container>
+          </Container>}
           <Container centered={false} className="items-stretch">
             <SectionTitle
               icon={<FiKey size={16} />}

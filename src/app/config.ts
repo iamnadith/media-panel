@@ -194,7 +194,7 @@ export const HAS_MULTIPLE_STORAGE_PROVIDERS = [
 ].filter(Boolean).length > 1;
 
 export const CURRENT_STORAGE: StorageType =
-  HAS_DRIVE_STORAGE_CLIENT
+  HAS_DRIVE_STORAGE
     ? 'drive'
     : 'cloudflare-r2';
 
@@ -236,12 +236,13 @@ export const BLUR_ENABLED =
 export const OPENAI_SECRET_KEY = process.env.OPENAI_SECRET_KEY;
 export const OPENAI_BASE_URL = process.env.OPENAI_BASE_URL;
 
-export const PROCESSING_ORCHESTRATOR_BASE_URL =
-  process.env.PROCESSING_ORCHESTRATOR_BASE_URL;
-export const PROCESSING_ORCHESTRATOR_SECRET =
-  process.env.PROCESSING_ORCHESTRATOR_SECRET;
-export const PROCESSING_ORCHESTRATOR_ENABLED =
-  process.env.NEXT_PUBLIC_PROCESSING_ORCHESTRATOR_ENABLED === '1';
+export const BACKEND_ORCHESTRATOR_BASE_URL =
+  process.env.BACKEND_ORCHESTRATOR_BASE_URL;
+export const BACKEND_ORCHESTRATOR_SHARED_SECRET =
+  process.env.BACKEND_ORCHESTRATOR_SHARED_SECRET;
+export const BACKEND_ORCHESTRATOR_ENABLED = Boolean(
+  BACKEND_ORCHESTRATOR_BASE_URL && BACKEND_ORCHESTRATOR_SHARED_SECRET,
+);
 
 // Video processing
 // If '1', generate poster/preview during the initial Add step.
@@ -405,11 +406,11 @@ export const APP_CONFIGURATION = {
   ),
   hasMultipleStorageProviders: HAS_MULTIPLE_STORAGE_PROVIDERS,
   currentStorage: CURRENT_STORAGE,
-  hasProcessingOrchestrator: Boolean(
-    PROCESSING_ORCHESTRATOR_BASE_URL && PROCESSING_ORCHESTRATOR_SECRET,
+  hasBackendOrchestrator: BACKEND_ORCHESTRATOR_ENABLED,
+  backendOrchestratorBaseUrl: BACKEND_ORCHESTRATOR_BASE_URL,
+  hasBackendProcessorSecret: Boolean(
+    process.env.BACKEND_PROCESSOR_SHARED_SECRET,
   ),
-  processingOrchestratorBaseUrl: PROCESSING_ORCHESTRATOR_BASE_URL,
-  hasProcessorSecret: Boolean(process.env.PROCESSOR_SHARED_SECRET),
   // Auth
   hasAuthSecret: Boolean(process.env.AUTH_SECRET),
   // Content

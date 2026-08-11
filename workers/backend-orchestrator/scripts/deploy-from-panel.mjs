@@ -6,10 +6,12 @@ import { randomUUID } from 'node:crypto';
 
 const panelBaseUrl = (process.env.MEDIA_PANEL_BASE_URL || '')
   .trim().replace(/\/+$/, '');
-const secret = (process.env.ORCHESTRATOR_SHARED_SECRET || '').trim();
+const secret = (
+  process.env.BACKEND_ORCHESTRATOR_SHARED_SECRET || ''
+).trim();
 if (!panelBaseUrl || !secret) {
   throw new Error(
-    'MEDIA_PANEL_BASE_URL and ORCHESTRATOR_SHARED_SECRET are required',
+    'MEDIA_PANEL_BASE_URL and BACKEND_ORCHESTRATOR_SHARED_SECRET are required',
   );
 }
 
@@ -32,7 +34,7 @@ if (!config || typeof config !== 'object' || Array.isArray(config)) {
   throw new Error('Panel returned an invalid worker configuration');
 }
 
-const configPath = join(tmpdir(), `media-panel-worker-${randomUUID()}.json`);
+const configPath = join(tmpdir(), `backend-orchestrator-${randomUUID()}.json`);
 await writeFile(configPath, JSON.stringify(config), 'utf8');
 await chmod(configPath, 0o600).catch(() => undefined);
 const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';

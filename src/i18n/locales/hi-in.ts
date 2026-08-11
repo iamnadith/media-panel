@@ -105,6 +105,8 @@ export const TEXT: I18N = {
   },
   auth: {
     signIn: 'साइन इन करें',
+    or: 'या',
+    continueWithGoogle: 'Google के साथ जारी रखें',
     signOut: 'साइन आउट करें',
     email: 'ईमेल या उपयोगकर्ता नाम',
     password: 'पासवर्ड',

@@ -1,13 +1,13 @@
 import {
-  PROCESSING_ORCHESTRATOR_BASE_URL,
-  PROCESSING_ORCHESTRATOR_SECRET,
+  BACKEND_ORCHESTRATOR_BASE_URL,
+  BACKEND_ORCHESTRATOR_SHARED_SECRET,
 } from '@/app/config';
 import { getProcessingSettingsSafe } from './settings';
 
 export const hasProcessingOrchestrator = () =>
   Boolean(
-    PROCESSING_ORCHESTRATOR_BASE_URL &&
-    PROCESSING_ORCHESTRATOR_SECRET,
+    BACKEND_ORCHESTRATOR_BASE_URL &&
+    BACKEND_ORCHESTRATOR_SHARED_SECRET,
   );
 
 export type ProcessingOrchestratorRunResult = {
@@ -24,17 +24,17 @@ export const runProcessingOrchestrator = async () => {
     return { triggered: false } satisfies ProcessingOrchestratorRunResult;
   }
 
-  const baseUrl = PROCESSING_ORCHESTRATOR_BASE_URL!.replace(/\/+$/, '');
+  const baseUrl = BACKEND_ORCHESTRATOR_BASE_URL!.replace(/\/+$/, '');
   const response = await fetch(`${baseUrl}/run`, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${PROCESSING_ORCHESTRATOR_SECRET}`,
+      Authorization: `Bearer ${BACKEND_ORCHESTRATOR_SHARED_SECRET}`,
     },
   });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     throw new Error(
-      text || `Processing orchestrator failed (${response.status})`,
+      text || `Backend Orchestrator failed (${response.status})`,
     );
   }
 

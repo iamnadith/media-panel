@@ -105,6 +105,8 @@ export const TEXT: I18N = {
   }, 
   auth: {
     signIn: '登录',
+    or: '或',
+    continueWithGoogle: '使用 Google 继续',
     signOut: '退出',
     email: '邮箱或用户名',
     password: '密码',

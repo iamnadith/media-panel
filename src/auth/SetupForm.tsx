@@ -9,7 +9,11 @@ import LinkWithStatus from '@/components/LinkWithStatus';
 import { setupSuperAdminAction, setupWithGoogleAction } from './actions';
 import { PATH_SIGN_IN } from '@/app/path';
 
-export default function SetupForm() {
+export default function SetupForm({
+  googleSignInEnabled = false,
+}: {
+  googleSignInEnabled?: boolean
+}) {
   const [response, action] = useActionState(setupSuperAdminAction, undefined);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -46,16 +50,18 @@ export default function SetupForm() {
           Create super admin
         </SubmitButtonWithStatus>
       </form>
-      <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-dim">
-        <span className="h-px flex-1 bg-medium" />
-        <span>or</span>
-        <span className="h-px flex-1 bg-medium" />
-      </div>
-      <form action={setupWithGoogleAction}>
-        <SubmitButtonWithStatus className="w-full justify-center">
-          Set up super admin with Google
-        </SubmitButtonWithStatus>
-      </form>
+      {googleSignInEnabled && <>
+        <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-dim">
+          <span className="h-px flex-1 bg-medium" />
+          <span>or</span>
+          <span className="h-px flex-1 bg-medium" />
+        </div>
+        <form action={setupWithGoogleAction}>
+          <SubmitButtonWithStatus className="w-full justify-center">
+            Set up super admin with Google
+          </SubmitButtonWithStatus>
+        </form>
+      </>}
       <p className="text-center text-sm text-dim">
         Already completed setup?{' '}
         <LinkWithStatus href={PATH_SIGN_IN} className="link">Sign in</LinkWithStatus>

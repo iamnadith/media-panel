@@ -11,14 +11,14 @@ import { getEmbeddedSubtitleTracks, } from './subtitles.js';
 import { MOBILE_COMPATIBILITY_ENCODING, getCanonicalMp4Strategy, getCompatibilityStreamStrategy, needsCompatibilityStream, } from './compatibility-stream.js';
 import { uploadStreamDerivative } from './multipart-upload.js';
 import { getFfmpegProgressPercent, } from './progress.js';
-const ORCHESTRATOR_BASE_URL = process.env.ORCHESTRATOR_BASE_URL ?? '';
-const PROCESSOR_SHARED_SECRET = process.env.PROCESSOR_SHARED_SECRET ?? '';
+const BACKEND_ORCHESTRATOR_BASE_URL = process.env.BACKEND_ORCHESTRATOR_BASE_URL ?? '';
+const BACKEND_PROCESSOR_SHARED_SECRET = process.env.BACKEND_PROCESSOR_SHARED_SECRET ?? '';
 let POLL_INTERVAL_MS = 15_000;
 let IDLE_INTERVAL_MS = 30_000;
 let CLAIM_LIMIT = 1;
 const RUN_ONCE = process.env.RUN_ONCE === '1';
 let HEARTBEAT_INTERVAL_MS = 5_000;
-const PROCESSOR_ID = process.env.PROCESSOR_ID ||
+const BACKEND_PROCESSOR_ID = process.env.BACKEND_PROCESSOR_ID ||
     `${os.hostname()}-${process.pid}-${randomUUID().slice(0, 8)}`;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 60_000;
 const DOWNLOAD_ATTEMPTS = 3;
@@ -49,7 +49,7 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const normalizeBaseUrl = (value) => {
     const trimmed = value.trim();
     if (!trimmed) {
-        throw new Error('Missing ORCHESTRATOR_BASE_URL in backend processor env');
+        throw new Error('Missing BACKEND_ORCHESTRATOR_BASE_URL in backend processor env');
     }
     try {
         const url = new URL(trimmed);
@@ -59,17 +59,17 @@ const normalizeBaseUrl = (value) => {
         return url.toString().replace(/\/+$/, '');
     }
     catch {
-        throw new Error(`Invalid ORCHESTRATOR_BASE_URL: "${trimmed}". ` +
+        throw new Error(`Invalid BACKEND_ORCHESTRATOR_BASE_URL: "${trimmed}". ` +
             'Expected a full URL like https://your-worker.workers.dev');
     }
 };
-const ORCHESTRATOR_BASE_URL_NORMALIZED = normalizeBaseUrl(ORCHESTRATOR_BASE_URL);
+const BACKEND_ORCHESTRATOR_BASE_URL_NORMALIZED = normalizeBaseUrl(BACKEND_ORCHESTRATOR_BASE_URL);
 const toArrayBuffer = (buffer) => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
 const orchestratorRequest = async (pathname, init) => {
-    const response = await fetch(`${ORCHESTRATOR_BASE_URL_NORMALIZED}${pathname}`, {
+    const response = await fetch(`${BACKEND_ORCHESTRATOR_BASE_URL_NORMALIZED}${pathname}`, {
         ...init,
         headers: {
-            Authorization: `Bearer ${PROCESSOR_SHARED_SECRET}`,
+            Authorization: `Bearer ${BACKEND_PROCESSOR_SHARED_SECRET}`,
             ...(init?.headers ?? {}),
         },
     });
@@ -105,7 +105,7 @@ const sendProcessorPresence = () => orchestratorRequest('/processors/heartbeat',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-        processorId: PROCESSOR_ID,
+        processorId: BACKEND_PROCESSOR_ID,
         platform: `${process.platform}/${process.arch}`,
         state: activeJobForShutdown ? 'processing' : 'idle',
     }),
@@ -681,8 +681,8 @@ const main = async () => {
     }, Math.max(HEARTBEAT_INTERVAL_MS, 5_000));
     presence.unref();
     log('processor:start', {
-        processorId: PROCESSOR_ID,
-        orchestrator: ORCHESTRATOR_BASE_URL_NORMALIZED,
+        processorId: BACKEND_PROCESSOR_ID,
+        orchestrator: BACKEND_ORCHESTRATOR_BASE_URL_NORMALIZED,
         pollIntervalMs: POLL_INTERVAL_MS,
         idleIntervalMs: IDLE_INTERVAL_MS,
         heartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,

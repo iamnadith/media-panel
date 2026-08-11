@@ -1,5 +1,5 @@
 {
-  "name": "media-panel-worker",
+  "name": "backend-orchestrator",
   "main": "src/index.ts",
   "compatibility_date": "2026-05-05",
   "triggers": {

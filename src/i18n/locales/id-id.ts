@@ -105,6 +105,8 @@ export const TEXT: I18N = {
   },
   auth: {
     signIn: 'Masuk',
+    or: 'atau',
+    continueWithGoogle: 'Lanjutkan dengan Google',
     signOut: 'Keluar',
     email: 'Email atau Nama Pengguna',
     password: 'Kata Sandi',

@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
         : 'Worker cron will scan storage',
     });
   } catch (error) {
-    console.error('Failed to trigger processing orchestrator', error);
+    console.error('Failed to trigger Backend Orchestrator', error);
     return NextResponse.json({
       ok: true,
       triggered: false,

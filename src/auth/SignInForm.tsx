@@ -13,6 +13,7 @@ import {
 import {
   getAuthAction,
   signInAction,
+  signInWithGoogleAction,
 } from './actions';
 import ErrorNote from '@/components/ErrorNote';
 import Note from '@/components/Note';
@@ -32,14 +33,17 @@ import IconLock from '@/components/icons/IconLock';
 import { useAppText } from '@/i18n/state/client';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import { FiRefreshCw, FiShield } from 'react-icons/fi';
+import { FcGoogle } from 'react-icons/fc';
 
 export default function SignInForm({
   includeTitle = true,
   shouldRedirect = true,
+  googleSignInEnabled = false,
   className,
 }: {
   includeTitle?: boolean
   shouldRedirect?: boolean
+  googleSignInEnabled?: boolean
   className?: string
 }) {
   const params = useSearchParams();
@@ -239,6 +243,26 @@ export default function SignInForm({
             </SubmitButtonWithStatus>}
         </div>
       </form>
+      {!needsTwoFactor && googleSignInEnabled && <>
+        <div
+          className="flex w-full items-center gap-3 text-xs uppercase text-dim"
+        >
+          <span className="h-px flex-1 bg-medium" />
+          <span>{appText.auth.or}</span>
+          <span className="h-px flex-1 bg-medium" />
+        </div>
+        <form action={signInWithGoogleAction} className="w-full">
+          <SubmitButtonWithStatus
+            icon={<FcGoogle size={18} />}
+            className={clsx(
+              'w-full justify-center rounded-lg border border-medium',
+              'bg-dim text-main transition-colors hover:bg-medium',
+            )}
+          >
+            {appText.auth.continueWithGoogle}
+          </SubmitButtonWithStatus>
+        </form>
+      </>}
       {!needsTwoFactor &&
         <div className="flex w-full justify-between gap-3 text-sm">
           <LinkWithStatus href="/sign-up" className="link">

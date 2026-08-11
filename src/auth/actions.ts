@@ -78,6 +78,13 @@ import {
   isDatabaseQuotaExceededError,
   normalizeDatabaseErrorMessage,
 } from '@/db/errors';
+import { isGoogleAuthConfigured } from './config';
+
+const requireGoogleAuth = () => {
+  if (!isGoogleAuthConfigured()) {
+    throw new Error('Google sign-in is not configured');
+  }
+};
 
 export const signInAction = async (
   _prevState: string | undefined,
@@ -390,10 +397,12 @@ export const confirmPasswordResetAction = async (
 };
 
 export const signInWithGoogleAction = async () => {
+  requireGoogleAuth();
   await signIn('google', { redirectTo: PATH_ROOT });
 };
 
 export const setupWithGoogleAction = async () => {
+  requireGoogleAuth();
   if (await hasActiveSuperAdmin()) { redirect(PATH_SIGN_IN); }
   await beginGoogleSuperAdminSetup();
   try {
@@ -406,6 +415,7 @@ export const setupWithGoogleAction = async () => {
 };
 
 export const linkGoogleAccountAction = async () => {
+  requireGoogleAuth();
   await signIn('google', { redirectTo: PATH_PROFILE });
 };
 

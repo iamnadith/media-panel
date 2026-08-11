@@ -51,9 +51,10 @@ export default function AdminAppConfigurationClient({
   hasRedisStorage,
   hasDriveStorage,
   hasCloudflareR2Storage,
-  hasProcessingOrchestrator,
-  processingOrchestratorBaseUrl,
-  hasProcessorSecret,
+  currentStorage,
+  hasBackendOrchestrator,
+  backendOrchestratorBaseUrl,
+  hasBackendProcessorSecret,
   // Auth
   hasAuthSecret,
   // Content
@@ -162,10 +163,12 @@ export default function AdminAppConfigurationClient({
   const [hasScrolled, setHasScrolled] = useState(false);
   const hasPrimaryStorageProvider =
     hasDriveStorage || hasCloudflareR2Storage;
+  const activeStorageError = currentStorage === 'drive'
+    ? driveStorageError
+    : cloudflareR2StorageError;
   const arePrimaryStorageConnectionsHealthy =
     hasPrimaryStorageProvider &&
-    !driveStorageError &&
-    !cloudflareR2StorageError;
+    !activeStorageError;
 
   useEffect(() => {
     const handleScroll = () => { setHasScrolled(true); };
@@ -311,10 +314,11 @@ export default function AdminAppConfigurationClient({
               hasPrimaryStorageProvider && isAnalyzingConfiguration
             }
           >
-            {driveStorageError && renderError({
+            {currentStorage === 'drive' && driveStorageError && renderError({
               connection: { provider: 'Drive', error: driveStorageError},
             })}
-            {cloudflareR2StorageError && renderError({
+            {currentStorage === 'cloudflare-r2' &&
+            cloudflareR2StorageError && renderError({
               connection: {
                 provider: 'Cloudflare R2',
                 error: cloudflareR2StorageError,
@@ -341,12 +345,17 @@ export default function AdminAppConfigurationClient({
                 </>,
                 )}
               {hasCloudflareR2Storage
-                ? renderSubStatus(
-                  cloudflareR2StorageError ? 'missing' : 'checked',
-                  cloudflareR2StorageError
-                    ? 'Cloudflare R2: connection failed'
-                    : 'Cloudflare R2: connected',
-                )
+                ? currentStorage === 'cloudflare-r2'
+                  ? renderSubStatus(
+                    cloudflareR2StorageError ? 'missing' : 'checked',
+                    cloudflareR2StorageError
+                      ? 'Cloudflare R2: connection failed'
+                      : 'Cloudflare R2: connected',
+                  )
+                  : renderSubStatus(
+                    'optional',
+                    'Cloudflare R2: configured (Drive has priority)',
+                  )
                 : renderSubStatus('optional', <>
                   <div>
                     <div>Cloudflare R2: add bucket credentials</div>
@@ -383,23 +392,23 @@ export default function AdminAppConfigurationClient({
         return <>
           <ChecklistRow
             title="Backend Orchestrator"
-            status={hasProcessingOrchestrator}
+            status={hasBackendOrchestrator}
           >
-            {processingOrchestratorBaseUrl &&
-              renderContent(processingOrchestratorBaseUrl)}
+            {backendOrchestratorBaseUrl &&
+              renderContent(backendOrchestratorBaseUrl)}
             Add the deployed Backend Orchestrator URL and its panel key:
             {renderEnvVars([
-              'PROCESSING_ORCHESTRATOR_BASE_URL',
-              'PROCESSING_ORCHESTRATOR_SECRET',
+              'BACKEND_ORCHESTRATOR_BASE_URL',
+              'BACKEND_ORCHESTRATOR_SHARED_SECRET',
             ])}
           </ChecklistRow>
           <ChecklistRow
             title="Backend Processor authentication"
-            status={hasProcessorSecret}
+            status={hasBackendProcessorSecret}
           >
             Store the key shared only by the Backend Orchestrator and Backend
             Processors:
-            {renderEnvVars(['PROCESSOR_SHARED_SECRET'])}
+            {renderEnvVars(['BACKEND_PROCESSOR_SHARED_SECRET'])}
           </ChecklistRow>
           <div className="p-3 sm:p-4">
             <ProcessingConfigurationForm settings={processingSettings} />

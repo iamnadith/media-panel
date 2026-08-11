@@ -8,6 +8,7 @@ import { IoArrowBack } from 'react-icons/io5';
 import { getAppText } from '@/i18n/state/server';
 import AuthPageShell from '@/auth/AuthPageShell';
 import { hasActiveSuperAdmin } from '@/auth/users';
+import { isGoogleAuthConfigured } from '@/auth/config';
 
 export default async function SignInPage() {
   if (!(await hasActiveSuperAdmin())) { redirect(PATH_SETUP); }
@@ -27,7 +28,7 @@ export default async function SignInPage() {
   
   return (
     <AuthPageShell>
-      <SignInForm />
+      <SignInForm googleSignInEnabled={isGoogleAuthConfigured()} />
       <LinkWithStatus
         href={PATH_ROOT}
         className={clsx(

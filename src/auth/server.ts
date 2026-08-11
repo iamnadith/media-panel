@@ -33,6 +33,7 @@ import {
   clearGoogleSuperAdminSetup,
   isGoogleSuperAdminSetup,
 } from './google-setup';
+import { isGoogleAuthConfigured } from './config';
 const toAuthUser = (user: AppUser): User & {
   id: string
   role: string
@@ -106,7 +107,7 @@ export const {
         return null;
       },
     }),
-    Google,
+    ...(isGoogleAuthConfigured() ? [Google] : []),
   ],
   callbacks: {
     async signIn({ account, profile }) {

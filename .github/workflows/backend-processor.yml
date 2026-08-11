@@ -80,8 +80,8 @@ jobs:
         shell: bash
         run: |
           cat > .env <<'EOF'
-          ORCHESTRATOR_BASE_URL=${{ vars.ORCHESTRATOR_BASE_URL }}
-          PROCESSOR_SHARED_SECRET=${{ secrets.PROCESSOR_SHARED_SECRET }}
+          BACKEND_ORCHESTRATOR_BASE_URL=${{ vars.BACKEND_ORCHESTRATOR_BASE_URL }}
+          BACKEND_PROCESSOR_SHARED_SECRET=${{ secrets.BACKEND_PROCESSOR_SHARED_SECRET }}
           EOF
 
           chmod 600 .env

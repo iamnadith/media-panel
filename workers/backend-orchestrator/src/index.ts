@@ -74,17 +74,17 @@ export interface Env {
   DRIVE_STORAGE_BUCKET?: string
   UNIQUE_MEDIA_NAMES?: string
   NEXT_PUBLIC_UNIQUE_MEDIA_NAMES?: string
-  ORCHESTRATOR_SHARED_SECRET?: string
-  PROCESSOR_SHARED_SECRET?: string
+  BACKEND_ORCHESTRATOR_SHARED_SECRET?: string
+  BACKEND_PROCESSOR_SHARED_SECRET?: string
   REGISTER_BATCH_SIZE?: string
   MAX_REGISTER_PASSES?: string
   STALE_PROCESSING_MINUTES?: string
   STALE_REGISTRATION_MINUTES?: string
   REGISTRATION_HISTORY_DAYS?: string
-  PROCESSOR_POLL_INTERVAL_MS?: string
-  PROCESSOR_IDLE_INTERVAL_MS?: string
-  PROCESSOR_HEARTBEAT_INTERVAL_MS?: string
-  PROCESSOR_CLAIM_LIMIT?: string
+  BACKEND_PROCESSOR_POLL_INTERVAL_MS?: string
+  BACKEND_PROCESSOR_IDLE_INTERVAL_MS?: string
+  BACKEND_PROCESSOR_HEARTBEAT_INTERVAL_MS?: string
+  BACKEND_PROCESSOR_CLAIM_LIMIT?: string
 }
 
 type RuntimeProcessingSettings = {
@@ -120,10 +120,10 @@ const getRuntimeProcessingSettings = async (env: Env) => {
     staleProcessingMinutes: getNumber(env.STALE_PROCESSING_MINUTES, 2, { min: 1, max: 1440 }),
     staleRegistrationMinutes: getNumber(env.STALE_REGISTRATION_MINUTES, 5, { min: 1, max: 1440 }),
     registrationHistoryDays: getNumber(env.REGISTRATION_HISTORY_DAYS, 14, { min: 1, max: 365 }),
-    processorPollIntervalMs: getNumber(env.PROCESSOR_POLL_INTERVAL_MS, 5000, { min: 1000, max: 300000 }),
-    processorIdleIntervalMs: getNumber(env.PROCESSOR_IDLE_INTERVAL_MS, 5000, { min: 1000, max: 300000 }),
-    processorHeartbeatIntervalMs: getNumber(env.PROCESSOR_HEARTBEAT_INTERVAL_MS, 5000, { min: 1000, max: 60000 }),
-    processorClaimLimit: getNumber(env.PROCESSOR_CLAIM_LIMIT, 1, { min: 1, max: 3 }),
+    processorPollIntervalMs: getNumber(env.BACKEND_PROCESSOR_POLL_INTERVAL_MS, 5000, { min: 1000, max: 300000 }),
+    processorIdleIntervalMs: getNumber(env.BACKEND_PROCESSOR_IDLE_INTERVAL_MS, 5000, { min: 1000, max: 300000 }),
+    processorHeartbeatIntervalMs: getNumber(env.BACKEND_PROCESSOR_HEARTBEAT_INTERVAL_MS, 5000, { min: 1000, max: 60000 }),
+    processorClaimLimit: getNumber(env.BACKEND_PROCESSOR_CLAIM_LIMIT, 1, { min: 1, max: 3 }),
   };
   try {
     const sql = sqlForEnv(env);
@@ -301,7 +301,7 @@ const driveApiBaseUrl = (env: Env) => {
 const revalidateMediaPanel = async (env: Env, photoId?: string) => {
   const baseUrl = env.MEDIA_PANEL_BASE_URL?.trim().replace(/\/+$/, '');
   const secret = (
-    env.AUTOMATION_API_SECRET || env.ORCHESTRATOR_SHARED_SECRET
+    env.AUTOMATION_API_SECRET || env.BACKEND_ORCHESTRATOR_SHARED_SECRET
   )?.trim();
   if (!baseUrl || !secret) { return; }
 
@@ -3090,7 +3090,7 @@ export default {
     const runtimeEnv = envWithRuntimeSettings(env, settings);
 
     if (url.pathname === '/status') {
-      if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {
@@ -3101,7 +3101,7 @@ export default {
     }
 
     if (url.pathname === '/run' || url.pathname === '/scan') {
-      if (!isAuthorized(request, env.ORCHESTRATOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_ORCHESTRATOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       if (!settings.orchestratorEnabled || !settings.registrationEnabled) {
@@ -3132,7 +3132,7 @@ export default {
     }
 
     if (url.pathname === '/jobs/claim') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       if (!settings.orchestratorEnabled || !settings.videoProcessingEnabled) {
@@ -3155,7 +3155,7 @@ export default {
     }
 
     if (url.pathname === '/jobs/config' && request.method === 'GET') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       return json(200, {
@@ -3168,7 +3168,7 @@ export default {
     }
 
     if (url.pathname === '/processors/heartbeat' && request.method === 'POST') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       return heartbeatProcessor(
@@ -3178,7 +3178,7 @@ export default {
     }
 
     if (url.pathname === '/jobs/complete' && request.method === 'POST') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {
@@ -3193,7 +3193,7 @@ export default {
       url.pathname === '/jobs/storage/multipart' &&
       request.method === 'POST'
     ) {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {
@@ -3209,7 +3209,7 @@ export default {
       url.pathname === '/jobs/storage/status' &&
       request.method === 'GET'
     ) {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       const key = url.searchParams.get('key')?.trim() || '';
@@ -3224,7 +3224,7 @@ export default {
       });
     }
     if (url.pathname === '/jobs/canonical/commit' && request.method === 'POST') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       return commitCanonicalVideo(
@@ -3234,7 +3234,7 @@ export default {
     }
 
     if (url.pathname === '/jobs/fail' && request.method === 'POST') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {
@@ -3249,7 +3249,7 @@ export default {
     }
 
     if (url.pathname === '/jobs/heartbeat' && request.method === 'POST') {
-      if (!isAuthorized(request, env.PROCESSOR_SHARED_SECRET)) {
+      if (!isAuthorized(request, env.BACKEND_PROCESSOR_SHARED_SECRET)) {
         return json(401, { error: 'Unauthorized' });
       }
       try {

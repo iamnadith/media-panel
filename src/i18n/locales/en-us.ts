@@ -104,6 +104,8 @@ export const TEXT = {
   }, 
   auth: {
     signIn: 'Sign In',
+    or: 'or',
+    continueWithGoogle: 'Continue with Google',
     signOut: 'Sign Out',
     email: 'Email or Username',
     password: 'Password',

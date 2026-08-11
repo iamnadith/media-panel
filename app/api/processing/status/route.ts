@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { isSessionAuthorized } from '@/auth/api';
 import {
-  PROCESSING_ORCHESTRATOR_BASE_URL,
-  PROCESSING_ORCHESTRATOR_SECRET,
+  BACKEND_ORCHESTRATOR_BASE_URL,
+  BACKEND_ORCHESTRATOR_SHARED_SECRET,
 } from '@/app/config';
 
 export const dynamic = 'force-dynamic';
@@ -11,15 +11,16 @@ export async function GET() {
   if (!await isSessionAuthorized('edit')) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  if (!PROCESSING_ORCHESTRATOR_BASE_URL || !PROCESSING_ORCHESTRATOR_SECRET) {
+  if (!BACKEND_ORCHESTRATOR_BASE_URL ||
+    !BACKEND_ORCHESTRATOR_SHARED_SECRET) {
     return NextResponse.json({ configured: false });
   }
   try {
     const response = await fetch(
-      `${PROCESSING_ORCHESTRATOR_BASE_URL.replace(/\/+$/, '')}/status`,
+      `${BACKEND_ORCHESTRATOR_BASE_URL.replace(/\/+$/, '')}/status`,
       {
         headers: {
-          Authorization: `Bearer ${PROCESSING_ORCHESTRATOR_SECRET}`,
+          Authorization: `Bearer ${BACKEND_ORCHESTRATOR_SHARED_SECRET}`,
         },
         cache: 'no-store',
         signal: AbortSignal.timeout(10_000),

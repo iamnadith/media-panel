@@ -918,7 +918,7 @@ const addUpload = async ({
         }
         if (photo.mediaType === 'video' && hasProcessingOrchestrator()) {
           after(() => triggerProcessingOrchestrator().catch(error => {
-            console.error('Failed to trigger processing orchestrator', error);
+            console.error('Failed to trigger Backend Orchestrator', error);
             return false;
           }));
         }
@@ -2068,7 +2068,7 @@ export const syncMediaAction = async (
       queuedPhoto.transcodeError = 'Queued for background processing';
       await updateMedia(queuedPhoto);
       after(() => triggerProcessingOrchestrator().catch(error => {
-        console.error('Failed to trigger processing orchestrator', error);
+        console.error('Failed to trigger Backend Orchestrator', error);
         return false;
       }));
       revalidateAllKeysAndPaths();
