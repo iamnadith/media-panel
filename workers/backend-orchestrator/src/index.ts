@@ -207,7 +207,7 @@ const GENERATED_MEDIA_SUFFIX_REGEX =
 const STALE_REGISTRATION_ERROR_MESSAGE =
   'Worker registration stalled before completion';
 const MISSING_UPLOAD_ERROR_PREFIX = 'Upload not found in storage';
-const WORKER_BUILD_ID = 'bounded-parallel-deletion-v19';
+const WORKER_BUILD_ID = 'processing-source-fallback-v20';
 export const DRIVE_COPY_VISIBILITY_ATTEMPTS = 41;
 export const DRIVE_COPY_VISIBILITY_DELAY_MS = 3000;
 export const DRIVE_RETRY_TARGET_VISIBILITY_ATTEMPTS = 12;
@@ -1628,26 +1628,8 @@ export const shouldMarkProcessingSourceMissing = ({
   (status === 'pending' || status === 'processing') &&
   (!sourceKey || (!isListed && exists === false));
 
-const processingSourceExists = async (env: Env, key: string) => {
-  if (isDriveStorageEnabled(env)) {
-    const response = await fetch(
-      `${driveApiBaseUrl(env)}/api/v1/storage/object/${key.split('/').map(encodeURIComponent).join('/')}`,
-      { method: 'HEAD', headers: driveHeaders(env) },
-    );
-    if (response.status === 404) { return false; }
-    if (!response.ok) {
-      throw new Error(`Drive source check failed (${response.status})`);
-    }
-    return true;
-  }
-  try {
-    await r2Request(env, 'HEAD', key);
-    return true;
-  } catch (error) {
-    if (/R2 request failed \(404\b/i.test(String(error))) { return false; }
-    throw error;
-  }
-};
+const processingSourceExists = (env: Env, key: string) =>
+  storageObjectExists(env, key, DELETION_STORAGE_TIMEOUT_MS);
 
 const markProcessingSourceMissing = async (env: Env, mediaId: string) => {
   const sql = sqlForEnv(env);
@@ -3157,7 +3139,13 @@ const claimVideoJobs = async (env: Env, limit: number) => {
       FROM media
       WHERE transcode_status='pending'
         AND media_type='video'
-      ORDER BY created_at DESC
+      ORDER BY
+        CASE
+          WHEN transcode_error LIKE 'Unable to verify processing source:%'
+            THEN 1
+          ELSE 0
+        END,
+        created_at DESC
       FOR UPDATE SKIP LOCKED
       LIMIT ${limit}
     )
