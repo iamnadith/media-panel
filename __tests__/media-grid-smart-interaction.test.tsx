@@ -14,7 +14,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
-    deferOffscreenMedia, observeMediaPreload,
+    deferOffscreenMedia, observeMediaPreload, prioritizePoster,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -22,6 +22,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     preloadVideoPreview: boolean
     deferOffscreenMedia: boolean
     observeMediaPreload: boolean
+    prioritizePoster: boolean
   }) => <span
     data-testid={photo.id}
     data-playing={autoPreviewEnabled}
@@ -29,10 +30,19 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-preload={preloadVideoPreview}
     data-defer-media={deferOffscreenMedia}
     data-observe-media={observeMediaPreload}
+    data-prioritize-poster={prioritizePoster}
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
+
+it('boosts only the first four posters when the browsing grid opts in', () => {
+  const view = render(<MediaGrid photos={media} />);
+  const priorities = () => media.map(({ id }) => view.getByTestId(id).dataset.prioritizePoster);
+  expect(priorities()).toEqual(['false', 'false', 'false', 'false', 'false']);
+  view.rerender(<MediaGrid photos={media} prioritizeInitialPosters />);
+  expect(priorities()).toEqual(['true', 'true', 'true', 'true', 'false']);
+});
 
 describe('grid Smart preview input', () => {
   const hitTest = jest.fn();

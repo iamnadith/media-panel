@@ -35,6 +35,7 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   );
   return <MediaGrid {...{
     photos: combinedPhotos,
+    prioritizeInitialPosters: true,
     ...categories,
     sortBy,
     query,

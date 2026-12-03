@@ -201,6 +201,7 @@ function MediaMedium({
   query,
   selected,
   priority,
+  prioritizePoster = false,
   prefetch,
   className,
   onVisible,
@@ -224,6 +225,7 @@ function MediaMedium({
   query?: string
   selected?: boolean
   priority?: boolean
+  prioritizePoster?: boolean
   prefetch?: boolean
   className?: string
   onVisible?: () => void
@@ -261,7 +263,8 @@ function MediaMedium({
     shouldLoadMediaImage || isVisible || Boolean(smartPreviewSelected) || isHovered;
   // Keep preparing upcoming rows, but let the browser service the visible
   // cards first when a scroll jump or Back exposes a new set of posters.
-  const fetchPriority = priority || isVisible || previewStartupPriority
+  const fetchPriority = priority || (prioritizePoster && !deferOffscreenMedia) ||
+    isVisible || previewStartupPriority
     ? 'high'
     : initiallyLoadPreviewImage ? 'auto' : 'low';
 

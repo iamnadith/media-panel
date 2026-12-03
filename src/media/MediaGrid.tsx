@@ -31,6 +31,7 @@ import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delive
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
 const INITIAL_FEED_IMAGE_COUNT = 12;
+const CRITICAL_GRID_POSTER_COUNT = 4;
 const FIRST_GRID_BATCH_SIZE = 48;
 const GRID_RENDER_BATCH_SIZE = 72;
 const GRID_MEDIA_BAND_MARGIN = 3600;
@@ -216,6 +217,7 @@ export default function MediaGrid({
   sortBy,
   query,
   prioritizeInitialMedia,
+  prioritizeInitialPosters = false,
   className,
   classNameMedia,
   animate = true,
@@ -236,6 +238,7 @@ export default function MediaGrid({
   sortBy?: SortBy
   query?: string
   prioritizeInitialMedia?: boolean
+  prioritizeInitialPosters?: boolean
   className?: string
   classNameMedia?: string
   animate?: boolean
@@ -523,12 +526,10 @@ export default function MediaGrid({
             // every detail route in a large grid saturates the connection.
             prefetch: prefetchInitialMediaLinks && index < 6,
             selected: photo.id === selectedMedia?.id,
-            // The detail hero owns the browser's high-priority image
-            // slot. Related cards still mount immediately, but their
-            // requests stay normal priority so they cannot delay the
-            // hero poster or the first frame during navigation.
-            priority: undefined,
             initiallyLoadPreviewImage: index < eagerImageCount,
+            // Reserve the initial boost for the browsing grid. Detail cards
+            // leave the early high-priority requests to the hero.
+            prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
             // Keep the first rows in the initial HTML. Once the user scrolls
             // far enough, release their media like any other offscreen batch.
             deferOffscreenMedia: Boolean(tileAspectRatio) &&
@@ -569,7 +570,7 @@ export default function MediaGrid({
     areSmartPreviewsSuspended, autoplaySmartPreviews,
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
-    mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks,
+    mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
     eagerImageCount, previewGroupId, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode,

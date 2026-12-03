@@ -78,6 +78,7 @@ export default function MediaGridContainer({
             }} />
             : <MediaGrid {...{
               photos,
+              prioritizeInitialPosters: true,
               sortBy,
               query,
               ...categories,
