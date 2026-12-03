@@ -487,7 +487,7 @@ export default function MediaGrid({
       data-preview-id={photo.id}
       data-media-smart-preview-card
       className={clsx(
-        'flex relative w-full overflow-hidden',
+        'flex relative overflow-hidden',
         'group',
         windowMedia && 'media-grid-defer-paint',
       )}
