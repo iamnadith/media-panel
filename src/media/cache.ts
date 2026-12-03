@@ -285,10 +285,10 @@ export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) 
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
 
-const compactGridPlaceholders = (photos: Media[], primaryId?: string) =>
+const compactGridPlaceholders = (photos: Media[]) =>
   BLUR_ENABLED
     ? import('./grid-video-placeholders')
-      .then(({ compactGridVideoPlaceholders }) => compactGridVideoPlaceholders(photos, primaryId))
+      .then(({ compactGridVideoPlaceholders }) => compactGridVideoPlaceholders(photos))
       .catch(() => photos)
     : Promise.resolve(photos);
 
@@ -328,9 +328,13 @@ export const getMediaNearIdCached = (
   return unstable_cache(
     async (id: string, queryOptions: MediaQueryOptions) => {
       const nearby = await getMediaNearId(id, queryOptions);
-      // The selected record can render the full hero on filtered routes.
-      // Only compact the neighbouring cards' inline loading images.
-      return { ...nearby, photos: await compactGridPlaceholders(nearby.photos, id) };
+      if (!BLUR_ENABLED) { return nearby; }
+      // Navigation needs both sides of the current item, but only the cards
+      // in the displayed window need resized placeholders.
+      const grid = getRelatedMediaWindow(nearby.photos, id, RELATED_GRID_MEDIA_TO_SHOW);
+      const compacted = await compactGridPlaceholders(grid);
+      const byId = new Map(compacted.map(photo => [photo.id, photo]));
+      return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
     },
     ['detail-nearby-metadata', ...cacheKeys],
     getCacheOptions(cacheKeys),
