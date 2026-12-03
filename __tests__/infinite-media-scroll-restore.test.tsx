@@ -174,6 +174,48 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('cancels a background batch on leaving the grid and resumes it on Back', async () => {
+    const cache = new Map();
+    const originalFetch = globalThis.fetch;
+    const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
+    let backgroundSignal: AbortSignal | undefined;
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce(succeeded(page(['before-back'], true)))
+      .mockImplementationOnce((_, options: RequestInit) => new Promise((_resolve, reject) => {
+        backgroundSignal = options.signal ?? undefined;
+        backgroundSignal?.addEventListener('abort', () => reject(backgroundSignal?.reason));
+      }))
+      .mockResolvedValueOnce(succeeded(page(['after-back'])));
+    globalThis.fetch = fetchGrid;
+    const grid = <InfiniteMediaScroll
+      cacheKey="cancel-abandoned-grid-request"
+      initialOffset={0}
+      itemsPerPage={2}
+      startImmediately
+      autoLoadRemaining
+      readPublicGridPage
+      restoreCachedPagesOnRemount
+    >
+      {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+    </InfiniteMediaScroll>;
+    const view = render(<SWRConfig value={{ provider: () => cache }}>{grid}</SWRConfig>);
+    try {
+      await screen.findByText('before-back');
+      await waitFor(() => expect(backgroundSignal).toBeDefined());
+      view.rerender(<SWRConfig value={{ provider: () => cache }}>{null}</SWRConfig>);
+      await waitFor(() => expect(backgroundSignal?.aborted).toBe(true));
+
+      view.rerender(<SWRConfig value={{ provider: () => cache }}>{grid}</SWRConfig>);
+      expect(screen.getByText('before-back')).toBeTruthy();
+      expect(await screen.findByText('after-back')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(3);
+      expect(fetchGrid.mock.calls[2][0]).toBe(fetchGrid.mock.calls[1][0]);
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it.each([false, true])('recovers a background grid page after a connection loss (offline: %s)', async (offline) => {
     const originalFetch = globalThis.fetch;
     const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(!offline);

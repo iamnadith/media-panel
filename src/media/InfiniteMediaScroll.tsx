@@ -27,14 +27,19 @@ const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
 class TransientGridResponseError extends Error {}
+class CancelledBackgroundGridPage extends Error {
+  constructor(readonly pageKey: string) {
+    super('The grid was left before the background page finished');
+  }
+}
 
 async function fetchPublicGridPage(
   options: MediaQueryOptions,
   priority: RequestPriority,
+  controller = new AbortController(),
 ): Promise<MediaPage> {
   const search = new URLSearchParams({ page: JSON.stringify(options) });
   const url = `/api/media/grid-page?${search}`;
-  const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
   const request = async (allowRetry: boolean): Promise<MediaPage> => {
@@ -57,6 +62,11 @@ async function fetchPublicGridPage(
       throw error;
     });
     return { photos: parseCachedMediaItemsDates(photos), hasMore };
+  } catch (error) {
+    if (controller.signal.reason instanceof CancelledBackgroundGridPage) {
+      throw controller.signal.reason;
+    }
+    throw error;
   } finally {
     window.clearTimeout(timeout);
   }
@@ -73,6 +83,7 @@ const rememberedFeeds = new Map<string, {
   cache: Cache
 }>();
 const activeFeeds = new Map<string, number>();
+const backgroundGridRequests = new Map<string, { pageKey: string, controller: AbortController }>();
 
 const getFeedPageKey = (key: string, index: number) =>
   `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
@@ -190,6 +201,10 @@ export default function InfiniteMediaScroll({
 
   const fetcher = useCallback(async (keyWithSize: string) => {
     const pageIndex = getSizeFromKey(keyWithSize);
+    const backgroundRequest = usesPublicGridPages && backgroundPageKey.current === keyWithSize
+      ? { pageKey: keyWithSize, controller: new AbortController() }
+      : undefined;
+    if (backgroundRequest) { backgroundGridRequests.set(feedKey, backgroundRequest); }
     try {
       const options = {
         offset: initialOffset + (pageIndex === 0
@@ -213,7 +228,7 @@ export default function InfiniteMediaScroll({
       };
       const page = usesPublicGridPages
         ? await fetchPublicGridPage(
-          options, backgroundPageKey.current === keyWithSize ? 'low' : 'auto',
+          options, backgroundRequest ? 'low' : 'auto', backgroundRequest?.controller,
         )
         : await getMediaPageAction(options, useCachedMedia);
       failedPageKeysRef.current.delete(keyWithSize);
@@ -221,9 +236,14 @@ export default function InfiniteMediaScroll({
     } catch (error) {
       failedPageKeysRef.current.add(keyWithSize);
       throw error;
+    } finally {
+      if (backgroundRequest && backgroundGridRequests.get(feedKey) === backgroundRequest) {
+        backgroundGridRequests.delete(feedKey);
+      }
     }
   }, [
     usesPublicGridPages,
+    feedKey,
     useCachedMedia,
     sortBy,
     sortWithPriority,
@@ -283,15 +303,23 @@ export default function InfiniteMediaScroll({
   );
 
   useEffect(() => {
-    if (!restoreCachedPagesOnRemount) { return; }
+    if (!restoreCachedPagesOnRemount && !(usesPublicGridPages && autoLoadRemaining)) { return; }
     activeFeeds.set(feedKey, (activeFeeds.get(feedKey) ?? 0) + 1);
     return () => {
       const remaining = (activeFeeds.get(feedKey) ?? 1) - 1;
       if (remaining) { activeFeeds.set(feedKey, remaining); }
       else { activeFeeds.delete(feedKey); }
       pruneRememberedFeeds();
+      // An immediate remount or another view of the same feed can still use
+      // this request. Let those effects register before cancelling.
+      queueMicrotask(() => {
+        const pending = backgroundGridRequests.get(feedKey);
+        if (!activeFeeds.has(feedKey) && pending) {
+          pending.controller.abort(new CancelledBackgroundGridPage(pending.pageKey));
+        }
+      });
     };
-  }, [feedKey, restoreCachedPagesOnRemount]);
+  }, [autoLoadRemaining, feedKey, restoreCachedPagesOnRemount, usesPublicGridPages]);
 
   useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {
@@ -398,17 +426,22 @@ export default function InfiniteMediaScroll({
     runPageRequest(() => mutate(undefined, {
       populateCache: false,
       revalidate: (_page, key) =>
-        failedPageKeysRef.current.has(String(key)),
+        failedPageKeysRef.current.has(String(key)) ||
+        (error instanceof CancelledBackgroundGridPage && error.pageKey === key),
     }));
-  }, [mutate, runPageRequest]);
+  }, [error, mutate, runPageRequest]);
 
   useEffect(() => {
+    if (error instanceof CancelledBackgroundGridPage) {
+      if (!isLoadingOrValidating) { retryFailedPage(); }
+      return;
+    }
     if (!usesPublicGridPages || !(error instanceof TypeError || error?.name === 'AbortError')) {
       return;
     }
     window.addEventListener('online', retryFailedPage, { once: true });
     return () => window.removeEventListener('online', retryFailedPage);
-  }, [error, retryFailedPage, usesPublicGridPages]);
+  }, [error, isLoadingOrValidating, retryFailedPage, usesPublicGridPages]);
 
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,
