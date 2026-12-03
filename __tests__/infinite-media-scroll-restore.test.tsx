@@ -216,15 +216,15 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('keeps loading after a brief gateway outage spans two background attempts', async () => {
+  it.each([2, 3])('keeps loading when a gateway outage spans %i background attempts', async failures => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
     const unavailable = { ok: false, status: 503 };
-    const fetchGrid = jest.fn()
-      .mockResolvedValueOnce(succeeded(page(['before-outage'], true)))
-      .mockResolvedValueOnce(unavailable)
-      .mockResolvedValueOnce(unavailable)
-      .mockResolvedValueOnce(succeeded(page(['after-outage'])));
+    const fetchGrid = jest.fn().mockResolvedValueOnce(succeeded(page(['before-outage'], true)));
+    for (let attempt = 0; attempt < failures; attempt++) { fetchGrid.mockResolvedValueOnce(unavailable); }
+    fetchGrid
+      .mockResolvedValueOnce(succeeded(page(['after-outage'], true)))
+      .mockResolvedValueOnce(succeeded(page(['end-of-grid'])));
     globalThis.fetch = fetchGrid;
     try {
       render(<SWRConfig value={{ provider: () => new Map() }}>
@@ -239,11 +239,12 @@ describe('infinite media scroll restoration', () => {
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
       </SWRConfig>);
-      expect(await screen.findByText('after-outage', {}, { timeout: 2_000 })).toBeTruthy();
+      expect(await screen.findByText('end-of-grid', {}, { timeout: 4_500 })).toBeTruthy();
+      expect(screen.getByText('after-outage')).toBeTruthy();
       expect(screen.getByText('before-outage')).toBeTruthy();
-      expect(fetchGrid.mock.calls.slice(1).map(([url]) => url)).toEqual(
-        Array(3).fill(fetchGrid.mock.calls[1][0]),
-      );
+      expect(fetchGrid.mock.calls.map(([url]) =>
+        JSON.parse(new URLSearchParams(url.split('?')[1]).get('page')!).offset,
+      )).toEqual([0, ...Array(failures + 1).fill(2), 4]);
     } finally {
       globalThis.fetch = originalFetch;
     }

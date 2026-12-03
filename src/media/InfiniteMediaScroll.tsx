@@ -24,6 +24,7 @@ const SIZE_KEY_SEPARATOR = '__';
 const GRID_BACKGROUND_LOAD_FALLBACK_DELAY_MS = 180;
 const GRID_PAGE_TIMEOUT_MS = 25_000;
 const GRID_BACKGROUND_RETRY_DELAY_MS = 500;
+const GRID_PAGE_RECOVERY_DELAYS_MS = [2_000, 8_000];
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
@@ -309,6 +310,7 @@ export default function InfiniteMediaScroll({
   const loadingPageRef = useRef(false);
   const queuedAdvanceRef = useRef(false);
   const failedPageKeysRef = useRef(new Set<string>());
+  const pageRecoveryRef = useRef<{ feedKey: string, pageCount: number, attempts: number } | undefined>(undefined);
   const [isMoreButtonVisible, setIsMoreButtonVisible] = useState(false);
   const [isRequestPending, setIsRequestPending] = useState(false);
   const restorationAnchor = useMediaFeedRestorationAnchor(cacheKey);
@@ -457,12 +459,41 @@ export default function InfiniteMediaScroll({
       if (!isLoadingOrValidating) { retryFailedPage(); }
       return;
     }
-    if (!usesPublicGridPages || !(error instanceof TypeError || error?.name === 'AbortError')) {
-      return;
+    if (!usesPublicGridPages || isLoadingOrValidating ||
+      !(error instanceof TypeError || error instanceof TransientGridResponseError ||
+        error?.name === 'AbortError')) { return; }
+    if (pageRecoveryRef.current?.feedKey !== feedKey ||
+      pageRecoveryRef.current.pageCount !== pages.length) {
+      pageRecoveryRef.current = { feedKey, pageCount: pages.length, attempts: 0 };
     }
-    window.addEventListener('online', retryFailedPage, { once: true });
-    return () => window.removeEventListener('online', retryFailedPage);
-  }, [error, isLoadingOrValidating, retryFailedPage, usesPublicGridPages]);
+    const recovery = pageRecoveryRef.current;
+    const delay = GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts];
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!autoLoadRemaining || delay === undefined || document.hidden || !navigator.onLine) {
+        return;
+      }
+      timer = window.setTimeout(() => {
+        if (document.hidden || !navigator.onLine || loadingPageRef.current) { return; }
+        recovery.attempts++;
+        retryFailedPage();
+      }, delay);
+    };
+    const onOnline = () => {
+      window.clearTimeout(timer);
+      retryFailedPage();
+    };
+    schedule();
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', schedule);
+    };
+  }, [autoLoadRemaining, error, feedKey, isLoadingOrValidating, pages.length,
+    retryFailedPage, usesPublicGridPages]);
 
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,
