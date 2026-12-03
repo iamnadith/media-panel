@@ -22,9 +22,19 @@ jobs:
         run: |
           docker run --rm --entrypoint node media-panel-build-audit -e '
             const fs = require("node:fs");
-            fs.accessSync(require("ffmpeg-static"), fs.constants.X_OK);
-            fs.accessSync(require("ffprobe-static").path, fs.constants.X_OK);
+            const { execFileSync } = require("node:child_process");
+            const ffmpeg = require("ffmpeg-static");
+            const ffprobe = require("ffprobe-static").path;
+            for (const bin of [ffmpeg, ffprobe]) {
+              fs.accessSync(bin, fs.constants.X_OK);
+              console.log(execFileSync(bin, ["-version"], { encoding: "utf8" }).split("\n")[0]);
+            }
+            const root = require("node:path").join(require("node:path").dirname(require.resolve("ffprobe-static")), "bin");
+            const binaries = fs.readdirSync(root, { recursive: true }).filter(path => /(^|\/)ffprobe(\.exe)?$/.test(path));
+            require("node:assert/strict").deepEqual(binaries, [`${process.platform}/${process.arch}/ffprobe`]);
+            console.log("Retained FFprobe bytes:", fs.statSync(ffprobe).size);
           '
+          docker image inspect --format 'Runtime image bytes: {{.Size}}' media-panel-build-audit
       - name: Start and probe runtime image
         run: |
           docker run --detach --name media-panel-audit \
