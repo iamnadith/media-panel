@@ -31,7 +31,7 @@ import { isGeneratedDrivePoster } from './media-poster-delivery';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
-const POSTER_RECOVERY_DELAY_MS = 5_000;
+const POSTER_RECOVERY_DELAYS_MS = [5_000, 15_000];
 
 type VideoCardOptions = {
   enableVideoPreview?: boolean
@@ -69,7 +69,7 @@ function VideoCard({
     attempt: 'fresh' | 'optimized' | 'failed'
     freshSrc?: string
     retryAfter?: number
-    usedDelayedRetry?: boolean
+    delayedRetries?: number
   }>();
   const posterSrc = getMediaPosterUrl(photo);
   const recovery = posterRecovery?.source === posterSrc ? posterRecovery : undefined;
@@ -89,42 +89,56 @@ function VideoCard({
         return;
       }
     }
-    if (preferDirectPoster) {
-      setPosterRecovery({ source: posterSrc, attempt: 'optimized',
-        usedDelayedRetry: recovery?.usedDelayedRetry });
+    const delayedRetries = recovery?.delayedRetries ?? 0;
+    if (preferDirectPoster && delayedRetries === 0) {
+      setPosterRecovery({ source: posterSrc, attempt: 'optimized' });
     } else {
       setPosterRecovery({ source: posterSrc, attempt: 'failed',
-        retryAfter: Date.now() + POSTER_RECOVERY_DELAY_MS,
-        usedDelayedRetry: recovery?.usedDelayedRetry });
+        retryAfter: Date.now() + (POSTER_RECOVERY_DELAYS_MS[delayedRetries] ?? 0),
+        delayedRetries });
     }
   }, [generatedDrivePoster, posterSrc, preferDirectPoster, recovery]);
   useEffect(() => {
-    if (!visible || !generatedDrivePoster || !posterSrc ||
-      recovery?.attempt !== 'failed' || recovery.usedDelayedRetry) { return; }
-    // A temporary outage can outlast the first two fallbacks. Give a visible
-    // card one more opportunity after a cooldown, even without another scroll.
-    const timer = window.setTimeout(() => {
-      const url = new URL(posterSrc);
-      url.searchParams.set('posterRetry', String(Date.now()));
-      setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString(),
-        usedDelayedRetry: true });
-    }, Math.max(0, (recovery.retryAfter ?? 0) - Date.now()));
-    return () => window.clearTimeout(timer);
-  }, [generatedDrivePoster, posterSrc, recovery, visible]);
-  useEffect(() => {
-    if (!visible || !generatedDrivePoster || recovery?.attempt === 'failed' ||
-      isImageLoaded(posterImage.current)) { return; }
+    if (!visible || !generatedDrivePoster || !posterSrc) { return; }
+    const delayedRetries = recovery?.delayedRetries ?? 0;
+    const waitingToRetry = recovery?.attempt === 'failed';
+    if (waitingToRetry && delayedRetries >= POSTER_RECOVERY_DELAYS_MS.length) { return; }
+    if (!waitingToRetry && isImageLoaded(posterImage.current)) { return; }
     // An eager poster can fail before hydration installs its error handler.
-    if (posterImage.current && (failedPosterImage.current === posterImage.current ||
+    if (!waitingToRetry && posterImage.current &&
+      (failedPosterImage.current === posterImage.current ||
       (posterImage.current.complete && posterImage.current.currentSrc))) {
       retryPoster();
       return;
     }
-    const timer = window.setTimeout(() => {
-      if (!document.hidden && !isImageLoaded(posterImage.current)) { retryPoster(); }
-    }, VISIBLE_POSTER_TIMEOUT_MS);
-    return () => window.clearTimeout(timer);
-  }, [generatedDrivePoster, recovery, retryPoster, visible]);
+    // Resume a stalled request or a cooldown after returning to the tab. Do
+    // not consume the retry budget while hidden or disconnected.
+    const retryAfter = recovery?.retryAfter ?? Date.now() + VISIBLE_POSTER_TIMEOUT_MS;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.hidden || !navigator.onLine) { return; }
+      timer = window.setTimeout(() => {
+        if (document.hidden || !navigator.onLine || isImageLoaded(posterImage.current)) { return; }
+        if (!waitingToRetry) {
+          retryPoster();
+          return;
+        }
+        const url = new URL(posterSrc);
+        url.searchParams.set('posterRetry', String(Date.now()));
+        setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString(),
+          delayedRetries: delayedRetries + 1 });
+      }, Math.max(0, retryAfter - Date.now()));
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('online', schedule);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('online', schedule);
+    };
+  }, [generatedDrivePoster, posterSrc, recovery, retryPoster, visible]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
   const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
@@ -166,7 +180,9 @@ function VideoCard({
         onError={event => {
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
-          if (visible || !generatedDrivePoster) { retryPoster(); }
+          if ((visible && !document.hidden && navigator.onLine) || !generatedDrivePoster) {
+            retryPoster();
+          }
         }}
         showLoadingIndicator
       />
