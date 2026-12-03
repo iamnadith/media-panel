@@ -1,0 +1,37 @@
+name: Media Panel Linux build audit
+
+on:
+  push:
+    branches:
+      - audit/media-panel-linux-build
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-start:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build runtime image
+        run: docker build --progress=plain --tag media-panel-build-audit .
+      - name: Verify FFmpeg and FFprobe
+        run: |
+          docker run --rm --entrypoint node media-panel-build-audit -e '
+            const fs = require("node:fs");
+            fs.accessSync(require("ffmpeg-static"), fs.constants.X_OK);
+            fs.accessSync(require("ffprobe-static").path, fs.constants.X_OK);
+          '
+      - name: Start and probe runtime image
+        run: |
+          docker run --detach --name media-panel-audit \
+            --publish 127.0.0.1:3000:3000 \
+            --env AUTH_SECRET=public-fixture-for-the-local-smoke-test-only \
+            media-panel-build-audit
+          trap 'docker logs media-panel-audit; docker rm --force media-panel-audit' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused \
+            --retry-delay 2 --connect-timeout 3 --max-time 5 \
+            --output /dev/null http://127.0.0.1:3000/favicon.ico
