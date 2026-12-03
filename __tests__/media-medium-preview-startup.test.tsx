@@ -32,10 +32,15 @@ jest.mock('../src/components/image/ImageMedium', () => ({
   data-unoptimized={unoptimized} onError={onError} alt="Poster" />);
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
-  default: ({ children, ref }: {
+  default: ({ children, ref, onNavigate, trackLoadingStatus }: {
     children: (props: { isLoading: boolean }) => ReactNode
     ref: Ref<HTMLAnchorElement>
-  }) => <a href="/video" ref={ref}>{children({ isLoading: false })}</a>,
+    onNavigate?: () => void
+    trackLoadingStatus?: boolean
+  }) => <a href="/video" ref={ref} data-track-status={trackLoadingStatus} onClick={event => {
+    event.preventDefault();
+    onNavigate?.();
+  }}>{children({ isLoading: false })}</a>,
 }));
 const mockPreload = jest.fn(() => ({ shouldLoad: true, isInRange: true, isVisible: false }));
 jest.mock('../src/media/useMediaPreload', () => () => mockPreload());
@@ -107,16 +112,33 @@ it('keeps a deep card lightweight and can start a newly selected preview immedia
     />);
     const link = container.querySelector('a');
     expect(link?.childElementCount).toBe(0);
+    expect(link?.dataset.trackStatus).toBe('false');
     expect(play).not.toHaveBeenCalled();
 
     rerender(<MediaMedium photo={photo} deferOffscreenMedia smartPreviewSelected />);
     expect(container.querySelector('a')).toBe(link);
+    expect(link?.dataset.trackStatus).toBe('true');
     expect(container.querySelector('video')).not.toBeNull();
     expect(play).toHaveBeenCalled();
   } finally {
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
     bounds.mockRestore();
     play.mockRestore();
+  }
+});
+
+it('tracks navigation for a cold card if it is activated before the observer runs', () => {
+  mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
+  try {
+    const photo = { id: 'cold-link' } as Media;
+    const { container } = render(<MediaMedium photo={photo} deferOffscreenMedia />);
+    const link = container.querySelector('a')!;
+    expect(link.dataset.trackStatus).toBe('false');
+    fireEvent.click(link);
+    expect(container.querySelector('a')).toBe(link);
+    expect(link.dataset.trackStatus).toBe('true');
+  } finally {
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
   }
 });
 

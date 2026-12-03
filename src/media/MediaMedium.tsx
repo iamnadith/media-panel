@@ -263,6 +263,7 @@ function MediaMedium({
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
   const [isHovered, setIsHovered] = useState(false);
+  const [hasNavigationIntent, setHasNavigationIntent] = useState(false);
   const { shouldLoad: shouldLoadMediaImage, isInRange, isVisible } = useMediaPreload({
     ref,
     enabled: observeMediaPreload,
@@ -310,9 +311,11 @@ function MediaMedium({
       prefetch={prefetch}
       scroll={false}
       flickerThreshold={0}
-      onNavigate={() => rememberMediaScrollPosition(
-        photo.id, ref.current ?? undefined,
-      )}
+      trackLoadingStatus={shouldRenderMedia || hasNavigationIntent}
+      onNavigate={() => {
+        setHasNavigationIntent(true);
+        rememberMediaScrollPosition(photo.id, ref.current ?? undefined);
+      }}
       onPointerEnter={event => {
         if (event.pointerType === 'mouse') {
           if (hoverPreviewEnabled) { setIsHovered(true); }
@@ -324,8 +327,12 @@ function MediaMedium({
           }, HOVER_PREFETCH_DELAY_MS);
         }
       }}
+      onPointerDown={() => {
+        if (!shouldRenderMedia) { setHasNavigationIntent(true); }
+      }}
       onFocus={event => {
         if (event.currentTarget.matches(':focus-visible')) {
+          if (!shouldRenderMedia) { setHasNavigationIntent(true); }
           router.prefetch(href);
         }
       }}

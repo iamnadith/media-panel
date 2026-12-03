@@ -14,6 +14,7 @@ type LinkWithStatusProps = Omit<ComponentProps<typeof Link>, 'children' | 'onLoa
   setIsLoading?: (isLoading: boolean) => void
   onLoad?: () => void
   flickerThreshold?: number
+  trackLoadingStatus?: boolean
 };
 
 const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(function LinkWithStatus({
@@ -24,6 +25,7 @@ const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(functi
   setIsLoading: setIsLoadingProp,
   onLoad,
   flickerThreshold,
+  trackLoadingStatus = true,
   ...props
 }, ref) {
   const router = useRouter();
@@ -32,6 +34,7 @@ const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(functi
   const setIsLoading = setIsLoadingProp || _setIsLoading;
 
   const isControlled = typeof children === 'function';
+  const content = isControlled ? children({ isLoading }) : children;
 
   return <Link
     ref={ref}
@@ -55,11 +58,11 @@ const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(functi
       isLoading && loadingClassName,
     )}
   >
-    <LinkWithStatusChild {...{ setIsLoading, flickerThreshold, onLoad }}>
-      {typeof children === 'function'
-        ? children({ isLoading })
-        : children}
-    </LinkWithStatusChild>
+    {trackLoadingStatus || isLoading
+      ? <LinkWithStatusChild {...{ setIsLoading, flickerThreshold, onLoad }}>
+        {content}
+      </LinkWithStatusChild>
+      : content}
   </Link>;
 });
 
