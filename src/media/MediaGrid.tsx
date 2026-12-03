@@ -52,33 +52,20 @@ type SmartPreviewActivationDetail = {
   isTouchSelection?: boolean
 }
 
-const getDocumentLayoutTop = (card: HTMLElement) => {
-  let element = card.parentElement;
-  let top = 0;
-  while (element) {
-    top += element.offsetTop;
-    element = element.offsetParent as HTMLElement | null;
-  }
-  return top;
-};
-
 const getNearbyRowCards = (card: HTMLElement, includeAdjacentRows: boolean) => {
-  const wrapper = card.parentElement;
   const cards = [card];
-  if (!wrapper) { return cards; }
-  const activeTop = getDocumentLayoutTop(card);
+  const activeTop = card.offsetTop;
   for (const direction of ['previousElementSibling', 'nextElementSibling'] as const) {
     let adjacentTop: number | undefined;
-    for (let sibling = wrapper[direction]; sibling; sibling = sibling[direction]) {
-      const item = sibling.firstElementChild;
-      if (!(item instanceof HTMLElement) || !item.dataset.previewId) { break; }
-      const top = getDocumentLayoutTop(item);
+    for (let sibling = card[direction]; sibling; sibling = sibling[direction]) {
+      if (!(sibling instanceof HTMLElement) || !sibling.dataset.previewId) { break; }
+      const top = sibling.offsetTop;
       if (top !== activeTop) {
         if (!includeAdjacentRows) { break; }
         adjacentTop ??= top;
         if (top !== adjacentTop) { break; }
       }
-      cards.push(item);
+      cards.push(sibling);
     }
   }
   return cards;
@@ -422,14 +409,14 @@ export default function MediaGrid({
         : Array.from(grid.querySelectorAll<HTMLElement>(
           '[data-media-smart-preview-card]',
         ));
-      // Entrance animations transform wrappers temporarily, so
+      // Entrance animations transform tiles temporarily, so
       // viewport coordinates can temporarily split one visual row. offsetTop
       // on the direct grid child is stable because transforms do not affect
       // layout. Scope the scan to this grid to avoid remeasuring every loaded
       // infinite-scroll page on each touch move.
       const activeIds = [...getSmartPreviewIds(cards.flatMap(item => {
         const id = item.dataset.previewId;
-        return id ? [{ id, layoutTop: getDocumentLayoutTop(item) }] : [];
+        return id ? [{ id, layoutTop: item.offsetTop }] : [];
       }), activeId, includeAdjacentRows)];
       window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
         SMART_PREVIEW_ACTIVATION_EVENT,
@@ -497,78 +484,76 @@ export default function MediaGrid({
       key={photo.id}
       ref={observeMedia ? observeEntrance : undefined}
       data-media-grid-enter={animateTile ? '' : undefined}
-      style={animateTile ? {
-        '--media-grid-enter-delay': `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s`,
+      data-preview-id={photo.id}
+      data-media-smart-preview-card
+      className={clsx(
+        'flex relative overflow-hidden',
+        'group',
+        windowMedia && 'media-grid-defer-paint',
+      )}
+      style={tileAspectRatio || animateTile ? {
+        aspectRatio: tileAspectRatio || undefined,
+        '--media-grid-enter-delay': animateTile
+          ? `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s` : undefined,
       } as CSSProperties : undefined}
     >
-      <div
-        data-preview-id={photo.id}
-        data-media-smart-preview-card
+      <MediaMedium
         className={clsx(
-          'flex relative overflow-hidden',
-          'group',
-          windowMedia && 'media-grid-defer-paint',
+          'flex w-full h-full',
+          tileAspectRatio && 'media-grid-fixed-card',
+          // Prevent photo navigation when selecting
+          isSelectingMedia && 'pointer-events-none',
+          classNameMedia,
         )}
-        style={tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined}
-      >
-        <MediaMedium
-          className={clsx(
-            'flex w-full h-full',
-            tileAspectRatio && 'media-grid-fixed-card',
-            // Prevent photo navigation when selecting
-            isSelectingMedia && 'pointer-events-none',
-            classNameMedia,
+        {...{
+          photo,
+          sortBy,
+          query,
+          ...categories,
+          enableVideoPreview: enableVideoPreviews,
+          // Limit route prefetching to the first viewport. Prefetching
+          // every detail route in a large grid saturates the connection.
+          prefetch: prefetchInitialMediaLinks && index < 6,
+          selected: photo.id === selectedMedia?.id,
+          initiallyLoadPreviewImage: index < eagerImageCount,
+          // Reserve the initial boost for the browsing grid. Detail cards
+          // leave the early high-priority requests to the hero.
+          prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
+          // Keep the first rows in the initial HTML. Once the user scrolls
+          // far enough, release their media like any other offscreen batch.
+          deferOffscreenMedia: Boolean(tileAspectRatio) &&
+            (!observeMedia || index >= FIRST_GRID_BATCH_SIZE),
+          observeMediaPreload: observeMedia,
+          preloadVideoPreview: !areSmartPreviewsSuspended &&
+            !mountPreviewsOnlyWhenVisible &&
+            !(followsSmartInput && isTouchSelected) &&
+            shouldPreloadGridPreview(videoPreviewMode),
+          autoPreviewEnabled: !areSmartPreviewsSuspended &&
+            shouldAutoplayGridPreview(
+              videoPreviewMode,
+              autoplaySmartPreviews,
+              isSmartSelected,
+            ),
+          smartPreviewSelected: followsSmartInput && isSmartSelected,
+          mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
+          previewPreloadAheadPx,
+          previewGroupId,
+          sequencePreviewStartup: sequenceVideoPreviewStartup,
+          previewStartupPriority: isFocused,
+          // Smart mode uses the hovered row on desktop and three rows
+          // on touch. The targeted video gets first startup priority.
+          hoverPreviewEnabled: videoPreviewMode === 'off',
+        }}
+      />
+      {!isSelectingMedia && favorites.has(photo.id) && <GridFavoriteIndicator />}
+      {isSelectingMedia &&
+        <SelectTileOverlay
+          isSelected={isSelected}
+          onSelectChange={() => setSelectedMediaIds?.(isSelected
+            ? (selectedMediaIds ?? []).filter(id => id !== photo.id)
+            : (selectedMediaIds ?? []).concat(photo.id),
           )}
-          {...{
-            photo,
-            sortBy,
-            query,
-            ...categories,
-            enableVideoPreview: enableVideoPreviews,
-            // Limit route prefetching to the first viewport. Prefetching
-            // every detail route in a large grid saturates the connection.
-            prefetch: prefetchInitialMediaLinks && index < 6,
-            selected: photo.id === selectedMedia?.id,
-            initiallyLoadPreviewImage: index < eagerImageCount,
-            // Reserve the initial boost for the browsing grid. Detail cards
-            // leave the early high-priority requests to the hero.
-            prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
-            // Keep the first rows in the initial HTML. Once the user scrolls
-            // far enough, release their media like any other offscreen batch.
-            deferOffscreenMedia: Boolean(tileAspectRatio) &&
-              (!observeMedia || index >= FIRST_GRID_BATCH_SIZE),
-            observeMediaPreload: observeMedia,
-            preloadVideoPreview: !areSmartPreviewsSuspended &&
-              !mountPreviewsOnlyWhenVisible &&
-              !(followsSmartInput && isTouchSelected) &&
-              shouldPreloadGridPreview(videoPreviewMode),
-            autoPreviewEnabled: !areSmartPreviewsSuspended &&
-              shouldAutoplayGridPreview(
-                videoPreviewMode,
-                autoplaySmartPreviews,
-                isSmartSelected,
-              ),
-            smartPreviewSelected: followsSmartInput && isSmartSelected,
-            mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
-            previewPreloadAheadPx,
-            previewGroupId,
-            sequencePreviewStartup: sequenceVideoPreviewStartup,
-            previewStartupPriority: isFocused,
-            // Smart mode uses the hovered row on desktop and three rows
-            // on touch. The targeted video gets first startup priority.
-            hoverPreviewEnabled: videoPreviewMode === 'off',
-          }}
-        />
-        {!isSelectingMedia && favorites.has(photo.id) && <GridFavoriteIndicator />}
-        {isSelectingMedia &&
-          <SelectTileOverlay
-            isSelected={isSelected}
-            onSelectChange={() => setSelectedMediaIds?.(isSelected
-              ? (selectedMediaIds ?? []).filter(id => id !== photo.id)
-              : (selectedMediaIds ?? []).concat(photo.id),
-            )}
-          />}
-      </div>
+        />}
     </div>;
   }, [
     areSmartPreviewsSuspended, autoplaySmartPreviews,
