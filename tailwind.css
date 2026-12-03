@@ -569,6 +569,11 @@ html {
   contain: layout paint;
 }
 
+.media-grid-defer-paint {
+  /* Fixed-ratio tiles already reserve their space in the grid. */
+  content-visibility: auto;
+}
+
 .media-card-inline-preview::-webkit-media-controls {
   display: none !important;
 }

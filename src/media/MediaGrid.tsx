@@ -507,6 +507,7 @@ export default function MediaGrid({
         className={clsx(
           'flex relative overflow-hidden',
           'group',
+          windowMedia && 'media-grid-defer-paint',
         )}
         style={tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined}
       >
@@ -576,7 +577,7 @@ export default function MediaGrid({
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
     eagerImageCount, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
-    shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode,
+    shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);
   return (
     <div
