@@ -22,9 +22,10 @@ afterEach(() => {
   else { env.MEDIA_PANEL_LOCAL_AUTH_BYPASS = oldBypass; }
 });
 
-const runProxy = (url: string, method = 'GET') => {
+const runProxy = (url: string, method = 'GET', cookieNames: string[] = []) => {
   const nextUrl = new URL(url);
-  return proxy({ nextUrl, method } as unknown as NextRequest,
+  const cookies = { getAll: () => cookieNames.map(name => ({ name })) };
+  return proxy({ nextUrl, method, cookies } as unknown as NextRequest,
     undefined as unknown as NextResponse) as unknown as { status: number };
 };
 
@@ -37,6 +38,21 @@ it('denies admin pages and write-capable NextAuth APIs in local audit mode', () 
   expect(runProxy('http://localhost/api/auth/session').status).toBe(200);
   expect(runProxy('http://localhost/api/auth/callback/google').status).toBe(403);
   expect(auth).not.toHaveBeenCalled();
+});
+
+it('delegates anonymous auth page reads to their existing page guards', () => {
+  env.NODE_ENV = 'production';
+  delete env.MEDIA_PANEL_LOCAL_AUTH_BYPASS;
+
+  expect(runProxy('https://media.example/sign-in', 'GET', ['theme']).status).toBe(200);
+  expect(runProxy('https://media.example/sign-up', 'HEAD').status).toBe(200);
+  expect(auth).not.toHaveBeenCalled();
+
+  runProxy('https://media.example/sign-in', 'POST');
+  runProxy('https://media.example/sign-up', 'GET', ['authjs.session-token']);
+  runProxy('https://media.example/sign-in', 'GET', ['__Secure-authjs.session-token.0']);
+  runProxy('https://media.example/sign-up/extra', 'GET');
+  expect(auth).toHaveBeenCalledTimes(4);
 });
 
 it('allows only the intended read API in local-audit mode', () => {

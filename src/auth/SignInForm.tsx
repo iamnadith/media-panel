@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { preconnect } from 'react-dom';
 import {
   getAuthAction,
   signInAction,
@@ -39,6 +40,8 @@ import { useAppText } from '@/i18n/state/client';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import { FiRefreshCw, FiShield } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
+
+const prepareGoogleSignInConnection = () => preconnect('https://accounts.google.com');
 
 export default function SignInForm({
   includeTitle = true,
@@ -310,6 +313,8 @@ export default function SignInForm({
           <SubmitButtonWithStatus
             icon={<FcGoogle size={18} />}
             hideText="never"
+            onFocus={prepareGoogleSignInConnection}
+            onPointerEnter={prepareGoogleSignInConnection}
             className="auth-flow-button w-full justify-center"
           >
             {appText.auth.continueWithGoogle}

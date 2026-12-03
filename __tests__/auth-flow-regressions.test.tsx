@@ -494,6 +494,20 @@ it('keeps public sign-up disabled when registrations are closed', async () => {
   expect(mockAuth).not.toHaveBeenCalled();
 });
 
+it('keeps the sign-up callback on a private site with closed registrations', async () => {
+  jest.mocked(getPageAccessForAuthorization).mockResolvedValueOnce({
+    ...openPageAccess,
+    siteAccess: {
+      ...openPageAccess.siteAccess, siteVisibility: 'private', newRegistrationsEnabled: false,
+    },
+  });
+  await expect(SignUpPage({ searchParams: Promise.resolve({ from: 'home' }) }))
+    .rejects.toMatchObject({
+      digest: 'NEXT_REDIRECT;replace;/sign-in?callbackUrl=%2Fsign-up%3Ffrom%3Dhome;307;',
+    });
+  expect(mockAuth).not.toHaveBeenCalled();
+});
+
 it('offers the same verification methods from the account flags', async () => {
   mockAuth.mockResolvedValue(pendingSession);
   jest.mocked(getUserLoginVerificationOptions)

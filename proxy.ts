@@ -44,6 +44,16 @@ export function proxy(req: NextRequest, res:NextResponse) {
   }
   // The crawler policy is public and handles site visibility separately.
   if (req.nextUrl.pathname === '/robots.txt') { return NextResponse.next(); }
+  // These pages already check installation and registration settings. For
+  // anonymous reads there is no session for the proxy to resolve first.
+  // Auth.js can split either session cookie across numbered chunks.
+  if (
+    (req.method === 'GET' || req.method === 'HEAD') &&
+    (req.nextUrl.pathname === '/sign-in' || req.nextUrl.pathname === '/sign-up') &&
+    !req.cookies.getAll().some(({ name }) => /^(?:__Secure-)?authjs\.session-token(?:\.|$)/.test(name))
+  ) {
+    return NextResponse.next();
+  }
   return auth(
     req as unknown as NextApiRequest,
     res as unknown as NextApiResponse,
