@@ -1,14 +1,17 @@
 'use client';
 
-import { Media } from '.';
+import { Media, altTextForMedia } from '.';
 import { MediaSetCategory } from '../category';
 import MediaMedium from './MediaMedium';
 import { clsx } from 'clsx/lite';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { pathForMedia } from '@/app/path';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
@@ -27,6 +30,8 @@ import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
+import { getFeedSortByFromPath } from './sort/path';
+import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
@@ -297,9 +302,26 @@ export default function MediaGrid({
         ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
         : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4';
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_RENDER_BATCH_SIZE;
+  const pathname = usePathname();
+  const linkSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
     photos.length, tileAspectRatio, columnsClass,
   );
+  const focusedLink = useRef<HTMLAnchorElement | null>(null);
+  useLayoutEffect(() => {
+    const previous = focusedLink.current;
+    const grid = tileGridRef.current;
+    if (!previous || previous.isConnected || !grid || document.activeElement !== document.body) {
+      return;
+    }
+    const id = previous.dataset.mediaId;
+    const replacement = id && typeof CSS !== 'undefined' && CSS.escape
+      ? grid.querySelector<HTMLAnchorElement>(`a[data-media-id="${CSS.escape(id)}"]`)
+      : Array.from(grid.querySelectorAll<HTMLAnchorElement>('a[data-media-id]'))
+        .find(link => link.dataset.mediaId === id);
+    if (!replacement) { return; }
+    replacement.focus({ preventScroll: true });
+  });
   // Only warm the configured Drive origin when the eager image set uses it.
   const eagerImageCount = prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT;
   const hasEagerDrivePoster = useMemo(() => photos.slice(0, eagerImageCount).some(photo =>
@@ -493,6 +515,13 @@ export default function MediaGrid({
     // Keep the entrance stagger bounded when restoring or appending pages.
     const animateTile = shouldAnimate && index < INITIAL_FEED_IMAGE_COUNT;
     const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
+    const isSelectedCard = photo.id === selectedMedia?.id;
+    const linkClassName = clsx(
+      'flex w-full h-full',
+      tileAspectRatio && 'media-grid-fixed-card',
+      isSelectingMedia && 'pointer-events-none',
+      classNameMedia,
+    );
     return <div
       key={photo.id}
       ref={observeMedia ? observeEntrance : undefined}
@@ -511,54 +540,62 @@ export default function MediaGrid({
         )}
         style={tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined}
       >
-        <MediaMedium
-          className={clsx(
-            'flex w-full h-full',
-            tileAspectRatio && 'media-grid-fixed-card',
-            // Prevent photo navigation when selecting
-            isSelectingMedia && 'pointer-events-none',
-            classNameMedia,
-          )}
-          {...{
-            photo,
-            sortBy,
-            query,
-            ...categories,
-            enableVideoPreview: enableVideoPreviews,
-            // Limit route prefetching to the first viewport. Prefetching
-            // every detail route in a large grid saturates the connection.
-            prefetch: prefetchInitialMediaLinks && index < 6,
-            selected: photo.id === selectedMedia?.id,
-            initiallyLoadPreviewImage: index < eagerImageCount,
-            // Reserve the initial boost for the browsing grid. Detail cards
-            // leave the early high-priority requests to the hero.
-            prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
-            // Keep the first rows in the initial HTML. Once the user scrolls
-            // far enough, release their media like any other offscreen batch.
-            deferOffscreenMedia: Boolean(tileAspectRatio) &&
-              (!observeMedia || index >= FIRST_GRID_BATCH_SIZE),
-            observeMediaPreload: observeMedia,
-            preloadVideoPreview: !areSmartPreviewsSuspended &&
-              !mountPreviewsOnlyWhenVisible &&
-              !(followsSmartInput && isTouchSelected) &&
-              shouldPreloadGridPreview(videoPreviewMode),
-            autoPreviewEnabled: !areSmartPreviewsSuspended &&
-              shouldAutoplayGridPreview(
-                videoPreviewMode,
-                autoplaySmartPreviews,
-                isSmartSelected,
-              ),
-            smartPreviewSelected: followsSmartInput && isSmartSelected,
-            mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
-            previewPreloadAheadPx,
-            previewGroupId,
-            sequencePreviewStartup: sequenceVideoPreviewStartup,
-            previewStartupPriority: isFocused,
-            // Smart mode uses the hovered row on desktop and three rows
-            // on touch. The targeted video gets first startup priority.
-            hoverPreviewEnabled: videoPreviewMode === 'off',
-          }}
-        />
+        {!observeMedia
+          ? <Link
+            href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, query })}
+            data-media-id={photo.id}
+            aria-label={altTextForMedia(photo)}
+            className={clsx(
+              'group relative bg-dim active:brightness-75',
+              isSelectedCard && 'brightness-50',
+              linkClassName,
+            )}
+            prefetch={false}
+            scroll={false}
+            onNavigate={() => rememberMediaScrollPosition(photo.id)}
+          />
+          : <MediaMedium
+            className={linkClassName}
+            {...{
+              photo,
+              sortBy,
+              query,
+              ...categories,
+              enableVideoPreview: enableVideoPreviews,
+              // Limit route prefetching to the first viewport. Prefetching
+              // every detail route in a large grid saturates the connection.
+              prefetch: prefetchInitialMediaLinks && index < 6,
+              selected: isSelectedCard,
+              initiallyLoadPreviewImage: index < eagerImageCount,
+              // Reserve the initial boost for the browsing grid. Detail cards
+              // leave the early high-priority requests to the hero.
+              prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
+              // Keep the first rows in the initial HTML. Once the user scrolls
+              // far enough, release their media like any other offscreen batch.
+              deferOffscreenMedia: Boolean(tileAspectRatio) &&
+                (!observeMedia || index >= FIRST_GRID_BATCH_SIZE),
+              observeMediaPreload: observeMedia,
+              preloadVideoPreview: !areSmartPreviewsSuspended &&
+                !mountPreviewsOnlyWhenVisible &&
+                !(followsSmartInput && isTouchSelected) &&
+                shouldPreloadGridPreview(videoPreviewMode),
+              autoPreviewEnabled: !areSmartPreviewsSuspended &&
+                shouldAutoplayGridPreview(
+                  videoPreviewMode,
+                  autoplaySmartPreviews,
+                  isSmartSelected,
+                ),
+              smartPreviewSelected: followsSmartInput && isSmartSelected,
+              mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
+              previewPreloadAheadPx,
+              previewGroupId,
+              sequencePreviewStartup: sequenceVideoPreviewStartup,
+              previewStartupPriority: isFocused,
+              // Smart mode uses the hovered row on desktop and three rows
+              // on touch. The targeted video gets first startup priority.
+              hoverPreviewEnabled: videoPreviewMode === 'off',
+            }}
+          />}
         {!isSelectingMedia && favorites.has(photo.id) && <GridFavoriteIndicator />}
         {isSelectingMedia &&
           <SelectTileOverlay
@@ -575,7 +612,7 @@ export default function MediaGrid({
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
-    eagerImageCount, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
+    eagerImageCount, linkSortBy, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);
@@ -588,6 +625,16 @@ export default function MediaGrid({
     >
       <div
         ref={tileGridRef}
+        onFocus={event => {
+          if (event.target instanceof HTMLAnchorElement && event.target.dataset.mediaId) {
+            focusedLink.current = event.target;
+          }
+        }}
+        onBlur={event => {
+          if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
+            focusedLink.current = null;
+          }
+        }}
         onPointerDown={event => {
           if (isSelectingMedia) { return; }
           const card = (event.target as HTMLElement | null)

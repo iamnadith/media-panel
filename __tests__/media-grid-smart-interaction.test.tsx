@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import MediaGrid from '@/media/MediaGrid';
 import type { Media } from '@/media';
+import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
 jest.mock('../src/app/AppState', () => ({ useAppState: () => ({ videoPreviewMode: 'smart' }) }));
@@ -10,6 +11,22 @@ jest.mock('../src/admin/select/SelectMediaState', () => ({ useSelectMediaState: 
 jest.mock('../src/admin/select/SelectMediaProvider', () => ({ DATA_KEY_MEDIA_GRID: 'data-grid' }));
 jest.mock('../src/media/PersonalFavoriteButton', () => ({ GridFavoriteIndicator: () => null }));
 jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => ({}) }));
+jest.mock('../src/media', () => ({ altTextForMedia: (photo: Media) => photo.id }));
+jest.mock('../src/app/path', () => ({ pathForMedia: ({ photo }: { photo: Media }) => `/${photo.id}` }));
+jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: () => undefined }));
+jest.mock('next/navigation', () => ({ usePathname: () => '/grid' }));
+jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
+jest.mock('next/link', () => ({
+  __esModule: true,
+  default: ({ href, onNavigate, 'data-media-id': mediaId }: {
+    href: string
+    onNavigate: () => void
+    'data-media-id': string
+  }) => <a href={href} data-media-id={mediaId} onClick={event => {
+    event.preventDefault();
+    onNavigate();
+  }} />,
+}));
 jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
@@ -23,7 +40,9 @@ jest.mock('../src/media/MediaMedium', () => ({
     deferOffscreenMedia: boolean
     observeMediaPreload: boolean
     prioritizePoster: boolean
-  }) => <span
+  }) => <a
+    href={`/${photo.id}`}
+    data-media-id={photo.id}
     data-testid={photo.id}
     data-playing={autoPreviewEnabled}
     data-focused={previewStartupPriority}
@@ -60,6 +79,7 @@ describe('grid Smart preview input', () => {
 
   const setup = (photos = media, columns = 1) => {
     const view = render(<MediaGrid photos={photos} />);
+    nextFrame();
     const cards = photos.map(({ id }, index) => {
       const tile = view.getByTestId(id);
       Object.defineProperty(tile.parentElement!.parentElement, 'offsetTop', {
@@ -204,7 +224,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   try {
     let scroll = 0;
     const tiles = photos.map(({ id }, index) => {
-      const tile = view.getByTestId(id).parentElement!.parentElement!;
+      const tile = view.container.querySelector<HTMLElement>(`[data-preview-id="${id}"]`)!.parentElement!;
       tile.getBoundingClientRect = jest.fn(() => new DOMRect(0, index * 200 - scroll, 200, 200));
       return tile;
     });
@@ -212,6 +232,12 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     nextFrame();
     expect(observed.size).toBe(60);
     expect(observed.has(tiles[500])).toBe(false);
+    expect(view.queryByTestId('500')).toBeNull();
+    const coldLink = tiles[500].querySelector('a')!;
+    expect(coldLink.getAttribute('href')).toContain('/500');
+    fireEvent.click(coldLink);
+    expect(rememberMediaScrollPosition).toHaveBeenCalledWith('500');
+    act(() => { coldLink.focus({ preventScroll: true }); });
     expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
     expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
 
@@ -221,9 +247,10 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(observed.size).toBeLessThanOrEqual(144);
     expect(observed.has(tiles[13])).toBe(false);
     expect(observed.has(tiles[500])).toBe(true);
-    expect(view.getByTestId('0').dataset.deferMedia).toBe('true');
-    expect(view.getByTestId('0').dataset.observeMedia).toBe('false');
+    expect(view.queryByTestId('0')).toBeNull();
+    expect(tiles[0].querySelector('a[data-media-id="0"]')).not.toBeNull();
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
+    expect(document.activeElement).toBe(view.getByTestId('500'));
     expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(1);
     act(() => notify([tiles[13], tiles[500]].map(target => {
       const bounds = target.getBoundingClientRect();
