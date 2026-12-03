@@ -23,6 +23,7 @@ import {
 const SIZE_KEY_SEPARATOR = '__';
 const GRID_BACKGROUND_LOAD_FALLBACK_DELAY_MS = 180;
 const GRID_PAGE_TIMEOUT_MS = 25_000;
+const GRID_BACKGROUND_RETRY_DELAY_MS = 500;
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
@@ -33,6 +34,19 @@ class CancelledBackgroundGridPage extends Error {
   }
 }
 
+const waitForGridRetry = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal.aborted) { reject(signal.reason); return; }
+  const abort = () => {
+    window.clearTimeout(timer);
+    reject(signal.reason);
+  };
+  const timer = window.setTimeout(() => {
+    signal.removeEventListener('abort', abort);
+    resolve();
+  }, GRID_BACKGROUND_RETRY_DELAY_MS);
+  signal.addEventListener('abort', abort, { once: true });
+});
+
 async function fetchPublicGridPage(
   options: MediaQueryOptions,
   priority: RequestPriority,
@@ -42,24 +56,31 @@ async function fetchPublicGridPage(
   const url = `/api/media/grid-page?${search}`;
   const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
-  const request = async (allowRetry: boolean): Promise<MediaPage> => {
+  const request = async (): Promise<MediaPage> => {
     const response = await fetch(url, { signal: controller.signal, priority });
-    if (allowRetry && [502, 503, 504].includes(response.status)) {
+    if ([502, 503, 504].includes(response.status)) {
       await response.body?.cancel().catch(() => undefined);
       throw new TransientGridResponseError(`Temporary grid page failure (${response.status})`);
     }
     if (!response.ok) { throw new Error(`Grid page request failed (${response.status})`); }
     return response.json();
   };
+  const canRetry = (error: unknown) =>
+    (error instanceof TypeError || error instanceof TransientGridResponseError) &&
+    !controller.signal.aborted && navigator.onLine;
   try {
-    const { photos, hasMore } = await request(true).catch(error => {
+    const { photos, hasMore } = await request().catch(error => {
       // A connection can drop before headers arrive or while the body is
       // streaming. Retry the same offset once within its original deadline.
-      if ((error instanceof TypeError || error instanceof TransientGridResponseError) &&
-        !controller.signal.aborted && navigator.onLine) {
-        return request(false);
-      }
-      throw error;
+      if (!canRetry(error)) { throw error; }
+      return request();
+    }).catch(async error => {
+      if (priority !== 'low' || !canRetry(error)) { throw error; }
+      // A rolling restart can outlast two attempts made back-to-back.
+      // Keep the same offset pending through a short, cancellable delay.
+      await waitForGridRetry(controller.signal);
+      if (!canRetry(error)) { throw error; }
+      return request();
     });
     return { photos: parseCachedMediaItemsDates(photos), hasMore };
   } catch (error) {

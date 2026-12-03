@@ -216,6 +216,39 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('keeps loading after a brief gateway outage spans two background attempts', async () => {
+    const originalFetch = globalThis.fetch;
+    const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
+    const unavailable = { ok: false, status: 503 };
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce(succeeded(page(['before-outage'], true)))
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(succeeded(page(['after-outage'])));
+    globalThis.fetch = fetchGrid;
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}>
+        <InfiniteMediaScroll
+          cacheKey="grid-background-gateway-recovery"
+          initialOffset={0}
+          itemsPerPage={2}
+          startImmediately
+          autoLoadRemaining
+          readPublicGridPage
+        >
+          {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </InfiniteMediaScroll>
+      </SWRConfig>);
+      expect(await screen.findByText('after-outage', {}, { timeout: 2_000 })).toBeTruthy();
+      expect(screen.getByText('before-outage')).toBeTruthy();
+      expect(fetchGrid.mock.calls.slice(1).map(([url]) => url)).toEqual(
+        Array(3).fill(fetchGrid.mock.calls[1][0]),
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it.each([false, true])('recovers a background grid page after a connection loss (offline: %s)', async (offline) => {
     const originalFetch = globalThis.fetch;
     const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(!offline);
