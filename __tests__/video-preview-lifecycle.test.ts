@@ -461,6 +461,30 @@ describe('video preview lifecycle policy', () => {
     unmount();
   });
 
+  it('reconciles newly mounted passive preview cards in one animation frame', () => {
+    jest.useFakeTimers();
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(10, 10, 200, 100));
+    const frame = jest.spyOn(window, 'requestAnimationFrame');
+    const view = render(createElement('section', {},
+      ...Array.from({ length: 7 }, (_, index) => createElement(PreviewProbe, {
+        id: `passive-${index}`, key: index, activeGroupId: 'passive', sequenceStartup: true,
+      })),
+    ));
+    try {
+      expect(screen.queryAllByTestId(/^passive-\d+-preview$/)).toHaveLength(0);
+      expect(frame).toHaveBeenCalledTimes(1);
+      expect(bounds).toHaveBeenCalledTimes(7);
+      act(() => jest.advanceTimersToNextFrame());
+      expect(screen.getAllByTestId(/^passive-\d+-preview$/)).toHaveLength(5);
+    } finally {
+      view.unmount();
+      frame.mockRestore();
+      bounds.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('mounts every visible capable-device fallback without a numeric cap', () => {
     const { unmount } = render(createElement(
       'section',

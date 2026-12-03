@@ -693,7 +693,13 @@ export default function useVideoPreviewLifecycle({
       entry.isInPreloadRange = preloadEnabled &&
         isInPreviewPreloadRange(element, geometryCache);
       syncNearbyEntry(entry);
-      updateActivePreviews(geometryCache);
+      if (sequenceStartup && !startupPriorityRef.current) {
+        // A row can register several cards in one commit. Let them share one
+        // decoder-queue pass while the explicitly targeted card starts now.
+        scheduleActivePreviewUpdate();
+      } else {
+        updateActivePreviews(geometryCache);
+      }
     }
     viewportObserver?.observe(element);
     if (preloadEnabled) { getPreloadObserver()?.observe(element); }
