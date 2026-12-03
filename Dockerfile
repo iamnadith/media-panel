@@ -16,6 +16,8 @@ ARG NODE_OPTIONS
 RUN if [ -f .env.docker ]; then cp .env.docker .env.production; fi \
     && pnpm build \
     && pnpm prune --prod \
+    && find -L node_modules/ffprobe-static/bin -type f \
+        ! -path "*/$(node -p 'process.platform + "/" + process.arch')/ffprobe" -delete \
     && rm -rf .next/cache .next/diagnostics .next/dev
 
 FROM node:22-bookworm-slim AS runtime
