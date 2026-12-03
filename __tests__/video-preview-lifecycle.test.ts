@@ -10,6 +10,7 @@ import { createElement, useRef } from 'react';
 
 class MockIntersectionObserver {
   static instance: MockIntersectionObserver | undefined;
+  static warmObservers = new Map<string, MockIntersectionObserver>();
   private callback: IntersectionObserverCallback;
 
   constructor(
@@ -21,6 +22,8 @@ class MockIntersectionObserver {
     // observer. Keep the test handle pointed at the activation observer.
     if (!options?.rootMargin || options.rootMargin === '0px') {
       MockIntersectionObserver.instance = this;
+    } else {
+      MockIntersectionObserver.warmObservers.set(options.rootMargin, this);
     }
   }
 
@@ -49,6 +52,7 @@ function PreviewProbe({
   id = 'card',
   enabled = true,
   preloadEnabled,
+  preloadAheadPx,
   preloadUrl,
   mountOnlyWhenVisible = false,
   requiresCapableDevice = false,
@@ -59,6 +63,7 @@ function PreviewProbe({
   id?: string
   enabled?: boolean
   preloadEnabled?: boolean
+  preloadAheadPx?: number
   preloadUrl?: string
   mountOnlyWhenVisible?: boolean
   requiresCapableDevice?: boolean
@@ -76,6 +81,7 @@ function PreviewProbe({
     ref,
     enabled,
     preloadEnabled,
+    preloadAheadPx,
     preloadUrl,
     mountOnlyWhenVisible,
     requiresCapableDevice,
@@ -567,5 +573,41 @@ describe('video preview lifecycle policy', () => {
 
     unmount();
     rectSpy.mockRestore();
+  });
+
+  it('prepares a detail preview near the viewport and reuses it in view', () => {
+    jest.useFakeTimers();
+    const rectSpy = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, window.innerHeight + 600, 200, 100));
+    try {
+      const { unmount } = render(createElement(PreviewProbe, {
+        preloadEnabled: true,
+        preloadAheadPx: 320,
+        preloadUrl: 'https://example.com/detail-preview.mp4',
+        activeGroupId: 'detail',
+        sequenceStartup: true,
+      }));
+      act(() => jest.advanceTimersToNextFrame());
+      expect(screen.queryByTestId('card-preview')).toBeNull();
+      const card = screen.getByTestId('card');
+      rectSpy.mockReturnValue(new DOMRect(0, window.innerHeight + 150, 200, 100));
+      act(() => {
+        MockIntersectionObserver.warmObservers.get('320px 0px')!.trigger(card, 1);
+        jest.advanceTimersToNextFrame();
+      });
+      const preparedVideo = screen.getByTestId('card-preview');
+      expect(preparedVideo.getAttribute('data-active')).toBe('false');
+      fireEvent.loadedData(preparedVideo);
+      act(() => {
+        MockIntersectionObserver.instance!.trigger(card, 1);
+        jest.advanceTimersToNextFrame();
+      });
+      expect(screen.getByTestId('card-preview')).toBe(preparedVideo);
+      expect(preparedVideo.getAttribute('data-active')).toBe('true');
+      unmount();
+    } finally {
+      rectSpy.mockRestore();
+      jest.useRealTimers();
+    }
   });
 });

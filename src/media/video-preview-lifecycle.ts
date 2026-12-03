@@ -22,6 +22,7 @@ type PreviewEntry = {
   element: HTMLElement
   enabled: boolean
   preloadEnabled: boolean
+  preloadAheadPx: number
   mountOnlyWhenVisible: boolean
   requiresCapableDevice: boolean
   activeGroupId?: string
@@ -57,7 +58,7 @@ const syncNearbyEntry = (entry: PreviewEntry) => {
 };
 const idsByElement = new WeakMap<Element, string>();
 let observer: IntersectionObserver | undefined;
-let preloadObserver: IntersectionObserver | undefined;
+const preloadObservers = new Map<number, IntersectionObserver>();
 let areGlobalListenersAttached = false;
 let reducedMotionQuery: MediaQueryList | undefined;
 let coarsePointerQuery: MediaQueryList | undefined;
@@ -183,12 +184,13 @@ const getCurrentDeviceCapabilities = (): DeviceCapabilities => {
 
 const isInPreviewPreloadRange = (
   element: HTMLElement,
+  preloadAheadPx: number,
   geometryCache: PreviewGeometryCache,
 ) => {
   const { bottom, left, right, top } = getPreviewRect(element, geometryCache);
-  return bottom > -PREVIEW_PRELOAD_AHEAD_PX &&
+  return bottom > -preloadAheadPx &&
     right > 0 &&
-    top < window.innerHeight + PREVIEW_PRELOAD_AHEAD_PX &&
+    top < window.innerHeight + preloadAheadPx &&
     left < window.innerWidth;
 };
 
@@ -379,9 +381,11 @@ const getObserver = () => {
   return observer;
 };
 
-const getPreloadObserver = () => {
+const getPreloadObserver = (preloadAheadPx: number) => {
   if (typeof IntersectionObserver === 'undefined') { return undefined; }
-  preloadObserver ??= new IntersectionObserver(observerEntries => {
+  const existing = preloadObservers.get(preloadAheadPx);
+  if (existing) { return existing; }
+  const preloadObserver = new IntersectionObserver(observerEntries => {
     observerEntries.forEach(observerEntry => {
       const id = idsByElement.get(observerEntry.target);
       const entry = id ? entries.get(id) : undefined;
@@ -393,9 +397,10 @@ const getPreloadObserver = () => {
     scheduleActivePreviewUpdate();
   }, {
     root: null,
-    rootMargin: `${PREVIEW_PRELOAD_AHEAD_PX}px 0px`,
+    rootMargin: `${preloadAheadPx}px 0px`,
     threshold: 0,
   });
+  preloadObservers.set(preloadAheadPx, preloadObserver);
   return preloadObserver;
 };
 
@@ -440,8 +445,8 @@ const refreshViewportIntersections = () => {
   const geometryCache: PreviewGeometryCache = new Map();
   entries.forEach(entry => {
     entry.intersectionRatio = isInViewport(entry.element, geometryCache) ? 1 : 0;
-    entry.isInPreloadRange = isInPreviewPreloadRange(
-      entry.element,
+    entry.isInPreloadRange = entry.preloadEnabled && isInPreviewPreloadRange(
+      entry.element, entry.preloadAheadPx,
       geometryCache,
     );
     syncNearbyEntry(entry);
@@ -554,9 +559,9 @@ const detachGlobalListeners = () => {
   // Keeping empty observers alive is small by itself, but over repeated
   // route changes it leaves browser-side lifecycle bookkeeping behind.
   observer?.disconnect();
-  preloadObserver?.disconnect();
+  preloadObservers.forEach(preloadObserver => preloadObserver.disconnect());
   observer = undefined;
-  preloadObserver = undefined;
+  preloadObservers.clear();
   window.removeEventListener('resize', scheduleViewportRefresh);
   document.removeEventListener(
     'visibilitychange',
@@ -577,6 +582,7 @@ export default function useVideoPreviewLifecycle({
   ref,
   enabled,
   preloadEnabled = false,
+  preloadAheadPx = PREVIEW_PRELOAD_AHEAD_PX,
   mountOnlyWhenVisible = false,
   requiresCapableDevice = false,
   activeGroupId,
@@ -587,8 +593,8 @@ export default function useVideoPreviewLifecycle({
   ref: RefObject<HTMLElement | null>
   enabled: boolean
   preloadEnabled?: boolean
-  // Detail-page previews should not keep paused video elements mounted ahead
-  // of the viewport. Posters remain mounted by the card component.
+  preloadAheadPx?: number
+  // Reserve the decoder for a visible player. Posters are handled separately.
   mountOnlyWhenVisible?: boolean
   requiresCapableDevice?: boolean
   activeGroupId?: string
@@ -621,6 +627,7 @@ export default function useVideoPreviewLifecycle({
       element,
       enabled: enabledRef.current,
       preloadEnabled,
+      preloadAheadPx,
       mountOnlyWhenVisible,
       requiresCapableDevice,
       activeGroupId,
@@ -691,7 +698,7 @@ export default function useVideoPreviewLifecycle({
       const geometryCache: PreviewGeometryCache = new Map();
       entry.intersectionRatio = isInViewport(element, geometryCache) ? 1 : 0;
       entry.isInPreloadRange = preloadEnabled &&
-        isInPreviewPreloadRange(element, geometryCache);
+        isInPreviewPreloadRange(element, preloadAheadPx, geometryCache);
       syncNearbyEntry(entry);
       if (sequenceStartup && !startupPriorityRef.current) {
         // A row can register several cards in one commit. Let them share one
@@ -702,7 +709,8 @@ export default function useVideoPreviewLifecycle({
       }
     }
     viewportObserver?.observe(element);
-    if (preloadEnabled) { getPreloadObserver()?.observe(element); }
+    const preloadObserver = preloadEnabled ? getPreloadObserver(preloadAheadPx) : undefined;
+    preloadObserver?.observe(element);
     return () => {
       if (exitFrame.current !== undefined) {
         cancelAnimationFrame(exitFrame.current);
@@ -727,6 +735,7 @@ export default function useVideoPreviewLifecycle({
     mountOnlyWhenVisible,
     sequenceStartup,
     preloadEnabled,
+    preloadAheadPx,
     preloadUrl,
     reactId,
     ref,

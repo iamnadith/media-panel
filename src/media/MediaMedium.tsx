@@ -36,6 +36,7 @@ const POSTER_RECOVERY_DELAYS_MS = [5_000, 15_000];
 type VideoCardOptions = {
   enableVideoPreview?: boolean
   preloadVideoPreview?: boolean
+  previewPreloadAheadPx?: number
   autoPreviewEnabled?: boolean
   smartPreviewSelected?: boolean
   mountPreviewOnlyWhenVisible?: boolean
@@ -48,6 +49,7 @@ function VideoCard({
   photo, cardRef, eager, fetchPriority, hovered, visible,
   enableVideoPreview = true,
   preloadVideoPreview = false,
+  previewPreloadAheadPx,
   autoPreviewEnabled = true,
   smartPreviewSelected = false,
   mountPreviewOnlyWhenVisible = false,
@@ -153,6 +155,7 @@ function VideoCard({
     enabled: shouldRequestPreview,
     preloadEnabled: Boolean(enableVideoPreview && preloadVideoPreview &&
       !mountPreviewOnlyWhenVisible && previewSrc && !hasVideoFailed),
+    preloadAheadPx: previewPreloadAheadPx,
     mountOnlyWhenVisible: mountPreviewOnlyWhenVisible,
     activeGroupId: previewGroupId,
     sequenceStartup: sequencePreviewStartup,
@@ -227,6 +230,7 @@ function MediaMedium({
   deferOffscreenMedia = false,
   observeMediaPreload = true,
   preloadVideoPreview,
+  previewPreloadAheadPx,
   autoPreviewEnabled,
   smartPreviewSelected,
   mountPreviewOnlyWhenVisible,
@@ -363,6 +367,7 @@ function MediaMedium({
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
+                previewPreloadAheadPx,
                 smartPreviewSelected, mountPreviewOnlyWhenVisible, previewGroupId,
                 sequencePreviewStartup, previewStartupPriority,
               }}

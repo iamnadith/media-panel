@@ -227,6 +227,7 @@ export default function MediaGrid({
   autoplaySmartPreviews = false,
   suspendSmartPreviewsOnMainPlayback = false,
   mountPreviewsOnlyWhenVisible = false,
+  previewPreloadAheadPx,
   prefetchInitialMediaLinks = true,
   sequenceVideoPreviewStartup = true,
   enableVideoPreviews = true,
@@ -248,6 +249,7 @@ export default function MediaGrid({
   autoplaySmartPreviews?: boolean
   suspendSmartPreviewsOnMainPlayback?: boolean
   mountPreviewsOnlyWhenVisible?: boolean
+  previewPreloadAheadPx?: number
   prefetchInitialMediaLinks?: boolean
   sequenceVideoPreviewStartup?: boolean
   enableVideoPreviews?: boolean
@@ -547,6 +549,7 @@ export default function MediaGrid({
               ),
             smartPreviewSelected: followsSmartInput && isSmartSelected,
             mountPreviewOnlyWhenVisible: mountPreviewsOnlyWhenVisible,
+            previewPreloadAheadPx,
             previewGroupId,
             sequencePreviewStartup: sequenceVideoPreviewStartup,
             previewStartupPriority: isFocused,
@@ -571,7 +574,7 @@ export default function MediaGrid({
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
-    eagerImageCount, previewGroupId, query, selectedMedia?.id,
+    eagerImageCount, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode,
   ]);

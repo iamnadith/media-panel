@@ -29,10 +29,9 @@ export default function MediaDetailRelated({
     prioritizeInitialMedia
     autoplaySmartPreviews
     suspendSmartPreviewsOnMainPlayback
-    // Posters are mounted and prepared ahead of the viewport, while video
-    // decoders are reserved for cards that are actually visible. This keeps
-    // the main player responsive without delaying the related image grid.
-    mountPreviewsOnlyWhenVisible
+    // Give the nearest row a short head start. The shared queue limits
+    // offscreen preparation and keeps those previews paused.
+    previewPreloadAheadPx={320}
     prefetchInitialMediaLinks={false}
     sequenceVideoPreviewStartup
     animateOnFirstLoadOnly
