@@ -18,6 +18,7 @@ import { getMedia } from '../src/media/query';
 import type { Media } from '../src/media';
 import MediaEmptyState from '../src/media/MediaEmptyState';
 
+jest.mock('next/server', () => ({ connection: async () => {} }));
 jest.mock('../src/app/config', () => ({
   GRID_HOMEPAGE_ENABLED: true,
   USER_DEFAULT_SORT_BY: 'takenAt',

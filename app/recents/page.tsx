@@ -6,11 +6,13 @@ import { Metadata } from 'next/types';
 import { cache } from 'react';
 import { PATH_ROOT } from '@/app/path';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { getAppText } from '@/i18n/state/server';
 
-const getMediaRecentsDataCachedCached = cache(() =>
-  getMediaRecentsDataCached({ limit: INFINITE_SCROLL_GRID_INITIAL }),
-);
+const getMediaRecentsDataCachedCached = cache(async () => {
+  await connection();
+  return getMediaRecentsDataCached({ limit: INFINITE_SCROLL_GRID_INITIAL });
+});
 
 export async function generateMetadata(): Promise<Metadata> {
   const data = await getMediaRecentsDataCachedCached().catch(() => undefined);
