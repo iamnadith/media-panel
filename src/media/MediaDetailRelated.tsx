@@ -1,16 +1,10 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore } from 'react';
 import AppGrid from '@/components/AppGrid';
-import { getDisplayTranscodeStatus, getMediaPreviewUrl, Media } from '.';
+import type { Media } from '.';
 import MediaGrid from './MediaGrid';
 import { MediaSetCategory } from '../category';
 import type { SortBy } from './sort';
-import useVisibility from '@/utility/useVisibility';
-import {
-  isDetailPreviewStartupComplete,
-  subscribeDetailPreviewStartup,
-} from './detail-preview-startup';
 
 export default function MediaDetailRelated({
   photos,
@@ -24,30 +18,7 @@ export default function MediaDetailRelated({
   sortBy?: SortBy
   query?: string
 } & MediaSetCategory) {
-  const waitsForMainPreview = Boolean(
-    selectedMedia &&
-    !getDisplayTranscodeStatus(selectedMedia) &&
-    getMediaPreviewUrl(selectedMedia),
-  );
-  const isMainPreviewPrepared = useSyncExternalStore(
-    onStoreChange => subscribeDetailPreviewStartup(onStoreChange),
-    () => Boolean(
-      selectedMedia &&
-      isDetailPreviewStartupComplete(selectedMedia.id),
-    ),
-    () => false,
-  );
-  const relatedRef = useRef<HTMLDivElement>(null);
-  const [isRelatedVisible, setIsRelatedVisible] = useState(false);
-  useVisibility({
-    ref: relatedRef,
-    onVisible: () => setIsRelatedVisible(true),
-    onHidden: () => setIsRelatedVisible(false),
-  });
-  const canStartRelatedPreviews = !waitsForMainPreview ||
-    isMainPreviewPrepared || isRelatedVisible;
-
-  return <AppGrid containerRef={relatedRef} contentMain={<MediaGrid
+  return <AppGrid contentMain={<MediaGrid
     photos={photos}
     selectedMedia={selectedMedia}
     sortBy={sortBy}
@@ -64,7 +35,6 @@ export default function MediaDetailRelated({
     mountPreviewsOnlyWhenVisible
     prefetchInitialMediaLinks={false}
     sequenceVideoPreviewStartup
-    enableVideoPreviews={canStartRelatedPreviews}
     animateOnFirstLoadOnly
   />} />;
 }

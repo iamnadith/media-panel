@@ -86,10 +86,6 @@ import useVideoPreviewRecovery from './useVideoPreviewRecovery';
 import usePreviewSourceRecovery from './usePreviewSourceRecovery';
 import { announceDetailNavigationStart } from './detail-navigation-status';
 import { releaseVideoElement } from './release-video-element';
-import {
-  beginDetailPreviewStartup,
-  completeDetailPreviewStartup,
-} from './detail-preview-startup';
 import useMediaPreload from './useMediaPreload';
 import { FULL_IMAGE_LOAD_AHEAD_VIEWPORTS } from './loading-policy';
 import {
@@ -575,18 +571,6 @@ export default function MediaLarge({
     ref,
   );
   const automaticPreviewSrc = previewSource.failed ? undefined : previewSource.src;
-  useEffect(() => {
-    if (!broadcastDetailVideoPlayback) { return; }
-    beginDetailPreviewStartup(photo.id);
-    if (!automaticPreviewSrc || !previewsEnabled) {
-      completeDetailPreviewStartup(photo.id);
-    }
-  }, [
-    automaticPreviewSrc,
-    broadcastDetailVideoPlayback,
-    photo.id,
-    previewsEnabled,
-  ]);
   const posterFailureStage = posterFailure?.source === posterSrc
     ? posterFailure?.stage
     : undefined;
@@ -985,15 +969,6 @@ export default function MediaLarge({
     automaticPreviewSrc &&
     (shouldPlayStartupPreview || (previewsEnabled && !isFullVideoPlaying && shouldRenderPreview)),
   );
-  useEffect(() => {
-    if (!broadcastDetailVideoPlayback || isPreviewActive || !ref.current) {
-      return;
-    }
-    const bounds = ref.current.getBoundingClientRect();
-    if (bounds.bottom <= 0 || bounds.top >= window.innerHeight) {
-      completeDetailPreviewStartup(photo.id);
-    }
-  }, [broadcastDetailVideoPlayback, isPreviewActive, photo.id]);
   const isAutomaticPreviewReady =
     Boolean(automaticPreviewSrc && readyPreviewSrc === automaticPreviewSrc) &&
     (broadcastDetailVideoPlayback || isAutomaticPreviewActive);
@@ -1055,18 +1030,12 @@ export default function MediaLarge({
     recoverWhileInactive: shouldMountPreview && !broadcastDetailVideoPlayback &&
       !isFullVideoPlaying,
     src: automaticPreviewSrc,
-    onFatalError: () => {
-      previewSource.onFatalError();
-      if (broadcastDetailVideoPlayback) {
-        completeDetailPreviewStartup(photo.id);
-      }
-    },
+    onFatalError: previewSource.onFatalError,
   });
   const markPreviewFrameReady = () => {
     if (!automaticPreviewSrc) { return false; }
     setHasDecodedPreviewFrame(true);
     setReadyPreviewSrc(automaticPreviewSrc);
-    if (broadcastDetailVideoPlayback) { completeDetailPreviewStartup(photo.id); }
     return !isFullVideoPlaying && !isVideoZoomOpen && markPreviewPrepared();
   };
   // Full-mode tiles are large, so prepare several upcoming images before the
@@ -1816,9 +1785,6 @@ export default function MediaLarge({
                         setHasDecodedPreviewFrame(false);
                         setReadyPreviewSrc(undefined);
                         previewRecovery.onError();
-                        if (broadcastDetailVideoPlayback) {
-                          completeDetailPreviewStartup(photo.id);
-                        }
                       }
                     }}
                     onLoadedMetadata={(e) => {
