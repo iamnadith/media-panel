@@ -34,7 +34,6 @@ jest.mock('../src/media/MediaMedium', () => ({
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
-const gridTile = (element: HTMLElement) => element.closest<HTMLElement>('[data-media-smart-preview-card]')!;
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
 
 it('boosts only the first four posters when the browsing grid opts in', () => {
@@ -63,7 +62,7 @@ describe('grid Smart preview input', () => {
     const view = render(<MediaGrid photos={photos} />);
     const cards = photos.map(({ id }, index) => {
       const tile = view.getByTestId(id);
-      Object.defineProperty(gridTile(tile), 'offsetTop', {
+      Object.defineProperty(tile.parentElement!.parentElement, 'offsetTop', {
         value: Math.floor(index / columns) * 100,
       });
       return tile;
@@ -150,9 +149,9 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
   try {
     const photos = Array.from({ length: 70 }, (_, i) => ({ id: String(i) }) as Media);
     const view = render(<MediaGrid photos={photos.slice(0, 60)} />);
-    const lastVisible = gridTile(view.getByTestId('55'));
-    const offscreen = gridTile(view.getByTestId('59'));
-    const firstVisible = gridTile(view.getByTestId('13'));
+    const lastVisible = view.getByTestId('55').parentElement!.parentElement!;
+    const offscreen = view.getByTestId('59').parentElement!.parentElement!;
+    const firstVisible = view.getByTestId('13').parentElement!.parentElement!;
     expect(lastVisible.hasAttribute('data-media-grid-enter')).toBe(false);
     const visible = Array.from(observe.mock.calls)
       .map(([target]) => ({
@@ -166,9 +165,9 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
     expect(unobserve).toHaveBeenCalledWith(lastVisible);
 
     view.rerender(<MediaGrid photos={photos} />);
-    expect(gridTile(view.getByTestId('13'))).toBe(firstVisible);
-    expect(gridTile(view.getByTestId('55'))).toBe(lastVisible);
-    const appended = gridTile(view.getByTestId('69'));
+    expect(view.getByTestId('13').parentElement!.parentElement).toBe(firstVisible);
+    expect(view.getByTestId('55').parentElement!.parentElement).toBe(lastVisible);
+    const appended = view.getByTestId('69').parentElement!.parentElement!;
     expect(appended.hasAttribute('data-media-grid-enter')).toBe(false);
     const bounds = appended.getBoundingClientRect();
     act(() => notify([{
@@ -205,7 +204,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   try {
     let scroll = 0;
     const tiles = photos.map(({ id }, index) => {
-      const tile = gridTile(view.getByTestId(id));
+      const tile = view.getByTestId(id).parentElement!.parentElement!;
       tile.getBoundingClientRect = jest.fn(() => new DOMRect(0, index * 200 - scroll, 200, 200));
       return tile;
     });
