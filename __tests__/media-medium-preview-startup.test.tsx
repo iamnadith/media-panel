@@ -1,5 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react';
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode, Ref, ReactEventHandler } from 'react';
 import MediaMedium from '@/media/MediaMedium';
 import type { Media } from '@/media';
 
@@ -27,7 +27,7 @@ jest.mock('../src/components/image/ImageMedium', () => ({
   loading: 'lazy' | 'eager'
   fetchPriority: 'auto' | 'high' | 'low'
   unoptimized: boolean
-  onError: () => void
+  onError: ReactEventHandler<HTMLImageElement>
 }) => <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
   data-unoptimized={unoptimized} onError={onError} alt="Poster" />);
 jest.mock('../src/components/LinkWithStatus', () => ({
@@ -75,6 +75,23 @@ it('shows row feedback and starts muted playback before the first frame', () => 
   } finally {
     bounds.mockRestore();
     play.mockRestore();
+  }
+});
+
+it('waits until an offscreen failed poster becomes visible before retrying', () => {
+  const posterUrl = 'https://drive.example/storage/media/offscreen-poster.jpg';
+  const props = { photo: { id: 'offscreen-video', posterUrl } as Media, enableVideoPreview: false };
+  const view = render(<MediaMedium {...props} />);
+  try {
+    const poster = view.container.querySelector('img')!;
+    fireEvent.error(poster);
+    expect(poster.getAttribute('src')).toBe(posterUrl);
+
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+    view.rerender(<MediaMedium {...props} selected />);
+    expect(view.container.querySelector('img')?.getAttribute('src')).toContain('posterRetry=');
+  } finally {
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
   }
 });
 
@@ -130,6 +147,16 @@ it('promotes visible posters and retries a stalled Drive image with a fresh redi
     fireEvent.error(image());
     expect(image().getAttribute('src')).toBe(posterUrl);
     expect(image().dataset.unoptimized).toBe('false');
+
+    fireEvent.error(image());
+    expect(image()).toBeNull();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    view.rerender(<MediaMedium {...props} selected />);
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+    view.rerender(<MediaMedium {...props} />);
+    act(() => { jest.advanceTimersByTime(5_000); });
+    expect(image().getAttribute('src')).toContain('posterRetry=');
+    expect(image().dataset.unoptimized).toBe('true');
   } finally {
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
     jest.useRealTimers();

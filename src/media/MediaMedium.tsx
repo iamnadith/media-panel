@@ -31,6 +31,7 @@ import { isGeneratedDrivePoster } from './media-poster-delivery';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
+const POSTER_RECOVERY_DELAY_MS = 5_000;
 
 type VideoCardOptions = {
   enableVideoPreview?: boolean
@@ -62,10 +63,13 @@ function VideoCard({
   visible: boolean
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
+  const failedPosterImage = useRef<HTMLImageElement | null>(null);
   const [posterRecovery, setPosterRecovery] = useState<{
     source: string
     attempt: 'fresh' | 'optimized' | 'failed'
     freshSrc?: string
+    retryAfter?: number
+    usedDelayedRetry?: boolean
   }>();
   const posterSrc = getMediaPosterUrl(photo);
   const recovery = posterRecovery?.source === posterSrc ? posterRecovery : undefined;
@@ -86,16 +90,33 @@ function VideoCard({
       }
     }
     if (preferDirectPoster) {
-      setPosterRecovery({ source: posterSrc, attempt: 'optimized' });
+      setPosterRecovery({ source: posterSrc, attempt: 'optimized',
+        usedDelayedRetry: recovery?.usedDelayedRetry });
     } else {
-      setPosterRecovery({ source: posterSrc, attempt: 'failed' });
+      setPosterRecovery({ source: posterSrc, attempt: 'failed',
+        retryAfter: Date.now() + POSTER_RECOVERY_DELAY_MS,
+        usedDelayedRetry: recovery?.usedDelayedRetry });
     }
   }, [generatedDrivePoster, posterSrc, preferDirectPoster, recovery]);
+  useEffect(() => {
+    if (!visible || !generatedDrivePoster || !posterSrc ||
+      recovery?.attempt !== 'failed' || recovery.usedDelayedRetry) { return; }
+    // A temporary outage can outlast the first two fallbacks. Give a visible
+    // card one more opportunity after a cooldown, even without another scroll.
+    const timer = window.setTimeout(() => {
+      const url = new URL(posterSrc);
+      url.searchParams.set('posterRetry', String(Date.now()));
+      setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString(),
+        usedDelayedRetry: true });
+    }, Math.max(0, (recovery.retryAfter ?? 0) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [generatedDrivePoster, posterSrc, recovery, visible]);
   useEffect(() => {
     if (!visible || !generatedDrivePoster || recovery?.attempt === 'failed' ||
       isImageLoaded(posterImage.current)) { return; }
     // An eager poster can fail before hydration installs its error handler.
-    if (posterImage.current?.complete && posterImage.current.currentSrc) {
+    if (posterImage.current && (failedPosterImage.current === posterImage.current ||
+      (posterImage.current.complete && posterImage.current.currentSrc))) {
       retryPoster();
       return;
     }
@@ -142,7 +163,11 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={fetchPriority}
-        onError={retryPoster}
+        onError={event => {
+          failedPosterImage.current = event.currentTarget;
+          // An offscreen error should not immediately start another download.
+          if (visible || !generatedDrivePoster) { retryPoster(); }
+        }}
         showLoadingIndicator
       />
       : <div className="absolute inset-0 bg-dim" />}
