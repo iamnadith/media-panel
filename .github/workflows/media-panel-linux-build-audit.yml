@@ -32,6 +32,6 @@ jobs:
             --env AUTH_SECRET=public-fixture-for-the-local-smoke-test-only \
             media-panel-build-audit
           trap 'docker logs media-panel-audit; docker rm --force media-panel-audit' EXIT
-          curl --fail --silent --show-error --retry 15 --retry-connrefused \
+          curl --fail --silent --show-error --retry 15 --retry-all-errors \
             --retry-delay 2 --connect-timeout 3 --max-time 5 \
             --output /dev/null http://127.0.0.1:3000/favicon.ico
