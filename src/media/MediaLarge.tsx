@@ -146,8 +146,7 @@ const VIDEO_EXTENSION_TO_MIME: Record<string, string> = {
   ogv: 'video/ogg',
 };
 
-async function fetchFullVideoDownloadHeaders(url: string) {
-  const controller = new AbortController();
+async function fetchFullVideoDownloadHeaders(url: string, controller = new AbortController()) {
   const timer = window.setTimeout(() => controller.abort(), FULL_VIDEO_SIGNING_TIMEOUT_MS);
   try {
     return await fetch(url, {
@@ -381,7 +380,7 @@ export default function MediaLarge({
     url: string
     expiresAt: number
   }>>({});
-  const pendingFullVideoWarmups = useRef(new Set<string>());
+  const pendingFullVideoWarmups = useRef(new Map<string, AbortController>());
   const unavailableFullVideoWarmups = useRef(new Map<string, number>());
   const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
     useState(false);
@@ -781,6 +780,16 @@ export default function MediaLarge({
     };
   }, [fullVideoDeliveryExpiresAt, isFullVideoPlaying, isVideo, renewFullVideoPlayback]);
 
+  useEffect(() => {
+    const pending = pendingFullVideoWarmups.current;
+    return () => {
+      // Signing and compatibility checks can still be waiting on Drive when
+      // the user moves to another video. Release their browser requests.
+      pending.forEach(controller => controller.abort());
+      pending.clear();
+    };
+  }, [photo.url, compatibilityPlaybackUrl]);
+
   const warmFullVideoDownload = useCallback((
     sourceUrl = photo.url,
     verifyExists = false,
@@ -796,8 +805,10 @@ export default function MediaLarge({
     }
     const prepared = preparedFullVideoDownloads[sourceUrl];
     if (prepared && prepared.expiresAt > Date.now() + 10_000) { return; }
-    pendingFullVideoWarmups.current.add(sourceUrl);
-    void fetchFullVideoDownloadHeaders(url).then(response => {
+    const controller = new AbortController();
+    pendingFullVideoWarmups.current.set(sourceUrl, controller);
+    void fetchFullVideoDownloadHeaders(url, controller).then(response => {
+      if (controller.signal.aborted) { return; }
       if (verifyExists && response.status === 404) {
         unavailableFullVideoWarmups.current.set(
           sourceUrl,
@@ -825,7 +836,9 @@ export default function MediaLarge({
         return { ...current, [sourceUrl]: { url: signedUrl, expiresAt } };
       });
     }).catch(() => undefined).finally(() => {
-      pendingFullVideoWarmups.current.delete(sourceUrl);
+      if (pendingFullVideoWarmups.current.get(sourceUrl) === controller) {
+        pendingFullVideoWarmups.current.delete(sourceUrl);
+      }
     });
   }, [isVideo, photo.url, preparedFullVideoDownloads, priority]);
   const getPreferredFullVideoUrl = useCallback(() => {

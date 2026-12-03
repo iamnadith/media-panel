@@ -270,6 +270,32 @@ it('warms a nearby original and checks the compatibility file on playback intent
   }
 });
 
+it('cancels signing and compatibility warmups when the player moves to another video', () => {
+  const signals: AbortSignal[] = [];
+  const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation((_url, init) => {
+    const signal = init?.signal;
+    if (signal) { signals.push(signal); }
+    return new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  const renderVideo = (name: string) => <MediaLarge
+    photo={{ ...photo, id: name, url: `https://drive.example/storage/library/${name}.mp4` }}
+    priority
+    showTitle={false}
+  />;
+  const view = render(renderVideo('first'));
+  try {
+    expect(signals.map(signal => signal.aborted)).toEqual([false, false]);
+    view.rerender(renderVideo('second'));
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, false, false]);
+    view.unmount();
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true, true]);
+  } finally {
+    fetchDownload.mockRestore();
+  }
+});
+
 it('mounts a priority feed preview only while its card is visible', () => {
   let setVisibility: ((visible: boolean) => void) | undefined;
   class TestIntersectionObserver {
