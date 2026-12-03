@@ -372,10 +372,10 @@ export default function MediaLarge({
   const [needsManualFullVideoPlay, setNeedsManualFullVideoPlay] = useState(false);
   const [needsManualPiP, setNeedsManualPiP] = useState(false);
   const [isFullVideoBuffering, setIsFullVideoBuffering] = useState(false);
-  const [preparedFullVideoDownloads, setPreparedFullVideoDownloads] = useState<Record<string, {
+  const preparedFullVideoDownloads = useRef(new Map<string, {
     url: string
     expiresAt: number
-  }>>({});
+  }>());
   const pendingFullVideoWarmups = useRef(new Map<string, AbortController>());
   const unavailableFullVideoWarmups = useRef(new Map<string, number>());
   const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
@@ -445,7 +445,6 @@ export default function MediaLarge({
     setIsPreparingFullVideo(false);
     setFullVideoDeliveryUrl(undefined);
     setFullVideoDeliveryExpiresAt(undefined);
-    setPreparedFullVideoDownloads({});
     setIsMainVideoActuallyPlaying(false);
     setIsFullVideoFrameReady(false);
     setHasFullVideoPlaybackError(false);
@@ -650,7 +649,18 @@ export default function MediaLarge({
       return;
     }
     if (!retryWithoutPreview) { usedUrls.add(retryUrl); }
-    const deliveryUrl = getFreshFullVideoBridgeUrl(retryUrl, attempt);
+    const usingCompatibility = retryUrl === fullVideoCompatibilityUrl;
+    const alternateSource = usingCompatibility ? compatibilityPlaybackUrl : photo.url;
+    // Reuse an already authorized alternate encoding when the decoder rejects
+    // the current file. A network error or retry of the same file still re-signs.
+    const preparedAlternate = errorCode !== 2 &&
+      usingCompatibility !== shouldUseCompatibilityPlayback && alternateSource
+      ? preparedFullVideoDownloads.current.get(alternateSource)
+      : undefined;
+    const usePrepared = preparedAlternate && preparedAlternate.expiresAt > Date.now() + 10_000;
+    const deliveryUrl = usePrepared
+      ? preparedAlternate.url
+      : getFreshFullVideoBridgeUrl(retryUrl, attempt);
     const resumeTime = video.currentTime;
     if (Number.isFinite(resumeTime) && resumeTime > 0) {
       fullVideoResumeTime.current = resumeTime;
@@ -662,9 +672,10 @@ export default function MediaLarge({
       setIsFullVideoFrameReady(false);
       setIsMainVideoActuallyPlaying(false);
       setHasStartedMainVideoPlayback(false);
-      setShouldUseCompatibilityPlayback(retryUrl === fullVideoCompatibilityUrl);
+      setShouldUseCompatibilityPlayback(usingCompatibility);
       setFullVideoDeliveryUrl(deliveryUrl);
-      setFullVideoDeliveryExpiresAt(Date.now() + FULL_VIDEO_URL_TTL_MS);
+      setFullVideoDeliveryExpiresAt(usePrepared
+        ? preparedAlternate.expiresAt : Date.now() + FULL_VIDEO_URL_TTL_MS);
     });
     const restart = () => {
       if (fullVideoRef.current !== video || fullVideoAttemptRef.current !== attempt) { return; }
@@ -766,13 +777,15 @@ export default function MediaLarge({
 
   useEffect(() => {
     const pending = pendingFullVideoWarmups.current;
+    const prepared = preparedFullVideoDownloads.current;
     return () => {
       // Signing and compatibility checks can still be waiting on Drive when
       // the user moves to another video. Release their browser requests.
       pending.forEach(controller => controller.abort());
       pending.clear();
+      prepared.clear();
     };
-  }, [photo.url, compatibilityPlaybackUrl]);
+  }, [photo.id, photo.url, compatibilityPlaybackUrl]);
 
   const warmFullVideoDownload = useCallback((
     sourceUrl = photo.url,
@@ -787,7 +800,7 @@ export default function MediaLarge({
       (unavailableFullVideoWarmups.current.get(sourceUrl) ?? 0) > Date.now()) {
       return;
     }
-    const prepared = preparedFullVideoDownloads[sourceUrl];
+    const prepared = preparedFullVideoDownloads.current.get(sourceUrl);
     if (prepared && prepared.expiresAt > Date.now() + 10_000) { return; }
     const controller = new AbortController();
     pendingFullVideoWarmups.current.set(sourceUrl, controller);
@@ -812,22 +825,16 @@ export default function MediaLarge({
         const storage = new URL(signedUrl);
         if (storage.protocol === 'https:') { preconnect(storage.origin); }
       }
-      setPreparedFullVideoDownloads(current => {
-        const previous = current[sourceUrl];
-        if (previous?.url === signedUrl && previous.expiresAt === expiresAt) {
-          return current;
-        }
-        return { ...current, [sourceUrl]: { url: signedUrl, expiresAt } };
-      });
+      preparedFullVideoDownloads.current.set(sourceUrl, { url: signedUrl, expiresAt });
     }).catch(() => undefined).finally(() => {
       if (pendingFullVideoWarmups.current.get(sourceUrl) === controller) {
         pendingFullVideoWarmups.current.delete(sourceUrl);
       }
     });
-  }, [isVideo, photo.url, preparedFullVideoDownloads, priority]);
+  }, [isVideo, photo.url, priority]);
   const getPreferredFullVideoUrl = useCallback(() => {
     const preparedCompatibility = compatibilityPlaybackUrl &&
-      preparedFullVideoDownloads[compatibilityPlaybackUrl];
+      preparedFullVideoDownloads.current.get(compatibilityPlaybackUrl);
     if (compatibilityPlaybackUrl &&
       (unavailableFullVideoWarmups.current.get(compatibilityPlaybackUrl) ?? 0) > Date.now()) {
       return photo.url;
@@ -842,10 +849,10 @@ export default function MediaLarge({
       compatibilityUrl: compatibilityPlaybackUrl,
       nativeMatroskaSupport: capabilityVideo.canPlayType('video/x-matroska'),
     });
-  }, [compatibilityPlaybackUrl, photo.url, preparedFullVideoDownloads]);
+  }, [compatibilityPlaybackUrl, photo.url]);
   const getPlaybackSource = () => {
     const selected = getPreferredFullVideoUrl();
-    const prepared = preparedFullVideoDownloads[selected];
+    const prepared = preparedFullVideoDownloads.current.get(selected);
     const usePrepared = prepared && prepared.expiresAt > Date.now() + 10_000;
     return {
       url: usePrepared ? prepared.url : getFullVideoBridgeUrl(selected),

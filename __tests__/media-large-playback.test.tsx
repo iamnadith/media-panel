@@ -234,6 +234,52 @@ it.each([2, 4])('re-signs a Drive video after iPhone media error %i', async erro
   expect(manualRetrySource).not.toBe(firstRetrySource);
 });
 
+it('switches directly to a verified alternate after a format error', async () => {
+  const signedAlternate = 'https://storage.example/signed-stream';
+  let resolveAlternate!: (response: Response) => void;
+  const pendingAlternate = new Promise<Response>(resolve => { resolveAlternate = resolve; });
+  const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation(async input =>
+    String(input).includes('verify=1')
+      ? pendingAlternate
+      : new Response(null, {
+        status: 204,
+        headers: {
+          'x-media-signed-download': 'https://storage.example/signed-original',
+          'x-media-signed-download-expires-at': String(Date.now() + 60_000),
+        },
+      }),
+  );
+  try {
+    const view = render(<MediaLarge
+      photo={{ ...photo, url: 'https://drive.example/storage/library/video.mp4' }}
+      priority
+      showTitle={false}
+    />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    const video = view.container.querySelector('video[controls]')!;
+    expect(video.getAttribute('src')).not.toBe(signedAlternate);
+    await act(async () => {
+      resolveAlternate(new Response(null, {
+        status: 204,
+        headers: {
+          'x-media-signed-download': signedAlternate,
+          'x-media-signed-download-expires-at': String(Date.now() + 60_000),
+        },
+      }));
+    });
+
+    let errorCode = 4;
+    Object.defineProperty(video, 'error', { get: () => ({ code: errorCode }) });
+    fireEvent.error(video);
+    expect(video.getAttribute('src')).toBe(signedAlternate);
+    errorCode = 2;
+    fireEvent.error(video);
+    expect(video.getAttribute('src')).toContain('refresh=');
+  } finally {
+    fetchDownload.mockRestore();
+  }
+});
+
 it('warms a nearby original and checks the compatibility file on playback intent', async () => {
   const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
     .mockReturnValue(new DOMRect(10, 10, 320, 180));
