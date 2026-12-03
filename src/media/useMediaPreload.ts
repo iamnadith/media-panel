@@ -183,6 +183,7 @@ export default function useMediaPreload({
   releaseBehindPx = RELEASE_BEHIND_PX,
   deferInitialMeasurement = false,
   trackViewport = false,
+  measureInitialViewport = false,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled?: boolean
@@ -190,6 +191,7 @@ export default function useMediaPreload({
   releaseBehindPx?: number
   deferInitialMeasurement?: boolean
   trackViewport?: boolean
+  measureInitialViewport?: boolean
 }) {
   const reactId = useId();
   const [isInRange, setIsInRange] = useState(false);
@@ -226,8 +228,12 @@ export default function useMediaPreload({
     }
     observer?.observe(element);
     const viewport = trackViewport ? getViewportObserver() : undefined;
-    if (viewport) { viewport.observe(element); }
-    else if (trackViewport) { setIsVisible(isInPreloadRange(element, 0, 0)); }
+    if (trackViewport && (measureInitialViewport || !viewport)) {
+      // A scroll jump can enable an entirely new batch. Give cards already
+      // on screen their image immediately while the observer starts tracking.
+      setIsVisible(isInPreloadRange(element, 0, 0));
+    }
+    viewport?.observe(element);
 
     return () => {
       observer?.unobserve(element);
@@ -237,7 +243,10 @@ export default function useMediaPreload({
       retainedEntries.delete(id);
       detachPageListeners();
     };
-  }, [deferInitialMeasurement, enabled, preloadAheadPx, reactId, ref, releaseBehindPx, trackViewport]);
+  }, [
+    deferInitialMeasurement, enabled, measureInitialViewport, preloadAheadPx,
+    reactId, ref, releaseBehindPx, trackViewport,
+  ]);
 
   return {
     isInRange: enabled && isInRange,

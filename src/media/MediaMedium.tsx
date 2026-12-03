@@ -252,6 +252,7 @@ function MediaMedium({
     releaseBehindPx: deferOffscreenMedia ? 400 : 800,
     deferInitialMeasurement: true,
     trackViewport: true,
+    measureInitialViewport: deferOffscreenMedia,
   });
   // Deep grid cards retain their sized link and scroll anchor. Only nearby
   // cards and a small recently seen set hold image and video elements.
