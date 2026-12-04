@@ -20,17 +20,16 @@ jest.mock('../src/media/media-poster-delivery', () => ({
   isGeneratedDrivePoster: (src: string) => src.startsWith('https://drive.example/'),
 }));
 jest.mock('../src/components/image/ImageMedium', () => ({
-  ref, src, loading, fetchPriority, unoptimized, onLoad, onError,
+  ref, src, loading, fetchPriority, unoptimized, onError,
 }: {
   ref: Ref<HTMLImageElement>
   src: string
   loading: 'lazy' | 'eager'
   fetchPriority: 'auto' | 'high' | 'low'
   unoptimized: boolean
-  onLoad: ReactEventHandler<HTMLImageElement>
   onError: ReactEventHandler<HTMLImageElement>
 }) => <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
-  data-unoptimized={unoptimized} onLoad={onLoad} onError={onError} alt="Poster" />);
+  data-unoptimized={unoptimized} onError={onError} alt="Poster" />);
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
   default: ({ children, ref, onNavigate, trackLoadingStatus }: {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 const MAX_BACKGROUND_POSTERS = 6;
 const BACKGROUND_SLOT_TIMEOUT_MS = 10_000;
@@ -52,12 +52,14 @@ const finish = (request: PosterRequest) => {
 export default function useGridPosterRequest({
   source,
   tileRef,
+  imageRef,
   limited,
   nearby,
   immediate,
 }: {
   source?: string
   tileRef: RefObject<HTMLAnchorElement | null>
+  imageRef: RefObject<HTMLImageElement | null>
   limited: boolean
   nearby: boolean
   immediate: boolean
@@ -98,8 +100,21 @@ export default function useGridPosterRequest({
     }
   }, [immediate, limited, nearby, source]);
 
-  const onSettled = useCallback(() => {
-    if (requestRef.current) { finish(requestRef.current); }
-  }, []);
-  return { canRequest: !limited || immediate || startedSource === source, onSettled };
+  useEffect(() => {
+    const request = requestRef.current;
+    const image = imageRef.current;
+    if (!request || !loading.has(request) || !image) { return; }
+    // Next Image can wait for decode before invoking its onLoad prop.
+    // An offscreen card can remain undecoded even after the download ends.
+    const release = () => finish(request);
+    if (image.complete) { release(); return; }
+    image.addEventListener('load', release, { once: true });
+    image.addEventListener('error', release, { once: true });
+    return () => {
+      image.removeEventListener('load', release);
+      image.removeEventListener('error', release);
+    };
+  }, [imageRef, limited, source, startedSource]);
+
+  return !limited || immediate || startedSource === source;
 }

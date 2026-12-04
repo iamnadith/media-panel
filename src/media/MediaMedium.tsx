@@ -86,9 +86,10 @@ function VideoCard({
   const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
   const preferDirectPoster = generatedDrivePoster && (!recovery || recovery.attempt === 'fresh');
   const activePosterSrc = recovery?.freshSrc ?? posterSrc;
-  const { canRequest, onSettled } = useGridPosterRequest({
+  const canRequest = useGridPosterRequest({
     source: posterSrc,
     tileRef: cardRef,
+    imageRef: posterImage,
     limited: limitPosterPreloads && generatedDrivePoster,
     nearby: posterInRange,
     immediate: visible || hovered || smartPreviewSelected || fetchPriority === 'high',
@@ -195,9 +196,7 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={fetchPriority}
-        onLoad={onSettled}
         onError={event => {
-          onSettled();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
           if ((visible && !document.hidden && navigator.onLine) || !generatedDrivePoster) {
