@@ -13,6 +13,54 @@ const mobile = {
   hasTouch: true,
 };
 
+async function auditGridPosters(page, allIds) {
+  for (const fixture of [1291, 2581, 4387]) {
+    const id = String(fixture).padStart(12, '0');
+    const selector = `${cards}[data-media-id="${id}"]`;
+    const card = page.locator(selector);
+    const expectedPath = `/favicons/audit/card-${fixture}.png`;
+    await Promise.all([
+      page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return request.resourceType() === 'image' &&
+          (url.searchParams.get('url') ?? url.pathname) === expectedPath;
+      }, { timeout: 15_000 }),
+      card.evaluate(element => window.scrollBy({
+        top: element.getBoundingClientRect().top - innerHeight - 350,
+        behavior: 'instant',
+      })),
+    ]);
+    const requestedAheadPx = await card.evaluate(element =>
+      Math.round(element.getBoundingClientRect().top - innerHeight));
+    assert(requestedAheadPx > 0, `Poster ${id} was already in view at request time`);
+
+    const firstScrollTime = await card.evaluate(element => {
+      const start = performance.now();
+      window.scrollBy({ top: element.getBoundingClientRect().top - 96, behavior: 'instant' });
+      return start;
+    });
+    const index = allIds.indexOf(id);
+    const nearbyCards = allIds.slice(index - 30, index + 45)
+      .map(nearbyId => `${cards}[data-media-id="${nearbyId}"]`).join(',');
+    const decoded = await page.waitForFunction(({ nearbyCards, selector, firstScrollTime }) => {
+      const target = document.querySelector(selector);
+      const targetImage = target?.querySelector('img');
+      const visible = [...document.querySelectorAll(nearbyCards)].filter(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= innerHeight;
+      });
+      if (!visible.includes(target) || targetImage?.fetchPriority !== 'high' ||
+        !visible.every(element => {
+          const image = element.querySelector('img');
+          return image?.complete && image.naturalWidth > 0;
+        })) return false;
+      return { visibleCards: visible.length, viewportReadyMs: Math.round(performance.now() - firstScrollTime) };
+    }, { nearbyCards, selector, firstScrollTime }, { timeout: 12_000 });
+    console.log({ fixture, requestedAheadPx, ...(await decoded.jsonValue()) });
+    await decoded.dispose();
+  }
+}
+
 async function auditPlayback(page, engine) {
   console.log({ engine, audit: 'buffered video startup' });
   let releaseFullVideo;
@@ -102,6 +150,7 @@ async function run() {
     const allIds = await page.locator(cards).evaluateAll(links => links.map(link => link.dataset.mediaId));
     assert.equal(new Set(allIds).size, fixtureCount);
     console.log({ loadedCards: allIds.length, pageRequests: pages.length, loadMs: Date.now() - start });
+    await auditGridPosters(page, allIds);
 
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForFunction(() => document.documentElement.scrollHeight - innerHeight - scrollY < 5);

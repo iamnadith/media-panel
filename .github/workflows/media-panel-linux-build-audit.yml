@@ -68,6 +68,11 @@ jobs:
               poster_url = '/favicons/apple-touch-icon.png', preview_url = '/favicons/audit/preview.mp4',
               media_width = 320, media_height = 180, aspect_ratio = 16.0 / 9.0
           WHERE id = '000000000001';
+          UPDATE media
+          SET media_type = 'video', poster_url = url, url = '/favicons/audit/full.mp4?id=' || id,
+              preview_url = '/favicons/audit/preview.mp4', extension = 'mp4',
+              media_width = 320, media_height = 180, aspect_ratio = 16.0 / 9.0
+          WHERE id IN ('000000001291', '000000002581', '000000004387');
           SQL
           mkdir -p "${RUNNER_TEMP}/panel-video"
           node -e '
