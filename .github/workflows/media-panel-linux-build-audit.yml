@@ -59,7 +59,7 @@ jobs:
             docker exec -i panel-fixture-db psql -U postgres -v ON_ERROR_STOP=1
           docker exec -i panel-fixture-db psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO media (id, url, extension, title, taken_at, taken_at_naive, created_at)
-          SELECT lpad(i::text, 12, '0'), '/favicons/apple-touch-icon.png?fixture=' || i,
+          SELECT lpad(i::text, 12, '0'), '/favicons/audit/card-' || i || '.png',
                  'png', 'Fixture card ' || i, now() - i * interval '1 second',
                  '2026-01-01 12:00:00', now() - i * interval '1 second'
           FROM generate_series(1, 5160) AS i;
@@ -70,6 +70,15 @@ jobs:
           WHERE id = '000000000001';
           SQL
           mkdir -p "${RUNNER_TEMP}/panel-video"
+          node -e '
+            const { linkSync, copyFileSync } = require("node:fs");
+            const directory = process.argv[1];
+            const source = `${directory}/card-1.png`;
+            copyFileSync("public/favicons/apple-touch-icon.png", source);
+            for (let index = 2; index <= 5160; index++) {
+              linkSync(source, `${directory}/card-${index}.png`);
+            }
+          ' "${RUNNER_TEMP}/panel-video"
           docker run --rm --user "$(id -u):$(id -g)" --entrypoint node \
             --mount "type=bind,src=${RUNNER_TEMP}/panel-video,target=/fixture" \
             media-panel-build-audit -e '

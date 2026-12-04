@@ -50,8 +50,18 @@ async function auditPlayback(page, engine) {
       return video?.readyState >= 2 && video.currentTime > 0.15 && !video.paused;
     }, undefined, { timeout: 20_000 });
     await spinner.waitFor({ state: 'hidden' });
+    const playbackAfterReleaseMs = Date.now() - releasedAt;
+    const relatedCard = page.locator(cards).first();
+    await relatedCard.scrollIntoViewIfNeeded();
+    await page.waitForFunction(selector => {
+      const card = document.querySelector(selector);
+      const image = card?.querySelector('img');
+      if (!image?.complete || !image.naturalWidth) return false;
+      const source = new URL(image.currentSrc);
+      return (source.searchParams.get('url') ?? source.pathname).startsWith('/favicons/audit/card-');
+    }, cards, { timeout: 15_000 });
     console.log({ engine, previewMovedWhileBuffering: true, fullVideoPlayed: true,
-      playbackAfterReleaseMs: Date.now() - releasedAt });
+      playbackAfterReleaseMs, relatedImageLoaded: true });
   } finally {
     releaseFullVideo();
     await page.unroute('**/favicons/audit/full.mp4');
