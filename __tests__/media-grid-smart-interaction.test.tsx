@@ -4,13 +4,18 @@ import type { Media } from '@/media';
 import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
-jest.mock('../src/app/AppState', () => ({ useAppState: () => ({ videoPreviewMode: 'smart' }) }));
+const mockAppState = jest.fn(() => ({ videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false }));
+jest.mock('../src/app/AppState', () => ({ useAppState: () => mockAppState() }));
 jest.mock('../src/components', () => ({ GRID_GAP_CLASSNAME: '' }));
 jest.mock('../src/components/SelectTileOverlay', () => () => null);
-jest.mock('../src/admin/select/SelectMediaState', () => ({ useSelectMediaState: () => ({}) }));
+const mockSelectMedia = jest.fn(() => ({}));
+jest.mock('../src/admin/select/SelectMediaState', () => ({ useSelectMediaState: () => mockSelectMedia() }));
 jest.mock('../src/admin/select/SelectMediaProvider', () => ({ DATA_KEY_MEDIA_GRID: 'data-grid' }));
-jest.mock('../src/media/PersonalFavoriteButton', () => ({ GridFavoriteIndicator: () => null }));
-jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => ({}) }));
+jest.mock('../src/media/PersonalFavoriteButton', () => ({
+  GridFavoriteIndicator: () => <span data-testid="favorite-indicator" />,
+}));
+const mockFavoriteIds = jest.fn<{ data?: string[], isUserSignedIn?: boolean }, []>(() => ({}));
+jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => mockFavoriteIds() }));
 jest.mock('../src/media', () => ({ altTextForMedia: (photo: Media) => photo.id }));
 jest.mock('../src/app/path', () => ({ pathForMedia: ({ photo }: { photo: Media }) => `/${photo.id}` }));
 jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: () => undefined }));
@@ -47,6 +52,35 @@ jest.mock('../src/media/MediaMedium', () => ({
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
+
+it('reuses the grid after unrelated app updates and reflects grid preference changes', () => {
+  const view = render(<MediaGrid photos={media} />);
+  const firstTile = view.getByTestId('a').parentElement!;
+  const renderCount = mockSelectMedia.mock.calls.length;
+
+  mockAppState.mockReturnValueOnce({ videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: true });
+  view.rerender(<MediaGrid photos={media} />);
+  expect(mockSelectMedia).toHaveBeenCalledTimes(renderCount);
+
+  mockAppState.mockReturnValueOnce({ videoPreviewMode: 'smart', isWideGrid: true, isCommandKOpen: true });
+  view.rerender(<MediaGrid photos={media} />);
+  expect(mockSelectMedia).toHaveBeenCalledTimes(renderCount + 1);
+  expect(firstTile.style.aspectRatio).toBe(String(16 / 9));
+});
+
+it('updates favorite badges as account data changes', () => {
+  const view = render(<MediaGrid photos={media} />);
+  expect(view.queryByTestId('favorite-indicator')).toBeNull();
+
+  const data = ['a'];
+  mockFavoriteIds.mockReturnValueOnce({ data, isUserSignedIn: true });
+  view.rerender(<MediaGrid photos={media} />);
+  expect(view.getByTestId('a').parentElement?.contains(view.getByTestId('favorite-indicator'))).toBe(true);
+
+  mockFavoriteIds.mockReturnValueOnce({ data, isUserSignedIn: false });
+  view.rerender(<MediaGrid photos={media} />);
+  expect(view.queryByTestId('favorite-indicator')).toBeNull();
+});
 
 it('boosts only the first four posters when the browsing grid opts in', () => {
   const view = render(<MediaGrid photos={media} />);

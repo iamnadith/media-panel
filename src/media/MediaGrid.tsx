@@ -5,7 +5,7 @@ import { MediaSetCategory } from '../category';
 import MediaMedium from './MediaMedium';
 import { clsx } from 'clsx/lite';
 import { GRID_ASPECT_RATIO } from '@/app/config';
-import { useAppState } from '@/app/AppState';
+import { useAppState, type AppStateContextType } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
 import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
@@ -254,29 +254,7 @@ function useNearbyGridBatches(
   return { ref, range };
 }
 
-export default function MediaGrid({
-  photos,
-  selectedMedia,
-  sortBy,
-  query,
-  prioritizeInitialMedia,
-  prioritizeInitialPosters = false,
-  className,
-  classNameMedia,
-  animate = true,
-  additionalTile,
-  small,
-  selectable = true,
-  autoplaySmartPreviews = false,
-  suspendSmartPreviewsOnMainPlayback = false,
-  mountPreviewsOnlyWhenVisible = false,
-  previewPreloadAheadPx,
-  prefetchInitialMediaLinks = true,
-  sequenceVideoPreviewStartup = true,
-  enableVideoPreviews = true,
-  animateOnFirstLoadOnly,
-  ...categories
-}: {
+type MediaGridProps = {
   photos: Media[]
   selectedMedia?: Media
   sortBy?: SortBy
@@ -297,15 +275,59 @@ export default function MediaGrid({
   sequenceVideoPreviewStartup?: boolean
   enableVideoPreviews?: boolean
   animateOnFirstLoadOnly?: boolean
-} & MediaSetCategory) {
+} & MediaSetCategory;
+
+export default function MediaGrid({ animate = true, animateOnFirstLoadOnly, ...props }: MediaGridProps) {
   const {
     hasLoadedWithAnimations,
     isGridHighDensity,
     isWideGrid,
     videoPreviewMode = 'smart',
   } = useAppState();
-  const shouldAnimate = animate &&
-    !(animateOnFirstLoadOnly && hasLoadedWithAnimations);
+  const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
+  return <MediaGridContent
+    {...props}
+    shouldAnimate={animate && !(animateOnFirstLoadOnly && hasLoadedWithAnimations)}
+    isGridHighDensity={isGridHighDensity}
+    isWideGrid={isWideGrid}
+    videoPreviewMode={videoPreviewMode}
+    favoriteIds={isUserSignedIn ? favoriteIds : undefined}
+  />;
+}
+
+// Keep global modal, authentication and animation updates from reconciling
+// every layout group when the grid's inputs have not changed.
+const MediaGridContent = memo(function MediaGridContent({
+  photos,
+  selectedMedia,
+  sortBy,
+  query,
+  prioritizeInitialMedia,
+  prioritizeInitialPosters = false,
+  className,
+  classNameMedia,
+  additionalTile,
+  small,
+  selectable = true,
+  autoplaySmartPreviews = false,
+  suspendSmartPreviewsOnMainPlayback = false,
+  mountPreviewsOnlyWhenVisible = false,
+  previewPreloadAheadPx,
+  prefetchInitialMediaLinks = true,
+  sequenceVideoPreviewStartup = true,
+  enableVideoPreviews = true,
+  shouldAnimate,
+  isGridHighDensity,
+  isWideGrid,
+  videoPreviewMode,
+  favoriteIds,
+  ...categories
+}: Omit<MediaGridProps, 'animate' | 'animateOnFirstLoadOnly'> &
+  Pick<AppStateContextType, 'isGridHighDensity' | 'isWideGrid'> & {
+    shouldAnimate: boolean
+    videoPreviewMode: NonNullable<AppStateContextType['videoPreviewMode']>
+    favoriteIds?: string[]
+  }) {
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
   const entranceTargetsRef = useRef(new WeakSet<Element>());
   const observeEntrance = useCallback((element: HTMLDivElement | null) => {
@@ -368,10 +390,7 @@ export default function MediaGrid({
     photo.mediaType === 'video' && isGeneratedDrivePoster(photo.posterUrl),
   ), [eagerImageCount, photos]);
   if (drivePosterOrigin && hasEagerDrivePoster) { preconnect(drivePosterOrigin); }
-  const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
-  const favorites = useMemo(() => new Set(isUserSignedIn ? favoriteIds : undefined), [
-    favoriteIds, isUserSignedIn,
-  ]);
+  const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
   const tileBatches = useMemo(() => Array.from(
     { length: Math.ceil(photos.length / GRID_RENDER_BATCH_SIZE) },
     (_, index) => photos.slice(
@@ -744,4 +763,4 @@ export default function MediaGrid({
       </div>
     </div>
   );
-}
+});
