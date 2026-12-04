@@ -35,6 +35,7 @@ const schedule = (checkViewport = false) => {
     frame = undefined;
     if (document.hidden) { return; }
     const height = window.innerHeight;
+    const viewportWidth = window.innerWidth;
     const scrollTop = window.scrollY;
     if (previousScrollSample && time - previousScrollSample.time <= SCROLL_SAMPLE_WINDOW_MS &&
       scrollTop !== previousScrollSample.top) {
@@ -44,29 +45,35 @@ const schedule = (checkViewport = false) => {
     previousScrollSample = { top: scrollTop, time };
     const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
     const behindPenalty = Math.min(320, height / 2);
+    const available = hasBackgroundCapacity() ? MAX_BACKGROUND_POSTERS - activeBackground.size : 0;
+    const candidates: { request: PosterRequest, distance: number }[] = [];
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
-    const candidates = [...queued].flatMap(request => {
+    for (const request of queued) {
       const { top, bottom, left, right, width, height: tileHeight } = request.tile.getBoundingClientRect();
       // A fling can move queued cards away before the observer reports
       // their exit. Save this batch for the rows that are still nearby.
       if (width <= 0 || tileHeight <= 0 || bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
           top >= height + GRID_POSTER_PRELOAD_AHEAD_PX ||
-          left >= window.innerWidth || right <= 0) { return []; }
+          left >= viewportWidth || right <= 0) { continue; }
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
       if (side === 0) {
         // Scroll can outrun the observer callback. Start live viewport
         // posters at high priority without consuming a background slot.
         queued.delete(request);
         request.start(true);
-        return [];
+        continue;
       }
+      // The viewport can still promote posters while all speculative slots
+      // are full. Rank offscreen work only when a new request can start.
+      if (available === 0) { continue; }
       const penalty = side === -direction ? behindPenalty : 0;
-      return [{ request, distance: Math.max(top - height, -bottom, 0) + penalty }];
-    });
-    candidates.sort((a, b) => a.distance - b.distance);
-    const available = hasBackgroundCapacity() ? MAX_BACKGROUND_POSTERS - activeBackground.size : 0;
-    for (const { request } of candidates.slice(0, available)) {
+      candidates.push({ request, distance: Math.max(top - height, -bottom, 0) + penalty });
+    }
+    if (candidates.length > 1) { candidates.sort((a, b) => a.distance - b.distance); }
+    const startCount = Math.min(available, candidates.length);
+    for (let index = 0; index < startCount; index++) {
+      const { request } = candidates[index];
       queued.delete(request);
       const timeout = window.setTimeout(() => releaseBackground(request), BACKGROUND_SLOT_TIMEOUT_MS);
       activeBackground.set(request, timeout);
@@ -134,8 +141,7 @@ const removeQueueListeners = () => {
 };
 
 const remove = (request: PosterRequest) => {
-  queued.delete(request);
-  if (queued.size > 0) { return; }
+  if (!queued.delete(request) || queued.size > 0) { return; }
   cancelScheduledBatch();
   removeQueueListeners();
 };
