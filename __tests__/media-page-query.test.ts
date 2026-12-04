@@ -92,6 +92,18 @@ it('projects background thumbnail metadata without replacing the page window', a
   expect(parameters).toEqual([2, 144]);
 });
 
+it('projects the initial grid page with the original placeholders and sort', async () => {
+  const select = jest.mocked(query);
+  select.mockResolvedValueOnce(record([]));
+  await getGridMetadataPage({ limit: 48, sortBy: 'createdAt', sortWithPriority: true }, 'initial');
+  const [sql, parameters] = select.mock.lastCall!;
+  expect(sql).toContain('p.blur_data AS blur_data');
+  expect(sql).toContain('ORDER BY p.priority_order ASC, p.created_at DESC, p.id DESC');
+  expect(sql).not.toContain('p.*');
+  expect(sql).not.toContain('octet_length');
+  expect(parameters).toEqual([49, 0]);
+});
+
 it('keeps the primary image placeholder while projecting related media', async () => {
   const primary = { ...mediaRow('primary', 'https://example.test/primary'), row_number: '5' };
   const select = jest.mocked(query);

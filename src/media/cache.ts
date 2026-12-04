@@ -295,7 +295,7 @@ const compactGridPlaceholders = (photos: Media[]) =>
 export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
   unstable_cache(
     async () => {
-      const page = await getMediaPage(options);
+      const page = await getGridMetadataPage(options, 'initial');
       return { ...page, photos: await compactGridPlaceholders(page.photos) };
     },
     [KEY_MEDIA, 'grid-page', ...getMediaCacheKeys(options)],

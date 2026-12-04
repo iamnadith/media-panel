@@ -4,7 +4,7 @@ import {
   POSTGRES_SSL_ENABLED,
 } from '@/app/config';
 import { removeParamsFromUrl } from '@/utility/url';
-import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type PoolConfig, type QueryResultRow } from 'pg';
 
 const SUPABASE_LOCK_LEASE_MS = 10 * 60 * 1000;
 const SUPABASE_LOCK_RENEW_MS = 60 * 1000;
@@ -57,6 +57,16 @@ const poolKey = JSON.stringify(poolOptions);
 const pool = pools.get(poolKey) ?? createPool();
 pools.set(poolKey, pool);
 
+const connect = () => pool.connect().catch((error: unknown) => {
+  // Supavisor can time out while authenticating a new socket. A single
+  // reconnect here is safe because no statement has reached the database.
+  if (usesSupabaseTransactionPool && error instanceof Error &&
+    'code' in error && error.code === '08006' && error.message.startsWith('(EAUTHTIMEOUT)')) {
+    return pool.connect();
+  }
+  throw error;
+});
+
 export type Primitive =
   | string
   | number
@@ -69,16 +79,12 @@ export const query = async <T extends QueryResultRow = any>(
   queryString: string,
   values: Primitive[] = [],
 ) => {
-  const client = await pool.connect();
-  let response: QueryResult<T>;
+  const client = await connect();
   try {
-    response = await client.query<T>(queryString, values);
-  } catch (error) {
-    throw error;
+    return await client.query<T>(queryString, values);
   } finally {
     client.release();
   }
-  return response;
 };
 
 export const withPostgresAdvisoryLock = async <T>(
@@ -162,7 +168,7 @@ export const withPostgresAdvisoryLock = async <T>(
 export const withPostgresTransaction = async <T>(
   callback: (client: PoolClient) => Promise<T>,
 ) => {
-  const client = await pool.connect();
+  const client = await connect();
   try {
     await client.query('BEGIN');
     const result = await callback(client);

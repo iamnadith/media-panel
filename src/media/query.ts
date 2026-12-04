@@ -1134,22 +1134,23 @@ const projectMediaCard = (alias: 'm', primaryIdParameter: number) => `
   THEN jsonb_populate_record(${alias}, '{"blur_data":null}'::jsonb)
   ELSE ${alias} END`;
 
-// A background grid card needs its thumbnail, label, dimensions and link.
-// Load the full record on the detail route when the user opens that item.
-const SELECT_GRID_MEDIA = `
+// Grid cards need the thumbnail, label, dimensions and link. The detail route
+// reads the full record when the user opens an item.
+const selectGridMedia = (page: 'initial' | 'background') => `
   SELECT p.id, p.url, p.extension, p.media_type, p.aspect_ratio,
     p.media_width, p.media_height, p.poster_url, p.preview_url,
     p.title, p.semantic_description, p.color_data, p.color_sort,
     p.taken_at, p.taken_at_naive, p.updated_at, p.created_at,
     p.hidden, p.exclude_from_feeds,
-    CASE WHEN p.media_type = 'video' AND NULLIF(btrim(p.poster_url), '') IS NOT NULL
-      AND octet_length(p.blur_data) > 6000 THEN NULL ELSE p.blur_data END AS blur_data
+    ${page === 'initial' ? 'p.blur_data' : `CASE WHEN p.media_type = 'video'
+      AND NULLIF(btrim(p.poster_url), '') IS NOT NULL
+      AND octet_length(p.blur_data) > 6000 THEN NULL ELSE p.blur_data END`} AS blur_data
   FROM media p`;
 
 const getMediaListResult = (
   options: MediaQueryOptions = {},
   includeLookahead = false,
-  gridMetadataOnly = false,
+  gridPage?: 'initial' | 'background',
 ) =>
   safelyQuery(async () => {
     const shouldMergeVirtualVideos = optionsSupportVirtualStorageVideos(options);
@@ -1157,7 +1158,7 @@ const getMediaListResult = (
     const dbOptions = shouldMergeVirtualVideos
       ? { ...options, limit: 10000, offset: 0 }
       : pageLimit === undefined ? options : { ...options, limit: pageLimit + 1 };
-    const sql = [gridMetadataOnly ? SELECT_GRID_MEDIA : 'SELECT p.* FROM media p'];
+    const sql = [gridPage ? selectGridMedia(gridPage) : 'SELECT p.* FROM media p'];
     const values = [] as Primitive[];
 
     const joins = getJoinsFromOptions(dbOptions);
@@ -1175,7 +1176,7 @@ const getMediaListResult = (
       values.push(...wheresValues);
     }
 
-    sql.push(getOrderByFromOptions(dbOptions, gridMetadataOnly ? { tableAlias: 'p' } : undefined));
+    sql.push(getOrderByFromOptions(dbOptions, gridPage ? { tableAlias: 'p' } : undefined));
 
     const {
       limitAndOffset,
@@ -1236,7 +1237,8 @@ export const getMediaPage = (
 
 export const getGridMetadataPage = (
   options: MediaQueryOptions & { limit: number },
-): Promise<MediaPage> => getMediaListResult(options, true, true);
+  page: 'initial' | 'background' = 'background',
+): Promise<MediaPage> => getMediaListResult(options, true, page);
 
 export const getMediaNearId = async (
   photoId: string,
