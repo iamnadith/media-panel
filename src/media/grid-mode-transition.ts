@@ -26,19 +26,50 @@ export const getUntransformedLayoutTop = (element: HTMLElement | null) => {
 };
 
 export const getGridCardsNearViewport = (cardSelector: string, top: number, bottom: number) => {
-  const groups = document.querySelectorAll(LAYOUT_GROUP_SELECTOR);
+  const groups = document.querySelectorAll<HTMLElement>(LAYOUT_GROUP_SELECTOR);
   if (!groups.length) { return Array.from(document.querySelectorAll<HTMLElement>(cardSelector)); }
   // Group bounds can rule out hundreds of cards without reading their layout.
   // Also include cards from grids that use a single layout, such as lightboxes.
   const cards = Array.from(document.querySelectorAll<HTMLElement>(
     `:is(${cardSelector}):not(${LAYOUT_GROUP_SELECTOR} *)`,
   ));
-  groups.forEach(group => {
-    const rect = group.getBoundingClientRect();
-    if (rect.bottom > top && rect.top < bottom) {
+  const groupsByGrid = new Map<HTMLElement, HTMLElement[]>();
+  for (const group of groups) {
+    const grid = group.parentElement;
+    if (!grid) { continue; }
+    const gridGroups = groupsByGrid.get(grid);
+    if (gridGroups) { gridGroups.push(group); }
+    else { groupsByGrid.set(grid, [group]); }
+  }
+  const visibleGroups = new Set<HTMLElement>();
+  for (const gridGroups of groupsByGrid.values()) {
+    // MediaGrid stacks these sibling groups top to bottom. Locate the first
+    // overlapping group without measuring the full catalog during navigation.
+    const groupRects = new Map<number, DOMRect>();
+    const rectAt = (index: number) => {
+      const measured = groupRects.get(index);
+      if (measured) { return measured; }
+      const rect = gridGroups[index].getBoundingClientRect();
+      groupRects.set(index, rect);
+      return rect;
+    };
+    let start = 0;
+    let end = gridGroups.length;
+    while (start < end) {
+      const middle = Math.floor((start + end) / 2);
+      if (rectAt(middle).bottom <= top) { start = middle + 1; }
+      else { end = middle; }
+    }
+    for (let index = start; index < gridGroups.length; index++) {
+      if (rectAt(index).top >= bottom) { break; }
+      visibleGroups.add(gridGroups[index]);
+    }
+  }
+  for (const group of groups) {
+    if (visibleGroups.has(group)) {
       cards.push(...group.querySelectorAll<HTMLElement>(cardSelector));
     }
-  });
+  }
   return cards;
 };
 
