@@ -355,13 +355,25 @@ const MediaGridContent = memo(function MediaGridContent({
     };
   }, [shouldAnimate]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
-  const columnsClass = small
-    ? 'grid-cols-3 xs:grid-cols-6'
-    : isWideGrid
-      ? 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5'
-      : isGridHighDensity
-        ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
-        : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4';
+  // AppGrid's main column uses the full width on mobile and up to 956px
+  // on desktop. Match the column breakpoints so Next selects a source that
+  // fills the card on high-DPR screens without oversizing dense rows.
+  const { columnsClass, imageSizes } = small ? {
+    columnsClass: 'grid-cols-3 xs:grid-cols-6',
+    imageSizes: undefined,
+  } : isWideGrid ? {
+    columnsClass: 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5',
+    imageSizes: '(min-width: 96rem) 192px, (min-width: 80rem) 240px, ' +
+      '(min-width: 48rem) 25vw, (min-width: 40rem) 33.34vw, 50vw',
+  } : isGridHighDensity ? {
+    columnsClass: 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6',
+    imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
+      '(min-width: 48rem) 18.75vw, (min-width: 24.5rem) 25vw, 50vw',
+  } : {
+    columnsClass: 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
+    imageSizes: '(min-width: 64rem) min(18.75vw, 240px), ' +
+      '(min-width: 40rem) 25vw, 50vw',
+  };
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_WINDOW_THRESHOLD;
   const groupFixedTiles = Boolean(tileAspectRatio) && !additionalTile;
   const pathname = usePathname();
@@ -604,6 +616,7 @@ const MediaGridContent = memo(function MediaGridContent({
             className={clsx('flex w-full h-full', linkClassName)}
             {...{
               photo,
+              imageSizes,
               sortBy,
               query,
               ...categories,
@@ -659,7 +672,7 @@ const MediaGridContent = memo(function MediaGridContent({
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
-    eagerImageCount, linkSortBy, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
+    eagerImageCount, imageSizes, linkSortBy, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);

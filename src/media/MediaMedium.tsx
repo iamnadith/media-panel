@@ -55,6 +55,7 @@ type VideoCardOptions = {
 
 function VideoCard({
   photo, cardRef, eager, fetchPriority, hovered, visible, limitPosterPreloads, posterInRange,
+  imageSizes,
   enableVideoPreview = true,
   preloadVideoPreview = false,
   previewPreloadAheadPx,
@@ -73,6 +74,7 @@ function VideoCard({
   visible: boolean
   limitPosterPreloads: boolean
   posterInRange: boolean
+  imageSizes?: string
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
   const failedPosterImage = useRef<HTMLImageElement | null>(null);
@@ -188,6 +190,7 @@ function VideoCard({
         key={posterKey}
         ref={posterImage}
         src={activePosterSrc}
+        sizes={imageSizes}
         unoptimized={preferDirectPoster}
         fallbackToUnoptimized={!generatedDrivePoster}
         revealBeforeHydration
@@ -234,6 +237,7 @@ function VideoCard({
 
 function MediaMedium({
   photo,
+  imageSizes,
   sortBy: sortByProp,
   query,
   selected,
@@ -259,6 +263,7 @@ function MediaMedium({
   ...categories
 }: {
   photo: Media
+  imageSizes?: string
   sortBy?: import('./sort').SortBy
   query?: string
   selected?: boolean
@@ -385,6 +390,7 @@ function MediaMedium({
           {shouldRenderMedia && (isVideoMedia(photo)
             ? <VideoCard
               photo={photo}
+              imageSizes={imageSizes}
               cardRef={ref}
               eager={eagerPreviewImage}
               fetchPriority={fetchPriority}
@@ -402,6 +408,7 @@ function MediaMedium({
             />
             : <ImageMedium
                 src={photo.url}
+                sizes={imageSizes}
                 aspectRatio={photo.aspectRatio}
                 blurDataURL={photo.blurData}
                 blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}

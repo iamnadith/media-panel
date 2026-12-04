@@ -79,7 +79,7 @@ const nextConfig: NextConfig = {
     ],
   },
   images: {
-    imageSizes: [200],
+    imageSizes: [200, 320, 480],
     qualities: [75, IMAGE_QUALITY],
     remotePatterns,
     minimumCacheTTL: 31536000,

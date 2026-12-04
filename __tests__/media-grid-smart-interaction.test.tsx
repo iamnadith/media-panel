@@ -5,7 +5,10 @@ import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
 import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
-const mockAppState = jest.fn(() => ({ videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false }));
+const mockAppState = jest.fn(() => ({
+  videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false,
+  isGridHighDensity: false,
+}));
 jest.mock('../src/app/AppState', () => ({ useAppState: () => mockAppState() }));
 jest.mock('../src/components', () => ({ GRID_GAP_CLASSNAME: '' }));
 jest.mock('../src/components/SelectTileOverlay', () => () => null);
@@ -30,7 +33,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
-    deferOffscreenMedia, observeMediaPreload, prioritizePoster,
+    deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -39,6 +42,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     deferOffscreenMedia: boolean
     observeMediaPreload: boolean
     prioritizePoster: boolean
+    imageSizes?: string
   }) => <a
     href={`/${photo.id}`}
     data-media-id={photo.id}
@@ -49,6 +53,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-defer-media={deferOffscreenMedia}
     data-observe-media={observeMediaPreload}
     data-prioritize-poster={prioritizePoster}
+    data-image-sizes={imageSizes}
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
@@ -81,14 +86,30 @@ it('reuses the grid after unrelated app updates and reflects grid preference cha
   const firstTile = view.getByTestId('a').parentElement!;
   const renderCount = mockSelectMedia.mock.calls.length;
 
-  mockAppState.mockReturnValueOnce({ videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: true });
+  mockAppState.mockReturnValueOnce({
+    videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: true, isGridHighDensity: false,
+  });
   view.rerender(<MediaGrid photos={media} />);
   expect(mockSelectMedia).toHaveBeenCalledTimes(renderCount);
 
-  mockAppState.mockReturnValueOnce({ videoPreviewMode: 'smart', isWideGrid: true, isCommandKOpen: true });
+  mockAppState.mockReturnValueOnce({
+    videoPreviewMode: 'smart', isWideGrid: true, isCommandKOpen: true, isGridHighDensity: false,
+  });
   view.rerender(<MediaGrid photos={media} />);
   expect(mockSelectMedia).toHaveBeenCalledTimes(renderCount + 1);
   expect(firstTile.style.aspectRatio).toBe(String(16 / 9));
+  expect(view.getByTestId('a').dataset.imageSizes).toContain('(min-width: 40rem) 33.34vw, 50vw');
+});
+
+it.each([
+  [false, '(min-width: 40rem) 25vw, 50vw'],
+  [true, '(min-width: 24.5rem) 25vw, 50vw'],
+])('provides responsive image hints for the grid with high density %s', (isGridHighDensity, sizes) => {
+  mockAppState.mockReturnValueOnce({
+    videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false, isGridHighDensity,
+  });
+  const view = render(<MediaGrid photos={media} />);
+  expect(view.getByTestId('a').dataset.imageSizes).toContain(sizes);
 });
 
 it('updates favorite badges as account data changes', () => {
