@@ -20,7 +20,7 @@ jest.mock('../src/media/media-poster-delivery', () => ({
   isGeneratedDrivePoster: (src: string) => src.startsWith('https://drive.example/'),
 }));
 jest.mock('../src/components/image/ImageMedium', () => ({
-  ref, src, loading, fetchPriority, unoptimized, onError,
+  ref, src, loading, fetchPriority, unoptimized, onError, placeholderOnly, blurDataURL,
 }: {
   ref: Ref<HTMLImageElement>
   src: string
@@ -28,7 +28,10 @@ jest.mock('../src/components/image/ImageMedium', () => ({
   fetchPriority: 'auto' | 'high' | 'low'
   unoptimized: boolean
   onError: ReactEventHandler<HTMLImageElement>
-}) => <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
+  placeholderOnly?: boolean
+  blurDataURL?: string
+}) => placeholderOnly ? <img src={blurDataURL} alt="Placeholder" /> :
+  <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
   data-unoptimized={unoptimized} onError={onError} alt="Poster" />);
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
@@ -240,11 +243,12 @@ it('recovers a visible poster after the first cooldown retry and a hidden tab', 
     const photo = {
       id: 'recover-after-return',
       posterUrl: 'https://drive.example/storage/media/recover-poster.jpg',
+      blurData: 'data:image/jpeg;base64,dGlueQ==',
     } as Media;
     const { container } = render(<MediaMedium photo={photo} enableVideoPreview={false} />);
     const image = () => container.querySelector('img');
     for (let attempt = 0; attempt < 3; attempt++) { fireEvent.error(image()!); }
-    expect(image()).toBeNull();
+    expect(image()?.getAttribute('src')).toBe(photo.blurData);
     act(() => { jest.advanceTimersByTime(5_000); });
     const firstRetrySrc = image()?.getAttribute('src');
     expect(firstRetrySrc).toContain('posterRetry=');
@@ -252,7 +256,7 @@ it('recovers a visible poster after the first cooldown retry and a hidden tab', 
     hidden.mockReturnValue(true);
     fireEvent(document, new Event('visibilitychange'));
     act(() => { jest.advanceTimersByTime(20_000); });
-    expect(image()).toBeNull();
+    expect(image()?.getAttribute('src')).toBe(photo.blurData);
 
     hidden.mockReturnValue(false);
     fireEvent(document, new Event('visibilitychange'));
@@ -261,7 +265,7 @@ it('recovers a visible poster after the first cooldown retry and a hidden tab', 
     expect(image()?.getAttribute('src')).not.toBe(firstRetrySrc);
     fireEvent.error(image()!);
     act(() => { jest.advanceTimersByTime(60_000); });
-    expect(image()).toBeNull();
+    expect(image()?.getAttribute('src')).toBe(photo.blurData);
   } finally {
     hidden.mockRestore();
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });

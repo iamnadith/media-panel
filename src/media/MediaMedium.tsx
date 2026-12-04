@@ -192,6 +192,7 @@ function VideoCard({
         src={activePosterSrc}
         sizes={imageSizes}
         unoptimized={preferDirectPoster}
+        placeholderOnly={recovery?.attempt === 'failed'}
         fallbackToUnoptimized={!generatedDrivePoster}
         revealBeforeHydration
         aspectRatio={aspectRatio}

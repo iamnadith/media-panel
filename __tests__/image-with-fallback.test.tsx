@@ -29,6 +29,20 @@ jest.mock('next/image', () => ({
 }));
 
 describe('optimized image fallback', () => {
+  it('renders only the inline blur during the remote image cooldown', () => {
+    const tiny = 'data:image/jpeg;base64,dGlueQ==';
+    const src = 'https://storage.example/cooling-poster.jpg';
+    const { container } = render(<ImageWithFallback
+      src={src}
+      width={300}
+      height={200}
+      alt="Poster"
+      blurDataURL={tiny}
+      placeholderOnly
+    />);
+    expect(Array.from(container.querySelectorAll('img'), image => image.src)).toEqual([tiny]);
+  });
+
   it('keeps the inline poster visible when both image routes fail', () => {
     const tiny = 'data:image/jpeg;base64,dGlueQ==';
     const src = 'https://storage.example/broken-poster.jpg';
@@ -104,17 +118,29 @@ describe('optimized image fallback', () => {
         animationFrames.push(callback);
         return animationFrames.length;
       });
-    const failedSrc = 'https://storage.example/quota-failure-poster.jpg';
-    const failed = render(<ImageWithFallback
-      src={failedSrc}
+    const failTransform = (name: string) => {
+      const failed = render(<ImageWithFallback
+        src={`https://storage.example/${name}.jpg`}
+        width={300}
+        height={200}
+        alt="Failed poster"
+        fallbackToUnoptimized
+      />);
+      fireEvent.error(failed.container.querySelector('img')!);
+      fireEvent.load(failed.container.querySelector('img')!);
+    };
+    failTransform('first-quota-failure');
+    expect(animationFrames).toHaveLength(0);
+    const unaffected = render(<ImageWithFallback
+      src="https://storage.example/unaffected.jpg"
       width={300}
       height={200}
-      alt="Failed poster"
+      alt="Unaffected poster"
       fallbackToUnoptimized
     />);
-    const failedImage = failed.container.querySelector('img')!;
-    fireEvent.error(failedImage);
-    fireEvent.load(failed.container.querySelector('img')!);
+    expect(animationFrames).toHaveLength(0);
+    expect(unaffected.container.querySelector('img')?.src).toContain('/_next/image');
+    failTransform('second-quota-failure');
 
     const nextSrc = 'https://storage.example/next-poster.jpg';
     const next = render(<ImageWithFallback
@@ -152,5 +178,24 @@ describe('optimized image fallback', () => {
     expect(cached.container.querySelector('img')?.src)
       .toContain('/_next/image');
     requestFrameSpy.mockRestore();
+  });
+
+  it('uses the optimizer again after the temporary bypass expires', () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    const requestFrame = jest.spyOn(window, 'requestAnimationFrame');
+    try {
+      const { container } = render(<ImageWithFallback
+        src="https://storage.example/after-cooldown.jpg"
+        width={300}
+        height={200}
+        alt="Poster"
+        fallbackToUnoptimized
+      />);
+      expect(requestFrame).not.toHaveBeenCalled();
+      expect(container.querySelector('img')?.src).toContain('/_next/image');
+    } finally {
+      requestFrame.mockRestore();
+      clock.mockRestore();
+    }
   });
 });

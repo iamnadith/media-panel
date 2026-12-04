@@ -24,7 +24,9 @@ import { isImageLoaded } from './image-loading';
 // even after a different, uncached transformation has exceeded Vercel quota.
 const MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES = 512;
 const directFallbackSources = new Set<string>();
-let isImageOptimizerUnavailable = false;
+const OPTIMIZER_COOLDOWN_MS = 30_000;
+let optimizerUnavailableUntil = 0;
+let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
   'media-panel:image-optimizer-unavailable';
 
@@ -82,24 +84,33 @@ const observeImageState = (
   };
 };
 
-const rememberImageOptimizerUnavailable = () => {
-  if (isImageOptimizerUnavailable) { return; }
-  isImageOptimizerUnavailable = true;
+const recordOptimizerFailure = (source: string) => {
+  const now = Date.now();
+  if (optimizerUnavailableUntil > now) { return; }
+  const previous = lastConfirmedOptimizerFailure;
+  lastConfirmedOptimizerFailure = { source, at: now };
+  // One bad transform can be specific to a file or requested size.
+  if (!previous || previous.source === source ||
+    now - previous.at > OPTIMIZER_COOLDOWN_MS) { return; }
+  lastConfirmedOptimizerFailure = undefined;
+  optimizerUnavailableUntil = now + OPTIMIZER_COOLDOWN_MS;
   try {
     window.sessionStorage.setItem(
       IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY,
-      '1',
+      String(optimizerUnavailableUntil),
     );
   } catch { /* storage can be unavailable in privacy mode */ }
 };
 
 const wasImageOptimizerUnavailableInSession = () => {
-  if (isImageOptimizerUnavailable) { return true; }
+  const now = Date.now();
+  if (optimizerUnavailableUntil > now) { return true; }
   try {
-    if (window.sessionStorage.getItem(
+    const expiresAt = Number(window.sessionStorage.getItem(
       IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY,
-    ) === '1') {
-      isImageOptimizerUnavailable = true;
+    ));
+    if (Number.isFinite(expiresAt) && expiresAt > now) {
+      optimizerUnavailableUntil = expiresAt;
       return true;
     }
   } catch { /* storage can be unavailable in privacy mode */ }
@@ -130,6 +141,7 @@ export default function ImageWithFallback({
   onLoad: onImageLoad,
   onError: onImageError,
   showLoadingIndicator = false,
+  placeholderOnly = false,
   ...props
 }: ImageProps & {
   ref?: RefObject<HTMLImageElement | null>
@@ -139,9 +151,11 @@ export default function ImageWithFallback({
   fallbackToUnoptimized?: boolean
   revealBeforeHydration?: boolean
   showLoadingIndicator?: boolean
+  placeholderOnly?: boolean
 }) {
   const ref = useRef<HTMLImageElement>(null);
   const hasLoadedRef = useRef(false);
+  const failedTransformSource = useRef<string | undefined>(undefined);
 
   const { shouldDebugImageFallbacks } = useAppState();
 
@@ -162,13 +176,10 @@ export default function ImageWithFallback({
       hasLoadedRef.current = true;
       setIsLoading(false);
       setDidError(false);
-      if (isDirectFallback && directFallbackSrc) {
-        // A successful direct retry proves storage is healthy and the failed
-        // transformed request was the delivery layer. New cards in this
-        // browser session now give a cached transform one frame to resolve,
-        // then skip the unavailable optimizer and use storage directly.
-        rememberDirectFallbackSource(directFallbackSrc);
-        rememberImageOptimizerUnavailable();
+      if (isDirectFallback && directFallbackSrc &&
+        failedTransformSource.current === directFallbackSrc) {
+        failedTransformSource.current = undefined;
+        recordOptimizerFailure(directFallbackSrc);
       }
       onImageLoad?.(event);
     },
@@ -176,7 +187,7 @@ export default function ImageWithFallback({
   );
 
   useLayoutEffect(() => {
-    if (!fallbackToUnoptimized || !directFallbackSrc || isDirectFallback) {
+    if (placeholderOnly || !fallbackToUnoptimized || !directFallbackSrc || isDirectFallback) {
       return;
     }
     let fallbackFrame: number | undefined;
@@ -194,7 +205,6 @@ export default function ImageWithFallback({
       fallbackFrame = window.requestAnimationFrame(() => {
         fallbackFrame = undefined;
         if (hasLoadedRef.current || isImageLoaded(getImage())) { return; }
-        rememberDirectFallbackSource(directFallbackSrc);
         hasLoadedRef.current = false;
         setIsLoading(true);
         setDidError(false);
@@ -207,7 +217,7 @@ export default function ImageWithFallback({
     return () => {
       cancelFallback();
     };
-  }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, refProp]);
+  }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, placeholderOnly, refProp]);
   const onError = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
       hasLoadedRef.current = false;
@@ -217,6 +227,7 @@ export default function ImageWithFallback({
         // same URL directly before showing the permanent image fallback.
         if (directFallbackSrc) {
           rememberDirectFallbackSource(directFallbackSrc);
+          failedTransformSource.current = directFallbackSrc;
         }
         setIsDirectFallback(true);
         setIsLoading(true);
@@ -253,7 +264,7 @@ export default function ImageWithFallback({
     // a valid bitmap until refresh. Reconcile from the actual image element
     // whenever its rendered box changes.
     return image ? observeImageState(image, syncLoadedState) : undefined;
-  }, [refProp]);
+  }, [placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {
@@ -273,7 +284,7 @@ export default function ImageWithFallback({
         className,
       )}
     >
-      <Image ref={refProp ?? ref} {...{
+      {!placeholderOnly && <Image ref={refProp ?? ref} {...{
         ...props,
         priority,
         unoptimized: unoptimized || isDirectFallback,
@@ -286,7 +297,7 @@ export default function ImageWithFallback({
         ),
         onLoad,
         onError,
-      }} />
+      }} />}
       <div
         className={clsx(
           '@container',
@@ -295,7 +306,7 @@ export default function ImageWithFallback({
           revealBeforeHydration && 'z-0',
           !(BLUR_ENABLED && blurDataURL) &&
             (classNameFallback ?? 'bg-main'),
-          (isLoading || didError || shouldDebugImageFallbacks)
+          (placeholderOnly || isLoading || didError || shouldDebugImageFallbacks)
             ? 'opacity-100'
             : 'opacity-0',
         )}
@@ -314,7 +325,7 @@ export default function ImageWithFallback({
             classNameFallback ?? 'bg-gray-100/50 dark:bg-gray-900/50',
           )} />}
       </div>
-      {showLoadingIndicator && isLoading && !didError &&
+      {!placeholderOnly && showLoadingIndicator && isLoading && !didError &&
         !(BLUR_ENABLED && blurDataURL) &&
         <span className={clsx(
           'absolute inset-0 flex items-center justify-center',
