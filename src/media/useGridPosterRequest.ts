@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 
 const BACKGROUND_POSTERS_PER_BATCH = 6;
 const BACKGROUND_BATCH_INTERVAL_MS = 250;
+const SCROLL_SAMPLE_WINDOW_MS = BACKGROUND_BATCH_INTERVAL_MS * 2;
 
 type PosterRequest = {
   tile: HTMLElement
@@ -14,17 +15,31 @@ type PosterRequest = {
 const queued = new Set<PosterRequest>();
 let frame: number | undefined;
 let nextBatchTimer: number | undefined;
+let previousScrollSample: { top: number, time: number } | undefined;
+let scrollDirection = 0;
+let lastScrollTime = -Infinity;
 
 const schedule = () => {
   if (frame !== undefined || nextBatchTimer !== undefined || queued.size === 0) { return; }
-  frame = window.requestAnimationFrame(() => {
+  frame = window.requestAnimationFrame(time => {
     frame = undefined;
     const height = window.innerHeight;
-    // Allocate the next slots to the closest rows on either side of the
-    // viewport. Measure each outer tile once to avoid repeated layout reads.
+    const scrollTop = window.scrollY;
+    if (previousScrollSample && time - previousScrollSample.time <= SCROLL_SAMPLE_WINDOW_MS &&
+      scrollTop !== previousScrollSample.top) {
+      scrollDirection = Math.sign(scrollTop - previousScrollSample.top);
+      lastScrollTime = time;
+    }
+    previousScrollSample = { top: scrollTop, time };
+    const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
+    const behindPenalty = Math.min(320, height / 2);
+    // Prefer nearby cards the user is approaching while keeping a bounded
+    // distance penalty so cards on the other side can still warm up.
     const candidates = [...queued].map(request => {
       const { top, bottom } = request.tile.getBoundingClientRect();
-      return { request, distance: Math.max(top - height, -bottom, 0) };
+      const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
+      const penalty = side !== 0 && side === -direction ? behindPenalty : 0;
+      return { request, distance: Math.max(top - height, -bottom, 0) + penalty };
     });
     candidates.sort((a, b) => a.distance - b.distance);
     for (const { request } of candidates.slice(0, BACKGROUND_POSTERS_PER_BATCH)) {
