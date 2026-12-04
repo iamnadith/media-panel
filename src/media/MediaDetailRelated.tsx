@@ -9,12 +9,14 @@ import type { SortBy } from './sort';
 export default function MediaDetailRelated({
   photos,
   selectedMedia,
+  mainPlaybackMediaId,
   sortBy,
   query,
   ...categories
 }: {
   photos: Media[]
   selectedMedia?: Media
+  mainPlaybackMediaId: string
   sortBy?: SortBy
   query?: string
 } & MediaSetCategory) {
@@ -28,7 +30,7 @@ export default function MediaDetailRelated({
     // The hero retains the high-priority network slot.
     prioritizeInitialMedia
     autoplaySmartPreviews
-    suspendSmartPreviewsOnMainPlayback
+    mainPlaybackMediaId={mainPlaybackMediaId}
     // Give the nearest row a short head start. The shared queue limits
     // offscreen preparation and keeps those previews paused.
     previewPreloadAheadPx={320}

@@ -219,6 +219,7 @@ export default function MediaDetailPage({
   const renderRelated = ({ photos, photosGrid, sortBy, query }: DetailNavigation) =>
     <MediaDetailRelated
       photos={photosGrid ?? photos}
+      mainPlaybackMediaId={photo.id}
       selectedMedia={photo}
       sortBy={sortBy}
       query={query}

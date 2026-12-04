@@ -20,10 +20,7 @@ import {
   shouldPreloadGridPreview,
   shouldSuspendDetailSmartPreviews,
 } from './smart-preview-rows';
-import {
-  DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
-  type DetailMainVideoPlayback,
-} from './detail-video-playback';
+import { useDetailMainVideoPlayback } from './detail-video-playback';
 import { GridFavoriteIndicator } from './PersonalFavoriteButton';
 import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
@@ -270,7 +267,7 @@ type MediaGridProps = {
   small?: boolean
   selectable?: boolean
   autoplaySmartPreviews?: boolean
-  suspendSmartPreviewsOnMainPlayback?: boolean
+  mainPlaybackMediaId?: string
   mountPreviewsOnlyWhenVisible?: boolean
   previewPreloadAheadPx?: number
   prefetchInitialMediaLinks?: boolean
@@ -312,7 +309,7 @@ const MediaGridContent = memo(function MediaGridContent({
   small,
   selectable = true,
   autoplaySmartPreviews = false,
-  suspendSmartPreviewsOnMainPlayback = false,
+  mainPlaybackMediaId,
   mountPreviewsOnlyWhenVisible = false,
   previewPreloadAheadPx,
   prefetchInitialMediaLinks = true,
@@ -404,7 +401,7 @@ const MediaGridContent = memo(function MediaGridContent({
     isTouchSelection: false,
   });
   const { ids: smartPreviewIds, isTouchSelection } = smartSelection;
-  const [isMainVideoPlaying, setIsMainVideoPlaying] = useState(false);
+  const isMainVideoPlaying = useDetailMainVideoPlayback(mainPlaybackMediaId);
   const [focusedPreviewId, setFocusedPreviewId] = useState<string>();
   const previewGroupId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -435,26 +432,9 @@ const MediaGridContent = memo(function MediaGridContent({
     id: string
     includeAdjacentRows: boolean
   } | undefined>(undefined);
-  useEffect(() => {
-    if (!suspendSmartPreviewsOnMainPlayback) { return; }
-    const syncMainVideoPlayback = (event: Event) => {
-      const { playing } = (
-        event as CustomEvent<DetailMainVideoPlayback>
-      ).detail;
-      setIsMainVideoPlaying(playing);
-    };
-    window.addEventListener(
-      DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
-      syncMainVideoPlayback,
-    );
-    return () => window.removeEventListener(
-      DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
-      syncMainVideoPlayback,
-    );
-  }, [suspendSmartPreviewsOnMainPlayback]);
   const areSmartPreviewsSuspended = shouldSuspendDetailSmartPreviews(
     videoPreviewMode,
-    suspendSmartPreviewsOnMainPlayback,
+    mainPlaybackMediaId !== undefined,
     isMainVideoPlaying,
   );
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import MediaGrid from '@/media/MediaGrid';
 import type { Media } from '@/media';
+import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
 import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
@@ -52,6 +53,28 @@ jest.mock('../src/media/MediaMedium', () => ({
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
+
+it('pauses late-arriving related previews while their main video is buffering', () => {
+  let stopMain = registerDetailMainVideoPlayback('main-video');
+  const stopOther = registerDetailMainVideoPlayback('another-video');
+  const view = render(<MediaGrid
+    photos={media}
+    autoplaySmartPreviews
+    mainPlaybackMediaId="main-video"
+  />);
+  try {
+    expect(view.getByTestId('a').dataset.playing).toBe('false');
+    expect(view.getByTestId('a').dataset.preload).toBe('false');
+    act(() => { stopMain(); });
+    stopMain = () => {};
+    expect(view.getByTestId('a').dataset.playing).toBe('true');
+    expect(view.getByTestId('a').dataset.preload).toBe('true');
+  } finally {
+    view.unmount();
+    stopMain();
+    stopOther();
+  }
+});
 
 it('reuses the grid after unrelated app updates and reflects grid preference changes', () => {
   const view = render(<MediaGrid photos={media} />);

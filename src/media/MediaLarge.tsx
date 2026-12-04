@@ -98,10 +98,7 @@ import {
   selectInitialVideoPlaybackUrl,
   selectRetryVideoPlaybackUrl,
 } from './compatibility-playback';
-import {
-  DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
-  type DetailMainVideoPlayback,
-} from './detail-video-playback';
+import { registerDetailMainVideoPlayback } from './detail-video-playback';
 import PersonalFavoriteButton from './PersonalFavoriteButton';
 import PersonalFavoriteBadge from './PersonalFavoriteBadge';
 import {
@@ -488,19 +485,10 @@ export default function MediaLarge({
   const shouldSuspendRelatedPreviews =
     isFullVideoPlaying || isMainVideoActuallyPlaying || isVideoZoomOpen;
   useEffect(() => {
-    if (!broadcastDetailVideoPlayback || !isVideo) { return; }
-    const dispatch = (playing: boolean) => window.dispatchEvent(
-      new CustomEvent<DetailMainVideoPlayback>(
-        DETAIL_MAIN_VIDEO_PLAYBACK_EVENT,
-        { detail: { mediaId: photo.id, playing } },
-      ),
-    );
+    if (!broadcastDetailVideoPlayback || !isVideo || !shouldSuspendRelatedPreviews) { return; }
     // Stop related-card preview downloads as soon as full playback starts
     // buffering, so the main video gets the available media connection.
-    dispatch(shouldSuspendRelatedPreviews);
-    return () => {
-      if (shouldSuspendRelatedPreviews) { dispatch(false); }
-    };
+    return registerDetailMainVideoPlayback(photo.id);
   }, [
     broadcastDetailVideoPlayback,
     isVideo,
