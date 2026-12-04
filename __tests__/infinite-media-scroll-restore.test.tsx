@@ -115,6 +115,29 @@ const RestoredFeed = () => {
 };
 
 describe('infinite media scroll restoration', () => {
+  it('bounds cached feeds that never successfully load their first page', async () => {
+    const cache = new Map();
+    const load = jest.mocked(getMediaPageAction);
+    load.mockReset().mockRejectedValue(new Error('Feed unavailable'));
+    const renderFeed = (key: string) => <SWRConfig value={{ provider: () => cache }}>
+      <div key={key}>{feed(key)}</div>
+    </SWRConfig>;
+    const view = render(renderFeed('failed-first-page-0'));
+    for (let index = 0; index < 10; index++) {
+      view.rerender(renderFeed(`failed-first-page-${index}`));
+      await screen.findByRole('button', { name: 'Try again' });
+    }
+
+    expect(load).toHaveBeenCalledTimes(10);
+    await waitFor(() => {
+      const keys = [...cache.keys()].filter(key => key.includes('failed-first-page-'));
+      expect(keys.some(key => key.includes('failed-first-page-0'))).toBe(false);
+      const cachedFeedIds = new Set(keys.map(key => key.match(/failed-first-page-(\d+)/)?.[1]));
+      expect(cachedFeedIds.size).toBeLessThanOrEqual(8);
+      expect(cachedFeedIds.has('9')).toBe(true);
+    });
+  });
+
   it.each(['succeeds', 'fails'] as const)('evicts a feed after its late page request %s', async outcome => {
     const cache = new Map();
     const load = jest.mocked(getMediaPageAction);

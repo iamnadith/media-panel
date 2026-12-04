@@ -259,6 +259,11 @@ export default function InfiniteMediaScroll({
     }, [feedKey, hasStartedLoading]);
 
   const fetcher = useCallback(async (keyWithSize: string) => {
+    // Even a failed first request leaves SWR entries behind. Register it
+    // before fetching so abandoned searches and feeds share the cache limit.
+    if (restoreCachedPagesOnRemount && !rememberedFeeds.has(feedKey)) {
+      recordRememberedFeed(feedKey, [], cache);
+    }
     const pageIndex = getSizeFromKey(keyWithSize);
     // SWR writes each page before fetching the next one. Use the raw SQL
     // boundary even if some rows did not survive parsing or deduplication.
@@ -322,6 +327,7 @@ export default function InfiniteMediaScroll({
     usesPublicGridPages,
     cache,
     feedKey,
+    restoreCachedPagesOnRemount,
     useCachedMedia,
     sortBy,
     sortWithPriority,
