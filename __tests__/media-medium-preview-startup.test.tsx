@@ -82,8 +82,9 @@ it('starts the closest six background posters and bypasses the queue for a focus
     expect(posterIds()).toEqual([0, 3, 4, 5, 6, 7, 8]);
     expect(view.container.querySelector('[data-position="0"] img')?.getAttribute('fetchpriority'))
       .toBe('high');
-    fireEvent.load(view.container.querySelector('[data-position="8"] img')!);
-    act(() => { jest.advanceTimersByTime(20); });
+    act(() => { jest.advanceTimersByTime(200); });
+    expect(posterIds()).toEqual([0, 3, 4, 5, 6, 7, 8]);
+    act(() => { jest.advanceTimersByTime(60); });
     expect(posterIds()).toEqual([0, 2, 3, 4, 5, 6, 7, 8]);
   } finally {
     view.unmount();

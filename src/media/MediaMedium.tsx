@@ -89,7 +89,6 @@ function VideoCard({
   const canRequest = useGridPosterRequest({
     source: posterSrc,
     tileRef: cardRef,
-    imageRef: posterImage,
     limited: limitPosterPreloads && generatedDrivePoster,
     nearby: posterInRange,
     immediate: visible || hovered || smartPreviewSelected || fetchPriority === 'high',

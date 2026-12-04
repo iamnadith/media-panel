@@ -2,23 +2,21 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
-const MAX_BACKGROUND_POSTERS = 6;
-const BACKGROUND_SLOT_TIMEOUT_MS = 10_000;
+const BACKGROUND_POSTERS_PER_BATCH = 6;
+const BACKGROUND_BATCH_INTERVAL_MS = 250;
 
 type PosterRequest = {
   tile: HTMLElement
   start: () => void
   started: boolean
-  timeout?: number
 };
 
 const queued = new Set<PosterRequest>();
-const loading = new Set<PosterRequest>();
 let frame: number | undefined;
+let nextBatchTimer: number | undefined;
 
 const schedule = () => {
-  if (frame !== undefined || queued.size === 0 ||
-    loading.size >= MAX_BACKGROUND_POSTERS) { return; }
+  if (frame !== undefined || nextBatchTimer !== undefined || queued.size === 0) { return; }
   frame = window.requestAnimationFrame(() => {
     frame = undefined;
     const height = window.innerHeight;
@@ -29,37 +27,42 @@ const schedule = () => {
       return { request, distance: Math.max(top - height, -bottom, 0) };
     });
     candidates.sort((a, b) => a.distance - b.distance);
-    for (const { request } of candidates) {
-      if (loading.size >= MAX_BACKGROUND_POSTERS) { break; }
+    for (const { request } of candidates.slice(0, BACKGROUND_POSTERS_PER_BATCH)) {
       queued.delete(request);
-      loading.add(request);
-      request.timeout = window.setTimeout(() => finish(request), BACKGROUND_SLOT_TIMEOUT_MS);
       request.start();
+    }
+    // A slow download or browser decode must not hold up later rows.
+    if (queued.size > 0) {
+      nextBatchTimer = window.setTimeout(() => {
+        nextBatchTimer = undefined;
+        schedule();
+      }, BACKGROUND_BATCH_INTERVAL_MS);
     }
   });
 };
 
-const finish = (request: PosterRequest) => {
+const remove = (request: PosterRequest) => {
   queued.delete(request);
-  if (loading.delete(request)) { window.clearTimeout(request.timeout); }
-  if (queued.size === 0 && frame !== undefined) {
+  if (queued.size > 0) { return; }
+  if (frame !== undefined) {
     window.cancelAnimationFrame(frame);
     frame = undefined;
   }
-  schedule();
+  if (nextBatchTimer !== undefined) {
+    window.clearTimeout(nextBatchTimer);
+    nextBatchTimer = undefined;
+  }
 };
 
 export default function useGridPosterRequest({
   source,
   tileRef,
-  imageRef,
   limited,
   nearby,
   immediate,
 }: {
   source?: string
   tileRef: RefObject<HTMLAnchorElement | null>
-  imageRef: RefObject<HTMLImageElement | null>
   limited: boolean
   nearby: boolean
   immediate: boolean
@@ -81,7 +84,7 @@ export default function useGridPosterRequest({
     };
     requestRef.current = request;
     return () => {
-      finish(request);
+      remove(request);
       requestRef.current = undefined;
     };
   }, [limited, source, tileRef]);
@@ -91,30 +94,14 @@ export default function useGridPosterRequest({
     if (!request) { return; }
     if (immediate) {
       if (!request.started) { request.start(); }
-      finish(request);
+      remove(request);
     } else if (!request.started && nearby) {
       queued.add(request);
       schedule();
     } else if (!request.started) {
-      finish(request);
+      remove(request);
     }
   }, [immediate, limited, nearby, source]);
-
-  useEffect(() => {
-    const request = requestRef.current;
-    const image = imageRef.current;
-    if (!request || !loading.has(request) || !image) { return; }
-    // Next Image can wait for decode before invoking its onLoad prop.
-    // An offscreen card can remain undecoded even after the download ends.
-    const release = () => finish(request);
-    if (image.complete) { release(); return; }
-    image.addEventListener('load', release, { once: true });
-    image.addEventListener('error', release, { once: true });
-    return () => {
-      image.removeEventListener('load', release);
-      image.removeEventListener('error', release);
-    };
-  }, [imageRef, limited, source, startedSource]);
 
   return !limited || immediate || startedSource === source;
 }
