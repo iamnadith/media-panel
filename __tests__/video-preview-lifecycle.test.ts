@@ -48,6 +48,8 @@ class MockIntersectionObserver {
   }
 }
 
+const observeParent = (element: HTMLElement) => element.parentElement ?? element;
+
 function PreviewProbe({
   id = 'card',
   enabled = true,
@@ -59,6 +61,7 @@ function PreviewProbe({
   activeGroupId,
   sequenceStartup = false,
   startupPriority = false,
+  observeOuter = false,
 }: {
   id?: string
   enabled?: boolean
@@ -70,6 +73,7 @@ function PreviewProbe({
   activeGroupId?: string
   sequenceStartup?: boolean
   startupPriority?: boolean
+  observeOuter?: boolean
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const {
@@ -79,6 +83,7 @@ function PreviewProbe({
     shouldMount,
   } = useVideoPreviewLifecycle({
     ref,
+    getObservationTarget: observeOuter ? observeParent : undefined,
     enabled,
     preloadEnabled,
     preloadAheadPx,
@@ -210,6 +215,35 @@ describe('video preview lifecycle policy', () => {
     expect(card.getAttribute('data-activation-id')).toBe('2');
 
     unmount();
+  });
+
+  it('observes the outer tile and keeps an active video when preload eligibility changes', () => {
+    Object.defineProperty(global, 'IntersectionObserver', {
+      configurable: true,
+      value: MockIntersectionObserver,
+    });
+    const probe = (preloadEnabled: boolean) => createElement(
+      'section', { 'data-testid': 'outer-tile' },
+      createElement(PreviewProbe, { observeOuter: true, preloadEnabled, preloadAheadPx: 320 }),
+    );
+    const view = render(probe(true));
+    const tile = screen.getByTestId('outer-tile');
+    const viewportObserver = MockIntersectionObserver.instance!;
+    const preloadObserver = MockIntersectionObserver.warmObservers.get('320px 0px')!;
+    expect(viewportObserver.observe).toHaveBeenCalledWith(tile);
+    expect(preloadObserver.observe).toHaveBeenCalledWith(tile);
+    act(() => viewportObserver.trigger(tile, 0.8));
+    const video = screen.getByTestId('card-preview');
+
+    view.rerender(probe(false));
+    expect(preloadObserver.unobserve).toHaveBeenCalledWith(tile);
+    expect(viewportObserver.unobserve).not.toHaveBeenCalled();
+    expect(screen.getByTestId('card-preview')).toBe(video);
+    expect(screen.getByTestId('card').getAttribute('data-activation-id')).toBe('1');
+
+    view.rerender(probe(true));
+    expect(preloadObserver.observe).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('card-preview')).toBe(video);
   });
 
   it('remounts visible previews after a mobile lock and resume', async () => {

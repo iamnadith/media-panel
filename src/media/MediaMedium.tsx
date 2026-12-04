@@ -34,7 +34,7 @@ const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
 const POSTER_RECOVERY_DELAYS_MS = [5_000, 15_000];
 
-const getGridPosterObservationTarget = (link: HTMLElement) =>
+const getGridMediaObservationTarget = (link: HTMLElement) =>
   // The link is inside content-visibility containment. The outer tile still
   // has layout before the browser starts rendering its children.
   link.closest<HTMLElement>('[data-media-smart-preview-card]')?.parentElement ?? link;
@@ -167,6 +167,7 @@ function VideoCard({
     shouldMount, shouldPlay, isActive, isExiting, markPrepared,
   } = useVideoPreviewLifecycle({
     ref: cardRef,
+    getObservationTarget: getGridMediaObservationTarget,
     enabled: shouldRequestPreview,
     preloadEnabled: Boolean(enableVideoPreview && preloadVideoPreview &&
       !mountPreviewOnlyWhenVisible && previewSrc && !hasVideoFailed),
@@ -289,7 +290,7 @@ function MediaMedium({
     deferInitialMeasurement: true,
     trackViewport: true,
     measureInitialViewport: deferOffscreenMedia,
-    getObservationTarget: getGridPosterObservationTarget,
+    getObservationTarget: getGridMediaObservationTarget,
   });
   // Deep grid cards retain their sized link and scroll anchor. Only nearby
   // cards and a small recently seen set hold image and video elements.

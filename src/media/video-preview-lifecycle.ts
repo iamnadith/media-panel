@@ -389,7 +389,7 @@ const getPreloadObserver = (preloadAheadPx: number) => {
     observerEntries.forEach(observerEntry => {
       const id = idsByElement.get(observerEntry.target);
       const entry = id ? entries.get(id) : undefined;
-      if (entry) {
+      if (entry?.preloadEnabled && entry.preloadAheadPx === preloadAheadPx) {
         entry.isInPreloadRange = observerEntry.isIntersecting;
         syncNearbyEntry(entry);
       }
@@ -580,6 +580,7 @@ const detachGlobalListeners = () => {
 
 export default function useVideoPreviewLifecycle({
   ref,
+  getObservationTarget,
   enabled,
   preloadEnabled = false,
   preloadAheadPx = PREVIEW_PRELOAD_AHEAD_PX,
@@ -591,6 +592,7 @@ export default function useVideoPreviewLifecycle({
   preloadUrl,
 }: {
   ref: RefObject<HTMLElement | null>
+  getObservationTarget?: (element: HTMLElement) => HTMLElement
   enabled: boolean
   preloadEnabled?: boolean
   preloadAheadPx?: number
@@ -616,17 +618,20 @@ export default function useVideoPreviewLifecycle({
   const shouldObserve = enabled || preloadEnabled;
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
+  const preloadEnabledRef = useRef(preloadEnabled);
+  preloadEnabledRef.current = preloadEnabled;
   const startupPriorityRef = useRef(startupPriority);
   startupPriorityRef.current = startupPriority;
 
   useEffect(() => {
-    const element = ref.current;
-    if (!element || !shouldObserve) { return; }
+    const anchor = ref.current;
+    if (!anchor || !shouldObserve) { return; }
+    const element = getObservationTarget?.(anchor) ?? anchor;
     const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
     const entry: PreviewEntry = {
       element,
       enabled: enabledRef.current,
-      preloadEnabled,
+      preloadEnabled: preloadEnabledRef.current,
       preloadAheadPx,
       mountOnlyWhenVisible,
       requiresCapableDevice,
@@ -697,7 +702,7 @@ export default function useVideoPreviewLifecycle({
       releaseStaleFullVideoPlayback();
       const geometryCache: PreviewGeometryCache = new Map();
       entry.intersectionRatio = isInViewport(element, geometryCache) ? 1 : 0;
-      entry.isInPreloadRange = preloadEnabled &&
+      entry.isInPreloadRange = entry.preloadEnabled &&
         isInPreviewPreloadRange(element, preloadAheadPx, geometryCache);
       syncNearbyEntry(entry);
       if (sequenceStartup && !startupPriorityRef.current) {
@@ -709,8 +714,7 @@ export default function useVideoPreviewLifecycle({
       }
     }
     viewportObserver?.observe(element);
-    const preloadObserver = preloadEnabled ? getPreloadObserver(preloadAheadPx) : undefined;
-    preloadObserver?.observe(element);
+    if (entry.preloadEnabled) { getPreloadObserver(preloadAheadPx)?.observe(element); }
     return () => {
       if (exitFrame.current !== undefined) {
         cancelAnimationFrame(exitFrame.current);
@@ -720,7 +724,7 @@ export default function useVideoPreviewLifecycle({
       requestPreviewPlayback(entry, false);
       entry.isActive = false;
       observer?.unobserve(element);
-      preloadObserver?.unobserve(element);
+      if (entry.preloadEnabled) { preloadObservers.get(preloadAheadPx)?.unobserve(element); }
       idsByElement.delete(element);
       entries.delete(id);
       nearbyEntries.delete(entry);
@@ -731,16 +735,35 @@ export default function useVideoPreviewLifecycle({
   }, [
     activationKey,
     activeGroupId,
+    getObservationTarget,
     shouldObserve,
     mountOnlyWhenVisible,
     sequenceStartup,
-    preloadEnabled,
     preloadAheadPx,
     preloadUrl,
     reactId,
     ref,
     requiresCapableDevice,
   ]);
+
+  useEffect(() => {
+    const entry = entryRef.current;
+    if (!entry || entry.preloadEnabled === preloadEnabled) { return; }
+    entry.preloadEnabled = preloadEnabled;
+    if (preloadEnabled) {
+      entry.isInPreloadRange = isInPreviewPreloadRange(
+        entry.element, entry.preloadAheadPx, new Map(),
+      );
+      getPreloadObserver(entry.preloadAheadPx)?.observe(entry.element);
+    } else {
+      entry.isInPreloadRange = false;
+      preloadObservers.get(entry.preloadAheadPx)?.unobserve(entry.element);
+    }
+    // The card can still be playing when its background preload window moves.
+    // Keep its viewport observation, video element, and decoder state.
+    syncNearbyEntry(entry);
+    scheduleActivePreviewUpdate();
+  }, [preloadEnabled]);
 
   useEffect(() => {
     const entry = entryRef.current;

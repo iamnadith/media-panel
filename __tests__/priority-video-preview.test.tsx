@@ -44,7 +44,7 @@ it('defers autoplay until motion settings are available and honors later changes
   }
 });
 
-it('starts a warmed preview on hover before the visibility observer catches up', () => {
+it('starts a warmed preview on hover before the visibility observer catches up', async () => {
   const element = document.createElement('div');
   let top = window.innerHeight + 400;
   jest.spyOn(element, 'getBoundingClientRect').mockImplementation(() => ({
@@ -61,6 +61,9 @@ it('starts a warmed preview on hover before the visibility observer catches up',
     sequenceStartup: true,
   }), { initialProps: { targeted: false } });
 
+  await act(async () => {
+    await new Promise<void>(resolve => window.requestAnimationFrame(() => resolve()));
+  });
   expect(result.current.shouldMount).toBe(true);
   act(() => { result.current.markPrepared(); });
   expect(result.current.isActive).toBe(false);
