@@ -184,6 +184,7 @@ export default function useMediaPreload({
   deferInitialMeasurement = false,
   trackViewport = false,
   measureInitialViewport = false,
+  getObservationTarget,
 }: {
   ref: RefObject<HTMLElement | null>
   enabled?: boolean
@@ -192,6 +193,7 @@ export default function useMediaPreload({
   deferInitialMeasurement?: boolean
   trackViewport?: boolean
   measureInitialViewport?: boolean
+  getObservationTarget?: (element: HTMLElement) => HTMLElement
 }) {
   const reactId = useId();
   const [isInRange, setIsInRange] = useState(false);
@@ -199,13 +201,14 @@ export default function useMediaPreload({
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
-    const element = ref.current;
-    if (!enabled || !element) {
+    const anchor = ref.current;
+    if (!enabled || !anchor) {
       setIsInRange(false);
       setHasBeenInRange(false);
       setIsVisible(false);
       return;
     }
+    const element = getObservationTarget?.(anchor) ?? anchor;
     const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
     const entry: Entry = {
       id,
@@ -244,7 +247,7 @@ export default function useMediaPreload({
       detachPageListeners();
     };
   }, [
-    deferInitialMeasurement, enabled, measureInitialViewport, preloadAheadPx,
+    deferInitialMeasurement, enabled, getObservationTarget, measureInitialViewport, preloadAheadPx,
     reactId, ref, releaseBehindPx, trackViewport,
   ]);
 

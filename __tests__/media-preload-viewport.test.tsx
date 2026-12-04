@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { useRef } from 'react';
 import useMediaPreload from '@/media/useMediaPreload';
 
@@ -35,5 +35,50 @@ it('marks an on-screen card visible as its batch enables observation', () => {
     view.unmount();
     bounds.mockRestore();
     globalThis.IntersectionObserver = originalObserver;
+  }
+});
+
+it('starts loading from the outer tile before the contained link enters view', () => {
+  jest.useFakeTimers();
+  const originalObserver = globalThis.IntersectionObserver;
+  const callbacks = new Map<string, IntersectionObserverCallback>();
+  const observe = jest.fn();
+  const observer = { observe, unobserve: jest.fn(), disconnect: jest.fn() };
+  globalThis.IntersectionObserver = jest.fn((callback, options) => {
+    callbacks.set(options?.rootMargin ?? 'viewport', callback);
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+  const getObservationTarget = (element: HTMLElement) => element.parentElement!;
+
+  function Card() {
+    const ref = useRef<HTMLAnchorElement>(null);
+    const { shouldLoad, isVisible } = useMediaPreload({
+      ref, getObservationTarget, trackViewport: true, deferInitialMeasurement: true,
+      preloadAheadPx: 1600, releaseBehindPx: 850,
+    });
+    return <div data-testid="outer"><a
+      ref={ref} data-testid="link" data-load={shouldLoad} data-visible={isVisible}
+    /></div>;
+  }
+
+  const view = render(<Card />);
+  try {
+    const outer = view.getByTestId('outer');
+    const link = view.getByTestId('link');
+    expect(observe.mock.calls).toEqual([[outer], [outer]]);
+    expect(link.dataset.load).toBe('false');
+    act(() => {
+      callbacks.get('850px 0px 1600px 0px')!(
+        [{ target: outer, isIntersecting: true }] as IntersectionObserverEntry[],
+        observer as unknown as IntersectionObserver,
+      );
+      jest.advanceTimersToNextFrame();
+    });
+    expect(link.dataset.load).toBe('true');
+    expect(link.dataset.visible).toBe('false');
+  } finally {
+    view.unmount();
+    globalThis.IntersectionObserver = originalObserver;
+    jest.useRealTimers();
   }
 });

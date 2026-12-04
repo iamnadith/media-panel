@@ -33,6 +33,11 @@ const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
 const POSTER_RECOVERY_DELAYS_MS = [5_000, 15_000];
 
+const getGridPosterObservationTarget = (link: HTMLElement) =>
+  // The link is inside content-visibility containment. The outer tile still
+  // has layout before the browser starts rendering its children.
+  link.closest<HTMLElement>('[data-media-smart-preview-card]')?.parentElement ?? link;
+
 type VideoCardOptions = {
   enableVideoPreview?: boolean
   preloadVideoPreview?: boolean
@@ -269,11 +274,12 @@ function MediaMedium({
     enabled: observeMediaPreload,
     // A large eager request window can leave dozens of posters queued after
     // a fast jump. The deep grid keeps roughly one to two screens ahead.
-    preloadAheadPx: deferOffscreenMedia ? 1200 : 2400,
-    releaseBehindPx: deferOffscreenMedia ? 400 : 800,
+    preloadAheadPx: deferOffscreenMedia ? 1600 : 2400,
+    releaseBehindPx: deferOffscreenMedia ? 850 : 800,
     deferInitialMeasurement: true,
     trackViewport: true,
     measureInitialViewport: deferOffscreenMedia,
+    getObservationTarget: getGridPosterObservationTarget,
   });
   // Deep grid cards retain their sized link and scroll anchor. Only nearby
   // cards and a small recently seen set hold image and video elements.
