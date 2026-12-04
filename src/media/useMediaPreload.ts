@@ -12,22 +12,17 @@ const RELEASE_BEHIND_PX = 500;
 
 type Entry = {
   id: string
-  element: HTMLElement
   isInRange: boolean
   setInRange: (inRange: boolean) => void
   setRetained: (retained: boolean) => void
   setVisible?: (visible: boolean) => void
-  preloadAheadPx: number
-  releaseBehindPx: number
 }
 
 const entries = new Map<string, Entry>();
 const idsByElement = new WeakMap<Element, string>();
 const observers = new Map<string, IntersectionObserver>();
 let viewportObserver: IntersectionObserver | undefined;
-const retainedEntries = new Map<string, number>();
-let retentionSequence = 0;
-let rangeUpdateFrame: number | undefined;
+const retainedEntries = new Set<string>();
 const pendingRangeEntries = new Map<Entry, boolean>();
 // Keep a bounded nearby history so quick back/forward scrolling is stable
 // without retaining decoded bitmaps for an unbounded full-page feed.
@@ -48,18 +43,17 @@ const isInPreloadRange = (
 
 const retainEntry = (entry: Entry) => {
   retainedEntries.delete(entry.id);
-  retainedEntries.set(entry.id, ++retentionSequence);
+  retainedEntries.add(entry.id);
   entry.setRetained(true);
-  while (retainedEntries.size > MAX_RETAINED_IMAGES) {
+  for (const id of retainedEntries) {
+    if (retainedEntries.size <= MAX_RETAINED_IMAGES) { break; }
     // Never evict a card that is still in the viewport/preload range. Doing
     // so makes its poster disappear for a frame while a new row is entering,
     // which is the black flash seen during fast grid scrolling.
-    const oldestId = [...retainedEntries.keys()].find(id =>
-      !entries.get(id)?.isInRange,
-    );
-    if (!oldestId) { break; }
-    retainedEntries.delete(oldestId);
-    entries.get(oldestId)?.setRetained(false);
+    const retainedEntry = entries.get(id);
+    if (retainedEntry?.isInRange) { continue; }
+    retainedEntries.delete(id);
+    retainedEntry?.setRetained(false);
   }
 };
 
@@ -70,18 +64,20 @@ const setEntryRange = (entry: Entry, isInRange: boolean) => {
   if (isInRange) { retainEntry(entry); }
 };
 
-const scheduleRangeUpdate = () => {
-  if (rangeUpdateFrame !== undefined) { return; }
-  rangeUpdateFrame = window.requestAnimationFrame(() => {
-    rangeUpdateFrame = undefined;
-    const changedEntries = [...pendingRangeEntries.entries()];
-    pendingRangeEntries.clear();
-    changedEntries.forEach(([entry, isInRange]) => {
-      if (entries.has(entry.id)) {
-        setEntryRange(entry, !document.hidden && isInRange);
-      }
-    });
+const recordRangeEntries = (changes: IntersectionObserverEntry[]) => {
+  changes.forEach(change => {
+    const id = idsByElement.get(change.target);
+    const entry = id ? entries.get(id) : undefined;
+    if (entry) { pendingRangeEntries.set(entry, change.isIntersecting); }
   });
+};
+
+const applyRangeEntries = () => {
+  if (document.hidden) { return; }
+  // IntersectionObserver delivers the changed cards together and React
+  // batches their state updates. Start poster work in that task.
+  pendingRangeEntries.forEach((inRange, entry) => { setEntryRange(entry, inRange); });
+  pendingRangeEntries.clear();
 };
 
 const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
@@ -89,20 +85,11 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   // In the usual downward scroll direction, the bottom margin is ahead and
   // the top margin keeps recently viewed images available behind the user.
   const rootMargin = `${releaseBehindPx}px 0px ${preloadAheadPx}px 0px`;
-  let observer = observers.get(rootMargin);
-  if (observer) { return observer; }
-  observer = new IntersectionObserver(observerEntries => {
-    observerEntries.forEach(observerEntry => {
-      const id = idsByElement.get(observerEntry.target);
-      const entry = id ? entries.get(id) : undefined;
-      if (entry) {
-        // Store the browser's latest decision on the entry, then apply all
-        // changes in one frame. This avoids one state/update burst per card
-        // when a fast fling crosses many rows at once.
-        pendingRangeEntries.set(entry, observerEntry.isIntersecting);
-      }
-    });
-    scheduleRangeUpdate();
+  const existing = observers.get(rootMargin);
+  if (existing) { return existing; }
+  const observer = new IntersectionObserver(observerEntries => {
+    recordRangeEntries(observerEntries);
+    applyRangeEntries();
   }, { root: null, rootMargin, threshold: 0 });
   observers.set(rootMargin, observer);
   return observer;
@@ -119,61 +106,32 @@ const getViewportObserver = () => {
   return viewportObserver;
 };
 
-const onPageHide = () => {
-  // Discard observer decisions queued before the document was suspended.
-  // Applying them after this point would immediately re-promote hidden cards.
-  pendingRangeEntries.clear();
-  // Keep both the bounded history and the current range decisions across a
-  // mobile lock. Demoting every visible/ahead card creates a React update
-  // burst while the document freezes, followed by a full-grid layout scan on
-  // unlock. IntersectionObserver will report any actual viewport changes.
-};
-
 const onPageShow = () => {
   if (document.hidden) { return; }
   // Flush decisions the browser already computed without synchronously
   // measuring every card. Normal observer delivery handles the next frame.
-  observers.forEach(observer => {
-    observer.takeRecords().forEach(observerEntry => {
-      const id = idsByElement.get(observerEntry.target);
-      const entry = id ? entries.get(id) : undefined;
-      if (entry) {
-        pendingRangeEntries.set(entry, observerEntry.isIntersecting);
-      }
-    });
-  });
-  if (pendingRangeEntries.size > 0) { scheduleRangeUpdate(); }
-};
-
-const onVisibilityChange = () => {
-  if (document.hidden) { onPageHide(); }
-  else { onPageShow(); }
+  observers.forEach(observer => { recordRangeEntries(observer.takeRecords()); });
+  applyRangeEntries();
 };
 
 const attachPageListeners = () => {
   if (arePageListenersAttached) { return; }
   arePageListenersAttached = true;
-  window.addEventListener('pagehide', onPageHide);
   window.addEventListener('pageshow', onPageShow);
-  document.addEventListener('visibilitychange', onVisibilityChange);
+  document.addEventListener('visibilitychange', onPageShow);
 };
 
 const detachPageListeners = () => {
   if (!arePageListenersAttached || entries.size > 0) { return; }
   arePageListenersAttached = false;
-  if (rangeUpdateFrame !== undefined) {
-    window.cancelAnimationFrame(rangeUpdateFrame);
-    rangeUpdateFrame = undefined;
-  }
   pendingRangeEntries.clear();
   observers.forEach(observer => observer.disconnect());
   observers.clear();
   viewportObserver?.disconnect();
   viewportObserver = undefined;
   retainedEntries.clear();
-  window.removeEventListener('pagehide', onPageHide);
   window.removeEventListener('pageshow', onPageShow);
-  document.removeEventListener('visibilitychange', onVisibilityChange);
+  document.removeEventListener('visibilitychange', onPageShow);
 };
 
 export default function useMediaPreload({
@@ -212,13 +170,10 @@ export default function useMediaPreload({
     const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
     const entry: Entry = {
       id,
-      element,
       isInRange: false,
       setInRange: setIsInRange,
       setRetained: setHasBeenInRange,
       setVisible: trackViewport ? setIsVisible : undefined,
-      preloadAheadPx,
-      releaseBehindPx,
     };
     entries.set(id, entry);
     idsByElement.set(element, id);
@@ -243,6 +198,7 @@ export default function useMediaPreload({
       viewport?.unobserve(element);
       idsByElement.delete(element);
       entries.delete(id);
+      pendingRangeEntries.delete(entry);
       retainedEntries.delete(id);
       detachPageListeners();
     };

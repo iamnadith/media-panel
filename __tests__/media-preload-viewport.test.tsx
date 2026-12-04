@@ -38,8 +38,7 @@ it('marks an on-screen card visible as its batch enables observation', () => {
   }
 });
 
-it('starts loading from the outer tile before the contained link enters view', () => {
-  jest.useFakeTimers();
+it('starts loading from the outer tile without waiting for another frame', () => {
   const originalObserver = globalThis.IntersectionObserver;
   const callbacks = new Map<string, IntersectionObserverCallback>();
   const observe = jest.fn();
@@ -77,13 +76,11 @@ it('starts loading from the outer tile before the contained link enters view', (
         }],
         observer as unknown as IntersectionObserver,
       );
-      jest.advanceTimersToNextFrame();
     });
     expect(link.dataset.load).toBe('true');
     expect(link.dataset.visible).toBe('false');
   } finally {
     view.unmount();
     globalThis.IntersectionObserver = originalObserver;
-    jest.useRealTimers();
   }
 });
