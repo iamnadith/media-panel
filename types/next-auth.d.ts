@@ -16,6 +16,7 @@ declare module 'next-auth' {
       email?: string | null
       image?: string | null
       mediaSortBy?: string | null
+      mediaDisplayPreferences?: import('@/auth/users').MediaDisplayPreferences
     }
   }
 }
@@ -28,6 +29,7 @@ declare module 'next-auth/jwt' {
     loginVerificationNonce?: string
     status?: string
     mediaSortBy?: string | null
+    mediaDisplayPreferences?: import('@/auth/users').MediaDisplayPreferences
   }
 }
 

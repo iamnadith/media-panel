@@ -24,6 +24,10 @@ export { hashPassword, passwordMatches } from './password';
 export type UserRole = 'superadmin' | 'admin' | 'user';
 export type UserStatus = 'active' | 'disabled';
 export type VideoPreviewMode = 'off' | 'smart' | 'all';
+export type MediaDisplayPreferences = {
+  wideGridEnabled: boolean | null
+  videoPreviewMode: VideoPreviewMode
+};
 
 export type AppUser = {
   id: string
@@ -634,7 +638,10 @@ export type UserSessionState = Pick<
   | 'status'
   | 'profileImageUrl'
   | 'loginVerificationNonce'
-> & { mediaSortBy?: SortBy | null };
+> & {
+  mediaSortBy?: SortBy | null
+  mediaDisplayPreferences?: MediaDisplayPreferences
+};
 
 // This is the hot path for every session-backed request. Auth tables are
 // created by setup/sign-in flows, so avoid running schema DDL before this
@@ -664,19 +671,27 @@ export const findUserSessionStateById = async (
     | 'status'
     | 'profile_image_url'
     | 'login_verification_nonce'
-  > & { has_active_superadmin: boolean, media_sort_by?: SortBy | null };
-  const readSession = (includeSortPreference: boolean) => query<SessionRow>(`
+  > & Partial<Pick<UserRow, 'wide_grid_enabled' | 'video_preview_mode' | 'media_sort_by'>> &
+    { has_active_superadmin: boolean };
+  const readSession = (includeSort: boolean, includeDisplay = false) => query<SessionRow>(`
     SELECT id, name, email, role, status, profile_image_url,
            login_verification_nonce,
-           ${includeSortPreference ? 'media_sort_by,' : ''}
+           ${includeSort ? 'media_sort_by,' : ''}
+           ${includeDisplay ? 'wide_grid_enabled, video_preview_mode,' : ''}
            ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS has_active_superadmin
     FROM ${AUTH_USERS_TABLE}
     WHERE id=$1
     LIMIT 1
   `, [id]);
-  const { rows } = await readSession(true).catch(error => {
+  const { rows } = await readSession(true, true).catch(error => {
     // Authentication can still succeed on an older install. The preference
-    // action retains its existing migration-aware read for that schema.
+    // actions retain their migration-aware reads for that schema.
+    if (error?.code !== '42703') { throw error; }
+    if (/wide_grid_enabled|video_preview_mode/.test(String(error.message))) {
+      return readSession(true);
+    }
+    throw error;
+  }).catch(error => {
     if (error?.code === '42703' && String(error.message).includes('media_sort_by')) {
       return readSession(false);
     }
@@ -692,6 +707,11 @@ export const findUserSessionStateById = async (
     profileImageUrl: row.profile_image_url ?? undefined,
     loginVerificationNonce: row.login_verification_nonce ?? undefined,
     mediaSortBy: row.media_sort_by,
+    mediaDisplayPreferences: row.wide_grid_enabled !== undefined &&
+      row.video_preview_mode !== undefined ? {
+        wideGridEnabled: row.wide_grid_enabled,
+        videoPreviewMode: row.video_preview_mode ?? 'smart',
+      } : undefined,
     hasActiveSuperAdmin: row.has_active_superadmin,
   } : undefined;
 };

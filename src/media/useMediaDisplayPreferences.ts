@@ -6,7 +6,7 @@ import {
   setVideoPreviewPreferenceAction,
   setWideGridPreferenceAction,
 } from '@/auth/actions';
-import type { VideoPreviewMode } from '@/auth/users';
+import type { MediaDisplayPreferences, VideoPreviewMode } from '@/auth/users';
 
 const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
 const VIDEO_PREVIEW_MODE_STORAGE_KEY = 'app:video-preview-mode';
@@ -16,7 +16,10 @@ const getStoredPreference = (key: string) => {
   try { return window.localStorage.getItem(key); } catch { return null; }
 };
 
-export default function useMediaDisplayPreferences(userId?: string) {
+export default function useMediaDisplayPreferences(
+  userId?: string,
+  sessionPreferences?: MediaDisplayPreferences,
+) {
   const [isWideGrid, setIsWideGrid] = useState(() =>
     getStoredPreference(WIDE_GRID_STORAGE_KEY) === '1');
   const [videoPreviewMode, setVideoPreviewMode] = useState<VideoPreviewMode>(() => {
@@ -60,12 +63,15 @@ export default function useMediaDisplayPreferences(userId?: string) {
   }, [videoPreviewMode, userId]);
 
   useEffect(() => {
-    saved.current = undefined;
-    if (!userId) { return; }
+    if (saved.current?.userId !== userId) { saved.current = undefined; }
+    if (!userId || saved.current) { return; }
     let active = true;
     const initialGrid = localGrid.current;
     const initialPreview = localPreview.current;
-    void getMediaDisplayPreferencesAction().then(preferences => {
+    const preferencesRequest = sessionPreferences
+      ? Promise.resolve(sessionPreferences)
+      : getMediaDisplayPreferencesAction();
+    void preferencesRequest.then(preferences => {
       if (!active || !preferences) { return; }
 
       // Let changes made while the request was pending win over stored values.
@@ -88,7 +94,7 @@ export default function useMediaDisplayPreferences(userId?: string) {
       }
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [userId]);
+  }, [sessionPreferences, userId]);
 
   return { isWideGrid, setIsWideGrid, videoPreviewMode, setVideoPreviewMode };
 }

@@ -38,6 +38,21 @@ it('loads both saved preferences once and only saves user edits', async () => {
   expect(saveGrid).not.toHaveBeenCalled();
 });
 
+it('uses session preferences without an extra request and preserves edits after refresh', async () => {
+  const { result, rerender } = renderHook(
+    ({ preferences }) => useMediaDisplayPreferences('account', preferences),
+    { initialProps: { preferences: { wideGridEnabled: true, videoPreviewMode: 'all' as const } } },
+  );
+  await waitFor(() => expect(result.current.videoPreviewMode).toBe('all'));
+  expect(result.current.isWideGrid).toBe(true);
+  expect(read).not.toHaveBeenCalled();
+  act(() => result.current.setVideoPreviewMode('off'));
+  rerender({ preferences: { wideGridEnabled: true, videoPreviewMode: 'all' } });
+  expect(result.current.videoPreviewMode).toBe('off');
+  expect(savePreview).toHaveBeenCalledTimes(1);
+  expect(savePreview).toHaveBeenCalledWith('off');
+});
+
 it('preserves a local edit made while the preferences are loading', async () => {
   let receive!: (value: Preferences) => void;
   read.mockReturnValue(new Promise(resolve => { receive = resolve; }));

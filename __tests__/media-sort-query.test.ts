@@ -9,13 +9,29 @@ jest.mock('../src/platforms/postgres', () => ({
 beforeEach(() => mockQuery.mockReset());
 
 it.each(['createdAtAsc', null])('loads sort %s with the session row', async sortBy => {
-  mockQuery.mockResolvedValue({ rows: [{ id: 'account-id', media_sort_by: sortBy }] });
+  mockQuery.mockResolvedValue({ rows: [{
+    id: 'account-id', media_sort_by: sortBy,
+    wide_grid_enabled: true, video_preview_mode: 'off',
+  }] });
 
   await expect(findUserSessionStateById('account-id')).resolves.toMatchObject({
     id: 'account-id', mediaSortBy: sortBy,
+    mediaDisplayPreferences: { wideGridEnabled: true, videoPreviewMode: 'off' },
   });
   expect(mockQuery).toHaveBeenCalledTimes(1);
   expect(mockQuery).toHaveBeenCalledWith(expect.stringContaining('media_sort_by,'), ['account-id']);
+});
+
+it('keeps the saved sort when an older schema lacks display preferences', async () => {
+  mockQuery
+    .mockRejectedValueOnce({ code: '42703', message: 'column "wide_grid_enabled" does not exist' })
+    .mockResolvedValueOnce({ rows: [{ id: 'account-id', media_sort_by: 'shuffle' }] });
+
+  await expect(findUserSessionStateById('account-id')).resolves.toMatchObject({
+    mediaSortBy: 'shuffle', mediaDisplayPreferences: undefined,
+  });
+  expect(mockQuery).toHaveBeenCalledTimes(2);
+  expect(mockQuery.mock.calls[1][0]).not.toContain('wide_grid_enabled');
 });
 
 it('keeps session reads available on an older preference schema', async () => {

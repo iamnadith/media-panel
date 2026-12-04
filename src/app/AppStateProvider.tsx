@@ -182,7 +182,10 @@ export default function AppStateProvider({
     revalidateOnMount: initialAuth === undefined,
   });
   const { isWideGrid, setIsWideGrid, videoPreviewMode, setVideoPreviewMode } =
-    useMediaDisplayPreferences(auth?.user?.id);
+    useMediaDisplayPreferences(
+      auth?.user?.twoFactorPending ? undefined : auth?.user?.id,
+      auth?.user?.mediaDisplayPreferences,
+    );
   const previousPathnameRef = useRef(pathname);
   useEffect(() => {
     const previousPathname = previousPathnameRef.current;

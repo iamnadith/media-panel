@@ -204,25 +204,35 @@ it('loads a sort separately when the older session row lacks its preference fiel
   expect(getUserMediaSortBy).toHaveBeenCalledWith('account');
 });
 
-it('refreshes the session sort when the account preference changes', async () => {
+it.each([false, true])('refreshes session preferences with verification pending: %s', async pending => {
   const { jwt, session } = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig)
     .callbacks!;
+  const loginVerificationNonce = pending ? 'test-nonce' : undefined;
+  const mediaDisplayPreferences = { wideGridEnabled: true, videoPreviewMode: 'all' as const };
   jest.mocked(findUserSessionStateById).mockResolvedValueOnce({
     id: 'account', name: 'Account', email: 'account@example.test',
     role: 'superadmin', status: 'active', hasActiveSuperAdmin: true,
-    mediaSortBy: 'createdAtAsc',
+    mediaSortBy: 'createdAtAsc', mediaDisplayPreferences, loginVerificationNonce,
   });
 
   const token = await jwt!({
-    token: { id: 'account', mediaSortBy: 'takenAt' },
-    user: { id: 'account' },
+    token: {
+      id: 'account', loginVerificationNonce, mediaSortBy: 'takenAt',
+      mediaDisplayPreferences: { wideGridEnabled: false, videoPreviewMode: 'off' },
+    },
+    // Auth.js omits the user on session refresh despite the callback type.
+    user: undefined!,
   });
   const sessionData = await session!({
     session: { ...verifiedSession, user: { ...verifiedSession.user } },
     token: token!,
   } as Parameters<NonNullable<typeof session>>[0]);
 
-  expect(sessionData.user).toMatchObject({ mediaSortBy: 'createdAtAsc' });
+  expect(sessionData.user).toMatchObject({
+    mediaSortBy: 'createdAtAsc',
+    twoFactorPending: pending,
+    mediaDisplayPreferences: pending ? undefined : mediaDisplayPreferences,
+  });
 });
 
 it('rejects pending sessions in privileged action guards', async () => {

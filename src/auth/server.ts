@@ -208,6 +208,7 @@ const nextAuth = NextAuth({
           token.loginVerificationNonce = loginVerificationNonce;
         }
         token.mediaSortBy = undefined;
+        token.mediaDisplayPreferences = undefined;
         if (token.id) {
           const appUser = await findUserSessionStateById(token.id as string);
           if (!appUser || appUser.status !== 'active') {
@@ -246,6 +247,9 @@ const nextAuth = NextAuth({
           }
           token.twoFactorPending = nonceState === 'pending';
           token.mediaSortBy = appUser.mediaSortBy;
+          if (!token.twoFactorPending) {
+            token.mediaDisplayPreferences = appUser.mediaDisplayPreferences;
+          }
           if (nonceState !== 'pending') { token.loginVerificationNonce = undefined; }
           rememberRequestSetupState(appUser.hasActiveSuperAdmin);
         }
@@ -269,6 +273,16 @@ const nextAuth = NextAuth({
         session.user.twoFactorPending = Boolean(token.twoFactorPending);
         session.user.mediaSortBy = typeof token.mediaSortBy === 'string' || token.mediaSortBy === null
           ? token.mediaSortBy : undefined;
+        const preferences = token.mediaDisplayPreferences;
+        session.user.mediaDisplayPreferences = undefined;
+        if (!session.user.twoFactorPending && preferences && typeof preferences === 'object' &&
+            'wideGridEnabled' in preferences && 'videoPreviewMode' in preferences) {
+          const { wideGridEnabled, videoPreviewMode } = preferences;
+          if ((wideGridEnabled === null || typeof wideGridEnabled === 'boolean') &&
+              (videoPreviewMode === 'off' || videoPreviewMode === 'smart' || videoPreviewMode === 'all')) {
+            session.user.mediaDisplayPreferences = { wideGridEnabled, videoPreviewMode };
+          }
+        }
       }
       return session;
     },
