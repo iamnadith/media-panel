@@ -94,6 +94,72 @@ async function auditGridImageRecovery(page) {
   console.log({ optimizedImageRecoveredAfterBothRoutesFailed: true });
 }
 
+async function auditRepeatedGridNavigation(page, allIds) {
+  const scrollSamples = [];
+  const client = await page.context().newCDPSession(page);
+  try {
+    for (const depth of [0.7, 0.35, 0.85, 0.35, 0.85, 0.7]) {
+      const id = allIds[Math.floor(allIds.length * depth)];
+      const selector = `${cards}[data-media-id="${id}"]`;
+      const anchor = page.locator(selector);
+      await anchor.evaluate(link => link.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForFunction(selector => {
+        const link = document.querySelector(selector);
+        const image = link?.querySelector('img');
+        return image?.complete && image.naturalWidth > 0 &&
+          link.getBoundingClientRect().top >= 0;
+      }, selector, { timeout: 15_000 });
+      const anchorTop = await anchor.evaluate(link => link.getBoundingClientRect().top);
+      await Promise.all([page.waitForURL(url => url.pathname === `/${id}`), anchor.click()]);
+      await page.locator(cards).first().waitFor({ state: 'attached' });
+      const backStarted = Date.now();
+      await page.goBack();
+      await page.waitForURL(url => url.pathname === '/grid');
+      const restored = await page.waitForFunction(({ selector, top }) => {
+        const link = document.querySelector(selector);
+        const image = link?.querySelector('img');
+        if (!image?.complete || !image.naturalWidth ||
+          document.documentElement.dataset.mediaScrollRestoring) return false;
+        const error = Math.abs(link.getBoundingClientRect().top - top);
+        return error <= 4 ? { error } : false;
+      }, { selector, top: anchorTop }, { timeout: 25_000 });
+      const { error: anchorErrorPx } = await restored.jsonValue();
+      await restored.dispose();
+      const backMs = Date.now() - backStarted;
+
+      const scroll = await page.evaluate(async cards => {
+        const gaps = [];
+        const initialY = scrollY;
+        let lastFrame = performance.now();
+        for (let index = 0; index < 12; index++) {
+          window.scrollBy({ top: 96, behavior: 'instant' });
+          const frame = await new Promise(requestAnimationFrame);
+          gaps.push(frame - lastFrame);
+          lastFrame = frame;
+        }
+        return {
+          movedPx: scrollY - initialY,
+          maxFrameGapMs: Math.round(Math.max(...gaps)),
+          cardImages: document.querySelectorAll(`${cards} img`).length,
+          cardVideos: document.querySelectorAll(`${cards} video`).length,
+          activeEntrances: document.getAnimations().filter(animation =>
+            animation.animationName === 'media-grid-enter' && animation.playState === 'running').length,
+        };
+      }, cards);
+      assert.equal(scroll.movedPx, 1152, 'Back restoration must release scrolling');
+      assert(scroll.cardImages > 0 && scroll.cardImages < 300, 'Grid media window must stay bounded');
+      assert(scroll.cardVideos < 24, 'Grid must release distant video previews');
+      assert(scroll.activeEntrances < 48, 'Keep entrance work scoped after Back');
+      await client.send('HeapProfiler.collectGarbage');
+      const { nodes, jsEventListeners } = await client.send('Memory.getDOMCounters');
+      scrollSamples.push({ depth, anchorErrorPx, backMs, ...scroll, nodes, jsEventListeners });
+    }
+  } finally {
+    await client.detach();
+  }
+  console.log({ repeatedGridNavigation: scrollSamples });
+}
+
 async function auditPlayback(page, engine) {
   console.log({ engine, audit: 'buffered video startup' });
   let releaseFullVideo;
@@ -193,29 +259,8 @@ async function run() {
       return rect.top >= 0 && rect.bottom <= innerHeight + 2;
     }));
 
-    const id = allIds[Math.floor(fixtureCount * 0.7)];
-    const anchor = page.locator(`${cards}[data-media-id="${id}"]`);
-    await anchor.evaluate(link => link.scrollIntoView({ block: 'center' }));
-    await page.waitForFunction(selector => {
-      const link = document.querySelector(selector);
-      return link && !link.hasAttribute('data-media-dormant-link') &&
-        link.querySelector('img')?.complete && link.querySelector('img')?.naturalWidth > 0;
-    }, `${cards}[data-media-id="${id}"]`, { timeout: 45_000 });
-    await anchor.evaluate(link => Promise.allSettled(link.closest('[data-media-grid-layout-group]')
-      .getAnimations({ subtree: true }).map(animation => animation.finished)));
-    const anchorTop = await anchor.evaluate(link => link.getBoundingClientRect().top);
-    await Promise.all([
-      page.waitForURL(url => url.pathname.endsWith('/' + id)),
-      anchor.click(),
-    ]);
-    await page.goBack();
-    await page.waitForURL(url => url.pathname === '/grid');
-    await page.waitForFunction(({ selector, top }) => {
-      const link = document.querySelector(selector);
-      return link && Math.abs(link.getBoundingClientRect().top - top) <= 4 &&
-        !document.documentElement.dataset.mediaScrollRestoring;
-    }, { selector: `${cards}[data-media-id="${id}"]`, top: anchorTop }, { timeout: 50_000 });
-    console.log({ reachedBottom: true, signedIn: true, restoredDeepCard: true });
+    console.log({ reachedBottom: true, signedIn: true });
+    await auditRepeatedGridNavigation(page, allIds);
     const storageState = await page.context().storageState();
     await auditPlayback(page, 'Chrome');
     const webkitBrowser = await webkit.launch();
