@@ -228,11 +228,13 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
       tile.getBoundingClientRect = jest.fn(() => new DOMRect(0, index * 200 - scroll, 200, 200));
       return tile;
     });
-    tiles[0].parentElement!.getBoundingClientRect = () => new DOMRect(0, -scroll, 200, 144000);
+    const grid = tiles[0].parentElement!;
+    expect(grid.classList.contains('grid-flow-row')).toBe(true);
+    grid.getBoundingClientRect = () => new DOMRect(0, -scroll, 200, 144000);
     nextFrame();
     const measuredTiles = tiles.filter(tile => jest.mocked(tile.getBoundingClientRect).mock.calls.length);
     expect(measuredTiles.length).toBeLessThan(20);
-    expect(observed.size).toBe(60);
+    expect(observed.size).toBe(12);
     expect(observed.has(tiles[500])).toBe(false);
     expect(view.queryByTestId('500')).toBeNull();
     const coldLink = tiles[500].querySelector('a')!;
@@ -246,9 +248,11 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     scroll = 500 * 200;
     fireEvent.scroll(window);
     nextFrame();
-    expect(observed.size).toBeLessThanOrEqual(144);
+    expect(observed.size).toBe(48);
     expect(observed.has(tiles[13])).toBe(false);
     expect(observed.has(tiles[500])).toBe(true);
+    expect(observed.has(tiles[510])).toBe(true);
+    expect(observed.has(tiles[528])).toBe(false);
     expect(view.queryByTestId('0')).toBeNull();
     expect(tiles[0].querySelector('a[data-media-id="0"]')).not.toBeNull();
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');

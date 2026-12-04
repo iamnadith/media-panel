@@ -38,9 +38,15 @@ const INITIAL_GRID_IMAGE_COUNT = 8;
 const INITIAL_FEED_IMAGE_COUNT = 12;
 const CRITICAL_GRID_POSTER_COUNT = 4;
 const FIRST_GRID_BATCH_SIZE = 48;
-const GRID_RENDER_BATCH_SIZE = 72;
-const GRID_MEDIA_BAND_MARGIN = 3600;
-const INITIAL_MEDIA_BAND = { first: 0, last: 0 };
+const GRID_WINDOW_THRESHOLD = 72;
+// Smaller batches limit how many interactive cards mount at once. The
+// activation margin leaves room for poster and preview observers farther down.
+const GRID_RENDER_BATCH_SIZE = 24;
+const GRID_MEDIA_BAND_MARGIN = 2600;
+const INITIAL_MEDIA_BAND = {
+  first: 0,
+  last: Math.ceil(FIRST_GRID_BATCH_SIZE / GRID_RENDER_BATCH_SIZE) - 1,
+};
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
 const EMPTY_PREVIEW_IDS = new Set<string>();
 type PreviewPoint = { x: number, y: number };
@@ -155,7 +161,7 @@ function useNearbyGridBatches(
 
   useEffect(() => {
     const grid = ref.current;
-    if (!aspectRatio || tileCount <= GRID_RENDER_BATCH_SIZE || !grid) { return; }
+    if (!aspectRatio || tileCount <= GRID_WINDOW_THRESHOLD || !grid) { return; }
     const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
     let frame: number | undefined;
     const bounds = new Map<number, { top: number, bottom: number }>();
@@ -304,7 +310,7 @@ export default function MediaGrid({
       : isGridHighDensity
         ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
         : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4';
-  const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_RENDER_BATCH_SIZE;
+  const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_WINDOW_THRESHOLD;
   const pathname = usePathname();
   const linkSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
@@ -660,7 +666,10 @@ export default function MediaGrid({
           }
         }}
         className={clsx(
-          'grid grid-flow-row-dense',
+          'grid',
+          // Each tile occupies one cell. Dense packing scans earlier rows
+          // for holes in the long grid even though there are none to fill.
+          windowMedia ? 'grid-flow-row' : 'grid-flow-row-dense',
           GRID_GAP_CLASSNAME,
           columnsClass,
           'items-center',
