@@ -28,6 +28,7 @@ const pendingRangeEntries = new Map<Entry, boolean>();
 // without retaining decoded bitmaps for an unbounded full-page feed.
 const MAX_RETAINED_IMAGES = 48;
 let arePageListenersAttached = false;
+let initialGroupIntersections: WeakMap<HTMLElement, boolean> | undefined;
 
 const isInPreloadRange = (
   element: HTMLElement,
@@ -39,6 +40,24 @@ const isInPreloadRange = (
     right > 0 &&
     top < window.innerHeight + preloadAheadPx &&
     left < window.innerWidth;
+};
+
+const canIntersectViewport = (tile: HTMLElement) => {
+  const group = tile.closest<HTMLElement>('[data-media-grid-layout-group]');
+  if (!group) { return true; }
+  if (!initialGroupIntersections) {
+    initialGroupIntersections = new WeakMap();
+    // Reuse the group bounds only while this commit's mount effects run.
+    queueMicrotask(() => { initialGroupIntersections = undefined; });
+  }
+  const cached = initialGroupIntersections.get(group);
+  if (cached !== undefined) { return cached; }
+  const { top, bottom, left, right, width, height } = group.getBoundingClientRect();
+  const mayIntersect = width <= 0 || height <= 0 || (
+    bottom > 0 && right > 0 && top < window.innerHeight && left < window.innerWidth
+  );
+  initialGroupIntersections.set(group, mayIntersect);
+  return mayIntersect;
 };
 
 const retainEntry = (entry: Entry) => {
@@ -196,7 +215,7 @@ export default function useMediaPreload({
     if (trackViewport && (measureInitialViewport || !viewport)) {
       // A scroll jump can enable an entirely new batch. Give cards already
       // on screen their image immediately while the observer starts tracking.
-      setIsVisible(isInPreloadRange(element, 0, 0));
+      setIsVisible(canIntersectViewport(element) && isInPreloadRange(element, 0, 0));
     }
     viewport?.observe(element);
 

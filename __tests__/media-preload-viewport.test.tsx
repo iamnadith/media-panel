@@ -129,3 +129,48 @@ it('releases the oldest offscreen posters when a preload update only contains ex
     globalThis.IntersectionObserver = originalObserver;
   }
 });
+
+it('measures a grouped viewport once and skips tile rectangles in offscreen groups', async () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const observe = jest.fn();
+  globalThis.IntersectionObserver = jest.fn(() => ({
+    observe, unobserve: jest.fn(), disconnect: jest.fn(),
+  })) as unknown as typeof IntersectionObserver;
+  const reads: string[] = [];
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      reads.push(this.dataset.testid ?? '');
+      return new DOMRect(10, Number(this.dataset.top), 120, 100);
+    });
+
+  function Card({ id, top }: { id: string, top: number }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const { isVisible } = useMediaPreload({
+      ref, trackViewport: true, deferInitialMeasurement: true, measureInitialViewport: true,
+    });
+    return <div ref={ref} data-testid={id} data-top={top} data-visible={isVisible} />;
+  }
+
+  const view = render(<>
+    <div data-media-grid-layout-group data-testid="onscreen" data-top={10}>
+      <Card id="visible-a" top={10} />
+      <Card id="visible-b" top={20} />
+    </div>
+    <div data-media-grid-layout-group data-testid="offscreen" data-top={3000}>
+      <Card id="waiting-a" top={3000} />
+      <Card id="waiting-b" top={3010} />
+    </div>
+  </>);
+  try {
+    expect(reads).toEqual(['onscreen', 'visible-a', 'visible-b', 'offscreen']);
+    expect(view.getByTestId('visible-a').dataset.visible).toBe('true');
+    expect(view.getByTestId('waiting-a').dataset.visible).toBe('false');
+    expect(observe).toHaveBeenCalledWith(view.getByTestId('waiting-a'));
+    expect(observe).toHaveBeenCalledWith(view.getByTestId('waiting-b'));
+    await act(async () => {});
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
