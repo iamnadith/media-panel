@@ -34,9 +34,14 @@ it('shares one cold read and checks setup again when the policy is cached', asyn
   expect(mockQuery).toHaveBeenCalledTimes(1);
 
   mockHasAdmin.mockResolvedValueOnce(true);
-  await expect(access.getPageAccessForAuthorization()).resolves.toEqual(first);
+  await expect(Promise.all(Array.from({ length: 12 }, () => access.getPageAccessForAuthorization())))
+    .resolves.toEqual(Array(12).fill(first));
   expect(mockHasAdmin).toHaveBeenCalledTimes(1);
   expect(mockQuery).toHaveBeenCalledTimes(1);
+
+  mockHasAdmin.mockResolvedValueOnce(false);
+  await expect(access.getPageAccessForAuthorization()).resolves.toMatchObject({ hasActiveSuperAdmin: false });
+  expect(mockHasAdmin).toHaveBeenCalledTimes(2);
 });
 
 it('checks setup when the combined read finds a missing table', async () => {

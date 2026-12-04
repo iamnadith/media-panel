@@ -19,9 +19,18 @@ export default async function SignInPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   if (isLocalAuthBypassRequested()) { redirect(PATH_ROOT); }
-  const pageAccess = await getPageAccessForAuthorization();
+  const pageAccessRequest = getPageAccessForAuthorization();
+  // Start session validation during the independent site-access read. Keep
+  // setup redirects ahead of any error from the speculative session read.
+  const sessionRequest = Promise.resolve().then(() => auth()).then(
+    session => ({ session }),
+    (error: unknown) => ({ error }),
+  );
+  const pageAccess = await pageAccessRequest;
   if (!pageAccess.hasActiveSuperAdmin) { redirect(PATH_SETUP); }
-  const session = await auth();
+  const sessionResult = await sessionRequest;
+  if ('error' in sessionResult) { throw sessionResult.error; }
+  const { session } = sessionResult;
 
   const activeUser = session?.user?.status === 'active' ? session.user : undefined;
 
@@ -36,8 +45,9 @@ export default async function SignInPage({ searchParams }: {
     redirect(callback ?? fallback);
   }
 
-  const appText = await getAppText();
   const siteAccessSettings = pageAccess.siteAccess;
+  const isPublicSite = siteAccessSettings.siteVisibility === 'public';
+  const homeLabel = isPublicSite ? (await getAppText()).nav.home : undefined;
   
   return (
     <AuthPageShell>
@@ -47,7 +57,7 @@ export default async function SignInPage({ searchParams }: {
           siteAccessSettings.newRegistrationsEnabled
         }
       />
-      {siteAccessSettings.siteVisibility === 'public' && <BackLink
+      {isPublicSite && <BackLink
         href={PATH_ROOT}
         matchPath
         className={clsx(
@@ -56,7 +66,7 @@ export default async function SignInPage({ searchParams }: {
         )}
       >
         <IoArrowBack className="translate-y-[1px]" />
-        {appText.nav.home}
+        {homeLabel}
       </BackLink>}
     </AuthPageShell>
   );

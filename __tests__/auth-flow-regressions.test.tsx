@@ -71,6 +71,7 @@ jest.mock('../src/app/path', () => ({
   PATH_ADMIN: '/admin',
   PATH_ADMIN_PHOTOS: '/admin/media',
   PATH_ROOT: '/',
+  PATH_SETUP: '/setup',
   PATH_SIGN_IN: '/sign-in',
   PATH_PROFILE: '/profile',
   PATH_VERIFY_LOGIN: '/verify-login',
@@ -481,6 +482,40 @@ it.each(['active', 'disabled'] as const)('checks the matching %s Google account'
   })).resolves.toBe(status === 'active');
   expect(lookup).toHaveBeenCalledWith('google-id', profileEmail);
   expect(lookup).toHaveBeenCalledTimes(1);
+});
+
+it('starts validating the sign-in session before the site access read finishes', async () => {
+  let finishAccess!: (value: typeof openPageAccess) => void;
+  jest.mocked(getPageAccessForAuthorization).mockReturnValueOnce(new Promise(resolve => {
+    finishAccess = resolve;
+  }));
+  mockAuth.mockResolvedValueOnce(verifiedSession);
+  const pending = SignInPage({ searchParams: Promise.resolve({}) });
+  const redirect = expect(pending).rejects.toMatchObject({
+    digest: 'NEXT_REDIRECT;replace;/admin;307;',
+  });
+  try {
+    await waitFor(() => expect(mockAuth).toHaveBeenCalledTimes(1));
+  } finally {
+    finishAccess(openPageAccess);
+    await redirect;
+  }
+});
+
+it('uses the setup redirect even if the concurrent sign-in session lookup fails', async () => {
+  jest.mocked(getPageAccessForAuthorization).mockResolvedValueOnce({
+    ...openPageAccess, hasActiveSuperAdmin: false,
+  });
+  mockAuth.mockRejectedValueOnce(new Error('Session read failed'));
+  await expect(SignInPage({ searchParams: Promise.resolve({}) })).rejects.toMatchObject({
+    digest: 'NEXT_REDIRECT;replace;/setup;307;',
+  });
+});
+
+it('surfaces a sign-in session error after confirming setup is complete', async () => {
+  const error = new Error('Session read failed');
+  mockAuth.mockRejectedValueOnce(error);
+  await expect(SignInPage({ searchParams: Promise.resolve({}) })).rejects.toBe(error);
 });
 
 it('keeps public sign-up disabled when registrations are closed', async () => {

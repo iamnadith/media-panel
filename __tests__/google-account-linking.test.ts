@@ -49,9 +49,7 @@ const linkAccount = async (emailVerified: boolean) => {
 
   mockQuery.mockResolvedValue({ rows: [], rowCount: 1 });
   mockTransactionQuery.mockImplementation(async (statement: string) => {
-    if (statement.includes('SELECT EXISTS')) { return { rows: [{ exists: true }] }; }
-    if (statement.includes('WHERE google_sub=$1')) { return { rows: [] }; }
-    if (statement.includes('WHERE email=$1')) { return { rows: [existing] }; }
+    if (statement.includes('AS installed')) { return { rows: [{ installed: true, account: existing }] }; }
     if (statement.includes('UPDATE auth_users')) { return { rows: [updated] }; }
     return { rows: [], rowCount: 1 };
   });
@@ -96,12 +94,13 @@ it.each(['google_sub', 'email'] as const)(
     const unrelated = {
       id: 'other-user',
       email: 'person@example.com',
+      google_sub: field === 'google_sub' ? 'google-subject' : undefined,
       email_verified: true,
       status: 'active',
     };
     mockTransactionQuery.mockImplementation(async (statement: string) => {
-      if (statement.includes('SELECT EXISTS')) { return { rows: [{ exists: true }] }; }
-      return { rows: statement.includes(`WHERE ${field}=$1`) ? [unrelated] : [] };
+      if (statement.includes('AS installed')) { return { rows: [{ installed: true, account: unrelated }] }; }
+      return { rows: [] };
     });
 
     await expect(upsertGoogleUser({

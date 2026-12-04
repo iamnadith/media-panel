@@ -109,14 +109,13 @@ const readPageAccessSeparately = async (): Promise<PageAccess> => {
   };
 };
 
-export const getPageAccessForAuthorization = (): Promise<PageAccess> => {
-  if (pageAccessRequest) { return pageAccessRequest; }
+const loadPageAccess = (): Promise<PageAccess> => {
   if ((settingsCache && settingsCache.expiresAt > Date.now()) || settingsRequest) {
     return readPageAccessSeparately();
   }
 
   const previousCache = settingsCache;
-  pageAccessRequest = query<{ installed: boolean; settings: SettingsValues | null }>(`
+  return query<{ installed: boolean; settings: SettingsValues | null }>(`
     SELECT ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS installed,
       (SELECT jsonb_object_agg(key, value) FROM site_access_configuration) AS settings
   `).then(({ rows: [row] }) => ({
@@ -127,7 +126,10 @@ export const getPageAccessForAuthorization = (): Promise<PageAccess> => {
   }))
     // Keep the existing schema bootstrap and secure defaults if the combined
     // read cannot run, including when either table is absent during setup.
-    .catch(readPageAccessSeparately)
-    .finally(() => { pageAccessRequest = undefined; });
-  return pageAccessRequest;
+    .catch(readPageAccessSeparately);
 };
+
+export const getPageAccessForAuthorization = () =>
+  // Share concurrent reads, but check for an active admin again after each
+  // batch even when the site policy itself is still cached.
+  pageAccessRequest ??= loadPageAccess().finally(() => { pageAccessRequest = undefined; });
