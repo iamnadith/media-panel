@@ -120,7 +120,7 @@ const rememberDirectFallbackSource = (src: string) => {
   directFallbackSources.delete(src);
   directFallbackSources.set(src, Date.now() + OPTIMIZER_COOLDOWN_MS);
   while (directFallbackSources.size > MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES) {
-    const oldestSrc = directFallbackSources.values().next().value;
+    const oldestSrc = directFallbackSources.keys().next().value;
     if (typeof oldestSrc !== 'string') { break; }
     directFallbackSources.delete(oldestSrc);
   }
