@@ -1126,25 +1126,28 @@ export type MediaPage = {
   hasMore: boolean
 };
 
-const projectMediaCard = (alias: 'm', primaryIdParameter: number) => `
-  CASE WHEN ${alias}.media_type = 'video'
-    AND ${alias}.id <> $${primaryIdParameter}
+const oversizedVideoPlaceholder = (alias: 'm' | 'p') => `${alias}.media_type = 'video'
     AND NULLIF(btrim(${alias}.poster_url), '') IS NOT NULL
-    AND octet_length(${alias}.blur_data) > 6000
+    AND octet_length(${alias}.blur_data) > 6000`;
+
+const projectMediaCard = (alias: 'm', primaryIdParameter: number) => `
+  CASE WHEN ${oversizedVideoPlaceholder(alias)} AND ${alias}.id <> $${primaryIdParameter}
   THEN jsonb_populate_record(${alias}, '{"blur_data":null}'::jsonb)
   ELSE ${alias} END`;
+
+const gridMediaColumns = (alias: 'p' | 'm') => `${alias}.id, ${alias}.url, ${alias}.extension,
+  ${alias}.media_type, ${alias}.aspect_ratio,
+  ${alias}.media_width, ${alias}.media_height, ${alias}.poster_url, ${alias}.preview_url,
+  ${alias}.title, ${alias}.semantic_description, ${alias}.color_data, ${alias}.color_sort,
+  ${alias}.taken_at, ${alias}.taken_at_naive, ${alias}.updated_at, ${alias}.created_at,
+  ${alias}.hidden, ${alias}.exclude_from_feeds`;
 
 // Grid cards need the thumbnail, label, dimensions and link. The detail route
 // reads the full record when the user opens an item.
 const selectGridMedia = (page: 'initial' | 'background') => `
-  SELECT p.id, p.url, p.extension, p.media_type, p.aspect_ratio,
-    p.media_width, p.media_height, p.poster_url, p.preview_url,
-    p.title, p.semantic_description, p.color_data, p.color_sort,
-    p.taken_at, p.taken_at_naive, p.updated_at, p.created_at,
-    p.hidden, p.exclude_from_feeds,
-    ${page === 'initial' ? 'p.blur_data' : `CASE WHEN p.media_type = 'video'
-      AND NULLIF(btrim(p.poster_url), '') IS NOT NULL
-      AND octet_length(p.blur_data) > 6000 THEN NULL ELSE p.blur_data END`} AS blur_data
+  SELECT ${gridMediaColumns('p')},
+    ${page === 'initial' ? 'p.blur_data' : `CASE WHEN ${oversizedVideoPlaceholder('p')}
+      THEN NULL ELSE p.blur_data END`} AS blur_data
   FROM media p`;
 
 const getMediaListResult = (
@@ -1243,6 +1246,7 @@ export const getGridMetadataPage = (
 export const getMediaNearId = async (
   photoId: string,
   options: MediaQueryOptions,
+  projection: 'full' | 'cards' = 'full',
 ) =>
   safelyQuery(async () => {
     if (
@@ -1283,6 +1287,7 @@ export const getMediaNearId = async (
 
     let valuesIndex = lastValuesIndex;
     const primaryIdParameter = valuesIndex++;
+    const nearbyCards = projection === 'cards';
 
     return query(
       `
@@ -1311,10 +1316,13 @@ export const getMediaNearId = async (
           WHERE twi.row_number BETWEEN GREATEST(current.row_number - $${valuesIndex++}, 1)
                                    AND (current.row_number + $${valuesIndex++})
         )
-        SELECT (p.card).*, nearby.row_number
+        SELECT ${nearbyCards ? 'p.*' : '(p.card).*'}, nearby.row_number
         FROM nearby
         CROSS JOIN LATERAL (
-          SELECT ${projectMediaCard('m', primaryIdParameter)} AS card
+          SELECT ${nearbyCards ? `${gridMediaColumns('m')}, m.transcode_status,
+            CASE WHEN ${oversizedVideoPlaceholder('m')} AND m.id <> $${primaryIdParameter}
+              THEN NULL ELSE m.blur_data END AS blur_data`
+            : `${projectMediaCard('m', primaryIdParameter)} AS card`}
           FROM media m WHERE m.id = nearby.id OFFSET 0
         ) p
         ORDER BY nearby.row_number

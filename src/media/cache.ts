@@ -313,6 +313,7 @@ export const getMediaNearIdCached = (
   photoId: string,
   requestedOptions: MediaQueryOptions,
   loadPrimary = (includeHidden: boolean) => getMedia(photoId, includeHidden),
+  projection: 'full' | 'cards' = 'full',
 ) => {
   // Detail routes can be statically generated/ISR cached. Reading the
   // account session here made a cache miss call `auth()` during static
@@ -327,8 +328,8 @@ export const getMediaNearIdCached = (
   const cacheKeys = [KEY_MEDIA, ...getMediaCacheKeys(options)];
   return unstable_cache(
     async (id: string, queryOptions: MediaQueryOptions) => {
-      const nearby = await getMediaNearId(id, queryOptions);
-      if (!BLUR_ENABLED) { return nearby; }
+      const nearby = await getMediaNearId(id, queryOptions, projection);
+      if (!BLUR_ENABLED || projection === 'cards') { return nearby; }
       // Navigation needs both sides of the current item, but only the cards
       // in the displayed window need resized placeholders.
       const grid = getRelatedMediaWindow(nearby.photos, id, RELATED_GRID_MEDIA_TO_SHOW);
@@ -336,7 +337,7 @@ export const getMediaNearIdCached = (
       const byId = new Map(compacted.map(photo => [photo.id, photo]));
       return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
     },
-    ['detail-nearby-metadata', ...cacheKeys],
+    [projection === 'cards' ? 'detail-nearby-card-metadata' : 'detail-nearby-metadata', ...cacheKeys],
     getCacheOptions(cacheKeys),
   )(photoId, options)
     .catch(error => {

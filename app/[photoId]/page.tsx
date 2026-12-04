@@ -54,6 +54,7 @@ const getMediaNearIdCachedCached = cache((
       query,
     },
     () => getPrimaryMedia(photoId),
+    'cards',
   ));
 
 const loadDetailNavigation = async (

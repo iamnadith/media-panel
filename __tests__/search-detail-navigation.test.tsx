@@ -213,6 +213,6 @@ it('keeps normal detail navigation for a blank search query', async () => {
   expect(load).toHaveBeenLastCalledWith(selected.id, expect.objectContaining({
     sortBy,
     query: undefined,
-  }), expect.any(Function));
+  }), expect.any(Function), 'cards');
   expect(nextLink.getAttribute('href')).toBe(`/next?sort=${sortBy}`);
 });

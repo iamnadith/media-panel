@@ -84,7 +84,7 @@ it('projects background thumbnail metadata without replacing the page window', a
     photos: [first], hasMore: true,
   });
   const [sql, parameters] = select.mock.lastCall!;
-  expect(sql).toContain('SELECT p.id, p.url, p.extension, p.media_type');
+  expect(sql).toMatch(/SELECT p\.id, p\.url, p\.extension,\s+p\.media_type/);
   expect(sql).toContain('p.poster_url, p.preview_url');
   expect(sql).not.toContain('p.*');
   expect(sql).not.toContain('recipe_data');
@@ -104,11 +104,11 @@ it('projects the initial grid page with the original placeholders and sort', asy
   expect(parameters).toEqual([49, 0]);
 });
 
-it('keeps the primary image placeholder while projecting related media', async () => {
+it.each(['full', 'cards'] as const)('keeps the primary image placeholder in the %s nearby projection', async projection => {
   const primary = { ...mediaRow('primary', 'https://example.test/primary'), row_number: '5' };
   const select = jest.mocked(query);
   select.mockResolvedValueOnce(record([primary]));
-  await expect(getMediaNearId(primary.id, { limit: 25 })).resolves.toEqual({
+  await expect(getMediaNearId(primary.id, { limit: 25 }, projection)).resolves.toEqual({
     photos: [primary], indexNumber: 5,
   });
   const [sql, parameters] = select.mock.lastCall!;
@@ -116,4 +116,9 @@ it('keeps the primary image placeholder while projecting related media', async (
   expect(sql).toContain('WHERE id = $1');
   expect(sql).toContain('ORDER BY nearby.row_number');
   expect(parameters).toEqual([primary.id, 12, 12]);
+  if (projection === 'cards') {
+    expect(sql).toContain('m.poster_url, m.preview_url');
+    expect(sql).toContain('m.transcode_status');
+    expect(sql).not.toContain('jsonb_populate_record');
+  }
 });
