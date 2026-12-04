@@ -1,6 +1,6 @@
 'use client';
 
-import { RefObject, useEffect, useId, useState } from 'react';
+import { RefObject, useEffect, useState } from 'react';
 
 // Images are prepared well before they enter the viewport. Once a card has
 // entered that window its image stays mounted, so scrolling back does not
@@ -11,18 +11,17 @@ const PRELOAD_AHEAD_PX = 2000;
 const RELEASE_BEHIND_PX = 500;
 
 type Entry = {
-  id: string
   isInRange: boolean
   setInRange: (inRange: boolean) => void
   setRetained: (retained: boolean) => void
   setVisible?: (visible: boolean) => void
 }
 
-const entries = new Map<string, Entry>();
-const idsByElement = new WeakMap<Element, string>();
+const entriesByElement = new WeakMap<Element, Entry>();
+let activeEntryCount = 0;
 const observers = new Map<string, IntersectionObserver>();
 let viewportObserver: IntersectionObserver | undefined;
-const retainedEntries = new Set<string>();
+const retainedEntries = new Set<Entry>();
 const pendingRangeEntries = new Map<Entry, boolean>();
 const pendingViewportEntries = new Map<Entry, boolean>();
 // Keep a bounded nearby history so quick back/forward scrolling is stable
@@ -62,21 +61,20 @@ const canIntersectViewport = (tile: HTMLElement) => {
 };
 
 const retainEntry = (entry: Entry) => {
-  const wasRetained = retainedEntries.delete(entry.id);
-  retainedEntries.add(entry.id);
+  const wasRetained = retainedEntries.delete(entry);
+  retainedEntries.add(entry);
   if (!wasRetained) { entry.setRetained(true); }
 };
 
 const pruneRetainedEntries = () => {
-  for (const id of retainedEntries) {
+  for (const entry of retainedEntries) {
     if (retainedEntries.size <= MAX_RETAINED_IMAGES) { break; }
     // Never evict a card that is still in the viewport/preload range. Doing
     // so makes its poster disappear for a frame while a new row is entering,
     // which is the black flash seen during fast grid scrolling.
-    const retainedEntry = entries.get(id);
-    if (retainedEntry?.isInRange) { continue; }
-    retainedEntries.delete(id);
-    retainedEntry?.setRetained(false);
+    if (entry.isInRange) { continue; }
+    retainedEntries.delete(entry);
+    entry.setRetained(false);
   }
 };
 
@@ -89,8 +87,7 @@ const setEntryRange = (entry: Entry, isInRange: boolean) => {
 
 const recordRangeEntries = (changes: IntersectionObserverEntry[]) => {
   changes.forEach(change => {
-    const id = idsByElement.get(change.target);
-    const entry = id ? entries.get(id) : undefined;
+    const entry = entriesByElement.get(change.target);
     if (entry) { pendingRangeEntries.set(entry, change.isIntersecting); }
   });
 };
@@ -123,8 +120,7 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
 
 const updateViewportEntries = (changes: IntersectionObserverEntry[]) => {
   for (const change of changes) {
-    const id = idsByElement.get(change.target);
-    const entry = id ? entries.get(id) : undefined;
+    const entry = entriesByElement.get(change.target);
     if (entry) { pendingViewportEntries.set(entry, change.isIntersecting); }
   }
   if (document.hidden) { return; }
@@ -155,7 +151,7 @@ const attachPageListeners = () => {
 };
 
 const detachPageListeners = () => {
-  if (!arePageListenersAttached || entries.size > 0) { return; }
+  if (!arePageListenersAttached || activeEntryCount > 0) { return; }
   arePageListenersAttached = false;
   pendingRangeEntries.clear();
   pendingViewportEntries.clear();
@@ -187,7 +183,6 @@ export default function useMediaPreload({
   measureInitialViewport?: boolean
   getObservationTarget?: (element: HTMLElement) => HTMLElement
 }) {
-  const reactId = useId();
   const [isInRange, setIsInRange] = useState(false);
   const [hasBeenInRange, setHasBeenInRange] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
@@ -201,16 +196,14 @@ export default function useMediaPreload({
       return;
     }
     const element = getObservationTarget?.(anchor) ?? anchor;
-    const id = `${reactId}-${Math.random().toString(36).slice(2)}`;
     const entry: Entry = {
-      id,
       isInRange: false,
       setInRange: setIsInRange,
       setRetained: setHasBeenInRange,
       setVisible: trackViewport ? setIsVisible : undefined,
     };
-    entries.set(id, entry);
-    idsByElement.set(element, id);
+    entriesByElement.set(element, entry);
+    activeEntryCount++;
     attachPageListeners();
     const observer = getObserver(preloadAheadPx, releaseBehindPx);
     // Grid posters already use native lazy loading. Let the browser measure
@@ -231,16 +224,16 @@ export default function useMediaPreload({
     return () => {
       observer?.unobserve(element);
       viewport?.unobserve(element);
-      idsByElement.delete(element);
-      entries.delete(id);
+      entriesByElement.delete(element);
+      activeEntryCount--;
       pendingRangeEntries.delete(entry);
       pendingViewportEntries.delete(entry);
-      retainedEntries.delete(id);
+      retainedEntries.delete(entry);
       detachPageListeners();
     };
   }, [
     deferInitialMeasurement, enabled, getObservationTarget, measureInitialViewport, preloadAheadPx,
-    reactId, ref, releaseBehindPx, trackViewport,
+    ref, releaseBehindPx, trackViewport,
   ]);
 
   return {
