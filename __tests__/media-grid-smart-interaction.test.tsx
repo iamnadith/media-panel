@@ -213,7 +213,8 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   }) as unknown as typeof IntersectionObserver;
   jest.useFakeTimers();
   const photos = Array.from({ length: 720 }, (_, index) => ({ id: String(index) }) as Media);
-  const view = render(<MediaGrid photos={photos} />);
+  const view = render(<><div data-testid="sidebar" /><MediaGrid photos={photos} /></>);
+  const viewportScroll = jest.replaceProperty(window, 'scrollY', 0);
   try {
     let scroll = 0;
     const tiles = photos.map(({ id }, index) => {
@@ -223,11 +224,29 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     });
     const grid = tiles[0].parentElement!;
     expect(grid.classList.contains('grid-flow-row')).toBe(true);
-    grid.getBoundingClientRect = () => new DOMRect(0, -scroll, 200, 144000);
+    const measureGrid = jest.fn(() => new DOMRect(0, -scroll, 200, 144000));
+    grid.getBoundingClientRect = measureGrid;
     nextFrame();
     const measuredTiles = tiles.filter(tile => jest.mocked(tile.getBoundingClientRect).mock.calls.length);
     expect(measuredTiles.length).toBeLessThan(20);
     expect(observed.size).toBe(12);
+    for (const top of [24, 48, 72, 96, 120]) {
+      scroll = top;
+      viewportScroll.replaceValue(scroll);
+      fireEvent.scroll(window);
+      nextFrame();
+    }
+    fireEvent.scroll(view.getByTestId('sidebar'));
+    nextFrame();
+    expect(measureGrid).toHaveBeenCalledTimes(1);
+    scroll = 200;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(measureGrid).toHaveBeenCalledTimes(2);
+    fireEvent.scroll(view.container);
+    nextFrame();
+    expect(measureGrid).toHaveBeenCalledTimes(3);
     expect(observed.has(tiles[500])).toBe(false);
     expect(view.queryByTestId('500')).toBeNull();
     const coldLink = tiles[500].querySelector('a')!;
@@ -243,6 +262,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
 
     scroll = 500 * 200;
+    viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
     expect(observed.size).toBe(48);
@@ -272,6 +292,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(observed.has(tiles[500])).toBe(false);
 
     scroll = 0;
+    viewportScroll.replaceValue(scroll);
     fireEvent.scroll(window);
     nextFrame();
     expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
@@ -282,6 +303,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(2);
   } finally {
     view.unmount();
+    viewportScroll.restore();
     jest.useRealTimers();
     globalThis.IntersectionObserver = originalObserver;
   }

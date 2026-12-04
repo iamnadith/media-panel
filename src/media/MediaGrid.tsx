@@ -42,6 +42,8 @@ const GRID_WINDOW_THRESHOLD = 72;
 // activation margin leaves room for poster and preview observers farther down.
 const GRID_RENDER_BATCH_SIZE = 24;
 const GRID_MEDIA_BAND_MARGIN = 2600;
+// Leave at least 2400px for the preview observers even between layout checks.
+const GRID_SCROLL_MEASUREMENT_STEP_PX = 192;
 const INITIAL_MEDIA_BAND = {
   first: 0,
   last: Math.ceil(FIRST_GRID_BATCH_SIZE / GRID_RENDER_BATCH_SIZE) - 1,
@@ -163,10 +165,12 @@ function useNearbyGridBatches(
     if (!aspectRatio || tileCount <= GRID_WINDOW_THRESHOLD || !grid) { return; }
     const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
     let frame: number | undefined;
+    let measuredScrollTop: number | undefined;
     const bounds = new Map<number, { top: number, bottom: number }>();
     let lastRange: typeof range | undefined;
     const update = () => {
       frame = undefined;
+      measuredScrollTop = window.scrollY;
       const gridTop = grid.getBoundingClientRect().top;
       // Measure only the batches tested by the boundary searches. Reading
       // every batch on Back or after an append forces layout across the feed.
@@ -204,18 +208,30 @@ function useNearbyGridBatches(
       }
     };
     const schedule = () => { frame ??= window.requestAnimationFrame(update); };
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element) {
+        // The grid can live inside a scrolling container. Its position can
+        // change independently of window.scrollY, unlike a sibling sidebar.
+        if (event.target.contains(grid)) { schedule(); }
+        return;
+      }
+      if (measuredScrollTop === undefined ||
+          Math.abs(window.scrollY - measuredScrollTop) >= GRID_SCROLL_MEASUREMENT_STEP_PX) {
+        schedule();
+      }
+    };
     const onResize = () => {
       bounds.clear();
       schedule();
     };
     schedule();
-    window.addEventListener('scroll', schedule, { passive: true, capture: true });
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     window.addEventListener('resize', onResize, { passive: true });
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(onResize);
     resize?.observe(grid);
     return () => {
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
-      window.removeEventListener('scroll', schedule, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
       resize?.disconnect();
     };
