@@ -56,6 +56,13 @@ it('boosts only the first four posters when the browsing grid opts in', () => {
   expect(priorities()).toEqual(['true', 'true', 'true', 'true', 'false']);
 });
 
+it('keeps the lightbox overflow link in the same grid as its media tiles', () => {
+  const view = render(<MediaGrid photos={media} small additionalTile={<a href="/all">+8</a>} />);
+  const firstTile = view.getByTestId('a').parentElement!.parentElement!;
+  const overflowTile = view.getByRole('link', { name: '+8' }).parentElement!;
+  expect(overflowTile.parentElement).toBe(firstTile.parentElement);
+});
+
 describe('grid Smart preview input', () => {
   const hitTest = jest.fn();
   const originalHitTest = Object.getOwnPropertyDescriptor(document, 'elementFromPoint');
@@ -132,20 +139,20 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(['c', 'd', 'e']);
   });
 
-  it('keeps adjacent touch rows selected across a render batch boundary', () => {
-    const photos = Array.from({ length: 80 }, (_, index) => ({ id: String(index) }) as Media);
+  it.each([72, 120])('keeps adjacent touch rows selected across tile boundary %i', boundary => {
+    const photos = Array.from({ length: boundary + 8 }, (_, index) => ({ id: String(index) }) as Media);
     const { cards, playing } = setup(photos, 2);
-    hitTest.mockReturnValue(cards[71]);
-    fireEvent.touchStart(cards[71], { touches: [{ clientX: 10, clientY: 100 }] });
+    hitTest.mockReturnValue(cards[boundary - 1]);
+    fireEvent.touchStart(cards[boundary - 1], { touches: [{ clientX: 10, clientY: 100 }] });
     nextFrame();
-    expect(playing()).toEqual(['68', '69', '70', '71', '72', '73']);
+    expect(playing()).toEqual(photos.slice(boundary - 4, boundary + 2).map(photo => photo.id));
 
-    hitTest.mockReturnValue(cards[72]);
-    fireEvent.touchMove(cards[71], { touches: [{ clientX: 10, clientY: 200 }] });
+    hitTest.mockReturnValue(cards[boundary]);
+    fireEvent.touchMove(cards[boundary - 1], { touches: [{ clientX: 10, clientY: 200 }] });
     nextFrame();
-    expect(playing()).toEqual(['70', '71', '72', '73', '74', '75']);
-    expect(cards[71].dataset.focused).toBe('false');
-    expect(cards[72].dataset.focused).toBe('true');
+    expect(playing()).toEqual(photos.slice(boundary - 2, boundary + 4).map(photo => photo.id));
+    expect(cards[boundary - 1].dataset.focused).toBe('false');
+    expect(cards[boundary].dataset.focused).toBe('true');
   });
 });
 
@@ -222,8 +229,9 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
       tile.getBoundingClientRect = jest.fn(() => new DOMRect(0, index * 200 - scroll, 200, 200));
       return tile;
     });
-    const grid = tiles[0].parentElement!;
-    expect(grid.classList.contains('grid-flow-row')).toBe(true);
+    const group = tiles[0].parentElement!;
+    const grid = group.parentElement!;
+    expect(group.classList.contains('grid-flow-row-dense')).toBe(false);
     const measureGrid = jest.fn(() => new DOMRect(0, -scroll, 200, 144000));
     grid.getBoundingClientRect = measureGrid;
     nextFrame();

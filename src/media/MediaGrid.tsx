@@ -41,6 +41,9 @@ const GRID_WINDOW_THRESHOLD = 72;
 // Smaller batches limit how many interactive cards mount at once. The
 // activation margin leaves room for poster and preview observers farther down.
 const GRID_RENDER_BATCH_SIZE = 24;
+// Each layout group ends on a row boundary at every grid breakpoint (2–6 columns).
+const GRID_LAYOUT_GROUP_SIZE = 120;
+const GRID_BATCHES_PER_LAYOUT_GROUP = GRID_LAYOUT_GROUP_SIZE / GRID_RENDER_BATCH_SIZE;
 const GRID_MEDIA_BAND_MARGIN = 2600;
 // Leave at least 2400px for the preview observers even between layout checks.
 const GRID_SCROLL_MEASUREMENT_STEP_PX = 192;
@@ -80,8 +83,14 @@ const getNearbyRowCards = (card: HTMLElement, includeAdjacentRows: boolean) => {
   if (!wrapper) { return cards; }
   const activeTop = getDocumentLayoutTop(card);
   for (const direction of ['previousElementSibling', 'nextElementSibling'] as const) {
+    const adjacentTile = (tile: Element) => {
+      const sibling = tile[direction];
+      if (sibling || !tile.parentElement?.hasAttribute('data-media-grid-layout-group')) { return sibling; }
+      const group = tile.parentElement[direction];
+      return direction === 'previousElementSibling' ? group?.lastElementChild : group?.firstElementChild;
+    };
     let adjacentTop: number | undefined;
-    for (let sibling = wrapper[direction]; sibling; sibling = sibling[direction]) {
+    for (let sibling = adjacentTile(wrapper); sibling; sibling = adjacentTile(sibling)) {
       const item = sibling.firstElementChild;
       if (!(item instanceof HTMLElement) || !item.dataset.previewId) { break; }
       const top = getDocumentLayoutTop(item);
@@ -156,6 +165,7 @@ function useNearbyGridBatches(
   tileCount: number,
   aspectRatio: number | undefined,
   columnsClass: string,
+  groupFixedTiles: boolean,
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(INITIAL_MEDIA_BAND);
@@ -179,9 +189,13 @@ function useNearbyGridBatches(
         if (measured) { return measured; }
         const start = batch * GRID_RENDER_BATCH_SIZE;
         const end = Math.min(tileCount, start + GRID_RENDER_BATCH_SIZE) - 1;
+        const tiles = groupFixedTiles
+          ? grid.children[Math.floor(start / GRID_LAYOUT_GROUP_SIZE)].children
+          : grid.children;
+        const groupOffset = groupFixedTiles ? start - start % GRID_LAYOUT_GROUP_SIZE : 0;
         const current = {
-          top: grid.children[start].getBoundingClientRect().top - gridTop,
-          bottom: grid.children[end].getBoundingClientRect().bottom - gridTop,
+          top: tiles[start - groupOffset].getBoundingClientRect().top - gridTop,
+          bottom: tiles[end - groupOffset].getBoundingClientRect().bottom - gridTop,
         };
         bounds.set(batch, current);
         return current;
@@ -235,7 +249,7 @@ function useNearbyGridBatches(
       window.removeEventListener('resize', onResize);
       resize?.disconnect();
     };
-  }, [aspectRatio, columnsClass, tileCount]);
+  }, [aspectRatio, columnsClass, groupFixedTiles, tileCount]);
 
   return { ref, range };
 }
@@ -326,11 +340,12 @@ export default function MediaGrid({
         ? 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6'
         : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4';
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_WINDOW_THRESHOLD;
+  const groupFixedTiles = Boolean(tileAspectRatio) && !additionalTile;
   const pathname = usePathname();
   const router = useRouter();
   const linkSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
-    photos.length, tileAspectRatio, columnsClass,
+    photos.length, tileAspectRatio, columnsClass, groupFixedTiles,
   );
   const focusedLink = useRef<HTMLAnchorElement | null>(null);
   useLayoutEffect(() => {
@@ -645,6 +660,21 @@ export default function MediaGrid({
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);
+  const renderBatch = (batch: Media[], index: number) => (
+    <GridTileBatch
+      key={index}
+      photos={batch}
+      offset={index * GRID_RENDER_BATCH_SIZE}
+      categories={categories}
+      renderTile={renderTile}
+      smartPreviewIds={smartPreviewIdsByBatch.get(index) ?? EMPTY_PREVIEW_IDS}
+      isTouchSelection={isTouchSelection}
+      focusedPreviewId={focusedBatch === index ? focusedPreviewId : undefined}
+      observeMedia={!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last)}
+    />
+  );
+  const tileGridClassName = clsx('grid', GRID_GAP_CLASSNAME, columnsClass, 'items-center');
+  const layoutGroupCount = Math.ceil(tileBatches.length / GRID_BATCHES_PER_LAYOUT_GROUP);
   return (
     <div
       ref={gridRef}
@@ -699,29 +729,17 @@ export default function MediaGrid({
             ));
           }
         }}
-        className={clsx(
-          'grid',
-          // Each tile occupies one cell. Dense packing scans earlier rows
-          // for holes in the long grid even though there are none to fill.
-          windowMedia ? 'grid-flow-row' : 'grid-flow-row-dense',
-          GRID_GAP_CLASSNAME,
-          columnsClass,
-          'items-center',
-        )}
+        className={groupFixedTiles
+          ? clsx('flex flex-col', GRID_GAP_CLASSNAME)
+          : clsx(tileGridClassName, windowMedia ? 'grid-flow-row' : 'grid-flow-row-dense')}
       >
-        {tileBatches.map((batch, index) => (
-          <GridTileBatch
-            key={index}
-            photos={batch}
-            offset={index * GRID_RENDER_BATCH_SIZE}
-            categories={categories}
-            renderTile={renderTile}
-            smartPreviewIds={smartPreviewIdsByBatch.get(index) ?? EMPTY_PREVIEW_IDS}
-            isTouchSelection={isTouchSelection}
-            focusedPreviewId={focusedBatch === index ? focusedPreviewId : undefined}
-            observeMedia={!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last)}
-          />
-        ))}
+        {groupFixedTiles ? Array.from({ length: layoutGroupCount }, (_, group) => {
+          const start = group * GRID_BATCHES_PER_LAYOUT_GROUP;
+          return <div key={group} data-media-grid-layout-group="" className={tileGridClassName}>
+            {tileBatches.slice(start, start + GRID_BATCHES_PER_LAYOUT_GROUP)
+              .map((batch, index) => renderBatch(batch, start + index))}
+          </div>;
+        }) : tileBatches.map(renderBatch)}
         {additionalTile && <div key="more">{additionalTile}</div>}
       </div>
     </div>
