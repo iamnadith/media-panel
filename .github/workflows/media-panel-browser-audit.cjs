@@ -61,6 +61,39 @@ async function auditGridPosters(page, allIds) {
   }
 }
 
+async function auditGridImageRecovery(page) {
+  const selector = `${cards}[data-media-id="000000003200"]`;
+  const imagePath = '/favicons/audit/card-3200.png';
+  const card = page.locator(selector);
+  const matchesImage = url => (url.searchParams.get('url') ?? url.pathname) === imagePath;
+  const droppedRoutes = new Set();
+  function failInitialRequests(route) {
+    const { pathname } = new URL(route.request().url());
+    droppedRoutes.add(pathname);
+    return route.fulfill({ status: 503 });
+  }
+
+  await page.route(matchesImage, failInitialRequests);
+  try {
+    await card.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await card.locator('img.opacity-0').waitFor({ state: 'attached', timeout: 15_000 });
+    assert(droppedRoutes.has('/_next/image') && droppedRoutes.has(imagePath));
+  } finally {
+    await page.unroute(matchesImage, failInitialRequests);
+  }
+
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.locator(`${selector}[data-media-dormant-link]`).waitFor({ state: 'attached' });
+  await card.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await page.waitForFunction(({ selector, imagePath }) => {
+    const image = document.querySelector(selector)?.querySelector('img');
+    if (!image?.complete || !image.naturalWidth) return false;
+    const source = new URL(image.currentSrc);
+    return source.pathname === '/_next/image' && source.searchParams.get('url') === imagePath;
+  }, { selector, imagePath }, { timeout: 15_000 });
+  console.log({ optimizedImageRecoveredAfterBothRoutesFailed: true });
+}
+
 async function auditPlayback(page, engine) {
   console.log({ engine, audit: 'buffered video startup' });
   let releaseFullVideo;
@@ -151,6 +184,7 @@ async function run() {
     assert.equal(new Set(allIds).size, fixtureCount);
     console.log({ loadedCards: allIds.length, pageRequests: pages.length, loadMs: Date.now() - start });
     await auditGridPosters(page, allIds);
+    await auditGridImageRecovery(page);
 
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForFunction(() => document.documentElement.scrollHeight - innerHeight - scrollY < 5);
