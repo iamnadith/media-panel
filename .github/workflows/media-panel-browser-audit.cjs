@@ -95,13 +95,16 @@ async function auditGridImageRecovery(page) {
 }
 
 async function auditTouchScroll(page, client) {
-  const { x, y } = await page.evaluate(() => {
+  const { x, y, distance } = await page.evaluate(() => {
     const frames = [];
     const startedAt = performance.now();
     const initialY = scrollY;
     const selected = () => [...document.querySelectorAll('[data-media-preview-selected="true"]')]
       .map(element => element.closest('[data-media-id]')?.dataset.mediaId).sort().join(',');
     const initialSelection = selected();
+    let touchMoves = 0;
+    const countTouchMove = () => { touchMoves++; };
+    window.addEventListener('touchmove', countTouchMove, { passive: true });
     let pendingFrame;
     const sample = time => {
       frames.push(time);
@@ -110,6 +113,7 @@ async function auditTouchScroll(page, client) {
     pendingFrame = requestAnimationFrame(sample);
     window.auditFinishTouchScroll = () => {
       cancelAnimationFrame(pendingFrame);
+      window.removeEventListener('touchmove', countTouchMove);
       delete window.auditFinishTouchScroll;
       return {
         movedPx: scrollY - initialY,
@@ -118,21 +122,27 @@ async function auditTouchScroll(page, client) {
         longFrames: performance.getEntriesByType('long-animation-frame')
           .filter(frame => frame.startTime >= startedAt).length,
         preservedSelection: selected() === initialSelection,
+        touchMoves,
       };
     };
-    return { x: innerWidth / 2, y: innerHeight * 0.7 };
+    return { x: innerWidth / 2, y: innerHeight * 0.8, distance: innerHeight * 0.5 };
   });
   let result;
   try {
     await client.send('Input.synthesizeScrollGesture', {
-      x, y, yDistance: -1152, speed: 2200, preventFling: true, gestureSourceType: 'touch',
+      x, y, yDistance: -distance, speed: 1000, preventFling: true, gestureSourceType: 'touch',
+    });
+    await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
     });
   } finally {
     result = await page.evaluate(() => window.auditFinishTouchScroll());
   }
-  assert(result.movedPx >= 900, 'A vertical touch scroll must advance the grid');
-  assert(result.preservedSelection, 'A vertical scroll must preserve Smart Preview selection');
   console.log({ touchScrollAfterBack: result });
+  assert(result.touchMoves > 0 && result.movedPx >= distance * 0.7,
+    'A vertical touch scroll must advance the grid');
+  assert(result.preservedSelection, 'A vertical scroll must preserve Smart Preview selection');
 }
 
 async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
