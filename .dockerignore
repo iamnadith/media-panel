@@ -5,6 +5,8 @@
 !public/**
 !src/
 !src/**
+# The panel imports this shared module from the orchestrator.
+!workers/backend-orchestrator/src/supabase-table-security.mjs
 !types/
 !types/**
 !instrumentation-client.ts
