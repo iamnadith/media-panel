@@ -12,10 +12,11 @@ import {
 } from 'react';
 import { preconnect } from 'react-dom';
 import {
-  getAuthAction,
   signInAction,
   signInWithGoogleAction,
 } from './actions';
+import { useSWRConfig } from 'swr';
+import { SWR_KEYS } from '@/swr';
 import ErrorNote from '@/components/ErrorNote';
 import Note from '@/components/Note';
 import {
@@ -60,6 +61,7 @@ export default function SignInForm({
   const callbackPath = getAuthCallbackPath(params.get(KEY_CALLBACK_URL)) ?? PATH_ROOT;
 
   const { setUserEmail } = useAppState();
+  const { mutate } = useSWRConfig();
 
   const appText = useAppText();
 
@@ -85,6 +87,14 @@ export default function SignInForm({
       setUserEmail?.(email);
     }
   }, [setUserEmail, response, email]);
+
+  useEffect(() => {
+    // The app refreshes session state after a sign-in redirect. The embedded
+    // upload form stays on its current route and must refresh it here.
+    if (!shouldRedirect && response === KEY_CREDENTIALS_SUCCESS) {
+      void mutate(SWR_KEYS.GET_AUTH).catch(() => undefined);
+    }
+  }, [mutate, response, shouldRedirect]);
 
   const latestTwoFactorChallenge = useMemo(
     () => parseTwoFactorResponse(response),
@@ -115,14 +125,6 @@ export default function SignInForm({
     }
     resendRequestedRef.current = false;
   }, [isActionPending, latestTwoFactorChallenge]);
-
-  useEffect(() => {
-    return () => {
-      // Capture user email before unmounting
-      getAuthAction().then(auth =>
-        setUserEmail?.(auth?.user?.email ?? undefined));
-    };
-  }, [setUserEmail]);
 
   const isFormValid =
     email.length > 0 && password.length > 0 &&
