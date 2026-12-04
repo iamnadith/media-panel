@@ -3,17 +3,20 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 
-ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    npm_config_store_dir=/var/cache/pnpm
 
 COPY package.json pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=media-panel-pnpm-v10,target=/var/cache/pnpm \
+    corepack enable && pnpm install --frozen-lockfile
 
 COPY . .
 
 ARG MEDIA_PANEL_BUILD_WORKERS=2
 ARG NODE_OPTIONS
 # Next.js reads public settings from .env.production while building.
-RUN if [ -f .env.docker ]; then cp .env.docker .env.production; fi \
+RUN --mount=type=cache,id=media-panel-pnpm-v10,target=/var/cache/pnpm \
+    if [ -f .env.docker ]; then cp .env.docker .env.production; fi \
     && pnpm build \
     && pnpm prune --prod \
     && find -L node_modules/ffprobe-static/bin -type f \
