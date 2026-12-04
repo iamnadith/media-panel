@@ -343,6 +343,15 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     fireEvent.resize(window);
     nextFrame();
     expect(tiles[0].getBoundingClientRect).toHaveBeenCalledTimes(2);
+
+    const appended = Array.from({ length: 24 }, (_, index) => ({ id: String(720 + index) }) as Media);
+    view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended]} /></>);
+    const rendersAfterAppend = mockSelectMedia.mock.calls.length;
+    const measurementsAfterAppend = measureGrid.mock.calls.length;
+    nextFrame();
+    expect(measureGrid).toHaveBeenCalledTimes(measurementsAfterAppend + 1);
+    expect(mockSelectMedia).toHaveBeenCalledTimes(rendersAfterAppend);
+    expect(view.container.querySelector('a[data-media-id="743"]')).not.toBeNull();
   } finally {
     view.unmount();
     viewportScroll.restore();

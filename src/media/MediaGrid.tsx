@@ -169,6 +169,7 @@ function useNearbyGridBatches(
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(INITIAL_MEDIA_BAND);
+  const lastMeasuredRange = useRef(INITIAL_MEDIA_BAND);
 
   useEffect(() => {
     const grid = ref.current;
@@ -177,7 +178,6 @@ function useNearbyGridBatches(
     let frame: number | undefined;
     let measuredScrollTop: number | undefined;
     const bounds = new Map<number, { top: number, bottom: number }>();
-    let lastRange: typeof range | undefined;
     const update = () => {
       frame = undefined;
       measuredScrollTop = window.scrollY;
@@ -216,9 +216,11 @@ function useNearbyGridBatches(
       const last = findBoundary(batch => (
         getBounds(batch).top + gridTop > window.innerHeight + GRID_MEDIA_BAND_MARGIN
       )) - 1;
-      if (lastRange?.first !== first || lastRange.last !== last) {
-        lastRange = { first, last };
-        setRange(lastRange);
+      const previous = lastMeasuredRange.current;
+      if (previous.first !== first || previous.last !== last) {
+        const next = { first, last };
+        lastMeasuredRange.current = next;
+        setRange(next);
       }
     };
     const schedule = () => { frame ??= window.requestAnimationFrame(update); };
