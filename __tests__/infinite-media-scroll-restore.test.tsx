@@ -173,17 +173,26 @@ describe('infinite media scroll restoration', () => {
         initialItemsPerPage={288}
         startImmediately
         autoLoadRemaining
+        coalescePages
         useCachedMedia={false}
       >
         {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
       </InfiniteMediaScroll>
     </SWRConfig>);
-    expect(await screen.findByText('automatic-end')).toBeTruthy();
-    expect(screen.getByText('automatic-first')).toBeTruthy();
-    expect(screen.getByText('automatic-next')).toBeTruthy();
-    expect(load.mock.calls.map(([options]) => [options.offset, options.limit]))
-      .toEqual([[0, 288], [288, 864], [1152, 864]]);
-    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    const onExhausted = jest.fn(() => Boolean(screen.queryByText('automatic-end')));
+    window.addEventListener('media-feed-exhausted', onExhausted);
+    try {
+      expect(await screen.findByText('automatic-end')).toBeTruthy();
+      expect(screen.getByText('automatic-first')).toBeTruthy();
+      expect(screen.getByText('automatic-next')).toBeTruthy();
+      expect(load.mock.calls.map(([options]) => [options.offset, options.limit]))
+        .toEqual([[0, 288], [288, 864], [1152, 864]]);
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      await waitFor(() => expect(onExhausted).toHaveReturnedWith(true));
+      expect(onExhausted).not.toHaveReturnedWith(false);
+    } finally {
+      window.removeEventListener('media-feed-exhausted', onExhausted);
+    }
   });
 
   it('automatically retries the same grid batch after a temporary gateway error', async () => {

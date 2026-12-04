@@ -2,7 +2,7 @@
 
 import useSwrInfinite, { unstable_serialize } from 'swr/infinite';
 import { type Cache, useSWRConfig } from 'swr';
-import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
 import { getMediaPageAction } from '@/media/actions';
@@ -315,7 +315,6 @@ export default function InfiniteMediaScroll({
   const [isRequestPending, setIsRequestPending] = useState(false);
   const restorationAnchor = useMediaFeedRestorationAnchor(cacheKey);
   
-  const isLoadingOrValidating = isLoading || isValidating || isRequestPending;
   const loadAheadPx = typeof window === 'undefined'
     ? 800
     : Math.max(800, window.innerHeight * loadAheadViewports);
@@ -324,6 +323,14 @@ export default function InfiniteMediaScroll({
     () => (data ?? []).filter((page): page is MediaPage => Boolean(page)),
     [data],
   );
+  // SWR updates are synchronous external-store notifications. Let React yield
+  // while reconciling large, automatically appended grids. The first page and
+  // cached Back-navigation pages are available on their first render.
+  const deferGridAppends = coalescePages && autoLoadRemaining;
+  const deferredPages = useDeferredValue(deferGridAppends ? pages : undefined);
+  const visiblePages = deferGridAppends && deferredPages?.length ? deferredPages : pages;
+  const gridCommitPending = visiblePages !== pages;
+  const isLoadingOrValidating = isLoading || isValidating || isRequestPending || gridCommitPending;
 
   useEffect(() => {
     if (!restoreCachedPagesOnRemount && !(usesPublicGridPages && autoLoadRemaining)) { return; }
@@ -358,13 +365,13 @@ export default function InfiniteMediaScroll({
 
   const renderedPages = useMemo(() => {
     const seenStorageUrls = new Set<string>();
-    return pages.map(({ photos }) => photos.filter(photo => {
+    return visiblePages.map(({ photos }) => photos.filter(photo => {
       const storageUrl = photo.url.toLowerCase();
       if (seenStorageUrls.has(storageUrl)) { return false; }
       seenStorageUrls.add(storageUrl);
       return true;
     }));
-  }, [pages]);
+  }, [visiblePages]);
 
   const displayPages = useMemo(() => coalescePages
     ? [renderedPages.flat()]
@@ -593,7 +600,7 @@ export default function InfiniteMediaScroll({
           revalidateMedia,
         })
       ))}
-      {!isFinished && <div className="mt-4">
+      {(!isFinished || gridCommitPending) && <div className="mt-4">
         {wrapMoreButtonInGrid
           ? <AppGrid contentMain={renderMoreButton} />
           : renderMoreButton}
