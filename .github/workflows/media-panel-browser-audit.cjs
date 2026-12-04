@@ -14,6 +14,7 @@ const mobile = {
 };
 
 async function auditPlayback(page, engine) {
+  console.log({ engine, audit: 'buffered video startup' });
   let releaseFullVideo;
   const allowFullVideo = new Promise(resolve => { releaseFullVideo = resolve; });
   const playButton = page.getByRole('button', { name: 'Play video', exact: true });
@@ -136,4 +137,4 @@ async function run() {
   }
 }
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -45,7 +45,7 @@ jobs:
           curl --fail --silent --show-error --retry 15 --retry-all-errors \
             --retry-delay 2 --connect-timeout 3 --max-time 5 \
             --output /dev/null http://127.0.0.1:3000/favicon.ico
-      - name: Verify signed-in grid pagination and Back in Chrome
+      - name: Verify signed-in grid and video playback
         run: |
           docker network create panel-browser-audit
           trap 'docker logs --tail 50 panel-browser; docker rm -f panel-browser panel-fixture-db; docker network rm panel-browser-audit' EXIT
@@ -70,9 +70,15 @@ jobs:
           WHERE id = '000000000001';
           SQL
           mkdir -p "${RUNNER_TEMP}/panel-video"
-          ffmpeg -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 \
-            -t 8 -an -c:v libx264 -profile:v baseline -pix_fmt yuv420p -movflags +faststart \
-            "${RUNNER_TEMP}/panel-video/full.mp4"
+          docker run --rm --user "$(id -u):$(id -g)" --entrypoint node \
+            --mount "type=bind,src=${RUNNER_TEMP}/panel-video,target=/fixture" \
+            media-panel-build-audit -e '
+              require("node:child_process").execFileSync(require("ffmpeg-static"), [
+                "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+                "-t", "8", "-an", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt",
+                "yuv420p", "-movflags", "+faststart", "/fixture/full.mp4",
+              ], { stdio: "inherit" });
+            '
           cp "${RUNNER_TEMP}/panel-video/full.mp4" "${RUNNER_TEMP}/panel-video/preview.mp4"
           docker run -d --name panel-browser --network panel-browser-audit \
             --publish 127.0.0.1:3000:3000 \
@@ -83,6 +89,7 @@ jobs:
             -e AUTH_SECRET=public-fixture-for-the-local-smoke-test-only \
             media-panel-build-audit
           curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:3000/favicon.ico
+          test "$(curl -fsS -r 0-1023 -w '%{http_code}' -o /dev/null http://127.0.0.1:3000/audit/full.mp4)" = 206
           npm install --prefix "${RUNNER_TEMP}/panel-browser" --no-audit --no-fund playwright-core@1.57.0
           "${RUNNER_TEMP}/panel-browser/node_modules/.bin/playwright-core" install --with-deps webkit
           PANEL_PLAYWRIGHT_PATH="${RUNNER_TEMP}/panel-browser/node_modules/playwright-core" \
