@@ -113,6 +113,39 @@ const RestoredFeed = () => {
 };
 
 describe('infinite media scroll restoration', () => {
+  it.each(['succeeds', 'fails'] as const)('evicts a feed after its late page request %s', async outcome => {
+    const cache = new Map();
+    const load = jest.mocked(getMediaPageAction);
+    let finishPage!: () => void;
+    load.mockReset()
+      .mockResolvedValueOnce(page(['old-in-flight-feed'], true))
+      .mockReturnValueOnce(new Promise((resolve, reject) => {
+        finishPage = () => {
+          if (outcome === 'succeeds') { resolve(page(['late-page'])); }
+          else { reject(new Error('Late page request failed')); }
+        };
+      }));
+    const renderFeed = (key: string) => <SWRConfig value={{ provider: () => cache }}>
+      <div key={key}>{feed(key)}</div>
+    </SWRConfig>;
+    const oldKey = `evict-feed-with-in-flight-page-${outcome}`;
+    const view = render(renderFeed(oldKey));
+    await screen.findByText('old-in-flight-feed');
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+    for (let index = 0; index < 8; index++) {
+      const key = `newer-feed-${outcome}-${index}`;
+      load.mockResolvedValueOnce(page([key]));
+      view.rerender(renderFeed(key));
+      await screen.findByText(key);
+    }
+    await act(async () => finishPage());
+
+    await waitFor(() => expect([...cache.keys()].filter(key => key.includes(oldKey))).toEqual([]));
+    expect(screen.getByText(`newer-feed-${outcome}-7`)).toBeTruthy();
+  });
+
   it('captures a dormant grid link by its outer tile position', () => {
     const { getByText } = render(<div>
       <div data-site-header>Header</div>

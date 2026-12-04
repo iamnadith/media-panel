@@ -110,6 +110,14 @@ const backgroundGridRequests = new Map<string, { pageKey: string, controller: Ab
 const getFeedPageKey = (key: string, index: number) =>
   `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
 
+const recordRememberedFeed = (key: string, pages: MediaPage[], cache: Cache) => {
+  rememberedFeeds.set(key, {
+    pages,
+    count: pages.reduce((total, page) => total + page.photos.length, 0),
+    cache,
+  });
+};
+
 const pruneRememberedFeeds = () => {
   let total = 0;
   rememberedFeeds.forEach(feed => { total += feed.count; });
@@ -118,10 +126,15 @@ const pruneRememberedFeeds = () => {
       total <= MAX_REMEMBERED_MEDIA) { break; }
     // Allow the deepest recently visited feed to restore in full.
     if (activeFeeds.has(key) || rememberedFeeds.size === 1) { continue; }
+    const cacheKey = unstable_serialize(index => getFeedPageKey(key, index));
+    // SWR can write both the page and its aggregate entry when an in-flight
+    // request settles. Deleting them first leaves orphan cache entries behind.
+    if (cache.get(cacheKey)?.isValidating) { break; }
+    const lastPageIndex = Math.max(pages.length, cache.get(cacheKey)?.data?.length ?? 0);
     rememberedFeeds.delete(key);
     total -= count;
-    cache.delete(unstable_serialize(index => getFeedPageKey(key, index)));
-    for (let index = 0; index <= pages.length; index++) {
+    cache.delete(cacheKey);
+    for (let index = 0; index <= lastPageIndex; index++) {
       cache.delete(getFeedPageKey(key, index));
     }
   }
@@ -286,6 +299,20 @@ export default function InfiniteMediaScroll({
     focal,
   ]);
 
+  const finishRememberedFeedRequest = (didLoadPages: boolean) => {
+    if (!restoreCachedPagesOnRemount) { return; }
+    // SWR publishes the final request state and then clears mutation metadata
+    // in its promise chain. Evict after both writes, even after unmount.
+    window.setTimeout(() => {
+      if (didLoadPages && !activeFeeds.has(feedKey)) {
+        const key = unstable_serialize(index => getFeedPageKey(feedKey, index));
+        const loadedPages = cache.get(key)?.data as MediaPage[] | undefined;
+        if (loadedPages?.length) { recordRememberedFeed(feedKey, loadedPages, cache); }
+      }
+      pruneRememberedFeeds();
+    }, 0);
+  };
+
   const { data, isLoading, isValidating, error, mutate, setSize } =
     useSwrInfinite<MediaPage>(
       keyGenerator,
@@ -303,6 +330,9 @@ export default function InfiniteMediaScroll({
         revalidateOnReconnect: false,
         shouldRetryOnError: false,
         dedupingInterval: 30_000,
+        onSuccess: () => finishRememberedFeedRequest(true),
+        onError: () => finishRememberedFeedRequest(false),
+        onDiscarded: () => finishRememberedFeedRequest(false),
       },
     );
 
@@ -354,11 +384,7 @@ export default function InfiniteMediaScroll({
   useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {
       rememberedFeeds.delete(feedKey);
-      rememberedFeeds.set(feedKey, {
-        pages,
-        count: pages.reduce((total, page) => total + page.photos.length, 0),
-        cache,
-      });
+      recordRememberedFeed(feedKey, pages, cache);
       pruneRememberedFeeds();
     }
   }, [cache, pages, restoreCachedPagesOnRemount, feedKey]);
