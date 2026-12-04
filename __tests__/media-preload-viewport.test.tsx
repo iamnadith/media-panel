@@ -106,7 +106,13 @@ it('releases the oldest offscreen posters when a preload update only contains ex
   try {
     const cards = view.getAllByTestId('card');
     const send = (items: HTMLElement[], isIntersecting: boolean) => {
-      const changes = items.map(target => ({ target, isIntersecting }) as IntersectionObserverEntry);
+      const bounds = new DOMRect(0, 0, 120, 80);
+      const changes = items.map(target => ({
+        target, isIntersecting, boundingClientRect: bounds,
+        intersectionRect: isIntersecting ? bounds : new DOMRect(),
+        intersectionRatio: isIntersecting ? 1 : 0,
+        rootBounds: null, time: performance.now(),
+      }));
       act(() => notify(changes, observer));
     };
     const loaded = () => cards.filter(card => card.dataset.load === 'true');
