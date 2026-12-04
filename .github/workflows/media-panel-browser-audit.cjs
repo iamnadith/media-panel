@@ -94,6 +94,47 @@ async function auditGridImageRecovery(page) {
   console.log({ optimizedImageRecoveredAfterBothRoutesFailed: true });
 }
 
+async function auditTouchScroll(page, client) {
+  const { x, y } = await page.evaluate(() => {
+    const frames = [];
+    const startedAt = performance.now();
+    const initialY = scrollY;
+    const selected = () => [...document.querySelectorAll('[data-media-preview-selected="true"]')]
+      .map(element => element.closest('[data-media-id]')?.dataset.mediaId).sort().join(',');
+    const initialSelection = selected();
+    let pendingFrame;
+    const sample = time => {
+      frames.push(time);
+      pendingFrame = requestAnimationFrame(sample);
+    };
+    pendingFrame = requestAnimationFrame(sample);
+    window.auditFinishTouchScroll = () => {
+      cancelAnimationFrame(pendingFrame);
+      delete window.auditFinishTouchScroll;
+      return {
+        movedPx: scrollY - initialY,
+        maxFrameGapMs: Math.round(Math.max(0, ...frames.slice(1)
+          .map((time, index) => time - frames[index]))),
+        longFrames: performance.getEntriesByType('long-animation-frame')
+          .filter(frame => frame.startTime >= startedAt).length,
+        preservedSelection: selected() === initialSelection,
+      };
+    };
+    return { x: innerWidth / 2, y: innerHeight * 0.7 };
+  });
+  let result;
+  try {
+    await client.send('Input.synthesizeScrollGesture', {
+      x, y, yDistance: -1152, speed: 2200, preventFling: true, gestureSourceType: 'touch',
+    });
+  } finally {
+    result = await page.evaluate(() => window.auditFinishTouchScroll());
+  }
+  assert(result.movedPx >= 900, 'A vertical touch scroll must advance the grid');
+  assert(result.preservedSelection, 'A vertical scroll must preserve Smart Preview selection');
+  console.log({ touchScrollAfterBack: result });
+}
+
 async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
   let navigationCycles = 0;
   const initialRequests = pageRequests.length;
@@ -203,6 +244,7 @@ async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
       const sample = { depth, anchorErrorPx, backMs, ...scroll, scrollCosts, nodes, jsEventListeners };
       navigationCycles++;
       console.log(JSON.stringify({ navigationSample: sample }));
+      if (navigationCycles === 6) { await auditTouchScroll(page, client); }
     }
   } finally {
     await client.detach();
