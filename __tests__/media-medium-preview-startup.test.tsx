@@ -168,6 +168,45 @@ it('waits until an offscreen failed poster becomes visible before retrying', () 
   }
 });
 
+it('cancels poster recovery after a successful load, including on reconnect', () => {
+  jest.useFakeTimers();
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  try {
+    const posterUrl = 'https://drive.example/storage/media/loaded-poster.jpg';
+    const photo = { id: 'loaded-poster', posterUrl } as Media;
+    const { container } = render(<MediaMedium photo={photo} enableVideoPreview={false} />);
+    const poster = container.querySelector('img')!;
+    fireEvent.load(poster);
+    fireEvent(window, new Event('online'));
+    act(() => { jest.advanceTimersByTime(15_000); });
+    expect(container.querySelector('img')).toBe(poster);
+    expect(poster.getAttribute('src')).toBe(posterUrl);
+  } finally {
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    jest.useRealTimers();
+  }
+});
+
+it('waits for the tab to return before retrying an already failed visible poster', () => {
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  try {
+    const posterUrl = 'https://drive.example/storage/media/hidden-poster.jpg';
+    const photo = { id: 'hidden-poster', posterUrl } as Media;
+    const { container, rerender } = render(<MediaMedium photo={photo} enableVideoPreview={false} />);
+    fireEvent.error(container.querySelector('img')!);
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+    rerender(<MediaMedium photo={photo} enableVideoPreview={false} selected />);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(posterUrl);
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(container.querySelector('img')?.getAttribute('src')).toContain('posterRetry=');
+  } finally {
+    hidden.mockRestore();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  }
+});
+
 it('keeps a deep card lightweight and can start a newly selected preview immediately', () => {
   mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')

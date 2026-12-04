@@ -77,6 +77,7 @@ function VideoCard({
   imageSizes?: string
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
+  const stopPosterRecovery = useRef<(() => void) | undefined>(undefined);
   const failedPosterImage = useRef<HTMLImageElement | null>(null);
   const [posterRecovery, setPosterRecovery] = useState<{
     source: string
@@ -118,13 +119,6 @@ function VideoCard({
     const waitingToRetry = recovery?.attempt === 'failed';
     if (waitingToRetry && delayedRetries >= POSTER_RECOVERY_DELAYS_MS.length) { return; }
     if (!waitingToRetry && isImageLoaded(posterImage.current)) { return; }
-    // An eager poster can fail before hydration installs its error handler.
-    if (!waitingToRetry && posterImage.current &&
-      (failedPosterImage.current === posterImage.current ||
-      (posterImage.current.complete && posterImage.current.currentSrc))) {
-      retryPoster();
-      return;
-    }
     // Resume a stalled request or a cooldown after returning to the tab. Do
     // not consume the retry budget while hidden or disconnected.
     const retryAfter = recovery?.retryAfter ?? Date.now() + VISIBLE_POSTER_TIMEOUT_MS;
@@ -132,6 +126,15 @@ function VideoCard({
     const schedule = () => {
       window.clearTimeout(timer);
       if (document.hidden || !navigator.onLine) { return; }
+      if (!waitingToRetry && posterImage.current) {
+        const image = posterImage.current;
+        if (isImageLoaded(image)) { return; }
+        // An eager poster can fail before hydration installs its error handler.
+        if (failedPosterImage.current === image || (image.complete && image.currentSrc)) {
+          retryPoster();
+          return;
+        }
+      }
       timer = window.setTimeout(() => {
         if (document.hidden || !navigator.onLine || isImageLoaded(posterImage.current)) { return; }
         if (!waitingToRetry) {
@@ -144,15 +147,23 @@ function VideoCard({
           delayedRetries: delayedRetries + 1 });
       }, Math.max(0, retryAfter - Date.now()));
     };
-    schedule();
-    document.addEventListener('visibilitychange', schedule);
-    window.addEventListener('online', schedule);
-    return () => {
+    const stop = () => {
+      if (stopPosterRecovery.current !== stop) { return; }
+      stopPosterRecovery.current = undefined;
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('online', schedule);
     };
+    stopPosterRecovery.current = stop;
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('online', schedule);
+    schedule();
+    return stop;
   }, [generatedDrivePoster, posterSrc, recovery, retryPoster, visible]);
+  const onPosterLoad = useCallback(() => {
+    stopPosterRecovery.current?.();
+    onPosterSettled();
+  }, [onPosterSettled]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
   const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
@@ -196,7 +207,7 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={fetchPriority}
-        onLoad={onPosterSettled}
+        onLoad={onPosterLoad}
         onError={event => {
           onPosterSettled();
           failedPosterImage.current = event.currentTarget;
