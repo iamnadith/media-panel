@@ -345,6 +345,53 @@ it('cancels signing and compatibility warmups when the player moves to another v
   }
 });
 
+it('cancels in-flight playback URL renewal when leaving the video', async () => {
+  jest.useFakeTimers();
+  const preparedUrl = 'https://storage.example/signed-original';
+  const renewalSignals: AbortSignal[] = [];
+  let servedPreparedUrl = false;
+  const fetchDownload = jest.spyOn(global, 'fetch')
+    .mockImplementation(async (input, options) => {
+      if (options?.method !== 'HEAD' || String(input).includes('verify=1')) {
+        return new Response(null, { status: 404 });
+      }
+      if (!servedPreparedUrl) {
+        servedPreparedUrl = true;
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'x-media-signed-download': preparedUrl,
+            'x-media-signed-download-expires-at': String(Date.now() + 60_000),
+          },
+        });
+      }
+      const signal = options?.signal;
+      if (signal) { renewalSignals.push(signal); }
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    });
+  try {
+    const view = render(<MediaLarge
+      photo={{ ...photo, url: 'https://drive.example/storage/library/video.mp4' }}
+      priority
+      showTitle={false}
+      resolveOptimizedPlaybackUrl={false}
+    />);
+    await act(async () => {});
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    expect(view.container.querySelector('video[controls]')?.getAttribute('src')).toBe(preparedUrl);
+    await act(async () => { jest.advanceTimersByTime(1_000); });
+    expect(renewalSignals.map(signal => signal.aborted)).toEqual([false]);
+
+    view.unmount();
+    expect(renewalSignals.map(signal => signal.aborted)).toEqual([true]);
+  } finally {
+    fetchDownload.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('gives the compatibility warmup normal priority when the browser cannot play Matroska', () => {
   const capability = jest.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
   const fetchDownload = jest.spyOn(global, 'fetch').mockResolvedValue({

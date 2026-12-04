@@ -365,7 +365,6 @@ export default function MediaLarge({
   const [fullVideoDeliveryUrl, setFullVideoDeliveryUrl] = useState<string>();
   const [fullVideoDeliveryExpiresAt, setFullVideoDeliveryExpiresAt] =
     useState<number>();
-  const fullVideoRenewalRef = useRef<Promise<boolean> | null>(null);
   const retriedPlaybackUrls = useRef(new Set<string>());
   const fullVideoResumeTime = useRef(0);
   const fullVideoAttemptRef = useRef(0);
@@ -702,10 +701,7 @@ export default function MediaLarge({
     onDecodedPause: hasStartedMainVideoPlayback ? undefined : showManualFullVideoPlay,
   });
 
-  const renewFullVideoPlayback = useCallback(async () => {
-    if (!isVideo || !isFullVideoPlaying || fullVideoRenewalRef.current) {
-      return fullVideoRenewalRef.current ?? Promise.resolve(false);
-    }
+  const renewFullVideoPlayback = useCallback(async (controller: AbortController) => {
     const bridgeUrl = getFullVideoBridgeUrl(currentVideoUrl);
     if (!bridgeUrl.startsWith('/api/media/full-video')) {
       return false;
@@ -713,8 +709,9 @@ export default function MediaLarge({
     const video = fullVideoRef.current;
     if (!video) { return false; }
     const sourceBeforeRenewal = video.getAttribute('src');
-    const renewal = (async () => {
-      const response = await fetchFullVideoDownloadHeaders(bridgeUrl);
+    try {
+      const response = await fetchFullVideoDownloadHeaders(bridgeUrl, controller);
+      if (controller.signal.aborted) { return false; }
       const signedUrl = response.headers.get('x-media-signed-download');
       const expiresAt = Number(response.headers.get(
         'x-media-signed-download-expires-at',
@@ -742,11 +739,10 @@ export default function MediaLarge({
       setFullVideoDeliveryExpiresAt(expiresAt);
       setFullVideoDeliveryUrl(signedUrl);
       return true;
-    })().catch(() => false);
-    fullVideoRenewalRef.current = renewal;
-    try { return await renewal; }
-    finally { fullVideoRenewalRef.current = null; }
-  }, [currentVideoUrl, isFullVideoPlaying, isVideo]);
+    } catch {
+      return false;
+    }
+  }, [currentVideoUrl]);
 
   useEffect(() => {
     if (!isVideo || !isFullVideoPlaying) { return; }
@@ -755,14 +751,20 @@ export default function MediaLarge({
     const delay = Math.max(1_000, expiresAt - Date.now() - FULL_VIDEO_RENEWAL_LEAD_MS);
     let retryTimer: number | undefined;
     let cancelled = false;
+    let controller: AbortController | undefined;
+    const runRenewal = () => {
+      controller = new AbortController();
+      return renewFullVideoPlayback(controller);
+    };
     const timer = window.setTimeout(async () => {
-      const renewed = await renewFullVideoPlayback();
+      const renewed = await runRenewal();
       if (!renewed && !cancelled && Date.now() + 30_000 < expiresAt) {
-        retryTimer = window.setTimeout(() => { void renewFullVideoPlayback(); }, 30_000);
+        retryTimer = window.setTimeout(() => { void runRenewal(); }, 30_000);
       }
     }, delay);
     return () => {
       cancelled = true;
+      controller?.abort();
       window.clearTimeout(timer);
       window.clearTimeout(retryTimer);
     };
