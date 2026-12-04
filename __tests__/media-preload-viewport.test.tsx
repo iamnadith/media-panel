@@ -67,9 +67,14 @@ it('starts loading from the outer tile before the contained link enters view', (
     const link = view.getByTestId('link');
     expect(observe.mock.calls).toEqual([[outer], [outer]]);
     expect(link.dataset.load).toBe('false');
+    const bounds = new DOMRect(0, 1200, 200, 100);
     act(() => {
       callbacks.get('850px 0px 1600px 0px')!(
-        [{ target: outer, isIntersecting: true }] as IntersectionObserverEntry[],
+        [{
+          target: outer, isIntersecting: true, intersectionRatio: 1,
+          boundingClientRect: bounds, intersectionRect: bounds, rootBounds: null,
+          time: performance.now(),
+        }],
         observer as unknown as IntersectionObserver,
       );
       jest.advanceTimersToNextFrame();
