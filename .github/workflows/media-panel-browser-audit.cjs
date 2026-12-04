@@ -18,10 +18,10 @@ async function auditPlayback(page, engine) {
   let releaseFullVideo;
   const allowFullVideo = new Promise(resolve => { releaseFullVideo = resolve; });
   const playButton = page.getByRole('button', { name: 'Play video', exact: true });
-  const preview = 'video[loop][src="/audit/preview.mp4"]';
+  const preview = 'video[loop][src="/favicons/audit/preview.mp4"]';
   const spinner = page.getByRole('status', { name: /^(Loading|Buffering) video$/ });
 
-  await page.route('**/audit/full.mp4', async route => {
+  await page.route('**/favicons/audit/full.mp4', async route => {
     await allowFullVideo;
     await route.continue();
   });
@@ -33,7 +33,7 @@ async function auditPlayback(page, engine) {
       return video?.readyState >= 2 && video.currentTime > 0 && !video.paused;
     }, preview, { timeout: 25_000 });
     await Promise.all([
-      page.waitForRequest('**/audit/full.mp4', { timeout: 10_000 }),
+      page.waitForRequest('**/favicons/audit/full.mp4', { timeout: 10_000 }),
       spinner.waitFor({ state: 'visible', timeout: 10_000 }),
       playButton.click(),
     ]);
@@ -46,7 +46,7 @@ async function auditPlayback(page, engine) {
     const releasedAt = Date.now();
     releaseFullVideo();
     await page.waitForFunction(() => {
-      const video = document.querySelector('video[controls][src="/audit/full.mp4"]');
+      const video = document.querySelector('video[controls][src="/favicons/audit/full.mp4"]');
       return video?.readyState >= 2 && video.currentTime > 0.15 && !video.paused;
     }, undefined, { timeout: 20_000 });
     await spinner.waitFor({ state: 'hidden' });
@@ -54,7 +54,7 @@ async function auditPlayback(page, engine) {
       playbackAfterReleaseMs: Date.now() - releasedAt });
   } finally {
     releaseFullVideo();
-    await page.unroute('**/audit/full.mp4');
+    await page.unroute('**/favicons/audit/full.mp4');
   }
 }
 

@@ -64,8 +64,8 @@ jobs:
                  '2026-01-01 12:00:00', now() - i * interval '1 second'
           FROM generate_series(1, 5160) AS i;
           UPDATE media
-          SET media_type = 'video', url = '/audit/full.mp4', extension = 'mp4',
-              poster_url = '/favicons/apple-touch-icon.png', preview_url = '/audit/preview.mp4',
+          SET media_type = 'video', url = '/favicons/audit/full.mp4', extension = 'mp4',
+              poster_url = '/favicons/apple-touch-icon.png', preview_url = '/favicons/audit/preview.mp4',
               media_width = 320, media_height = 180, aspect_ratio = 16.0 / 9.0
           WHERE id = '000000000001';
           SQL
@@ -82,14 +82,16 @@ jobs:
           cp "${RUNNER_TEMP}/panel-video/full.mp4" "${RUNNER_TEMP}/panel-video/preview.mp4"
           docker run -d --name panel-browser --network panel-browser-audit \
             --publish 127.0.0.1:3000:3000 \
-            --mount "type=bind,src=${RUNNER_TEMP}/panel-video,target=/app/public/audit,readonly" \
+            --mount "type=bind,src=${RUNNER_TEMP}/panel-video,target=/app/public/favicons/audit,readonly" \
             -e POSTGRES_URL=postgres://postgres:fixture@panel-fixture-db:5432/postgres \
             -e DISABLE_POSTGRES_SSL=1 \
             -e AUTH_TRUST_HOST=true \
             -e AUTH_SECRET=public-fixture-for-the-local-smoke-test-only \
             media-panel-build-audit
           curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:3000/favicon.ico
-          test "$(curl -fsS -r 0-1023 -w '%{http_code}' -o /dev/null http://127.0.0.1:3000/audit/full.mp4)" = 206
+          video_status=$(curl -fsS -r 0-1023 -w '%{http_code}' -o /dev/null http://127.0.0.1:3000/favicons/audit/full.mp4)
+          echo "Fixture byte-range response: ${video_status}"
+          test "${video_status}" = 206
           npm install --prefix "${RUNNER_TEMP}/panel-browser" --no-audit --no-fund playwright-core@1.57.0
           "${RUNNER_TEMP}/panel-browser/node_modules/.bin/playwright-core" install --with-deps webkit
           PANEL_PLAYWRIGHT_PATH="${RUNNER_TEMP}/panel-browser/node_modules/playwright-core" \
