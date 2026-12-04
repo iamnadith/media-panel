@@ -14,19 +14,12 @@ jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: ()
 jest.mock('../src/media', () => ({ altTextForMedia: (photo: Media) => photo.id }));
 jest.mock('../src/app/path', () => ({ pathForMedia: ({ photo }: { photo: Media }) => `/${photo.id}` }));
 jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: () => undefined }));
-jest.mock('next/navigation', () => ({ usePathname: () => '/grid' }));
-jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
-jest.mock('next/link', () => ({
-  __esModule: true,
-  default: ({ href, onNavigate, 'data-media-id': mediaId }: {
-    href: string
-    onNavigate: () => void
-    'data-media-id': string
-  }) => <a href={href} data-media-id={mediaId} onClick={event => {
-    event.preventDefault();
-    onNavigate();
-  }} />,
+const mockPush = jest.fn();
+jest.mock('next/navigation', () => ({
+  usePathname: () => '/grid',
+  useRouter: () => ({ push: mockPush }),
 }));
+jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
 jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
@@ -238,9 +231,13 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(observed.has(tiles[500])).toBe(false);
     expect(view.queryByTestId('500')).toBeNull();
     const coldLink = tiles[500].querySelector('a')!;
+    expect(tiles[500].firstElementChild).toBe(coldLink);
     expect(coldLink.getAttribute('href')).toContain('/500');
+    expect(fireEvent.click(coldLink, { ctrlKey: true })).toBe(true);
+    expect(mockPush).not.toHaveBeenCalled();
     fireEvent.click(coldLink);
-    expect(rememberMediaScrollPosition).toHaveBeenCalledWith('500');
+    expect(rememberMediaScrollPosition).toHaveBeenCalledWith('500', coldLink);
+    expect(mockPush).toHaveBeenCalledWith('/500', { scroll: false });
     act(() => { coldLink.focus({ preventScroll: true }); });
     expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
     expect(view.getByTestId('0').dataset.observeMedia).toBe('true');

@@ -3,6 +3,7 @@ import { SWRConfig } from 'swr';
 import InfiniteMediaScroll from '@/media/InfiniteMediaScroll';
 import MediaGridContainer from '@/media/MediaGridContainer';
 import useMediaScrollRestoration, {
+  captureMediaViewportAnchor,
   rememberMediaScrollPosition,
 } from '@/media/useMediaScrollRestoration';
 import type { Media } from '@/media';
@@ -112,6 +113,26 @@ const RestoredFeed = () => {
 };
 
 describe('infinite media scroll restoration', () => {
+  it('captures a dormant grid link by its outer tile position', () => {
+    const { getByText } = render(<div>
+      <div data-site-header>Header</div>
+      <div>
+        <a data-media-smart-preview-card data-media-dormant-link data-preview-id="cold"
+          data-media-id="cold" href="/cold">Dormant card</a>
+      </div>
+      <div data-media-smart-preview-card>
+        <a data-media-id="active" href="/active">Active card</a>
+      </div>
+    </div>);
+    getByText('Header').getBoundingClientRect = () => new DOMRect(0, 0, 300, 60);
+    getByText('Active card').getBoundingClientRect = () => new DOMRect(0, 190, 100, 100);
+    const tile = getByText('Dormant card').parentElement!;
+    tile.getBoundingClientRect = () => new DOMRect(0, 65, 100, 100);
+    Object.defineProperty(tile, 'offsetTop', { value: 65 });
+
+    expect(captureMediaViewportAnchor()).toEqual({ mediaId: 'cold', viewportTop: 65 });
+  });
+
   it('loads every remaining batch sequentially without input', async () => {
     const load = jest.mocked(getMediaPageAction);
     load.mockReset()

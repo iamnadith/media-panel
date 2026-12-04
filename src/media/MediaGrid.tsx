@@ -9,8 +9,7 @@ import { useAppState } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
 import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { pathForMedia } from '@/app/path';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
@@ -312,6 +311,7 @@ export default function MediaGrid({
         : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4';
   const windowMedia = Boolean(tileAspectRatio) && photos.length > GRID_WINDOW_THRESHOLD;
   const pathname = usePathname();
+  const router = useRouter();
   const linkSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
     photos.length, tileAspectRatio, columnsClass,
@@ -525,12 +525,33 @@ export default function MediaGrid({
     const animateTile = shouldAnimate && index < INITIAL_FEED_IMAGE_COUNT;
     const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
     const isSelectedCard = photo.id === selectedMedia?.id;
+    const showFavorite = !isSelectingMedia && favorites.has(photo.id);
+    const bareLink = !observeMedia && !isSelectingMedia && !showFavorite;
     const linkClassName = clsx(
-      'flex w-full h-full',
       tileAspectRatio && 'media-grid-fixed-card',
       isSelectingMedia && 'pointer-events-none',
       classNameMedia,
     );
+    const tileClassName = 'flex relative overflow-hidden group';
+    const tileStyle = tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined;
+    const tileAttributes = {
+      'data-preview-id': photo.id,
+      'data-media-smart-preview-card': '',
+    };
+    const dormantLink = !observeMedia && <a
+      {...(bareLink ? tileAttributes : undefined)}
+      href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, query })}
+      data-media-id={photo.id}
+      data-media-dormant-link=""
+      aria-label={altTextForMedia(photo)}
+      className={clsx(
+        bareLink ? tileClassName : 'flex w-full h-full group relative',
+        'bg-dim active:brightness-75',
+        isSelectedCard && 'brightness-50',
+        linkClassName,
+      )}
+      style={bareLink ? tileStyle : undefined}
+    />;
     return <div
       key={photo.id}
       ref={observeMedia ? observeEntrance : undefined}
@@ -539,32 +560,14 @@ export default function MediaGrid({
         '--media-grid-enter-delay': `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s`,
       } as CSSProperties : undefined}
     >
-      <div
-        data-preview-id={photo.id}
-        data-media-smart-preview-card
-        className={clsx(
-          'flex relative overflow-hidden',
-          'group',
-          windowMedia && 'media-grid-defer-paint',
-        )}
-        style={tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined}
+      {bareLink ? dormantLink : <div
+        {...tileAttributes}
+        className={clsx(tileClassName, windowMedia && 'media-grid-defer-paint')}
+        style={tileStyle}
       >
-        {!observeMedia
-          ? <Link
-            href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, query })}
-            data-media-id={photo.id}
-            aria-label={altTextForMedia(photo)}
-            className={clsx(
-              'group relative bg-dim active:brightness-75',
-              isSelectedCard && 'brightness-50',
-              linkClassName,
-            )}
-            prefetch={false}
-            scroll={false}
-            onNavigate={() => rememberMediaScrollPosition(photo.id)}
-          />
-          : <MediaMedium
-            className={linkClassName}
+        {observeMedia
+          ? <MediaMedium
+            className={clsx('flex w-full h-full', linkClassName)}
             {...{
               photo,
               sortBy,
@@ -604,8 +607,9 @@ export default function MediaGrid({
               // on touch. The targeted video gets first startup priority.
               hoverPreviewEnabled: videoPreviewMode === 'off',
             }}
-          />}
-        {!isSelectingMedia && favorites.has(photo.id) && <GridFavoriteIndicator />}
+          />
+          : dormantLink}
+        {showFavorite && <GridFavoriteIndicator />}
         {isSelectingMedia &&
           <SelectTileOverlay
             isSelected={isSelected}
@@ -614,7 +618,7 @@ export default function MediaGrid({
               : (selectedMediaIds ?? []).concat(photo.id),
             )}
           />}
-      </div>
+      </div>}
     </div>;
   }, [
     areSmartPreviewsSuspended, autoplaySmartPreviews,
@@ -634,6 +638,20 @@ export default function MediaGrid({
     >
       <div
         ref={tileGridRef}
+        onClick={event => {
+          if (event.defaultPrevented || event.button !== 0 || event.altKey ||
+              event.ctrlKey || event.metaKey || event.shiftKey ||
+              !(event.target instanceof Element)) { return; }
+          // Dormant cards keep normal anchor behavior for opening in another
+          // tab. Only same-tab clicks need the App Router and scroll snapshot.
+          const link = event.target.closest<HTMLAnchorElement>('a[data-media-dormant-link]');
+          const href = link?.getAttribute('href');
+          if (!link || !event.currentTarget.contains(link) || !href?.startsWith('/') ||
+              href.startsWith('//')) { return; }
+          event.preventDefault();
+          rememberMediaScrollPosition(link.dataset.mediaId, link);
+          router.push(href, { scroll: false });
+        }}
         onFocus={event => {
           if (event.target instanceof HTMLAnchorElement && event.target.dataset.mediaId) {
             focusedLink.current = event.target;

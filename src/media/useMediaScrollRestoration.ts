@@ -94,12 +94,18 @@ const writePosition = (key: string, position: SavedScrollPosition) => {
 // The grid transforms the visual card wrapper during the entrance
 // animation. offsetTop/offsetParent describe the stable layout position and
 // therefore keep the saved anchor from drifting when a user clicks mid-entry.
+const getLayoutBox = (element: HTMLElement) => {
+  // The fixed grid link fills its tile. The outer box is always laid out.
+  if (element.matches('[data-media-dormant-link][data-preview-id]')) {
+    return element.parentElement ?? element;
+  }
+  const containedTile = element.closest<HTMLElement>('.media-grid-defer-paint');
+  return containedTile?.parentElement ?? element;
+};
+
 const getLayoutTop = (element: HTMLElement) => {
   let top = 0;
-  // The fixed grid link fills its tile. Read the outer layout box so restoring
-  // an offscreen link does not force the browser to lay out its skipped contents.
-  const containedTile = element.closest<HTMLElement>('.media-grid-defer-paint');
-  let current: HTMLElement | null = containedTile?.parentElement ?? element;
+  let current: HTMLElement | null = getLayoutBox(element);
   while (current) {
     top += current.offsetTop;
     current = current.offsetParent as HTMLElement | null;
@@ -129,7 +135,9 @@ const findAnchor = (anchorId?: string) => {
   if (!anchorId) { return undefined; }
   if (typeof globalThis.CSS?.escape === 'function') {
     const match = `[data-media-id="${CSS.escape(anchorId)}"]`;
-    return document.querySelector<HTMLElement>(`[data-media-smart-preview-card] ${match}`) ??
+    return document.querySelector<HTMLElement>(
+      `[data-media-smart-preview-card]${match}, [data-media-smart-preview-card] ${match}`,
+    ) ??
       document.querySelector<HTMLElement>(`a${match}`) ??
       document.querySelector<HTMLElement>(match) ?? undefined;
   }
@@ -161,16 +169,16 @@ export const captureMediaViewportAnchor = (): MediaViewportAnchor | undefined =>
     ?.getBoundingClientRect().bottom ?? 0;
   const candidates = Array.from(
     document.querySelectorAll<HTMLElement>(
-      '[data-media-smart-preview-card] [data-media-id]',
+      '[data-media-smart-preview-card][data-media-id], [data-media-smart-preview-card] [data-media-id]',
     ),
   ).filter(element => {
-    const rect = element.getBoundingClientRect();
+    const rect = getLayoutBox(element).getBoundingClientRect();
     return rect.width > 40 && rect.height > 40 &&
       rect.bottom > headerBottom && rect.top < window.innerHeight;
   });
   const anchor = candidates.sort((a, b) => {
-    const rectA = a.getBoundingClientRect();
-    const rectB = b.getBoundingClientRect();
+    const rectA = getLayoutBox(a).getBoundingClientRect();
+    const rectB = getLayoutBox(b).getBoundingClientRect();
     return Math.abs(rectA.top - headerBottom) -
       Math.abs(rectB.top - headerBottom);
   })[0];
