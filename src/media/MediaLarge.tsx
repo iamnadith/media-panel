@@ -362,6 +362,7 @@ export default function MediaLarge({
   }, []);
   const { videoPreviewMode = 'smart' } = useAppState();
   const [isPageResuming, setIsPageResuming] = useState(false);
+  const resumeImageTimer = useRef<number | undefined>(undefined);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
   const [isPreparingFullVideo, setIsPreparingFullVideo] = useState(false);
   const [fullVideoDeliveryUrl, setFullVideoDeliveryUrl] = useState<string>();
@@ -987,6 +988,7 @@ export default function MediaLarge({
   // Mobile browsers can suspend the compositor and media decoder while the
   // device is locked. Re-assert the visible image/video state on resume so a
   // stale black video layer never hides the poster while the decoder wakes.
+  useEffect(() => () => window.clearTimeout(resumeImageTimer.current), []);
   useEffect(() => {
     if (!isVideo) { return; }
     // Only active playback needs a resume repair. Registering the same
@@ -996,11 +998,15 @@ export default function MediaLarge({
       (isFullVideoPlaying || !isAutomaticPreviewActive)) {
       return;
     }
-    let resetTimer: number | undefined;
+    let resumeFrame: number | undefined;
     const recoverMedia = () => {
-      if (document.hidden) { return; }
-      setIsPageResuming(true);
-      window.requestAnimationFrame(() => {
+      if (document.hidden || resumeFrame !== undefined) { return; }
+      // Browsers can deliver pageshow, resume, visibilitychange and focus
+      // together on wake. Repair the video once for that frame.
+      resumeFrame = window.requestAnimationFrame(() => {
+        resumeFrame = undefined;
+        if (document.hidden) { return; }
+        setIsPageResuming(true);
         const video = videoRef.current;
         if (video) {
           try {
@@ -1012,8 +1018,8 @@ export default function MediaLarge({
             }
           } catch { /* browser may still be restoring the document */ }
         }
-        if (resetTimer !== undefined) { window.clearTimeout(resetTimer); }
-        resetTimer = window.setTimeout(() => setIsPageResuming(false), 900);
+        window.clearTimeout(resumeImageTimer.current);
+        resumeImageTimer.current = window.setTimeout(() => setIsPageResuming(false), 900);
       });
     };
     const onVisibilityChange = () => {
@@ -1028,7 +1034,7 @@ export default function MediaLarge({
       document.removeEventListener('resume', recoverMedia);
       window.removeEventListener('pageshow', recoverMedia);
       window.removeEventListener('focus', recoverMedia);
-      if (resetTimer !== undefined) { window.clearTimeout(resetTimer); }
+      if (resumeFrame !== undefined) { window.cancelAnimationFrame(resumeFrame); }
     };
   }, [isFullVideoPlaying, isMainVideoActuallyPlaying, isAutomaticPreviewActive, isVideo]);
 

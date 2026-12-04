@@ -133,6 +133,48 @@ it('keeps a warm preview moving under the centered spinner until the full video 
   expect(screen.queryByRole('status', { name: 'Buffering video' })).toBeNull();
 });
 
+it('repairs playback once on wake and cancels a queued repair on navigation', async () => {
+  jest.useFakeTimers();
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  const view = render(<MediaLarge
+    photo={photo}
+    showTitle={false}
+    preloadFullVideoDownload={false}
+    resolveOptimizedPlaybackUrl={false}
+  />);
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    const full = view.container.querySelector<HTMLVideoElement>('video[controls]')!;
+    Object.defineProperty(full, 'paused', { value: false });
+    Object.defineProperty(full, 'readyState', { value: HTMLMediaElement.HAVE_FUTURE_DATA });
+    fireEvent.playing(full);
+    play.mockClear();
+
+    act(() => {
+      window.dispatchEvent(new Event('pageshow'));
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('resume'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersToNextFrame();
+    });
+    expect(play.mock.contexts.filter(video => video === full)).toHaveLength(1);
+
+    const cancelFrame = jest.spyOn(window, 'cancelAnimationFrame');
+    try {
+      fireEvent(window, new Event('focus'));
+      view.unmount();
+      expect(cancelFrame).toHaveBeenCalled();
+      act(() => jest.advanceTimersToNextFrame());
+      expect(play.mock.contexts.filter(video => video === full)).toHaveLength(1);
+    } finally {
+      cancelFrame.mockRestore();
+    }
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
 it('ignores an obsolete play rejection after retrying the same URL', async () => {
   jest.useFakeTimers();
   let rejectInitialPlay!: (error: Error) => void;
