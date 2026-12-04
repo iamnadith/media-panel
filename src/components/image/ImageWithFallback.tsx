@@ -17,13 +17,12 @@ import {
 import Spinner from '../Spinner';
 import { isImageLoaded } from './image-loading';
 
-// Remember optimizer failures for the lifetime of this page. A card that is
-// remounted after scrolling should go straight to storage instead of spending
-// another request on a transformation that already failed for this source.
+// Briefly remember failed transforms across card remounts. Retry the optimizer
+// after a cooldown so a transient failure does not pin a card to storage.
 // This is intentionally per source: cached transformed images can still load
 // even after a different, uncached transformation has exceeded Vercel quota.
 const MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES = 512;
-const directFallbackSources = new Set<string>();
+const directFallbackSources = new Map<string, number>();
 const OPTIMIZER_COOLDOWN_MS = 30_000;
 let optimizerUnavailableUntil = 0;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
@@ -119,7 +118,7 @@ const wasImageOptimizerUnavailableInSession = () => {
 
 const rememberDirectFallbackSource = (src: string) => {
   directFallbackSources.delete(src);
-  directFallbackSources.add(src);
+  directFallbackSources.set(src, Date.now() + OPTIMIZER_COOLDOWN_MS);
   while (directFallbackSources.size > MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES) {
     const oldestSrc = directFallbackSources.values().next().value;
     if (typeof oldestSrc !== 'string') { break; }
@@ -163,7 +162,7 @@ export default function ImageWithFallback({
   const [didError, setDidError] = useState(false);
   const [isDirectFallback, setIsDirectFallback] = useState(() =>
     fallbackToUnoptimized && typeof props.src === 'string' && (
-      directFallbackSources.has(props.src)
+      (directFallbackSources.get(props.src) ?? 0) > Date.now()
     ),
   );
   const directFallbackSrc = fallbackToUnoptimized &&
@@ -234,6 +233,8 @@ export default function ImageWithFallback({
         setDidError(false);
         return;
       }
+      // A failed direct request gives us no working route to remember.
+      if (directFallbackSrc) { directFallbackSources.delete(directFallbackSrc); }
       setDidError(true);
       onImageError?.(event);
     },

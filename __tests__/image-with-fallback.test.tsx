@@ -111,6 +111,37 @@ describe('optimized image fallback', () => {
     expect(second.container.querySelector('img')?.src).toBe(src);
   });
 
+  it('tries the optimizer on remount if the direct fallback also failed', () => {
+    const src = 'https://storage.example/recover-transform.jpg';
+    const poster = <ImageWithFallback src={src} width={300} height={200}
+      alt="Poster" fallbackToUnoptimized />;
+    const first = render(poster);
+    fireEvent.error(first.container.querySelector('img')!);
+    expect(first.container.querySelector('img')?.src).toBe(src);
+    fireEvent.error(first.container.querySelector('img')!);
+    first.unmount();
+
+    const retried = render(poster).container.querySelector('img');
+    expect(retried?.src).toContain('/_next/image');
+  });
+
+  it('tries a previously failed transformation again after its cooldown', () => {
+    const src = 'https://storage.example/between-scrolls.jpg';
+    const poster = <ImageWithFallback src={src} width={300} height={200}
+      alt="Poster" fallbackToUnoptimized />;
+    const first = render(poster);
+    fireEvent.error(first.container.querySelector('img')!);
+    first.unmount();
+
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 31_000);
+    try {
+      const retried = render(poster).container.querySelector('img');
+      expect(retried?.src).toContain('/_next/image');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('gives cached transforms one frame before bypassing an unavailable optimizer', () => {
     const animationFrames: FrameRequestCallback[] = [];
     const requestFrameSpy = jest.spyOn(window, 'requestAnimationFrame')
