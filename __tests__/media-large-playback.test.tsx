@@ -304,12 +304,14 @@ it('warms a nearby original and checks the compatibility file on playback intent
     expect(fetchDownload).toHaveBeenCalledTimes(1);
     expect(fetchDownload.mock.calls[0][0]).toContain('video.mp4');
     expect(fetchDownload.mock.calls[0][0]).not.toContain('verify=1');
+    expect(fetchDownload.mock.calls[0][1]).toMatchObject({ method: 'HEAD', priority: 'low' });
     await act(async () => {
       fireEvent.pointerDown(screen.getByRole('button', { name: 'Play video' }));
     });
     expect(fetchDownload).toHaveBeenCalledTimes(2);
     expect(fetchDownload.mock.calls[1][0]).toContain('video-stream.mp4');
     expect(fetchDownload.mock.calls[1][0]).toContain('verify=1');
+    expect(fetchDownload.mock.calls[1][1]).toMatchObject({ method: 'HEAD', priority: 'auto' });
   } finally {
     fetchDownload.mockRestore();
     bounds.mockRestore();
@@ -333,11 +335,33 @@ it('cancels signing and compatibility warmups when the player moves to another v
   const view = render(renderVideo('first'));
   try {
     expect(signals.map(signal => signal.aborted)).toEqual([false, false]);
+    expect(fetchDownload.mock.calls.map(([, options]) => options?.priority)).toEqual(['auto', 'low']);
     view.rerender(renderVideo('second'));
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, false, false]);
     view.unmount();
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, true, true]);
   } finally {
+    fetchDownload.mockRestore();
+  }
+});
+
+it('gives the compatibility warmup normal priority when the browser cannot play Matroska', () => {
+  const capability = jest.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+  const fetchDownload = jest.spyOn(global, 'fetch').mockResolvedValue({
+    ok: false, status: 404, headers: new Headers(),
+  } as Response);
+  try {
+    render(<MediaLarge
+      photo={{ ...photo, url: 'https://drive.example/storage/library/video.mkv' }}
+      priority
+      showTitle={false}
+    />);
+    expect(fetchDownload.mock.calls.map(([url, options]) => ({
+      verifies: String(url).includes('verify=1'),
+      priority: options?.priority,
+    }))).toEqual([{ verifies: false, priority: 'low' }, { verifies: true, priority: 'auto' }]);
+  } finally {
+    capability.mockRestore();
     fetchDownload.mockRestore();
   }
 });
