@@ -241,8 +241,50 @@ const updateActivePreviews = (
     entry.intersectionRatio > 0 &&
     !isFullVideoPlaybackActive &&
     (!entry.requiresCapableDevice || allowLargeVideoPreview);
+  const sequenceMountedEntries = new Set<PreviewEntry>();
+  const sequenceActiveEntries = new Set<PreviewEntry>();
+  const sequenceGroups = new Map<string, PreviewEntry[]>();
+  nearbyEntries.forEach(entry => {
+    if (!entry.sequenceStartup || !entry.activeGroupId || !canActivate(entry)) {
+      return;
+    }
+    let group = sequenceGroups.get(entry.activeGroupId);
+    if (!group) {
+      group = [];
+      sequenceGroups.set(entry.activeGroupId, group);
+    }
+    if (entry.isPrepared) {
+      sequenceMountedEntries.add(entry);
+      sequenceActiveEntries.add(entry);
+    } else {
+      group.push(entry);
+    }
+  });
+  // There may be several MediaGrid instances on an infinite page. Apply one
+  // device-wide startup budget across all of them; prepared previews keep
+  // playing while the next bounded batch decodes.
+  const orderedPreparationCandidates = Array.from(sequenceGroups.values()).flat().sort((a, b) => {
+    if (a.startupPriority !== b.startupPriority) {
+      return a.startupPriority ? -1 : 1;
+    }
+    const aRect = getPreviewRect(a.element, geometryCache);
+    const bRect = getPreviewRect(b.element, geometryCache);
+    return aRect.top - bRect.top || aRect.left - bRect.left;
+  });
+  // The interacted card sorts first, then the remaining startup slots follow
+  // visual order. Keep one device-wide budget across infinite grid batches.
+  const startupBudget = getPreviewStartupConcurrency(capabilities);
+  const nextGlobalPreparations = orderedPreparationCandidates.slice(0, startupBudget);
+  nextGlobalPreparations.forEach(entry => sequenceMountedEntries.add(entry));
+  // Keep the warm pool small and give visible previews first use of the
+  // decoder slots. Reuse any warmed card when its row becomes active.
+  const gridWarmSlots = Math.min(
+    capabilities.isMobile ? 1 : 2,
+    startupBudget - nextGlobalPreparations.length,
+  );
   const warmCandidates = [...nearbyEntries]
-    .filter(entry => entry.preloadEnabled &&
+    .filter(entry => (!entry.sequenceStartup || gridWarmSlots > 0) &&
+      entry.preloadEnabled &&
       !entry.mountOnlyWhenVisible &&
       Boolean(entry.preloadUrl) &&
       !isFullVideoPlaybackActive &&
@@ -264,58 +306,6 @@ const updateActivePreviews = (
     .slice(0, capabilities.isMobile
       ? MAX_WARM_MOBILE_PREVIEWS
       : MAX_WARM_DESKTOP_PREVIEWS));
-  const sequenceMountedEntries = new Set<PreviewEntry>();
-  const sequenceActiveEntries = new Set<PreviewEntry>();
-  const sequencePreparationCandidates: PreviewEntry[] = [];
-  const sequenceGroups = new Map<string, PreviewEntry[]>();
-  nearbyEntries.forEach(entry => {
-    if (!entry.sequenceStartup || !entry.activeGroupId || !canActivate(entry)) {
-      return;
-    }
-    const group = sequenceGroups.get(entry.activeGroupId) ?? [];
-    group.push(entry);
-    sequenceGroups.set(entry.activeGroupId, group);
-  });
-  sequenceGroups.forEach(group => {
-    const ordered = group.sort((a, b) => {
-      if (a.startupPriority !== b.startupPriority) {
-        return a.startupPriority ? -1 : 1;
-      }
-      const aRect = getPreviewRect(a.element, geometryCache);
-      const bRect = getPreviewRect(b.element, geometryCache);
-      return aRect.top - bRect.top || aRect.left - bRect.left;
-    });
-    ordered.filter(entry => entry.isPrepared)
-      .forEach(entry => {
-        sequenceMountedEntries.add(entry);
-        sequenceActiveEntries.add(entry);
-      });
-    sequencePreparationCandidates.push(
-      ...ordered.filter(entry => !entry.isPrepared),
-    );
-  });
-  // There may be several MediaGrid instances on an infinite page. Apply one
-  // device-wide startup budget across all of them; prepared previews keep
-  // playing while the next bounded batch decodes.
-  const orderedPreparationCandidates = sequencePreparationCandidates.sort((a, b) => {
-    if (a.startupPriority !== b.startupPriority) {
-      return a.startupPriority ? -1 : 1;
-    }
-    const aRect = getPreviewRect(a.element, geometryCache);
-    const bRect = getPreviewRect(b.element, geometryCache);
-    return aRect.top - bRect.top || aRect.left - bRect.left;
-  });
-  // The interacted card sorts first, then the remaining startup slots follow
-  // visual order. Keep one device-wide budget across infinite grid batches.
-  const startupBudget = getPreviewStartupConcurrency(capabilities);
-  const nextGlobalPreparations = orderedPreparationCandidates.slice(0, startupBudget);
-  nextGlobalPreparations.forEach(entry => sequenceMountedEntries.add(entry));
-  // Keep the warm pool small and give visible previews first use of the
-  // decoder slots. Reuse any warmed card when its row becomes active.
-  const gridWarmSlots = Math.min(
-    capabilities.isMobile ? 1 : 2,
-    startupBudget - nextGlobalPreparations.length,
-  );
   warmCandidates.filter(entry => entry.sequenceStartup)
     .slice(0, gridWarmSlots)
     .forEach(entry => warmEntries.add(entry));

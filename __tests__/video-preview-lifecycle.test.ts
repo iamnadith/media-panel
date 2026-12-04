@@ -525,6 +525,41 @@ describe('video preview lifecycle policy', () => {
     }
   });
 
+  it('skips measuring offscreen warm candidates until a startup slot opens', () => {
+    jest.useFakeTimers();
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const top = this.dataset.testid?.startsWith('warm-') ? window.innerHeight + 40 : 10;
+        return new DOMRect(10, top, 200, 100);
+      });
+    const view = render(createElement('section', {},
+      ...Array.from({ length: 8 }, (_, index) => createElement(PreviewProbe, {
+        id: index < 5 ? `visible-${index}` : `warm-${index}`,
+        key: index,
+        activeGroupId: 'grid',
+        sequenceStartup: true,
+        preloadEnabled: true,
+        preloadUrl: '/preview.mp4',
+      })),
+    ));
+    try {
+      bounds.mockClear();
+      act(() => jest.advanceTimersToNextFrame());
+      expect(screen.getAllByTestId(/^visible-\d+-preview$/)).toHaveLength(5);
+      expect(screen.queryByTestId('warm-5-preview')).toBeNull();
+      expect(bounds.mock.contexts.some(card => card.dataset.testid?.startsWith('warm-')))
+        .toBe(false);
+
+      fireEvent.loadedData(screen.getByTestId('visible-0-preview'));
+      act(() => jest.advanceTimersToNextFrame());
+      expect(screen.getByTestId('warm-5-preview').getAttribute('data-active')).toBe('false');
+    } finally {
+      view.unmount();
+      bounds.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('mounts every visible capable-device fallback without a numeric cap', () => {
     const { unmount } = render(createElement(
       'section',
