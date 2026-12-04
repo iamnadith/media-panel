@@ -86,6 +86,22 @@ const KEY_COUNT             = 'count';
 const KEY_DATE_RANGE        = 'date-range';
 const MAX_CACHE_TAG_LENGTH = 256;
 const pendingGridPageReads = new Map<string, Promise<MediaPage>>();
+const pendingNearbyReads = new Map<string, ReturnType<typeof getMediaNearId>>();
+
+// Concurrent requests can miss Next's data cache for the same catalog read.
+const sharePendingMediaRead = <T>(
+  reads: Map<string, Promise<T>>,
+  key: string,
+  read: () => Promise<T>,
+) => {
+  const pending = reads.get(key);
+  if (pending) { return pending; }
+  const request = read().finally(() => {
+    if (reads.get(key) === request) { reads.delete(key); }
+  });
+  reads.set(key, request);
+  return request;
+};
 
 const getCacheKeyForMediaQueryOptions = (
   options: MediaQueryOptions,
@@ -151,6 +167,7 @@ const getCacheOptions = (
 
 export const revalidateMediaKey = (immediate = false) => {
   pendingGridPageReads.clear();
+  pendingNearbyReads.clear();
   return revalidateTag(KEY_MEDIA, immediate ? { expire: 0 } : 'max');
 };
 
@@ -313,19 +330,7 @@ export const getGridMetadataPageCached = (options: Parameters<typeof getGridMeta
   if (options.sortBy === 'shuffle') { return getGridMetadataPage(options); }
   const pageKey = JSON.stringify(options);
   return unstable_cache(
-    () => {
-      // Next's request cache can miss concurrently in different requests.
-      // Share the database read while it is pending, then release it.
-      const pending = pendingGridPageReads.get(pageKey);
-      if (pending) { return pending; }
-      const read = getGridMetadataPage(options).finally(() => {
-        if (pendingGridPageReads.get(pageKey) === read) {
-          pendingGridPageReads.delete(pageKey);
-        }
-      });
-      pendingGridPageReads.set(pageKey, read);
-      return read;
-    },
+    () => sharePendingMediaRead(pendingGridPageReads, pageKey, () => getGridMetadataPage(options)),
     [KEY_MEDIA, 'grid-card-metadata-page', pageKey],
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
@@ -348,7 +353,7 @@ export const getMediaNearIdCached = (
     ...requestedOptions,
   };
   const cacheKeys = [KEY_MEDIA, ...getMediaCacheKeys(options)];
-  const readNearby = async (id: string, queryOptions: MediaQueryOptions) => {
+  const fetchNearby = async (id: string, queryOptions: MediaQueryOptions) => {
     const nearby = await getMediaNearId(id, queryOptions, projection);
     if (!BLUR_ENABLED || projection === 'cards') { return nearby; }
     // Navigation needs both sides of the current item, but only the cards
@@ -359,6 +364,12 @@ export const getMediaNearIdCached = (
     const byId = new Map(compacted.map(photo => [photo.id, photo]));
     return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
   };
+  const readNearby = (id: string, queryOptions: MediaQueryOptions) =>
+    sharePendingMediaRead(
+      pendingNearbyReads,
+      JSON.stringify([projection, id, queryOptions]),
+      () => fetchNearby(id, queryOptions),
+    );
   const read = options.sortBy === 'shuffle' ? readNearby : unstable_cache(
     readNearby,
     [projection === 'cards' ? 'detail-nearby-card-metadata' : 'detail-nearby-metadata', ...cacheKeys],

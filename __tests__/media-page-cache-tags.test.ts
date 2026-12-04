@@ -45,6 +45,28 @@ it('loads the related card window without importing the encoder for small placeh
   expect(mockLoadPlaceholderEncoder).not.toHaveBeenCalled();
 });
 
+it('shares a pending related read only for the same item, options and projection', async () => {
+  const photo = { id: 'same-detail' } as Media;
+  const nearby = { photos: [photo], indexNumber: 1 };
+  const loader = jest.mocked(getMediaNearId);
+  let finish!: (value: typeof nearby) => void;
+  loader.mockReset()
+    .mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue(nearby);
+
+  const first = getMediaNearIdCached(photo.id, {});
+  const duplicate = getMediaNearIdCached(photo.id, {});
+  const cards = getMediaNearIdCached(photo.id, {}, undefined, 'cards');
+  const sorted = getMediaNearIdCached(photo.id, { sortBy: 'takenAtAsc' });
+  expect(loader).toHaveBeenCalledTimes(3);
+
+  revalidateMediaKey(true);
+  const fresh = getMediaNearIdCached(photo.id, {});
+  expect(loader).toHaveBeenCalledTimes(4);
+  finish(nearby);
+  await expect(Promise.all([first, duplicate, cards, sorted, fresh])).resolves.toHaveLength(5);
+});
+
 it('keys pages by their exclusions without sending the ID list as a cache tag', async () => {
   const cache = jest.mocked(unstable_cache);
   cache.mockClear();
