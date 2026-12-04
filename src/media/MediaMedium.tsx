@@ -28,6 +28,7 @@ import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
+import useGridPosterRequest from './useGridPosterRequest';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
@@ -51,7 +52,7 @@ type VideoCardOptions = {
 };
 
 function VideoCard({
-  photo, cardRef, eager, fetchPriority, hovered, visible,
+  photo, cardRef, eager, fetchPriority, hovered, visible, limitPosterPreloads, posterInRange,
   enableVideoPreview = true,
   preloadVideoPreview = false,
   previewPreloadAheadPx,
@@ -68,6 +69,8 @@ function VideoCard({
   fetchPriority: 'high' | 'auto' | 'low'
   hovered: boolean
   visible: boolean
+  limitPosterPreloads: boolean
+  posterInRange: boolean
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
   const failedPosterImage = useRef<HTMLImageElement | null>(null);
@@ -83,6 +86,13 @@ function VideoCard({
   const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
   const preferDirectPoster = generatedDrivePoster && (!recovery || recovery.attempt === 'fresh');
   const activePosterSrc = recovery?.freshSrc ?? posterSrc;
+  const { canRequest, onSettled } = useGridPosterRequest({
+    source: posterSrc,
+    tileRef: cardRef,
+    limited: limitPosterPreloads && generatedDrivePoster,
+    nearby: posterInRange,
+    immediate: visible || hovered || smartPreviewSelected || fetchPriority === 'high',
+  });
   const posterKey = generatedDrivePoster && recovery
     ? recovery.attempt === 'fresh' ? 'fresh' : 'optimized'
     : 'original';
@@ -170,7 +180,7 @@ function VideoCard({
   const aspectRatio = getMediaAspectRatio(photo);
 
   return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
-    {activePosterSrc && (recovery?.attempt !== 'failed' || photo.blurData)
+    {activePosterSrc && canRequest && (recovery?.attempt !== 'failed' || photo.blurData)
       ? <ImageMedium
         key={posterKey}
         ref={posterImage}
@@ -185,7 +195,9 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={fetchPriority}
+        onLoad={onSettled}
         onError={event => {
+          onSettled();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
           if ((visible && !document.hidden && navigator.onLine) || !generatedDrivePoster) {
@@ -377,6 +389,8 @@ function MediaMedium({
               fetchPriority={fetchPriority}
               hovered={hoverPreviewEnabled && isHovered}
               visible={Boolean(isVisible)}
+              limitPosterPreloads={deferOffscreenMedia && !initiallyLoadPreviewImage}
+              posterInRange={isInRange}
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),

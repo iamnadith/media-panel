@@ -20,16 +20,17 @@ jest.mock('../src/media/media-poster-delivery', () => ({
   isGeneratedDrivePoster: (src: string) => src.startsWith('https://drive.example/'),
 }));
 jest.mock('../src/components/image/ImageMedium', () => ({
-  ref, src, loading, fetchPriority, unoptimized, onError,
+  ref, src, loading, fetchPriority, unoptimized, onLoad, onError,
 }: {
   ref: Ref<HTMLImageElement>
   src: string
   loading: 'lazy' | 'eager'
   fetchPriority: 'auto' | 'high' | 'low'
   unoptimized: boolean
+  onLoad: ReactEventHandler<HTMLImageElement>
   onError: ReactEventHandler<HTMLImageElement>
 }) => <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
-  data-unoptimized={unoptimized} onError={onError} alt="Poster" />);
+  data-unoptimized={unoptimized} onLoad={onLoad} onError={onError} alt="Poster" />);
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
   default: ({ children, ref, onNavigate, trackLoadingStatus }: {
@@ -46,6 +47,52 @@ const mockPreload = jest.fn(() => ({ shouldLoad: true, isInRange: true, isVisibl
 jest.mock('../src/media/useMediaPreload', () => () => mockPreload());
 jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
 jest.mock('../src/media/color/MediaColors', () => () => null);
+
+it('starts the closest six background posters and bypasses the queue for a focused card', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      const id = Number(this.dataset.position ?? this.parentElement?.dataset.position ?? 0);
+      const top = window.innerHeight + (9 - id) * 80;
+      return { top, bottom: top + 60 } as DOMRect;
+    });
+  const photos = Array.from({ length: 9 }, (_, index) => ({
+    id: String(index), posterUrl: `https://drive.example/storage/media/${index}-poster.jpg`,
+  }) as Media);
+  const grid = (showFirst = false, omitSecond = false) => photos
+    .filter(photo => !omitSecond || photo.id !== '1')
+    .map(photo =>
+      <div key={photo.id} data-position={photo.id}>
+        <MediaMedium
+          photo={photo}
+          deferOffscreenMedia
+          enableVideoPreview={false}
+          previewStartupPriority={showFirst && photo.id === '0'}
+        />
+      </div>,
+    );
+  const view = render(grid());
+  const posterIds = () => Array.from(view.container.querySelectorAll('img'), img =>
+    Number(img.closest<HTMLElement>('[data-position]')?.dataset.position),
+  );
+  try {
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(posterIds()).toEqual([3, 4, 5, 6, 7, 8]);
+
+    view.rerender(grid(true, true));
+    expect(posterIds()).toEqual([0, 3, 4, 5, 6, 7, 8]);
+    expect(view.container.querySelector('[data-position="0"] img')?.getAttribute('fetchpriority'))
+      .toBe('high');
+    fireEvent.load(view.container.querySelector('[data-position="8"] img')!);
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(posterIds()).toEqual([0, 2, 3, 4, 5, 6, 7, 8]);
+  } finally {
+    view.unmount();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
 
 it('shows row feedback and starts muted playback before the first frame', () => {
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
