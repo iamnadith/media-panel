@@ -355,6 +355,11 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(tiles[13].hasAttribute('data-media-grid-enter')).toBe(false);
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(true);
     expect(observed.has(tiles[500])).toBe(false);
+    fireEvent(tiles[500], Object.assign(new Event('animationend', { bubbles: true }), {
+      animationName: 'media-grid-enter',
+    }));
+    expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('');
 
     scroll = 0;
     viewportScroll.replaceValue(scroll);
@@ -375,6 +380,14 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(measureGrid).toHaveBeenCalledTimes(measurementsAfterAppend + 1);
     expect(mockSelectMedia).toHaveBeenCalledTimes(rendersAfterAppend);
     expect(view.container.querySelector('a[data-media-id="743"]')).not.toBeNull();
+
+    scroll = 500 * 200;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
+    expect(observed.has(tiles[500])).toBe(false);
+    expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
   } finally {
     view.unmount();
     viewportScroll.restore();

@@ -329,8 +329,10 @@ const MediaGridContent = memo(function MediaGridContent({
   }) {
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
   const entranceTargetsRef = useRef(new WeakSet<Element>());
+  const completedEntrancesRef = useRef(new WeakSet<Element>());
   const observeEntrance = useCallback((element: HTMLDivElement | null) => {
     if (!shouldAnimate || !element ||
+      completedEntrancesRef.current.has(element) ||
       element.hasAttribute('data-media-grid-enter') ||
       typeof IntersectionObserver === 'undefined') { return; }
     const targets = entranceTargetsRef.current;
@@ -685,6 +687,16 @@ const MediaGridContent = memo(function MediaGridContent({
     >
       <div
         ref={tileGridRef}
+        onAnimationEnd={event => {
+          const tile = event.target;
+          if (event.animationName !== 'media-grid-enter' ||
+              !(tile instanceof HTMLElement) ||
+              !tile.hasAttribute('data-media-grid-enter')) { return; }
+          completedEntrancesRef.current.add(tile);
+          // A finished card no longer needs the CSS animation or delay.
+          tile.removeAttribute('data-media-grid-enter');
+          tile.style.removeProperty('--media-grid-enter-delay');
+        }}
         onClick={event => {
           if (event.defaultPrevented || event.button !== 0 || event.altKey ||
               event.ctrlKey || event.metaKey || event.shiftKey ||
