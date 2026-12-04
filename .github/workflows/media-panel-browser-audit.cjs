@@ -98,7 +98,12 @@ async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
   let navigationCycles = 0;
   const initialRequests = pageRequests.length;
   const client = await page.context().newCDPSession(page);
+  const readTiming = async () => {
+    const { metrics } = await client.send('Performance.getMetrics');
+    return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
+  };
   try {
+    await client.send('Performance.enable');
     for (const depth of [0.7, 0.35, 0.85, 0.35, 0.85, 0.7]) {
       const id = allIds[Math.floor(allIds.length * depth)];
       const selector = `${cards}[data-media-id="${id}"]`;
@@ -116,6 +121,7 @@ async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
       const anchorTop = await anchor.evaluate(link => link.getBoundingClientRect().top);
       await Promise.all([page.waitForURL(url => url.pathname === `/${id}`), anchor.click()]);
       await page.locator(cards).first().waitFor({ state: 'attached' });
+      const backStart = await page.evaluate(() => performance.now());
       const backStarted = Date.now();
       await page.goBack();
       await page.waitForURL(url => url.pathname === '/grid');
@@ -145,16 +151,34 @@ async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
       await restored.dispose();
       const backMs = Date.now() - backStarted;
 
-      const scroll = await page.evaluate(async cards => {
+      const beforeScroll = await readTiming();
+      const scroll = await page.evaluate(async ({ cards, backStart }) => {
         const gaps = [];
         const initialY = scrollY;
-        let lastFrame = performance.now();
+        const scrollStart = performance.now();
+        let lastFrame = scrollStart;
         for (let index = 0; index < 12; index++) {
           window.scrollBy({ top: 96, behavior: 'instant' });
           const frame = await new Promise(requestAnimationFrame);
           gaps.push(frame - lastFrame);
           lastFrame = frame;
         }
+        await new Promise(requestAnimationFrame);
+        const longest = phase => phase.sort((a, b) => b.duration - a.duration).slice(0, 2)
+          .map(frame => ({
+            durationMs: Math.round(frame.duration),
+            blockingMs: Math.round(frame.blockingDuration),
+            layoutMs: frame.styleAndLayoutStart > 0
+              ? Math.round(frame.startTime + frame.duration - frame.styleAndLayoutStart) : 0,
+            scripts: frame.scripts.slice().sort((a, b) => b.duration - a.duration).slice(0, 2)
+              .map(script => ({
+                invoker: script.invoker, functionName: script.sourceFunctionName,
+                file: script.sourceURL?.split('/').pop(), position: script.sourceCharPosition,
+                durationMs: Math.round(script.duration),
+                forcedLayoutMs: Math.round(script.forcedStyleAndLayoutDuration),
+              })),
+          }));
+        const longFrames = performance.getEntriesByType('long-animation-frame');
         return {
           movedPx: scrollY - initialY,
           maxFrameGapMs: Math.round(Math.max(...gaps)),
@@ -162,17 +186,23 @@ async function auditRepeatedGridNavigation(page, allIds, pageRequests) {
           cardVideos: document.querySelectorAll(`${cards} video`).length,
           activeEntrances: document.getAnimations().filter(animation =>
             animation.animationName === 'media-grid-enter' && animation.playState === 'running').length,
+          longBackFrames: longest(longFrames.filter(frame =>
+            frame.startTime >= backStart && frame.startTime < scrollStart)),
+          longScrollFrames: longest(longFrames.filter(frame => frame.startTime >= scrollStart)),
         };
-      }, cards);
+      }, { cards, backStart });
+      const afterScroll = await readTiming();
+      const scrollCosts = Object.fromEntries(['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration']
+        .map(name => [name, Math.round((afterScroll[name] - beforeScroll[name]) * 1000)]));
       assert.equal(scroll.movedPx, 1152, 'Back restoration must release scrolling');
       assert(scroll.cardImages > 0 && scroll.cardImages < 300, 'Grid media window must stay bounded');
       assert(scroll.cardVideos < 24, 'Grid must release distant video previews');
       assert(scroll.activeEntrances < 48, 'Keep entrance work scoped after Back');
       await client.send('HeapProfiler.collectGarbage');
       const { nodes, jsEventListeners } = await client.send('Memory.getDOMCounters');
-      const sample = { depth, anchorErrorPx, backMs, ...scroll, nodes, jsEventListeners };
+      const sample = { depth, anchorErrorPx, backMs, ...scroll, scrollCosts, nodes, jsEventListeners };
       navigationCycles++;
-      console.log({ navigationSample: sample });
+      console.log(JSON.stringify({ navigationSample: sample }));
     }
   } finally {
     await client.detach();
