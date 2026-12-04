@@ -1,20 +1,66 @@
 const assert = require('node:assert/strict');
-const { chromium } = require(process.env.PANEL_PLAYWRIGHT_PATH);
+const { chromium, webkit } = require(process.env.PANEL_PLAYWRIGHT_PATH);
 
 const base = 'http://127.0.0.1:3000';
 const cards = '[data-photo-grid] a[data-media-id]';
 const fixtureCount = 5160;
 const fixturePassword = 'MediaAudit2026Only';
 
+const mobile = {
+  viewport: { width: 390, height: 844 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+};
+
+async function auditPlayback(page, engine) {
+  let releaseFullVideo;
+  const allowFullVideo = new Promise(resolve => { releaseFullVideo = resolve; });
+  const playButton = page.getByRole('button', { name: 'Play video', exact: true });
+  const preview = 'video[loop][src="/audit/preview.mp4"]';
+  const spinner = page.getByRole('status', { name: /^(Loading|Buffering) video$/ });
+
+  await page.route('**/audit/full.mp4', async route => {
+    await allowFullVideo;
+    await route.continue();
+  });
+  try {
+    await page.goto(base + '/000000000001');
+    await page.locator(cards).first().waitFor({ state: 'attached' });
+    await page.waitForFunction(selector => {
+      const video = document.querySelector(selector);
+      return video?.readyState >= 2 && video.currentTime > 0 && !video.paused;
+    }, preview, { timeout: 25_000 });
+    await Promise.all([
+      page.waitForRequest('**/audit/full.mp4', { timeout: 10_000 }),
+      spinner.waitFor({ state: 'visible', timeout: 10_000 }),
+      playButton.click(),
+    ]);
+    assert(await page.locator(preview).isVisible());
+    const before = await page.locator(preview).evaluate(video => video.currentTime);
+    await page.waitForFunction(({ selector, time }) => {
+      const video = document.querySelector(selector);
+      return video && Math.abs(video.currentTime - time) > 0.1 && !video.paused;
+    }, { selector: preview, time: before }, { timeout: 5000 });
+    const releasedAt = Date.now();
+    releaseFullVideo();
+    await page.waitForFunction(() => {
+      const video = document.querySelector('video[controls][src="/audit/full.mp4"]');
+      return video?.readyState >= 2 && video.currentTime > 0.15 && !video.paused;
+    }, undefined, { timeout: 20_000 });
+    await spinner.waitFor({ state: 'hidden' });
+    console.log({ engine, previewMovedWhileBuffering: true, fullVideoPlayed: true,
+      playbackAfterReleaseMs: Date.now() - releasedAt });
+  } finally {
+    releaseFullVideo();
+    await page.unroute('**/audit/full.mp4');
+  }
+}
+
 async function run() {
   const browser = await chromium.launch({ channel: 'chrome' });
   try {
-    const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      deviceScaleFactor: 2,
-      isMobile: true,
-      hasTouch: true,
-    });
+    const page = await browser.newPage(mobile);
     await page.addInitScript(() => {
       window.auditFeedFinished = false;
       window.addEventListener('media-feed-exhausted', () => { window.auditFeedFinished = true; });
@@ -76,6 +122,15 @@ async function run() {
         !document.documentElement.dataset.mediaScrollRestoring;
     }, { selector: `${cards}[data-media-id="${id}"]`, top: anchorTop }, { timeout: 50_000 });
     console.log({ reachedBottom: true, signedIn: true, restoredDeepCard: true });
+    const storageState = await page.context().storageState();
+    await auditPlayback(page, 'Chrome');
+    const webkitBrowser = await webkit.launch();
+    try {
+      const webkitPage = await webkitBrowser.newPage({ ...mobile, storageState });
+      await auditPlayback(webkitPage, 'WebKit');
+    } finally {
+      await webkitBrowser.close();
+    }
   } finally {
     await browser.close();
   }
