@@ -24,6 +24,7 @@ const observers = new Map<string, IntersectionObserver>();
 let viewportObserver: IntersectionObserver | undefined;
 const retainedEntries = new Set<string>();
 const pendingRangeEntries = new Map<Entry, boolean>();
+const pendingViewportEntries = new Map<Entry, boolean>();
 // Keep a bounded nearby history so quick back/forward scrolling is stable
 // without retaining decoded bitmaps for an unbounded full-page feed.
 const MAX_RETAINED_IMAGES = 48;
@@ -120,14 +121,20 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   return observer;
 };
 
+const updateViewportEntries = (changes: IntersectionObserverEntry[]) => {
+  for (const change of changes) {
+    const id = idsByElement.get(change.target);
+    const entry = id ? entries.get(id) : undefined;
+    if (entry) { pendingViewportEntries.set(entry, change.isIntersecting); }
+  }
+  if (document.hidden) { return; }
+  pendingViewportEntries.forEach((visible, entry) => { entry.setVisible?.(visible); });
+  pendingViewportEntries.clear();
+};
+
 const getViewportObserver = () => {
   if (typeof IntersectionObserver === 'undefined') { return undefined; }
-  viewportObserver ??= new IntersectionObserver(changes => {
-    for (const change of changes) {
-      const id = idsByElement.get(change.target);
-      if (id) { entries.get(id)?.setVisible?.(change.isIntersecting); }
-    }
-  });
+  viewportObserver ??= new IntersectionObserver(updateViewportEntries);
   return viewportObserver;
 };
 
@@ -137,6 +144,7 @@ const onPageShow = () => {
   // measuring every card. Normal observer delivery handles the next frame.
   observers.forEach(observer => { recordRangeEntries(observer.takeRecords()); });
   applyRangeEntries();
+  updateViewportEntries(viewportObserver?.takeRecords() ?? []);
 };
 
 const attachPageListeners = () => {
@@ -150,6 +158,7 @@ const detachPageListeners = () => {
   if (!arePageListenersAttached || entries.size > 0) { return; }
   arePageListenersAttached = false;
   pendingRangeEntries.clear();
+  pendingViewportEntries.clear();
   observers.forEach(observer => observer.disconnect());
   observers.clear();
   viewportObserver?.disconnect();
@@ -225,6 +234,7 @@ export default function useMediaPreload({
       idsByElement.delete(element);
       entries.delete(id);
       pendingRangeEntries.delete(entry);
+      pendingViewportEntries.delete(entry);
       retainedEntries.delete(id);
       detachPageListeners();
     };

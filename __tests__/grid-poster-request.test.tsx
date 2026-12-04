@@ -79,3 +79,27 @@ it('skips stale work after a fling and starts cards near the new viewport', () =
     jest.useRealTimers();
   }
 });
+
+it('pauses queued poster downloads while the tab is hidden', () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(() => new DOMRect(0, window.innerHeight + 100, 100, 100));
+  const view = render(<Card id="queued" top={window.innerHeight + 100} />);
+  try {
+    hidden.mockReturnValue(true);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => jest.advanceTimersByTime(500));
+    expect(view.getByTestId('queued').dataset.requested).toBe('false');
+
+    hidden.mockReturnValue(false);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('queued').dataset.requested).toBe('true');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    hidden.mockRestore();
+    jest.useRealTimers();
+  }
+});

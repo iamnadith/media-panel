@@ -85,6 +85,55 @@ it('starts loading from the outer tile without waiting for another frame', () =>
   }
 });
 
+it('raises poster priority from pending viewport records on return', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const rangeRecords = jest.fn(() => []);
+  const viewportRecords = jest.fn<IntersectionObserverEntry[], []>(() => []);
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  let notifyViewport!: IntersectionObserverCallback;
+  const viewportObserver = {
+    observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn(), takeRecords: viewportRecords,
+  } as unknown as IntersectionObserver;
+  globalThis.IntersectionObserver = jest.fn((callback, options) => {
+    if (!options?.rootMargin) {
+      notifyViewport = callback;
+      return viewportObserver;
+    }
+    return { observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn(), takeRecords: rangeRecords };
+  }) as unknown as typeof IntersectionObserver;
+  function Card() {
+    const ref = useRef<HTMLDivElement>(null);
+    const { isVisible } = useMediaPreload({ ref, trackViewport: true, deferInitialMeasurement: true });
+    return <div ref={ref} data-testid="returning-card" data-visible={isVisible} />;
+  }
+  const view = render(<Card />);
+  try {
+    const target = view.getByTestId('returning-card');
+    const bounds = new DOMRect(0, 10, 120, 80);
+    const entry = {
+      target, isIntersecting: true, boundingClientRect: bounds,
+      intersectionRatio: 1, intersectionRect: bounds, rootBounds: null,
+      time: performance.now(),
+    };
+    hidden.mockReturnValue(true);
+    act(() => notifyViewport([entry], viewportObserver));
+    expect(target.dataset.visible).toBe('false');
+    hidden.mockReturnValue(false);
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(target.dataset.visible).toBe('true');
+
+    act(() => notifyViewport([{ ...entry, isIntersecting: false }], viewportObserver));
+    expect(target.dataset.visible).toBe('false');
+    viewportRecords.mockReturnValueOnce([entry]);
+    act(() => window.dispatchEvent(new Event('pageshow')));
+    expect(target.dataset.visible).toBe('true');
+  } finally {
+    view.unmount();
+    hidden.mockRestore();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
+
 it('releases the oldest offscreen posters when a preload update only contains exits', () => {
   const originalObserver = globalThis.IntersectionObserver;
   let notify!: IntersectionObserverCallback;

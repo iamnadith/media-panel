@@ -22,9 +22,11 @@ let scrollDirection = 0;
 let lastScrollTime = -Infinity;
 
 const schedule = () => {
-  if (frame !== undefined || nextBatchTimer !== undefined || queued.size === 0) { return; }
+  if (document.hidden || frame !== undefined || nextBatchTimer !== undefined ||
+    queued.size === 0) { return; }
   frame = window.requestAnimationFrame(time => {
     frame = undefined;
+    if (document.hidden) { return; }
     const height = window.innerHeight;
     const scrollTop = window.scrollY;
     if (previousScrollSample && time - previousScrollSample.time <= SCROLL_SAMPLE_WINDOW_MS &&
@@ -59,13 +61,13 @@ const schedule = () => {
         nextBatchTimer = undefined;
         schedule();
       }, BACKGROUND_BATCH_INTERVAL_MS);
+    } else {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     }
   });
 };
 
-const remove = (request: PosterRequest) => {
-  queued.delete(request);
-  if (queued.size > 0) { return; }
+const cancelScheduledBatch = () => {
   if (frame !== undefined) {
     window.cancelAnimationFrame(frame);
     frame = undefined;
@@ -74,6 +76,18 @@ const remove = (request: PosterRequest) => {
     window.clearTimeout(nextBatchTimer);
     nextBatchTimer = undefined;
   }
+};
+
+const onVisibilityChange = () => {
+  if (document.hidden) { cancelScheduledBatch(); }
+  else { schedule(); }
+};
+
+const remove = (request: PosterRequest) => {
+  queued.delete(request);
+  if (queued.size > 0) { return; }
+  cancelScheduledBatch();
+  document.removeEventListener('visibilitychange', onVisibilityChange);
 };
 
 export default function useGridPosterRequest({
@@ -118,6 +132,9 @@ export default function useGridPosterRequest({
       if (!request.started) { request.start(); }
       remove(request);
     } else if (!request.started && nearby) {
+      if (queued.size === 0) {
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      }
       queued.add(request);
       schedule();
     } else if (!request.started) {
