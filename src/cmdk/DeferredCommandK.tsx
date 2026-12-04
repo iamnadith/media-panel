@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAppState } from '@/app/AppState';
 import { getCommandKDataAction } from './actions';
 import type { CommandKData } from './data';
 import CommandKClient from './CommandKClient';
@@ -25,26 +26,34 @@ const EMPTY_COMMAND_K_DATA: CommandKData = {
   contentTypes: [],
   footer: '',
 };
+const COMMAND_METADATA_WARMUP_DELAY_MS = 1200;
 
 export default function DeferredCommandK() {
   // Mount the command surface immediately. The category snapshot is helpful
   // for its initial sections, but it must never gate the search button or
   // keyboard shortcut behind a slow/failing server action.
   const [data, setData] = useState<CommandKData>(EMPTY_COMMAND_K_DATA);
+  const { isCommandKOpen } = useAppState();
+  const request = useRef<Promise<CommandKData> | undefined>(undefined);
 
   useEffect(() => {
     let isActive = true;
-    getCommandKDataAction()
-      .then(result => {
+    const load = () => {
+      request.current ??= getCommandKDataAction().catch(() => EMPTY_COMMAND_K_DATA);
+      void request.current.then(result => {
         if (isActive) { setData(result); }
-      })
-      .catch(() => {
-        if (isActive) { setData(EMPTY_COMMAND_K_DATA); }
       });
+    };
+    // Give the route and its first images a head start. Opening search also
+    // starts the same request immediately if the warmup has not fired yet.
+    let timer: number | undefined;
+    if (isCommandKOpen || request.current) { load(); }
+    else { timer = window.setTimeout(load, COMMAND_METADATA_WARMUP_DELAY_MS); }
     return () => {
       isActive = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [isCommandKOpen]);
 
   return <CommandKClient {...data} />;
 }
