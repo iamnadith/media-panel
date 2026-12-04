@@ -1,9 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useRef } from 'react';
 import { SWRConfig } from 'swr';
 import InfiniteMediaScroll from '@/media/InfiniteMediaScroll';
 import MediaGridContainer from '@/media/MediaGridContainer';
 import useMediaScrollRestoration, {
   captureMediaViewportAnchor,
+  hasMediaScrollAnchor,
   rememberMediaScrollPosition,
 } from '@/media/useMediaScrollRestoration';
 import type { Media } from '@/media';
@@ -856,6 +858,49 @@ describe('infinite media scroll restoration', () => {
       scrollTo.mockRestore();
       requestFrame.mockRestore();
       cancelFrame.mockRestore();
+    }
+  });
+
+  it('ignores duplicate anchors and DOM changes outside the restoring feed', async () => {
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    let nextFrame: FrameRequestCallback | undefined;
+    const requestFrame = jest.spyOn(window, 'requestAnimationFrame')
+      .mockImplementation(callback => { nextFrame = callback; return 1; });
+    const key = scrollStorageKey();
+    window.sessionStorage.setItem(key, JSON.stringify({
+      top: 900, anchorId: 'delayed-card', anchorOffset: 24,
+    }));
+    function Feed() {
+      const ref = useRef<HTMLDivElement>(null);
+      useMediaScrollRestoration('scoped-feed', false, false, undefined, ref);
+      return <div ref={ref} data-testid="feed" />;
+    }
+    const view = render(<><aside data-testid="sidebar" /><Feed /></>);
+    const makeCard = (top: number) => {
+      const element = document.createElement('a');
+      element.dataset.mediaId = 'delayed-card';
+      Object.defineProperty(element, 'offsetTop', { value: top });
+      return element;
+    };
+    try {
+      act(() => nextFrame?.(0));
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      await act(async () => { view.getByTestId('sidebar').append(makeCard(100)); });
+      expect(requestFrame).toHaveBeenCalledTimes(1);
+      expect(hasMediaScrollAnchor('delayed-card', 'scoped-feed')).toBe(false);
+      expect(document.documentElement.dataset.mediaScrollRestoring).toBe('true');
+
+      await act(async () => { view.getByTestId('feed').append(makeCard(924)); });
+      expect(requestFrame).toHaveBeenCalledTimes(2);
+      expect(hasMediaScrollAnchor('delayed-card', 'scoped-feed')).toBe(true);
+      act(() => nextFrame?.(0));
+      expect(scrollTo).toHaveBeenLastCalledWith({ top: 900, behavior: 'auto' });
+      expect(document.documentElement.dataset.mediaScrollRestoring).toBeUndefined();
+    } finally {
+      view.unmount();
+      window.sessionStorage.removeItem(key);
+      scrollTo.mockRestore();
+      requestFrame.mockRestore();
     }
   });
 

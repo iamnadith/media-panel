@@ -9,17 +9,20 @@ import {
   ComponentProps,
   Fragment,
   ReactNode,
+  type RefObject,
+  useRef,
 } from 'react';
 import { GRID_SPACE_CLASSNAME } from '@/components';
 import { SortBy } from './sort';
 import useMediaScrollRestoration from './useMediaScrollRestoration';
 
-function MediaGridScrollRestoration({ cacheKey, feedComplete, query }: {
+function MediaGridScrollRestoration({ cacheKey, feedComplete, query, feedRef }: {
   cacheKey: string
   feedComplete: boolean
   query?: string
+  feedRef: RefObject<HTMLDivElement | null>
 }) {
-  useMediaScrollRestoration(cacheKey, false, feedComplete, query);
+  useMediaScrollRestoration(cacheKey, false, feedComplete, query, feedRef);
   return null;
 }
 
@@ -49,6 +52,7 @@ export default function MediaGridContainer({
   className?: string
 } & ComponentProps<typeof MediaGrid>) {
   const hasMore = initialHasMore ?? count > photos.length;
+  const feedRef = useRef<HTMLDivElement>(null);
 
   return (
     <AppGrid
@@ -62,7 +66,7 @@ export default function MediaGridContainer({
             items={[<Fragment key="header">{header}</Fragment>]}
             animateOnFirstLoadOnly
           />}
-        <div className={GRID_SPACE_CLASSNAME}>
+        <div ref={feedRef} className={GRID_SPACE_CLASSNAME}>
           {hasMore
             ?
             <MediaGridInfinite key={cacheKey} {...{
@@ -85,7 +89,9 @@ export default function MediaGridContainer({
               animate: categories.animate !== false,
             }} />}
         </div>
-        <MediaGridScrollRestoration cacheKey={cacheKey} feedComplete={!hasMore} query={query} />
+        <MediaGridScrollRestoration
+          cacheKey={cacheKey} feedComplete={!hasMore} query={query} feedRef={feedRef}
+        />
       </div>}
       contentSide={sidebar}
     />

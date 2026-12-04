@@ -10,6 +10,7 @@ import MediaListLargeInfinite from './MediaListLargeInfinite';
 import { SortBy } from './sort';
 import useMediaScrollRestoration from './useMediaScrollRestoration';
 import { PATH_FULL_INFERRED } from '@/app/path';
+import { useRef } from 'react';
 
 export default function MediaFullPage({
   photos,
@@ -24,19 +25,22 @@ export default function MediaFullPage({
   sortBy: SortBy
   sortWithPriority: boolean
 }) {
+  const feedRef = useRef<HTMLDivElement>(null);
   const restoredEntry = useMediaScrollRestoration(
     `page-${PATH_FULL_INFERRED}`,
     false,
     initialHasMore === undefined
       ? photosCount <= photos.length
       : !initialHasMore,
+    undefined,
+    feedRef,
   );
 
   // The initial SQL batch can yield fewer cards after parsing and deduplication.
   const initialOffset = INFINITE_SCROLL_FULL_INITIAL;
 
   return (
-    <div className="space-y-1">
+    <div ref={feedRef} className="space-y-1">
       <MediaListLarge
         photos={photos}
         sortBy={sortBy}

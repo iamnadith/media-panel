@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { getMediaSearchQuery } from '@/app/path';
 import { getGridCardsNearViewport } from './grid-mode-transition';
@@ -17,7 +17,12 @@ const useMediaLayoutEffect = typeof window === 'undefined'
 const STORAGE_PREFIX = 'media-panel:scroll:';
 const ANCHOR_REQUEST_EVENT = 'media-feed-restore-anchor';
 
-type AnchorRequest = { routeKey: string, storageKey: string, anchorId: string };
+type AnchorRequest = {
+  routeKey: string
+  storageKey: string
+  anchorId: string
+  scope?: HTMLElement
+};
 let anchorRequest: AnchorRequest | undefined;
 
 const publishAnchorRequest = (request?: AnchorRequest) => {
@@ -132,23 +137,29 @@ export const rememberMediaScrollPosition = (
   });
 };
 
-const findAnchor = (anchorId?: string) => {
+const findAnchor = (anchorId?: string, scope: ParentNode = document) => {
   if (!anchorId) { return undefined; }
   if (typeof globalThis.CSS?.escape === 'function') {
     const match = `[data-media-id="${CSS.escape(anchorId)}"]`;
-    return document.querySelector<HTMLElement>(
+    return scope.querySelector<HTMLElement>(
       `[data-media-smart-preview-card]${match}, [data-media-smart-preview-card] ${match}`,
     ) ??
-      document.querySelector<HTMLElement>(`a${match}`) ??
-      document.querySelector<HTMLElement>(match) ?? undefined;
+      scope.querySelector<HTMLElement>(`a${match}`) ??
+      scope.querySelector<HTMLElement>(match) ?? undefined;
   }
-  const matches = Array.from(document.querySelectorAll<HTMLElement>('[data-media-id]'))
+  const matches = Array.from(scope.querySelectorAll<HTMLElement>('[data-media-id]'))
     .filter(element => element.dataset.mediaId === anchorId);
   return matches.find(element => element.closest('[data-media-smart-preview-card]')) ??
     matches.find(element => element.tagName === 'A') ?? matches[0];
 };
 
-export const hasMediaScrollAnchor = (anchorId: string) => Boolean(findAnchor(anchorId));
+export const hasMediaScrollAnchor = (anchorId: string, routeKey: string) => {
+  const request = anchorRequest;
+  const scope = request?.routeKey === routeKey && request.storageKey === getStorageKey()
+    ? request.scope
+    : undefined;
+  return Boolean(findAnchor(anchorId, scope));
+};
 
 export const useMediaFeedRestorationAnchor = (routeKey: string) =>
   useSyncExternalStore(
@@ -215,6 +226,7 @@ export default function useMediaScrollRestoration(
   resetAtStart = false,
   feedComplete = false,
   committedSearchQuery?: string,
+  feedRef?: RefObject<HTMLElement | null>,
 ) {
   const pathname = usePathname();
   const [restoredEntry, setRestoredEntry] = useState(false);
@@ -276,6 +288,7 @@ export default function useMediaScrollRestoration(
     let requestedAnchor: AnchorRequest | undefined;
     let wasPageHidden = false;
     const root = document.documentElement;
+    const feed = feedRef?.current ?? undefined;
     if (restoring) {
       // Keep the restoration state observable without hiding the document.
       // Hiding the root caused a several-second white flash while an infinite
@@ -304,7 +317,7 @@ export default function useMediaScrollRestoration(
 
     const restore = () => {
       if (!isCurrentEntry() || !restoring || !saved) { return; }
-      const anchor = findAnchor(saved.anchorId);
+      const anchor = findAnchor(saved.anchorId, feed);
       if (anchor) {
         const offset = saved.anchorOffset ?? 0;
         // Use the same transform-independent layout coordinate captured at
@@ -326,7 +339,7 @@ export default function useMediaScrollRestoration(
       // The old pixel position can be far above the sentinel on a taller
       // layout. Ask the matching feed to advance until the card mounts.
       if (routeKey && saved.anchorId && !feedComplete && !requestedAnchor) {
-        requestedAnchor = { routeKey, storageKey: key, anchorId: saved.anchorId };
+        requestedAnchor = { routeKey, storageKey: key, anchorId: saved.anchorId, scope: feed };
         publishAnchorRequest(requestedAnchor);
       }
       const maxScroll = Math.max(
@@ -442,7 +455,7 @@ export default function useMediaScrollRestoration(
         latest = parseSavedPosition(window.sessionStorage.getItem(key));
       } catch { return; }
       if (!latest || latest.top <= 0) { return; }
-      const anchor = findAnchor(latest.anchorId);
+      const anchor = findAnchor(latest.anchorId, feed);
       const target = anchor
         ? Math.max(0, Math.round(getLayoutTop(anchor) -
           (latest.anchorOffset ?? 0)))
@@ -492,11 +505,11 @@ export default function useMediaScrollRestoration(
         // Read the committed layout at most once per frame while we wait.
         if (typeof MutationObserver !== 'undefined') {
           mutationObserver = new MutationObserver(scheduleRestore);
-          mutationObserver.observe(document.body, { childList: true, subtree: true });
+          mutationObserver.observe(feed ?? document.body, { childList: true, subtree: true });
         }
         if (typeof ResizeObserver !== 'undefined') {
           resizeObserver = new ResizeObserver(scheduleRestore);
-          resizeObserver.observe(root);
+          resizeObserver.observe(saved?.anchorId && feed ? feed : root);
         }
         scheduleRestore();
         // A request can fail permanently or a feed can be interrupted before
@@ -522,7 +535,7 @@ export default function useMediaScrollRestoration(
     };
   }, [
     pathname, routeKey, resetAtStart, feedComplete, committedSearchQuery,
-    historyRevision,
+    historyRevision, feedRef,
   ]);
 
   return restoredEntry;

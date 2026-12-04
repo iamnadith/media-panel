@@ -587,7 +587,7 @@ export default function InfiniteMediaScroll({
 
   useEffect(() => {
     if (!restorationAnchor || error || isFinished || isLoadingOrValidating ||
-      hasMediaScrollAnchor(restorationAnchor)) { return; }
+      hasMediaScrollAnchor(restorationAnchor, cacheKey)) { return; }
     if (!hasStartedLoading) {
       // Keep the feed loaded after the external anchor request is fulfilled.
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -596,7 +596,7 @@ export default function InfiniteMediaScroll({
       advance();
     }
   }, [
-    advance, error, hasStartedLoading, isFinished, isLoadingOrValidating,
+    advance, cacheKey, error, hasStartedLoading, isFinished, isLoadingOrValidating,
     pages.length, restorationAnchor,
   ]);
 
