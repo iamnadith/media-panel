@@ -360,25 +360,25 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('cancels a background batch on leaving the grid and resumes it on Back', async () => {
+  it.each(['low', 'auto'] as const)('cancels a %s priority batch on leaving the grid and resumes it on Back', async priority => {
     const cache = new Map();
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
-    let backgroundSignal: AbortSignal | undefined;
+    let batchSignal: AbortSignal | undefined;
     const fetchGrid = jest.fn()
       .mockResolvedValueOnce(succeeded(page(['before-back'], true)))
       .mockImplementationOnce((_, options: RequestInit) => new Promise((_resolve, reject) => {
-        backgroundSignal = options.signal ?? undefined;
-        backgroundSignal?.addEventListener('abort', () => reject(backgroundSignal?.reason));
+        batchSignal = options.signal ?? undefined;
+        batchSignal?.addEventListener('abort', () => reject(batchSignal?.reason));
       }))
       .mockResolvedValueOnce(succeeded(page(['after-back'])));
     globalThis.fetch = fetchGrid;
     const grid = <InfiniteMediaScroll
-      cacheKey="cancel-abandoned-grid-request"
+      cacheKey={`cancel-abandoned-grid-request-${priority}`}
       initialOffset={0}
       itemsPerPage={2}
       startImmediately
-      autoLoadRemaining
+      autoLoadRemaining={priority === 'low'}
       readPublicGridPage
       restoreCachedPagesOnRemount
     >
@@ -387,15 +387,20 @@ describe('infinite media scroll restoration', () => {
     const view = render(<SWRConfig value={{ provider: () => cache }}>{grid}</SWRConfig>);
     try {
       await screen.findByText('before-back');
-      await waitFor(() => expect(backgroundSignal).toBeDefined());
+      if (priority === 'auto') {
+        fireEvent.click(await screen.findByRole('button', { name: 'Load more', busy: false }));
+      }
+      await waitFor(() => expect(batchSignal).toBeDefined());
       view.rerender(<SWRConfig value={{ provider: () => cache }}>{null}</SWRConfig>);
-      await waitFor(() => expect(backgroundSignal?.aborted).toBe(true));
+      await waitFor(() => expect(batchSignal?.aborted).toBe(true));
 
       view.rerender(<SWRConfig value={{ provider: () => cache }}>{grid}</SWRConfig>);
       expect(screen.getByText('before-back')).toBeTruthy();
       expect(await screen.findByText('after-back')).toBeTruthy();
       expect(fetchGrid).toHaveBeenCalledTimes(3);
       expect(fetchGrid.mock.calls[2][0]).toBe(fetchGrid.mock.calls[1][0]);
+      expect(fetchGrid.mock.calls.slice(1).map(([, options]) => options.priority))
+        .toEqual([priority, priority]);
     } finally {
       view.unmount();
       globalThis.fetch = originalFetch;

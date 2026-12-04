@@ -30,9 +30,9 @@ const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
 class TransientGridResponseError extends Error {}
-class CancelledBackgroundGridPage extends Error {
-  constructor(readonly pageKey: string) {
-    super('Background grid loading stopped before the page finished');
+class CancelledGridPage extends Error {
+  constructor(readonly pageKey: string, readonly background: boolean) {
+    super('Grid loading stopped before the page finished');
   }
 }
 
@@ -104,7 +104,7 @@ async function fetchPublicGridPage(
     });
     return { ...page, photos: parseCachedMediaItemsDates(page.photos) };
   } catch (error) {
-    if (controller.signal.reason instanceof CancelledBackgroundGridPage) {
+    if (controller.signal.reason instanceof CancelledGridPage) {
       throw controller.signal.reason;
     }
     throw error;
@@ -124,7 +124,11 @@ const rememberedFeeds = new Map<string, {
   cache: Cache
 }>();
 const activeFeeds = new Map<string, number>();
-const backgroundGridRequests = new Map<string, { pageKey: string, controller: AbortController }>();
+const activeGridRequests = new Map<string, Set<{
+  pageKey: string
+  controller: AbortController
+  background: boolean
+}>>();
 
 const getFeedPageKey = (key: string, index: number) =>
   `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
@@ -271,16 +275,24 @@ export default function InfiniteMediaScroll({
       ? initialShuffleAfterId
       : (cache.get(getFeedPageKey(feedKey, pageIndex - 1))?.data as MediaPage | undefined)
         ?.shuffleAfterId);
-    const backgroundRequest = usesPublicGridPages && backgroundPageKey.current === keyWithSize
-      ? { pageKey: keyWithSize, controller: new AbortController() }
+    const gridRequest = usesPublicGridPages
+      ? {
+        pageKey: keyWithSize,
+        controller: new AbortController(),
+        background: backgroundPageKey.current === keyWithSize,
+      }
       : undefined;
-    const pauseWhenHidden = backgroundRequest && (() => {
+    const pauseWhenHidden = gridRequest?.background && (() => {
       if (document.hidden) {
-        backgroundRequest.controller.abort(new CancelledBackgroundGridPage(keyWithSize));
+        gridRequest.controller.abort(new CancelledGridPage(keyWithSize, true));
       }
     });
-    if (backgroundRequest && pauseWhenHidden) {
-      backgroundGridRequests.set(feedKey, backgroundRequest);
+    if (gridRequest) {
+      const requests = activeGridRequests.get(feedKey) ?? new Set();
+      requests.add(gridRequest);
+      activeGridRequests.set(feedKey, requests);
+    }
+    if (pauseWhenHidden) {
       document.addEventListener('visibilitychange', pauseWhenHidden);
       pauseWhenHidden();
     }
@@ -309,7 +321,7 @@ export default function InfiniteMediaScroll({
       };
       const page = usesPublicGridPages
         ? await fetchPublicGridPage(
-          options, backgroundRequest ? 'low' : 'auto', backgroundRequest?.controller,
+          options, gridRequest?.background ? 'low' : 'auto', gridRequest?.controller,
         )
         : await getMediaPageAction(options, useCachedMedia);
       failedPageKeysRef.current.delete(keyWithSize);
@@ -319,8 +331,11 @@ export default function InfiniteMediaScroll({
       throw error;
     } finally {
       if (pauseWhenHidden) { document.removeEventListener('visibilitychange', pauseWhenHidden); }
-      if (backgroundRequest && backgroundGridRequests.get(feedKey) === backgroundRequest) {
-        backgroundGridRequests.delete(feedKey);
+      if (gridRequest) {
+        const requests = activeGridRequests.get(feedKey);
+        if (requests?.delete(gridRequest) && requests.size === 0) {
+          activeGridRequests.delete(feedKey);
+        }
       }
     }
   }, [
@@ -414,7 +429,7 @@ export default function InfiniteMediaScroll({
   const isLoadingOrValidating = isLoading || isValidating || isRequestPending || gridCommitPending;
 
   useEffect(() => {
-    if (!restoreCachedPagesOnRemount && !(usesPublicGridPages && autoLoadRemaining)) { return; }
+    if (!restoreCachedPagesOnRemount && !usesPublicGridPages) { return; }
     activeFeeds.set(feedKey, (activeFeeds.get(feedKey) ?? 0) + 1);
     return () => {
       const remaining = (activeFeeds.get(feedKey) ?? 1) - 1;
@@ -424,13 +439,13 @@ export default function InfiniteMediaScroll({
       // An immediate remount or another view of the same feed can still use
       // this request. Let those effects register before cancelling.
       queueMicrotask(() => {
-        const pending = backgroundGridRequests.get(feedKey);
-        if (!activeFeeds.has(feedKey) && pending) {
-          pending.controller.abort(new CancelledBackgroundGridPage(pending.pageKey));
-        }
+        if (activeFeeds.has(feedKey)) { return; }
+        activeGridRequests.get(feedKey)?.forEach(({ pageKey, controller, background }) => {
+          controller.abort(new CancelledGridPage(pageKey, background));
+        });
       });
     };
-  }, [autoLoadRemaining, feedKey, restoreCachedPagesOnRemount, usesPublicGridPages]);
+  }, [feedKey, restoreCachedPagesOnRemount, usesPublicGridPages]);
 
   useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {
@@ -543,23 +558,23 @@ export default function InfiniteMediaScroll({
 
   const retryFailedPage = useCallback((background = false) => {
     if (loadingPageRef.current) { return; }
-    backgroundPageKey.current = background && error instanceof CancelledBackgroundGridPage
+    backgroundPageKey.current = background && error instanceof CancelledGridPage
       ? error.pageKey
       : undefined;
     runPageRequest(() => mutate(undefined, {
       populateCache: false,
       revalidate: (_page, key) =>
         failedPageKeysRef.current.has(String(key)) ||
-        (error instanceof CancelledBackgroundGridPage && error.pageKey === key),
+        (error instanceof CancelledGridPage && error.pageKey === key),
     }));
   }, [error, mutate, runPageRequest]);
 
   useEffect(() => {
-    if (error instanceof CancelledBackgroundGridPage) {
+    if (error instanceof CancelledGridPage) {
       if (isLoadingOrValidating) { return; }
       const resumeCancelledPage = () => {
         if (!document.hidden && navigator.onLine) {
-          retryFailedPage(!isMoreButtonVisible && !restorationAnchor);
+          retryFailedPage(error.background && !isMoreButtonVisible && !restorationAnchor);
         }
       };
       resumeCancelledPage();
