@@ -84,6 +84,7 @@ const KEY_YEARS             = 'years';
 const KEY_COUNT             = 'count';
 const KEY_DATE_RANGE        = 'date-range';
 const MAX_CACHE_TAG_LENGTH = 256;
+const pendingGridPageReads = new Map<string, Promise<MediaPage>>();
 
 const getCacheKeyForMediaQueryOptions = (
   options: MediaQueryOptions,
@@ -147,8 +148,10 @@ const getCacheOptions = (
   ...(revalidate === undefined ? {} : { revalidate }),
 });
 
-export const revalidateMediaKey = (immediate = false) =>
-  revalidateTag(KEY_MEDIA, immediate ? { expire: 0 } : 'max');
+export const revalidateMediaKey = (immediate = false) => {
+  pendingGridPageReads.clear();
+  return revalidateTag(KEY_MEDIA, immediate ? { expire: 0 } : 'max');
+};
 
 export const revalidateAlbumsKey = () =>
   revalidateTag(KEY_ALBUMS, 'max');
@@ -302,12 +305,26 @@ export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
 
-export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) =>
-  unstable_cache(
-    () => getGridMetadataPage(options),
-    [KEY_MEDIA, 'grid-card-metadata-page', ...getMediaCacheKeys(options)],
+export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) => {
+  const pageKey = JSON.stringify(options);
+  return unstable_cache(
+    () => {
+      // Next's request cache can miss concurrently in different requests.
+      // Share the database read while it is pending, then release it.
+      const pending = pendingGridPageReads.get(pageKey);
+      if (pending) { return pending; }
+      const read = getGridMetadataPage(options).finally(() => {
+        if (pendingGridPageReads.get(pageKey) === read) {
+          pendingGridPageReads.delete(pageKey);
+        }
+      });
+      pendingGridPageReads.set(pageKey, read);
+      return read;
+    },
+    [KEY_MEDIA, 'grid-card-metadata-page', pageKey],
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
+};
 
 export const getMediaNearIdCached = (
   photoId: string,
