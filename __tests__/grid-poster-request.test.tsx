@@ -49,3 +49,33 @@ it('warms posters in the current scroll direction and lets visible images start 
     jest.useRealTimers();
   }
 });
+
+it('skips stale work after a fling and starts cards near the new viewport', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 100);
+    });
+  const viewportBottom = window.innerHeight;
+  const view = render(<Card key="old" id="old" top={viewportBottom + 100} />);
+  try {
+    // Layout moved before the preload observer delivered the old card's exit.
+    view.rerender(<>
+      <Card key="old" id="old" top={-2000} />
+      <Card key="near" id="near" top={viewportBottom + 100} />
+    </>);
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('old').dataset.requested).toBe('false');
+    expect(view.getByTestId('near').dataset.requested).toBe('true');
+
+    view.rerender(<>
+      <Card key="old" id="old" top={25} immediate />
+      <Card key="near" id="near" top={viewportBottom + 100} />
+    </>);
+    expect(view.getByTestId('old').dataset.requested).toBe('true');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});

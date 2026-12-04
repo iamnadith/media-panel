@@ -28,7 +28,9 @@ import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
-import useGridPosterRequest from './useGridPosterRequest';
+import useGridPosterRequest, {
+  GRID_POSTER_PRELOAD_AHEAD_PX, GRID_POSTER_RELEASE_BEHIND_PX,
+} from './useGridPosterRequest';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
@@ -285,8 +287,8 @@ function MediaMedium({
     enabled: observeMediaPreload,
     // A large eager request window can leave dozens of posters queued after
     // a fast jump. The deep grid keeps roughly one to two screens ahead.
-    preloadAheadPx: deferOffscreenMedia ? 1600 : 2400,
-    releaseBehindPx: deferOffscreenMedia ? 850 : 800,
+    preloadAheadPx: deferOffscreenMedia ? GRID_POSTER_PRELOAD_AHEAD_PX : 2400,
+    releaseBehindPx: deferOffscreenMedia ? GRID_POSTER_RELEASE_BEHIND_PX : 800,
     deferInitialMeasurement: true,
     trackViewport: true,
     measureInitialViewport: deferOffscreenMedia,

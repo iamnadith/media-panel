@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 const BACKGROUND_POSTERS_PER_BATCH = 6;
 const BACKGROUND_BATCH_INTERVAL_MS = 250;
 const SCROLL_SAMPLE_WINDOW_MS = BACKGROUND_BATCH_INTERVAL_MS * 2;
+export const GRID_POSTER_PRELOAD_AHEAD_PX = 1600;
+export const GRID_POSTER_RELEASE_BEHIND_PX = 850;
 
 type PosterRequest = {
   tile: HTMLElement
@@ -35,11 +37,16 @@ const schedule = () => {
     const behindPenalty = Math.min(320, height / 2);
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
-    const candidates = [...queued].map(request => {
-      const { top, bottom } = request.tile.getBoundingClientRect();
+    const candidates = [...queued].flatMap(request => {
+      const { top, bottom, left, right } = request.tile.getBoundingClientRect();
+      // A fling can move queued cards away before the observer reports
+      // their exit. Save this batch for the rows that are still nearby.
+      if (bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
+          top >= height + GRID_POSTER_PRELOAD_AHEAD_PX ||
+          left >= window.innerWidth || right <= 0) { return []; }
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
       const penalty = side !== 0 && side === -direction ? behindPenalty : 0;
-      return { request, distance: Math.max(top - height, -bottom, 0) + penalty };
+      return [{ request, distance: Math.max(top - height, -bottom, 0) + penalty }];
     });
     candidates.sort((a, b) => a.distance - b.distance);
     for (const { request } of candidates.slice(0, BACKGROUND_POSTERS_PER_BATCH)) {
