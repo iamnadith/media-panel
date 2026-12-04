@@ -45,3 +45,33 @@ jobs:
           curl --fail --silent --show-error --retry 15 --retry-all-errors \
             --retry-delay 2 --connect-timeout 3 --max-time 5 \
             --output /dev/null http://127.0.0.1:3000/favicon.ico
+      - name: Verify signed-in grid pagination and Back in Chrome
+        run: |
+          docker network create panel-browser-audit
+          trap 'docker logs --tail 50 panel-browser; docker rm -f panel-browser panel-fixture-db; docker network rm panel-browser-audit' EXIT
+          docker run -d --name panel-fixture-db --network panel-browser-audit \
+            -e POSTGRES_PASSWORD=fixture postgres:16
+          for attempt in $(seq 1 30); do
+            if docker exec panel-fixture-db pg_isready -h 127.0.0.1 -U postgres; then break; fi
+            sleep 1
+          done
+          node -e 'const s=require("node:fs").readFileSync("src/media/query.ts","utf8"); const schema=s.match(/CREATE TABLE IF NOT EXISTS media \([\s\S]*?\n    \)/); if (!schema) process.exit(1); console.log(schema[0]+";")' |
+            docker exec -i panel-fixture-db psql -U postgres -v ON_ERROR_STOP=1
+          docker exec -i panel-fixture-db psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO media (id, url, extension, title, taken_at, taken_at_naive, created_at)
+          SELECT lpad(i::text, 12, '0'), '/favicons/apple-touch-icon.png?fixture=' || i,
+                 'png', 'Fixture card ' || i, now() - i * interval '1 second',
+                 '2026-01-01 12:00:00', now() - i * interval '1 second'
+          FROM generate_series(1, 5160) AS i;
+          SQL
+          docker run -d --name panel-browser --network panel-browser-audit \
+            --publish 127.0.0.1:3000:3000 \
+            -e POSTGRES_URL=postgres://postgres:fixture@panel-fixture-db:5432/postgres \
+            -e DISABLE_POSTGRES_SSL=1 \
+            -e AUTH_TRUST_HOST=true \
+            -e AUTH_SECRET=public-fixture-for-the-local-smoke-test-only \
+            media-panel-build-audit
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 2 --max-time 5 -o /dev/null http://127.0.0.1:3000/favicon.ico
+          npm install --prefix "${RUNNER_TEMP}/panel-browser" --no-audit --no-fund playwright-core@1.57.0
+          PANEL_PLAYWRIGHT_PATH="${RUNNER_TEMP}/panel-browser/node_modules/playwright-core" \
+            node .github/workflows/media-panel-browser-audit.cjs
