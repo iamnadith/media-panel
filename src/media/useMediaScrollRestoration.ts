@@ -96,7 +96,10 @@ const writePosition = (key: string, position: SavedScrollPosition) => {
 // therefore keep the saved anchor from drifting when a user clicks mid-entry.
 const getLayoutTop = (element: HTMLElement) => {
   let top = 0;
-  let current: HTMLElement | null = element;
+  // The fixed grid link fills its tile. Read the outer layout box so restoring
+  // an offscreen link does not force the browser to lay out its skipped contents.
+  const containedTile = element.closest<HTMLElement>('.media-grid-defer-paint');
+  let current: HTMLElement | null = containedTile?.parentElement ?? element;
   while (current) {
     top += current.offsetTop;
     current = current.offsetParent as HTMLElement | null;

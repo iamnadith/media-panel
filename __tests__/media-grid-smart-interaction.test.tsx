@@ -230,6 +230,8 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     });
     tiles[0].parentElement!.getBoundingClientRect = () => new DOMRect(0, -scroll, 200, 144000);
     nextFrame();
+    const measuredTiles = tiles.filter(tile => jest.mocked(tile.getBoundingClientRect).mock.calls.length);
+    expect(measuredTiles.length).toBeLessThan(20);
     expect(observed.size).toBe(60);
     expect(observed.has(tiles[500])).toBe(false);
     expect(view.queryByTestId('500')).toBeNull();

@@ -825,6 +825,32 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('captures a fixed grid anchor without measuring the contained link', () => {
+    const key = scrollStorageKey();
+    const { getByText } = render(
+      <div data-testid="grid-layout">
+        <div className="media-grid-defer-paint" data-media-smart-preview-card>
+          <a href="/grid-card" data-media-id="grid-card">Grid card</a>
+        </div>
+      </div>,
+    );
+    const link = getByText('Grid card');
+    const layout = link.parentElement!.parentElement!;
+    const measureLink = jest.fn(() => 0);
+    Object.defineProperty(link, 'offsetTop', { get: measureLink });
+    Object.defineProperty(layout, 'offsetTop', { value: 840 });
+    try {
+      rememberMediaScrollPosition('grid-card', link);
+      expect(measureLink).not.toHaveBeenCalled();
+      expect(JSON.parse(window.sessionStorage.getItem(key)!)).toMatchObject({
+        anchorId: 'grid-card',
+        anchorOffset: 840 - window.scrollY,
+      });
+    } finally {
+      window.sessionStorage.removeItem(key);
+    }
+  });
+
   it('retains collection filters and page offsets in a restored feed', async () => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockResolvedValue(page(['album-card']));

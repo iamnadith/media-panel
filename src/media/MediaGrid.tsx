@@ -158,22 +158,25 @@ function useNearbyGridBatches(
     if (!aspectRatio || tileCount <= GRID_RENDER_BATCH_SIZE || !grid) { return; }
     const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
     let frame: number | undefined;
-    let bounds: { top: number, bottom: number }[] | undefined;
+    const bounds = new Map<number, { top: number, bottom: number }>();
     let lastRange: typeof range | undefined;
     const update = () => {
       frame = undefined;
       const gridTop = grid.getBoundingClientRect().top;
-      // Scrolling moves the grid as a whole. Reuse the positions of its
-      // fixed-size tiles until the grid's dimensions or tile count changes.
-      bounds ??= Array.from({ length: batchCount }, (_, batch) => {
+      // Measure only the batches tested by the boundary searches. Reading
+      // every batch on Back or after an append forces layout across the feed.
+      const getBounds = (batch: number) => {
+        const measured = bounds.get(batch);
+        if (measured) { return measured; }
         const start = batch * GRID_RENDER_BATCH_SIZE;
         const end = Math.min(tileCount, start + GRID_RENDER_BATCH_SIZE) - 1;
-        return {
+        const current = {
           top: grid.children[start].getBoundingClientRect().top - gridTop,
           bottom: grid.children[end].getBoundingClientRect().bottom - gridTop,
         };
-      });
-      const batchBounds = bounds;
+        bounds.set(batch, current);
+        return current;
+      };
       const findBoundary = (predicate: (batch: number) => boolean) => {
         let low = 0;
         let high = batchCount;
@@ -185,10 +188,10 @@ function useNearbyGridBatches(
         return low;
       };
       const first = findBoundary(batch =>
-        batchBounds[batch].bottom + gridTop >= -GRID_MEDIA_BAND_MARGIN,
+        getBounds(batch).bottom + gridTop >= -GRID_MEDIA_BAND_MARGIN,
       );
       const last = findBoundary(batch => (
-        batchBounds[batch].top + gridTop > window.innerHeight + GRID_MEDIA_BAND_MARGIN
+        getBounds(batch).top + gridTop > window.innerHeight + GRID_MEDIA_BAND_MARGIN
       )) - 1;
       if (lastRange?.first !== first || lastRange.last !== last) {
         lastRange = { first, last };
@@ -197,7 +200,7 @@ function useNearbyGridBatches(
     };
     const schedule = () => { frame ??= window.requestAnimationFrame(update); };
     const onResize = () => {
-      bounds = undefined;
+      bounds.clear();
       schedule();
     };
     schedule();
