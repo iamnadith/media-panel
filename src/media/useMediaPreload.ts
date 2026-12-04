@@ -42,9 +42,12 @@ const isInPreloadRange = (
 };
 
 const retainEntry = (entry: Entry) => {
-  retainedEntries.delete(entry.id);
+  const wasRetained = retainedEntries.delete(entry.id);
   retainedEntries.add(entry.id);
-  entry.setRetained(true);
+  if (!wasRetained) { entry.setRetained(true); }
+};
+
+const pruneRetainedEntries = () => {
   for (const id of retainedEntries) {
     if (retainedEntries.size <= MAX_RETAINED_IMAGES) { break; }
     // Never evict a card that is still in the viewport/preload range. Doing
@@ -78,6 +81,9 @@ const applyRangeEntries = () => {
   // batches their state updates. Start poster work in that task.
   pendingRangeEntries.forEach((inRange, entry) => { setEntryRange(entry, inRange); });
   pendingRangeEntries.clear();
+  // Apply the limit after the whole batch, including cards that just left the
+  // range. Exit-only batches can free retained images too.
+  pruneRetainedEntries();
 };
 
 const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
@@ -183,6 +189,7 @@ export default function useMediaPreload({
     // a newly mounted batch together instead of reading layout for every card.
     if ((!deferInitialMeasurement || !observer) && !document.hidden) {
       setEntryRange(entry, isInPreloadRange(element, preloadAheadPx, releaseBehindPx));
+      pruneRetainedEntries();
     }
     observer?.observe(element);
     const viewport = trackViewport ? getViewportObserver() : undefined;

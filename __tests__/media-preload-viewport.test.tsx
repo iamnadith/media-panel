@@ -84,3 +84,42 @@ it('starts loading from the outer tile without waiting for another frame', () =>
     globalThis.IntersectionObserver = originalObserver;
   }
 });
+
+it('releases the oldest offscreen posters when a preload update only contains exits', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  let notify!: IntersectionObserverCallback;
+  const observer = {
+    observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn(),
+  } as unknown as IntersectionObserver;
+  globalThis.IntersectionObserver = jest.fn(callback => {
+    notify = callback;
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+
+  function Card() {
+    const ref = useRef<HTMLDivElement>(null);
+    const { shouldLoad } = useMediaPreload({ ref, deferInitialMeasurement: true });
+    return <div ref={ref} data-testid="card" data-load={shouldLoad} />;
+  }
+
+  const view = render(<>{Array.from({ length: 64 }, (_, index) => <Card key={index} />)}</>);
+  try {
+    const cards = view.getAllByTestId('card');
+    const send = (items: HTMLElement[], isIntersecting: boolean) => {
+      const changes = items.map(target => ({ target, isIntersecting }) as IntersectionObserverEntry);
+      act(() => notify(changes, observer));
+    };
+    const loaded = () => cards.filter(card => card.dataset.load === 'true');
+    send(cards, true);
+    expect(loaded()).toEqual(cards);
+
+    send(cards.slice(0, 32), false);
+    expect(loaded()).toEqual(cards.slice(16));
+
+    send(cards.slice(0, 1), true);
+    expect(loaded()).toEqual([cards[0], ...cards.slice(17)]);
+  } finally {
+    view.unmount();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
