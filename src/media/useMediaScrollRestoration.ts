@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { getMediaSearchQuery } from '@/app/path';
+import { getGridCardsNearViewport } from './grid-mode-transition';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -167,21 +168,24 @@ export type MediaViewportAnchor = {
 export const captureMediaViewportAnchor = (): MediaViewportAnchor | undefined => {
   const headerBottom = document.querySelector<HTMLElement>('[data-site-header]')
     ?.getBoundingClientRect().bottom ?? 0;
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLElement>(
-      '[data-media-smart-preview-card][data-media-id], [data-media-smart-preview-card] [data-media-id]',
-    ),
-  ).filter(element => {
+  const candidates = getGridCardsNearViewport(
+    '[data-media-smart-preview-card][data-media-id], [data-media-smart-preview-card] [data-media-id]',
+    headerBottom,
+    window.innerHeight,
+  );
+  let anchor: HTMLElement | undefined;
+  let nearest = Infinity;
+  for (const element of candidates) {
     const rect = getLayoutBox(element).getBoundingClientRect();
-    return rect.width > 40 && rect.height > 40 &&
-      rect.bottom > headerBottom && rect.top < window.innerHeight;
-  });
-  const anchor = candidates.sort((a, b) => {
-    const rectA = getLayoutBox(a).getBoundingClientRect();
-    const rectB = getLayoutBox(b).getBoundingClientRect();
-    return Math.abs(rectA.top - headerBottom) -
-      Math.abs(rectB.top - headerBottom);
-  })[0];
+    if (rect.width <= 40 || rect.height <= 40 ||
+      rect.bottom <= headerBottom || rect.top >= window.innerHeight) { continue; }
+    const distance = Math.abs(rect.top - headerBottom);
+    if (distance < nearest || (distance === nearest && anchor &&
+      (element.compareDocumentPosition(anchor) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+      nearest = distance;
+      anchor = element;
+    }
+  }
   const mediaId = anchor?.dataset.mediaId;
   return anchor && mediaId
     ? { mediaId, viewportTop: getLayoutTop(anchor) - window.scrollY }

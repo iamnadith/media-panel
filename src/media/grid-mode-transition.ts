@@ -13,6 +13,25 @@ export type GridModeCardTransition = {
   scaleY: number
 }
 
+const LAYOUT_GROUP_SELECTOR = '[data-media-grid-layout-group]';
+
+export const getGridCardsNearViewport = (cardSelector: string, top: number, bottom: number) => {
+  const groups = document.querySelectorAll(LAYOUT_GROUP_SELECTOR);
+  if (!groups.length) { return Array.from(document.querySelectorAll<HTMLElement>(cardSelector)); }
+  // Group bounds can rule out hundreds of cards without reading their layout.
+  // Also include cards from grids that use a single layout, such as lightboxes.
+  const cards = Array.from(document.querySelectorAll<HTMLElement>(
+    `:is(${cardSelector}):not(${LAYOUT_GROUP_SELECTOR} *)`,
+  ));
+  groups.forEach(group => {
+    const rect = group.getBoundingClientRect();
+    if (rect.bottom > top && rect.top < bottom) {
+      cards.push(...group.querySelectorAll<HTMLElement>(cardSelector));
+    }
+  });
+  return cards;
+};
+
 const isNearlyEqual = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
 /**

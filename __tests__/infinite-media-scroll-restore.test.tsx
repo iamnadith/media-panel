@@ -133,6 +133,32 @@ describe('infinite media scroll restoration', () => {
     expect(captureMediaViewportAnchor()).toEqual({ mediaId: 'cold', viewportTop: 65 });
   });
 
+  it('skips offscreen layout groups when saving a viewport anchor', () => {
+    const { getByTestId, getByText } = render(<>
+      <div data-testid="past-group" data-media-grid-layout-group>
+        <div data-media-smart-preview-card><a data-media-id="past">Past card</a></div>
+      </div>
+      <div data-testid="visible-group" data-media-grid-layout-group>
+        <div>
+          <a data-media-smart-preview-card data-media-dormant-link data-preview-id="visible"
+            data-media-id="visible">Visible card</a>
+        </div>
+      </div>
+      <div data-media-smart-preview-card><a data-media-id="standalone">Standalone card</a></div>
+    </>);
+    getByTestId('past-group').getBoundingClientRect = () => new DOMRect(0, -900, 200, 800);
+    getByTestId('visible-group').getBoundingClientRect = () => new DOMRect(0, 30, 200, 400);
+    const pastRect = jest.fn(() => new DOMRect(0, -120, 100, 100));
+    getByText('Past card').getBoundingClientRect = pastRect;
+    const visibleTile = getByText('Visible card').parentElement!;
+    visibleTile.getBoundingClientRect = () => new DOMRect(0, 40, 100, 100);
+    Object.defineProperty(visibleTile, 'offsetTop', { value: 40 });
+    getByText('Standalone card').getBoundingClientRect = () => new DOMRect(0, 40, 100, 100);
+
+    expect(captureMediaViewportAnchor()).toEqual({ mediaId: 'visible', viewportTop: 40 });
+    expect(pastRect).not.toHaveBeenCalled();
+  });
+
   it('loads every remaining batch sequentially without input', async () => {
     const load = jest.mocked(getMediaPageAction);
     load.mockReset()

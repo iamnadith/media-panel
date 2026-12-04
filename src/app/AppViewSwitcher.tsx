@@ -41,6 +41,7 @@ import {
   restoreMediaViewportAnchor,
 } from '@/media/useMediaScrollRestoration';
 import {
+  getGridCardsNearViewport,
   getGridModeCardTransition,
   type GridModeCardRect,
 } from '@/media/grid-mode-transition';
@@ -52,7 +53,7 @@ const GAP_CLASS_LEFT  = 'ml-0.5 sm:ml-1';
 const GRID_MODE_SWITCH_DURATION_MS = 360;
 const GRID_MODE_SWITCH_FEEDBACK_MS = GRID_MODE_SWITCH_DURATION_MS + 20;
 const GRID_MODE_CAPTURE_BUFFER_PX = 96;
-const activeGridModeAnimations = new WeakMap<HTMLElement, Animation>();
+const activeGridModeAnimations = new Map<HTMLElement, Animation>();
 
 // Animate the plain card element, not its Framer Motion wrapper. Framer owns
 // the wrapper transform and can overwrite a simultaneous WAAPI FLIP.
@@ -60,12 +61,16 @@ const getGridAnimationSurface = (card: HTMLElement) => card;
 
 const captureVisibleGridCards = () => {
   const cards = new Map<string, GridModeCardRect>();
-  const allSurfaces: HTMLElement[] = [];
-  document.querySelectorAll<HTMLElement>(
+  const cardsNearViewport = getGridCardsNearViewport(
     '[data-media-smart-preview-card][data-preview-id]',
-  ).forEach(element => {
+    -GRID_MODE_CAPTURE_BUFFER_PX,
+    window.innerHeight + GRID_MODE_CAPTURE_BUFFER_PX,
+  );
+  // A transform from the previous switch can bring a card on screen even
+  // when its layout group is outside the viewport.
+  new Set([...cardsNearViewport, ...activeGridModeAnimations.keys()]).forEach(element => {
     const surface = getGridAnimationSurface(element);
-    allSurfaces.push(surface);
+    if (!surface.isConnected) { return; }
     const rect = surface.getBoundingClientRect();
     if (
       rect.bottom <= -GRID_MODE_CAPTURE_BUFFER_PX ||
@@ -86,10 +91,8 @@ const captureVisibleGridCards = () => {
   // Read every visual rectangle before cancelling an interrupted transition.
   // Cancelling in the same task cannot paint a jump, and the captured visual
   // positions become the starting point for the replacement transition.
-  allSurfaces.forEach(surface => {
-    activeGridModeAnimations.get(surface)?.cancel();
-    activeGridModeAnimations.delete(surface);
-  });
+  activeGridModeAnimations.forEach(animation => animation.cancel());
+  activeGridModeAnimations.clear();
   return cards;
 };
 
@@ -136,12 +139,13 @@ const animateVisibleGridCards = (
       fill: 'both',
     });
     activeGridModeAnimations.set(surface, animation);
-    void animation.finished.then(() => {
+    const finish = () => {
       if (activeGridModeAnimations.get(surface) === animation) {
         activeGridModeAnimations.delete(surface);
         animation.cancel();
       }
-    }, () => undefined);
+    };
+    void animation.finished.then(finish, finish);
   });
 };
 
