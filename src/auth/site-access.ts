@@ -2,6 +2,7 @@ import 'server-only';
 
 import { query } from '@/platforms/postgres';
 import { ACTIVE_SUPERADMIN_EXISTS_SQL, hasActiveSuperAdmin } from './users';
+import { getRequestSetupState } from './request-page-access';
 import {
   SITE_ACCESS_SETTINGS_DEFAULTS,
   SITE_ACCESS_SETTINGS_SECURE_FALLBACK,
@@ -129,7 +130,17 @@ const loadPageAccess = (): Promise<PageAccess> => {
     .catch(readPageAccessSeparately);
 };
 
-export const getPageAccessForAuthorization = () =>
+export const getPageAccessForAuthorization = async (): Promise<PageAccess> => {
+  const installed = getRequestSetupState();
+  if (installed !== undefined) {
+    return {
+      hasActiveSuperAdmin: installed,
+      siteAccess: installed
+        ? await getSiteAccessSettingsForAuthorization()
+        : { ...SITE_ACCESS_SETTINGS_SECURE_FALLBACK },
+    };
+  }
   // Share concurrent reads, but check for an active admin again after each
   // batch even when the site policy itself is still cached.
-  pageAccessRequest ??= loadPageAccess().finally(() => { pageAccessRequest = undefined; });
+  return pageAccessRequest ??= loadPageAccess().finally(() => { pageAccessRequest = undefined; });
+};

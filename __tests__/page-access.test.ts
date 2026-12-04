@@ -10,11 +10,41 @@ jest.mock('../src/auth/users', () => ({
 }));
 
 let access: typeof import('../src/auth/site-access');
+let requestAccess: typeof import('../src/auth/request-page-access');
 beforeEach(async () => {
   jest.resetModules();
   mockQuery.mockReset();
   mockHasAdmin.mockReset();
   access = await import('../src/auth/site-access');
+  requestAccess = await import('../src/auth/request-page-access');
+});
+
+it('uses the setup check from this request without sharing it with another request', async () => {
+  mockQuery.mockResolvedValueOnce({ rows: [{ key: 'siteVisibility', value: 'private' }] });
+  const [installed, uninstalled] = await Promise.all([
+    requestAccess.withRequestPageAccess(async () => {
+      requestAccess.rememberRequestSetupState(true);
+      await Promise.resolve();
+      return access.getPageAccessForAuthorization();
+    }),
+    requestAccess.withRequestPageAccess(async () => {
+      requestAccess.rememberRequestSetupState(false);
+      await Promise.resolve();
+      return access.getPageAccessForAuthorization();
+    }),
+  ]);
+  expect(installed).toMatchObject({
+    hasActiveSuperAdmin: true, siteAccess: { siteVisibility: 'private' },
+  });
+  expect(uninstalled).toMatchObject({
+    hasActiveSuperAdmin: false, siteAccess: { siteVisibility: 'private' },
+  });
+  expect(mockQuery).toHaveBeenCalledTimes(1);
+  expect(mockHasAdmin).not.toHaveBeenCalled();
+
+  mockHasAdmin.mockResolvedValueOnce(true);
+  await expect(access.getPageAccessForAuthorization()).resolves.toEqual(installed);
+  expect(mockHasAdmin).toHaveBeenCalledTimes(1);
 });
 
 it('shares one cold read and checks setup again when the policy is cached', async () => {

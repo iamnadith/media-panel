@@ -1,4 +1,5 @@
 import { auth } from './src/auth/server';
+import { withRequestPageAccess } from './src/auth/request-page-access';
 import { NextRequest, NextResponse } from 'next/server';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import {
@@ -54,10 +55,10 @@ export function proxy(req: NextRequest, res:NextResponse) {
   ) {
     return NextResponse.next();
   }
-  return auth(
+  return withRequestPageAccess(() => auth(
     req as unknown as NextApiRequest,
     res as unknown as NextApiResponse,
-  );
+  ));
 }
 
 export const config = {

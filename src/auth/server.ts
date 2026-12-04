@@ -48,6 +48,7 @@ import {
   getPageAccessForAuthorization,
   getSiteAccessSettingsForAuthorization,
 } from './site-access';
+import { rememberRequestSetupState } from './request-page-access';
 import { isPathAllowedWithoutSessionInPrivateMode } from './site-access-routes';
 import {
   createLocalAuditSession,
@@ -244,6 +245,7 @@ const nextAuth = NextAuth({
           }
           token.twoFactorPending = nonceState === 'pending';
           if (nonceState !== 'pending') { token.loginVerificationNonce = undefined; }
+          rememberRequestSetupState(appUser.hasActiveSuperAdmin);
         }
         return token;
       } catch (error) {

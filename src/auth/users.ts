@@ -641,7 +641,7 @@ export type UserSessionState = Pick<
 // indexed lookup on every new application instance.
 export const findUserSessionStateById = async (
   id: string,
-): Promise<UserSessionState | undefined> => {
+): Promise<(UserSessionState & { hasActiveSuperAdmin: boolean }) | undefined> => {
   if (isLocalAuthBypassEnabled() && id === LOCAL_AUDIT_USER_ID) {
     const user = createLocalAuditUser();
     return {
@@ -652,6 +652,7 @@ export const findUserSessionStateById = async (
       status: user.status,
       profileImageUrl: user.profileImageUrl,
       loginVerificationNonce: undefined,
+      hasActiveSuperAdmin: true,
     };
   }
   const { rows } = await query<Pick<
@@ -663,9 +664,10 @@ export const findUserSessionStateById = async (
     | 'status'
     | 'profile_image_url'
     | 'login_verification_nonce'
-  >>(`
+  > & { has_active_superadmin: boolean }>(`
     SELECT id, name, email, role, status, profile_image_url,
-           login_verification_nonce
+           login_verification_nonce,
+           ${ACTIVE_SUPERADMIN_EXISTS_SQL} AS has_active_superadmin
     FROM ${AUTH_USERS_TABLE}
     WHERE id=$1
     LIMIT 1
@@ -679,6 +681,7 @@ export const findUserSessionStateById = async (
     status: row.status,
     profileImageUrl: row.profile_image_url ?? undefined,
     loginVerificationNonce: row.login_verification_nonce ?? undefined,
+    hasActiveSuperAdmin: row.has_active_superadmin,
   } : undefined;
 };
 
