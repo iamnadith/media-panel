@@ -228,12 +228,18 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('automatically retries the same grid batch after a temporary gateway error', async () => {
+  it.each([
+    ['a gateway error', { ok: false, status: 503 }],
+    ['an invalid JSON response', {
+      ok: true, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
+    }],
+    ['an incomplete pagination response', { ok: true, json: async () => ({ photos: [] }) }],
+  ])('automatically retries the same grid batch after %s', async (_label, response) => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
     const fetchGrid = jest.fn()
       .mockResolvedValueOnce(succeeded(page(['grid-before-retry'], true)))
-      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce(response)
       .mockResolvedValueOnce(succeeded(page(['grid-after-retry'])));
     globalThis.fetch = fetchGrid;
     try {
@@ -258,6 +264,31 @@ describe('infinite media scroll restoration', () => {
       expect(fetchGrid.mock.calls[1][1]).toMatchObject({ priority: 'auto' });
       expect(JSON.parse(new URLSearchParams(fetchGrid.mock.calls[2][0].split('?')[1])
         .get('page')!)).toMatchObject({ offset: 2, limit: 2 });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('does not retry a grid response redirected to sign-in', async () => {
+    const originalFetch = globalThis.fetch;
+    const json = jest.fn();
+    const fetchGrid = jest.fn().mockResolvedValue({ ok: true, redirected: true, json });
+    globalThis.fetch = fetchGrid;
+    try {
+      render(<SWRConfig value={{ provider: () => new Map() }}>
+        <InfiniteMediaScroll
+          cacheKey="grid-sign-in-redirect"
+          initialOffset={0}
+          itemsPerPage={2}
+          startImmediately
+          readPublicGridPage
+        >
+          {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        </InfiniteMediaScroll>
+      </SWRConfig>);
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(1);
+      expect(json).not.toHaveBeenCalled();
     } finally {
       globalThis.fetch = originalFetch;
     }

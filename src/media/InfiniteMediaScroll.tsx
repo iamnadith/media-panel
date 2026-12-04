@@ -59,12 +59,25 @@ async function fetchPublicGridPage(
 
   const request = async (): Promise<MediaPage> => {
     const response = await fetch(url, { signal: controller.signal, priority });
+    if (response.redirected) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error('Grid page request unexpectedly redirected');
+    }
     if ([502, 503, 504].includes(response.status)) {
       await response.body?.cancel().catch(() => undefined);
       throw new TransientGridResponseError(`Temporary grid page failure (${response.status})`);
     }
     if (!response.ok) { throw new Error(`Grid page request failed (${response.status})`); }
-    return response.json();
+    const page: Partial<MediaPage> | null = await response.json().catch(error => {
+      if (error instanceof SyntaxError) {
+        throw new TransientGridResponseError('Grid page returned invalid JSON');
+      }
+      throw error;
+    });
+    if (!Array.isArray(page?.photos) || typeof page.hasMore !== 'boolean') {
+      throw new TransientGridResponseError('Grid page returned invalid pagination data');
+    }
+    return { photos: page.photos, hasMore: page.hasMore };
   };
   const canRetry = (error: unknown) =>
     (error instanceof TypeError || error instanceof TransientGridResponseError) &&
