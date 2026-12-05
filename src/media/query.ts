@@ -1159,6 +1159,14 @@ const selectShuffleIds = (joins: string | undefined, wheres: string) => `
   SELECT MIN(p.id) AS id FROM media p
   ${joins ?? ''} ${wheres} GROUP BY LOWER(p.url)`;
 
+export const getShuffleCatalogIds = async () => {
+  const maxItems = 20_000;
+  const { wheres } = getWheresFromOptions({ excludeFromFeeds: true });
+  const { rows } = await query<{ id: string }>(`${selectShuffleIds(undefined, wheres)} LIMIT ${maxItems + 1}`);
+  // The audition is optional when a catalog would exceed the work budget.
+  return rows.length <= maxItems ? rows.map(({ id }) => id) : [];
+};
+
 const getMediaListResult = (
   options: MediaQueryOptions = {},
   includeLookahead = false,

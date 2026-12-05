@@ -404,13 +404,14 @@ const nextAuth = NextAuth({
       if (pathname === PATH_OG) {
         return Response.redirect(aliasUrl(PATH_OG_SAMPLE));
       }
+      const shuffleUserId = isUserLoggedIn && !isPendingTwoFactor ? auth?.user?.id : undefined;
       if (photoAliasDestination) {
-        return withShuffleSession(request, NextResponse.rewrite(aliasUrl(photoAliasDestination)));
+        return withShuffleSession(request, NextResponse.rewrite(aliasUrl(photoAliasDestination)), shuffleUserId);
       }
       if (tagAliasDestination) {
-        return withShuffleSession(request, NextResponse.rewrite(aliasUrl(tagAliasDestination)));
+        return withShuffleSession(request, NextResponse.rewrite(aliasUrl(tagAliasDestination)), shuffleUserId);
       }
-      return withShuffleSession(request);
+      return withShuffleSession(request, undefined, shuffleUserId);
     },
   },
   pages: {

@@ -5,7 +5,7 @@ import MediaGridContainer from '@/media/MediaGridContainer';
 import { getMedia, getMediaMeta, getMediaPage, type MediaPage } from '@/media/query';
 import BackLink from '@/components/BackLink';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
-import { getShuffleSeed } from '@/media/sort/shuffle';
+import { getShuffleFeedSeed } from '@/media/sort/shuffle-feed';
 import { INFINITE_SCROLL_GRID_INITIAL } from '@/media';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +37,7 @@ export default async function SearchPage({
   }
 
   const sortOptions = await getEffectiveMediaSortOptions();
-  const shuffleSeed = await getShuffleSeed(sortOptions.sortBy);
+  const shuffleSeed = await getShuffleFeedSeed(sortOptions.sortBy);
   const options = {
     ...sortOptions,
     ...(shuffleSeed && { shuffleSeed }),
