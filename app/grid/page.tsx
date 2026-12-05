@@ -10,7 +10,6 @@ import { getFeedQueryOptions } from '@/feed';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
 import type { SortBy } from '@/media/sort';
 import { getPathForSortBy } from '@/media/sort/path';
-import { USER_DEFAULT_SORT_BY } from '@/app/config';
 import { redirect } from 'next/navigation';
 
 export const maxDuration = 60;
@@ -29,10 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function GridPage({ searchParams }: PageProps<'/grid'>) {
   const sortOptions = await getEffectiveMediaSortOptionsCached();
-  // Resolve the account preference before rendering any grid markup. The
-  // client used to render the default URL first and redirect a few moments
-  // later, causing a visible order flash and a second data load.
-  if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
+  if (sortOptions.sortBy === 'shuffle') {
     redirect(getPathForSortBy('/grid', sortOptions.sortBy, await searchParams));
   }
   const { photos, hasMore } = await getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority);

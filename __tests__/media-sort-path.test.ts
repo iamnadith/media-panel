@@ -49,6 +49,14 @@ describe('media sort paths', () => {
     expect(hasExplicitMediaSort('/tag/example/media-id')).toBe(false);
   });
 
+  it('uses the rendered order for bare feed switches and sort controls', () => {
+    const state = getSortStateFromPath('/grid', { sort: {} } as any, 'createdAtAsc');
+    expect(state).toMatchObject({
+      sortBy: 'createdAtAsc', isAscending: true, isUploadedAt: true,
+      pathGrid: '/grid', pathFull: '/full', pathSortToggle: '/grid/uploaded-at/descending',
+    });
+  });
+
   it('keeps all four date sort choices explicit for account persistence', () => {
     expect(getPathForSortBy('/grid', 'createdAt', {
       select: 'true', tag: ['some value', 'other'],

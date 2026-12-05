@@ -2,10 +2,7 @@ import { generateOgImageMetaForMedia } from '@/media';
 import MediaEmptyState from '@/media/MediaEmptyState';
 import { Metadata } from 'next/types';
 import { cache } from 'react';
-import {
-  GRID_HOMEPAGE_ENABLED,
-  USER_DEFAULT_SORT_BY,
-} from '@/app/config';
+import { GRID_HOMEPAGE_ENABLED } from '@/app/config';
 import { NULL_CATEGORY_DATA } from '@/category/data';
 import MediaFullPage from '@/media/MediaFullPage';
 import MediaGridPage from '@/media/MediaGridPage';
@@ -41,7 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function HomePage({ searchParams }: PageProps<'/'>) {
   const sortOptions = await getEffectiveMediaSortOptionsCached();
-  if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
+  if (sortOptions.sortBy === 'shuffle') {
     redirect(getPathForSortBy('/', sortOptions.sortBy, await searchParams));
   }
   const { photos, hasMore } = await getFeedPageCached(

@@ -8,7 +8,6 @@ import { getFeedQueryOptions } from '@/feed';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
 import type { SortBy } from '@/media/sort';
 import { getPathForSortBy } from '@/media/sort/path';
-import { USER_DEFAULT_SORT_BY } from '@/app/config';
 import { redirect } from 'next/navigation';
 
 export const maxDuration = 60;
@@ -27,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function FullPage({ searchParams }: PageProps<'/full'>) {
   const sortOptions = await getEffectiveMediaSortOptionsCached();
-  if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
+  if (sortOptions.sortBy === 'shuffle') {
     redirect(getPathForSortBy('/full', sortOptions.sortBy, await searchParams));
   }
   const { photos, hasMore } = await getFeedMediaCached(

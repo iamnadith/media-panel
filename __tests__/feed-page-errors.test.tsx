@@ -19,6 +19,7 @@ import type { Media } from '../src/media';
 import MediaEmptyState from '../src/media/MediaEmptyState';
 import { getDataForCategoriesCached } from '../src/category/cache';
 import { NULL_CATEGORY_DATA } from '../src/category/data';
+import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
 
 jest.mock('next/server', () => ({ connection: async () => {} }));
 jest.mock('../src/app/config', () => ({
@@ -48,10 +49,10 @@ jest.mock('../src/media/MediaGridPage', () => () => null);
 jest.mock('../src/recents/RecentsOverview', () => () => null);
 jest.mock('../src/i18n/state/server', () => ({ getAppText: jest.fn() }));
 jest.mock('../src/media/sort/preference', () => ({
-  getEffectiveMediaSortOptions: async () => ({
+  getEffectiveMediaSortOptions: jest.fn(async () => ({
     sortBy: 'takenAt',
     sortWithPriority: false,
-  }),
+  })),
 }));
 jest.mock('../src/media/sort/path', () => ({
   getSortOptionsFromParams: async () => ({
@@ -95,6 +96,20 @@ it.each(variants)('shows the %s empty state for an empty result', async (
   _name, page,
 ) => {
   expect((await page(serverProps)).type).toBe(MediaEmptyState);
+});
+
+it.each([
+  [HomePage, getGridMediaPageCached],
+  [GridPage, getGridMediaPageCached],
+  [FullPage, getMediaPageCached],
+] as const)('renders the account’s chosen order directly on a bare feed', async (route, read) => {
+  jest.mocked(getEffectiveMediaSortOptions).mockResolvedValueOnce({
+    sortBy: 'createdAtAsc', sortWithPriority: false,
+  });
+  jest.mocked(read).mockResolvedValueOnce({ photos: [{ id: 'first' } as Media], hasMore: true });
+  const view = await route(serverProps);
+  expect(view.props).toMatchObject({ sortBy: 'createdAtAsc' });
+  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ sortBy: 'createdAtAsc' }));
 });
 
 it.each([HomePage, GridPage, SortedGridPage])('returns the first grid cards while categories are still loading', async route => {

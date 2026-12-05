@@ -73,7 +73,7 @@ export default function MediaGridContainer({
         <div ref={feedRef} className={GRID_SPACE_CLASSNAME} data-shuffle-feed={shuffleSeed}>
           {hasMore
             ?
-            <MediaGridInfinite key={shuffleSeed ? `${cacheKey}:${shuffleSeed}` : cacheKey} {...{
+            <MediaGridInfinite key={`${cacheKey}:${shuffleSeed ?? sortBy ?? ''}`} {...{
               cacheKey,
               initialPhotos: photos,
               initialOffset: photos.length,

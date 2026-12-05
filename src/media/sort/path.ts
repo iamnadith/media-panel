@@ -163,14 +163,20 @@ export const getSortStateFromPath = (
   sortQuery?: string | null,
 ) => {
   const doesPathOfferSort = _doesPathOfferSort(pathname);
+  const committedSort = SORT_BY_OPTIONS.find(option => option.sortBy === sortQuery)?.sortBy;
 
   const {
     gridOrFull: _gridOrFull,
-    sortType,
-    sortOrder,
-    sortBy,
+    sortType: pathSortType,
+    sortOrder: pathSortOrder,
+    sortBy: pathSortBy,
     hasExplicitSort,
   } = getPathSortComponents(pathname);
+  const sortBy = doesPathOfferSort && !hasExplicitSort && committedSort
+    ? committedSort : pathSortBy;
+  const { sortType, sortOrder } = sortBy === pathSortBy
+    ? { sortType: pathSortType, sortOrder: pathSortOrder }
+    : getSortByComponents(sortBy);
 
   const isSortedByDefault = sortBy === USER_DEFAULT_SORT_BY;
   const sortOrderReversed = sortOrder === PARAM_SORT_ORDER_DESCENDING
@@ -205,8 +211,9 @@ export const getSortStateFromPath = (
 
   // Detail links carry their feed sort in the query. Other routes can let
   // the bare feeds resolve the account's saved sort.
-  const viewSort = doesPathOfferSort ? sortBy :
-    SORT_BY_OPTIONS.find(option => option.sortBy === sortQuery)?.sortBy;
+  const viewSort = doesPathOfferSort
+    ? hasExplicitSort || isShuffle ? sortBy : undefined
+    : committedSort;
   const pathGrid = viewSort ? getPathForSortBy('/grid', viewSort) : '/grid';
   const pathFull = viewSort ? getPathForSortBy('/full', viewSort) : '/full';
 

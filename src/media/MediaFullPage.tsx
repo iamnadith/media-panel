@@ -11,6 +11,7 @@ import { SortBy } from './sort';
 import useMediaScrollRestoration from './useMediaScrollRestoration';
 import { PATH_FULL_INFERRED } from '@/app/path';
 import { useRef } from 'react';
+import { useReportMediaFeedSort } from './sort/useMediaSortQuery';
 
 export default function MediaFullPage({
   photos,
@@ -29,6 +30,7 @@ export default function MediaFullPage({
   sortWithPriority: boolean
   shuffleSeed?: string
 }) {
+  useReportMediaFeedSort(sortBy);
   const feedRef = useRef<HTMLDivElement>(null);
   const restoredEntry = useMediaScrollRestoration(
     `page-${PATH_FULL_INFERRED}`,
@@ -45,7 +47,8 @@ export default function MediaFullPage({
   const initialOffset = INFINITE_SCROLL_FULL_INITIAL;
 
   return (
-    <div ref={feedRef} className="space-y-1" data-shuffle-feed={shuffleSeed}>
+    <div ref={feedRef} className="space-y-1" data-shuffle-feed={shuffleSeed}
+      data-media-feed-sort={sortBy}>
       <MediaListLarge
         photos={photos}
         sortBy={sortBy}
@@ -54,7 +57,7 @@ export default function MediaFullPage({
       />
       {(initialHasMore ?? photosCount > photos.length) &&
         <MediaListLargeInfinite
-          key={shuffleSeed}
+          key={shuffleSeed ?? sortBy}
           initialOffset={initialOffset}
           initialShuffleAfterId={initialShuffleAfterId}
           itemsPerPage={INFINITE_SCROLL_FULL_MULTIPLE}

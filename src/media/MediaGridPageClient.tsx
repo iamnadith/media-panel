@@ -14,6 +14,7 @@ import TopMediaEntities from './TopMediaEntities';
 import AnimateItems from '@/components/AnimateItems';
 import { hasEnoughTopEntities } from '@/category/mobile';
 import type { MediaSetCategories } from '@/category';
+import { useReportMediaFeedSort } from './sort/useMediaSortQuery';
 
 type GridCategoryData = Promise<MediaSetCategories>;
 type SidebarProps = Omit<ComponentProps<typeof MediaGridSidebar>, keyof MediaSetCategories>;
@@ -110,8 +111,9 @@ export default function MediaGridPageClient({
   sortWithPriority: boolean
   shuffleSeed?: string
 }) {
+  useReportMediaFeedSort(sortBy);
   return (
-    <div>
+    <div data-media-feed-sort={sortBy}>
       {SHOW_CATEGORIES_ON_MOBILE &&
         <Suspense fallback={<div className="h-14 md:hidden" aria-hidden="true" />}>
           <MobileGridCategories categoryData={categoryData} />
