@@ -4,12 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Media,
   downloadFileNameForMedia,
-  getNextMedia,
-  getPreviousMedia,
 } from '@/media';
 import { MediaSetCategory } from '../category';
 import MediaLink from './MediaLink';
-import { pathForAdminMediaEdit, pathForMedia } from '@/app/path';
+import { pathForAdminMediaEdit } from '@/app/path';
 import { useAppState } from '@/app/AppState';
 import { AnimationConfig } from '@/components/AnimateItems';
 import { clsx } from 'clsx/lite';
@@ -40,37 +38,26 @@ import {
   DETAIL_NAVIGATION_START_EVENT,
   type DetailNavigationDirection,
 } from './detail-navigation-status';
+import { getAdjacentMediaNavigation, type AdjacentMediaNavigation } from './detail-navigation';
 
 const ANIMATION_LEFT: AnimationConfig = { type: 'left', duration: 0.3 };
 const ANIMATION_RIGHT: AnimationConfig = { type: 'right', duration: 0.3 };
 
-export type AdjacentMedia = {
-  previous?: Media
-  next?: Media
-};
-
-export type AdjacentMediaNavigation = {
-  adjacentMedia: AdjacentMedia
-  sortBy?: SortBy
-  shuffleSeed?: string
-  query?: string
-};
-
 export default function MediaPrevNextActions({
   photo,
   photos = [],
-  adjacentMedia: initialAdjacentMedia,
+  navigation,
   deferredNavigation,
   className,
   hasAiTextGeneration,
-  sortBy: initialSortBy,
-  shuffleSeed: initialShuffleSeed,
-  query: initialQuery,
+  sortBy,
+  shuffleSeed,
+  query,
   ...categories
 }: {
   photo?: Media
   photos?: Media[]
-  adjacentMedia?: AdjacentMedia
+  navigation?: AdjacentMediaNavigation
   deferredNavigation?: Promise<AdjacentMediaNavigation>
   className?: string
   hasAiTextGeneration: boolean
@@ -100,15 +87,6 @@ export default function MediaPrevNextActions({
     }, () => undefined);
     return () => { active = false; };
   }, [deferredNavigation]);
-  const { adjacentMedia, sortBy, shuffleSeed, query } =
-    resolvedNavigation && resolvedNavigation.source === deferredNavigation
-      ? resolvedNavigation.value
-      : {
-        adjacentMedia: initialAdjacentMedia,
-        sortBy: initialSortBy,
-        shuffleSeed: initialShuffleSeed,
-        query: initialQuery,
-      };
   const [loadingNavigation, setLoadingNavigation] = useState<{
     photoId?: string
     direction: DetailNavigationDirection
@@ -190,20 +168,11 @@ export default function MediaPrevNextActions({
   const refPrevious = useRef<HTMLAnchorElement | null>(null);
   const refNext = useRef<HTMLAnchorElement | null>(null);
 
-  const previousMedia = adjacentMedia
-    ? adjacentMedia.previous
-    : photo ? getPreviousMedia(photo, photos) : undefined;
-  const nextMedia = adjacentMedia
-    ? adjacentMedia.next
-    : photo ? getNextMedia(photo, photos) : undefined;
-
-  const pathPrevious = previousMedia
-    ? pathForMedia({ photo: previousMedia, sortBy, shuffleSeed, query, ...categories })
-    : undefined;
-
-  const pathNext = nextMedia
-    ? pathForMedia({ photo: nextMedia, sortBy, shuffleSeed, query, ...categories })
-    : undefined;
+  const { previous, next } = (resolvedNavigation && resolvedNavigation.source === deferredNavigation
+    ? resolvedNavigation.value : navigation) ??
+    (photo ? getAdjacentMediaNavigation(photo, photos, { sortBy, shuffleSeed, query, ...categories }) : {});
+  const pathPrevious = previous?.href;
+  const pathNext = next?.href;
 
   const onKeyDown = useCallback((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.shiftKey) { return; }
@@ -320,12 +289,8 @@ export default function MediaPrevNextActions({
           keyCommand: KEY_COMMANDS.prev[0],
         }}>
           <MediaLink
-            {...categories}
-            sortBy={sortBy}
-            shuffleSeed={shuffleSeed}
-            query={query}
             ref={refPrevious}
-            photo={previousMedia}
+            destination={previous}
             nextMediaAnimation={ANIMATION_RIGHT}
             scroll={false}
             rememberAnchor={false}
@@ -352,12 +317,8 @@ export default function MediaPrevNextActions({
           keyCommand: KEY_COMMANDS.next[0],
         }}>
           <MediaLink
-            {...categories}
-            sortBy={sortBy}
-            shuffleSeed={shuffleSeed}
-            query={query}
             ref={refNext}
-            photo={nextMedia}
+            destination={next}
             nextMediaAnimation={ANIMATION_LEFT}
             scroll={false}
             rememberAnchor={false}

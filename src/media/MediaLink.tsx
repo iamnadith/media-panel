@@ -13,10 +13,12 @@ import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
+import type { MediaDestination } from './detail-navigation';
 
 export default function MediaLink({
   ref,
   photo,
+  destination,
   scroll,
   prefetch,
   prefetchOnIntent = Boolean(prefetch),
@@ -33,6 +35,7 @@ export default function MediaLink({
 }: {
   ref?: RefObject<HTMLAnchorElement | null>
   photo?: Media
+  destination?: MediaDestination
   scroll?: boolean
   prefetch?: boolean | null
   prefetchOnIntent?: boolean
@@ -51,20 +54,24 @@ export default function MediaLink({
   const localRef = useRef<HTMLAnchorElement>(null);
   const anchorRef = ref ?? localRef;
 
+  const target = destination ?? (photo && {
+    id: photo.id,
+    href: pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories }),
+  });
   const linkProps:
     Omit<ComponentProps<typeof LinkWithStatus>, 'children'> |
-    undefined = photo
+    undefined = target
       ? (() => {
-        const href = pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories });
+        const { href, id } = target;
         return {
           ref: anchorRef,
           className,
           href,
-          'data-media-id': photo.id,
+          'data-media-id': id,
           onNavigate: () => {
             onNavigateStart?.();
             if (rememberAnchor) {
-              rememberMediaScrollPosition(photo.id, anchorRef.current ?? undefined);
+              rememberMediaScrollPosition(id, anchorRef.current ?? undefined);
             }
             if (nextMediaAnimation) {
               setNextMediaAnimation?.(nextMediaAnimation);
@@ -94,7 +101,7 @@ export default function MediaLink({
     : _children;
 
   return (
-    photo && linkProps
+    linkProps
       ? loaderType === 'spinner'
         ? <LinkWithStatus {...linkProps} flickerThreshold={0}>
           {({ isLoading }) => <>

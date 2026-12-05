@@ -13,7 +13,8 @@ import ShareButton from '@/share/ShareButton';
 import AnimateItems from '@/components/AnimateItems';
 import { Fragment, type ReactNode } from 'react';
 import DivDebugBaselineGrid from '@/components/DivDebugBaselineGrid';
-import MediaPrevNextActions, { type AdjacentMedia, type AdjacentMediaNavigation } from './MediaPrevNextActions';
+import MediaPrevNextActions from './MediaPrevNextActions';
+import type { AdjacentMediaNavigation } from './detail-navigation';
 import ResponsiveText from '@/components/primitives/ResponsiveText';
 import { useAppState } from '@/app/AppState';
 import { GRID_GAP_CLASSNAME } from '@/components';
@@ -23,7 +24,7 @@ import type { SortBy } from './sort';
 export default function MediaHeader({
   photos,
   selectedMedia,
-  adjacentMedia,
+  navigation,
   deferredNavigation,
   entity,
   entityVerb: _entityVerb,
@@ -42,7 +43,7 @@ export default function MediaHeader({
 }: {
   photos: Media[]
   selectedMedia?: Media
-  adjacentMedia?: AdjacentMedia
+  navigation?: AdjacentMediaNavigation
   deferredNavigation?: Promise<AdjacentMediaNavigation>
   entity?: ReactNode
   entityVerb?: string
@@ -82,7 +83,7 @@ export default function MediaHeader({
     <MediaPrevNextActions key={selectedMedia?.id} {...{
       photo: selectedMedia,
       photos,
-      adjacentMedia,
+      navigation,
       deferredNavigation,
       hasAiTextGeneration,
       sortBy,

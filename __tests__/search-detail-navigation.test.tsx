@@ -25,10 +25,10 @@ jest.mock('../src/media', () => ({
   formattedDateRangeForMedia: jest.fn(() => ({})),
   getDisplayTranscodeStatus: () => undefined,
   getMediaPreviewUrl: () => undefined,
-  getNextMedia: (current: Media, photos: Media[]) =>
-    photos[photos.indexOf(current) + 1],
-  getPreviousMedia: (current: Media, photos: Media[]) =>
-    photos[photos.indexOf(current) - 1],
+  getAdjacentMedia: (current: Media, photos: Media[]) => ({
+    previous: photos[photos.indexOf(current) - 1],
+    next: photos[photos.indexOf(current) + 1],
+  }),
   titleForMedia: (photo: Media) => photo.id,
 }));
 jest.mock('../src/media/query', () => ({

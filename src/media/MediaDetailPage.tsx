@@ -2,8 +2,6 @@ import AnimateItems from '@/components/AnimateItems';
 import {
   Media,
   MediaDateRangePostgres,
-  getNextMedia,
-  getPreviousMedia,
 } from '.';
 import { MediaSetCategory } from '../category';
 import AppGrid from '@/components/AppGrid';
@@ -22,11 +20,11 @@ import { AI_CONTENT_GENERATION_ENABLED } from '@/app/config';
 import YearHeader from '@/year/YearHeader';
 import RecentsHeader from '@/recents/RecentsHeader';
 import AlbumHeader from '@/album/AlbumHeader';
-import { pathForMedia } from '@/app/path';
 import MediaDetailScrollReset from './MediaDetailScrollReset';
 import type { SortBy } from './sort';
 import MediaDetailStatusRefresh from './MediaDetailStatusRefresh';
 import MediaDetailHero from './MediaDetailHero';
+import { getAdjacentMediaNavigation, type AdjacentMediaNavigation } from './detail-navigation';
 
 type DetailNavigation = {
   photos: Media[]
@@ -217,34 +215,21 @@ export default function MediaDetailPage({
     recipe,
     focal,
   };
-  const getAdjacentMedia = (photos: Media[]) => ({
-    previous: getPreviousMedia(photo, photos),
-    next: getNextMedia(photo, photos),
+  const getAdjacentNavigation = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) =>
+    getAdjacentMediaNavigation(photo, photos, { sortBy, shuffleSeed, query, ...categoryPathParams });
+  const getSwipePaths = ({ previous, next }: AdjacentMediaNavigation) => ({
+    swipePreviousPath: previous?.href,
+    swipeNextPath: next?.href,
   });
-  const getSwipePaths = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) => {
-    const { previous, next } = getAdjacentMedia(photos);
-    const pathOptions = { sortBy, shuffleSeed, query, ...categoryPathParams };
-    return {
-      swipePreviousPath: previous
-        ? pathForMedia({ photo: previous, ...pathOptions })
-        : undefined,
-      swipeNextPath: next
-        ? pathForMedia({ photo: next, ...pathOptions })
-        : undefined,
-    };
-  };
-  const getAdjacentNavigation = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) => ({
-    adjacentMedia: getAdjacentMedia(photos),
-    sortBy,
-    shuffleSeed,
-    query,
-  });
+  const initialNavigation = { photos, photosGrid, indexNumber, sortBy, shuffleSeed, query };
+  const initialAdjacentNavigation = getAdjacentNavigation(initialNavigation);
+  const deferredAdjacentNavigation = detailNavigation?.then(getAdjacentNavigation);
   const initialHeader =
     <MediaHeader
       selectedMedia={photo}
       photos={[photo]}
-      {...getAdjacentNavigation({ photos, sortBy, shuffleSeed, query })}
-      deferredNavigation={collectionMetadata ? undefined : detailNavigation?.then(getAdjacentNavigation)}
+      navigation={initialAdjacentNavigation}
+      deferredNavigation={collectionMetadata ? undefined : deferredAdjacentNavigation}
       recipe={recipe}
       hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
     />;
@@ -258,10 +243,9 @@ export default function MediaDetailPage({
       query={query}
       {...categoryPathParams}
     />;
-  const initialNavigation = { photos, photosGrid, indexNumber, sortBy, shuffleSeed, query };
-  const heroProps = detailNavigation
-    ? { deferredSwipePaths: detailNavigation.then(getSwipePaths) }
-    : getSwipePaths(initialNavigation);
+  const heroProps = deferredAdjacentNavigation
+    ? { deferredSwipePaths: deferredAdjacentNavigation.then(getSwipePaths) }
+    : getSwipePaths(initialAdjacentNavigation);
   const deferredHeader = collectionMetadata
     ? <DeferredCollectionHeader
       metadata={collectionMetadata}

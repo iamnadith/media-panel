@@ -411,25 +411,22 @@ const getMediaIndex = (photo: Media, photos: Media[]) => {
   };
 };
 
-export const getPreviousMedia = (photo: Media, photos: Media[]) => {
+export const getAdjacentMedia = (photo: Media, photos: Media[]) => {
   const {
     index,
     normalizedPhotos,
   } = getMediaIndex(photo, photos);
-  return index > 0
-    ? normalizedPhotos[index - 1]
-    : undefined;
+  return {
+    previous: index > 0 ? normalizedPhotos[index - 1] : undefined,
+    next: index >= 0 ? normalizedPhotos[index + 1] : undefined,
+  };
 };
 
-export const getNextMedia = (photo: Media, photos: Media[]) => {
-  const {
-    index,
-    normalizedPhotos,
-  } = getMediaIndex(photo, photos);
-  return index >= 0 && index < normalizedPhotos.length - 1
-    ? normalizedPhotos[index + 1]
-    : undefined;
-};
+export const getPreviousMedia = (photo: Media, photos: Media[]) =>
+  getAdjacentMedia(photo, photos).previous;
+
+export const getNextMedia = (photo: Media, photos: Media[]) =>
+  getAdjacentMedia(photo, photos).next;
 
 export const generateOgImageMetaForMedia = (photos: Media[]): Metadata => {
   if (photos.length > 0) {
