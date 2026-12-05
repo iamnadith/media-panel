@@ -1,15 +1,17 @@
 import { unstable_cache } from 'next/cache';
 import {
-  getGridMetadataPageCached, getMediaNearIdCached, getMediaPageCached, KEY_MEDIA, revalidateMediaKey,
+  getGridMetadataPageCached, getMediaDetailPrimary, getMediaNearIdCached, getMediaPageCached,
+  KEY_MEDIA, revalidateMediaKey,
 } from '@/media/cache';
 import type { Media } from '@/media';
-import { getGridMetadataPage, getMediaNearId, type MediaPage } from '@/media/query';
+import { getGridMetadataPage, getMedia, getMediaNearId, type MediaPage } from '@/media/query';
 
 jest.mock('next/cache', () => ({
   unstable_cache: jest.fn(read => read),
   revalidateTag: jest.fn(),
 }));
 jest.mock('../src/media/query', () => ({
+  getMedia: jest.fn(),
   getMediaPage: async () => ({ photos: [], hasMore: true }),
   getGridMetadataPage: jest.fn(),
   getMediaNearId: jest.fn(),
@@ -27,6 +29,45 @@ const mockLoadPlaceholderEncoder = jest.fn();
 jest.mock('../src/media/grid-video-placeholders', () => {
   mockLoadPlaceholderEncoder();
   return { compactGridVideoPlaceholders: async (photos: Media[]) => photos };
+});
+
+it('shares overlapping primary reads by item and visibility and reads again after invalidation', async () => {
+  const load = jest.mocked(getMedia as (id: string, includeHidden: boolean) => Promise<Media | undefined>);
+  const original = { id: 'selected', title: 'Original' } as Media;
+  const updated = { ...original, title: 'Updated' };
+  let finishOriginal!: (value: Media) => void;
+  let finishUpdated!: (value: Media) => void;
+  load.mockReset()
+    .mockReturnValueOnce(new Promise(resolve => { finishOriginal = resolve; }))
+    .mockResolvedValueOnce(undefined)
+    .mockResolvedValueOnce(undefined)
+    .mockReturnValueOnce(new Promise(resolve => { finishUpdated = resolve; }))
+    .mockResolvedValueOnce(updated);
+
+  const first = getMediaDetailPrimary(original.id);
+  expect(getMediaDetailPrimary(original.id)).toBe(first);
+  await expect(getMediaDetailPrimary(original.id, true)).resolves.toBeUndefined();
+  await expect(getMediaDetailPrimary('another')).resolves.toBeUndefined();
+  expect(load.mock.calls).toEqual([[original.id, false], [original.id, true], ['another', false]]);
+
+  revalidateMediaKey(true);
+  const fresh = getMediaDetailPrimary(original.id);
+  finishOriginal(original);
+  await expect(first).resolves.toBe(original);
+  expect(getMediaDetailPrimary(original.id)).toBe(fresh);
+  finishUpdated(updated);
+  await expect(fresh).resolves.toBe(updated);
+  await expect(getMediaDetailPrimary(original.id)).resolves.toBe(updated);
+  expect(load).toHaveBeenCalledTimes(5);
+});
+
+it('allows a fresh primary read after a database error', async () => {
+  const load = jest.mocked(getMedia as (id: string) => Promise<Media | undefined>);
+  const media = { id: 'retry' } as Media;
+  load.mockReset().mockRejectedValueOnce(new Error('Database unavailable')).mockResolvedValueOnce(media);
+
+  await expect(getMediaDetailPrimary(media.id)).rejects.toThrow('Database unavailable');
+  await expect(getMediaDetailPrimary(media.id)).resolves.toBe(media);
 });
 
 it('loads the related card window without importing the encoder for small placeholders', async () => {

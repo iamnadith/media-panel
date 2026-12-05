@@ -87,6 +87,7 @@ const KEY_DATE_RANGE        = 'date-range';
 const MAX_CACHE_TAG_LENGTH = 256;
 const pendingGridPageReads = new Map<string, Promise<MediaPage>>();
 const pendingNearbyReads = new Map<string, ReturnType<typeof getMediaNearId>>();
+const pendingDetailPrimaryReads = new Map<string, Promise<Media | undefined>>();
 
 // Concurrent requests can miss Next's data cache for the same catalog read.
 const sharePendingMediaRead = <T>(
@@ -168,6 +169,7 @@ const getCacheOptions = (
 export const revalidateMediaKey = (immediate = false) => {
   pendingGridPageReads.clear();
   pendingNearbyReads.clear();
+  pendingDetailPrimaryReads.clear();
   return revalidateTag(KEY_MEDIA, immediate ? { expire: 0 } : 'max');
 };
 
@@ -336,10 +338,19 @@ export const getGridMetadataPageCached = (options: Parameters<typeof getGridMeta
   )().then(parseCachedMediaPage);
 };
 
+// Share only overlapping reads. Status refreshes and repeat visits still see
+// the latest primary row after the current database request settles.
+export const getMediaDetailPrimary = (photoId: string, includeHidden = false) =>
+  sharePendingMediaRead(
+    pendingDetailPrimaryReads,
+    JSON.stringify([photoId, includeHidden]),
+    () => getMedia(photoId, includeHidden),
+  );
+
 export const getMediaNearIdCached = (
   photoId: string,
   requestedOptions: MediaQueryOptions,
-  loadPrimary = (includeHidden: boolean) => getMedia(photoId, includeHidden),
+  loadPrimary = (includeHidden: boolean) => getMediaDetailPrimary(photoId, includeHidden),
   projection: 'full' | 'cards' = 'full',
 ) => {
   // Detail routes can be statically generated/ISR cached. Reading the

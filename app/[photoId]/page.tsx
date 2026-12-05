@@ -13,8 +13,7 @@ import {
   getMediaSearchQuery,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { getMediaNearIdCached } from '@/media/cache';
-import { getMedia } from '@/media/query';
+import { getMediaDetailPrimary, getMediaNearIdCached } from '@/media/cache';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
 import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { SORT_BY_OPTIONS, type SortBy } from '@/media/sort';
@@ -26,7 +25,7 @@ export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
 
 const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
-const getPrimaryMedia = cache((photoId: string) => getMedia(photoId));
+const getPrimaryMedia = cache((photoId: string) => getMediaDetailPrimary(photoId));
 const resolveDetailNavigation = async (searchParams: MediaProps['searchParams']) => {
   const { sort, query, shuffle } = await searchParams;
   const explicitSort = SORT_BY_OPTIONS.find(option => option.sortBy === sort)?.sortBy;

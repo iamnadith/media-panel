@@ -35,7 +35,10 @@ jest.mock('../src/media/query', () => ({
   getMedia: jest.fn(),
   getMediaMeta: jest.fn(),
 }));
-jest.mock('../src/media/cache', () => ({ getMediaNearIdCached: jest.fn() }));
+jest.mock('../src/media/cache', () => ({
+  getMediaDetailPrimary: (photoId: string) => jest.requireMock('../src/media/query').getMedia(photoId),
+  getMediaNearIdCached: jest.fn(),
+}));
 jest.mock('../src/media/sort/preference', () => ({
   getEffectiveMediaSortOptions: async () => ({
     sortBy: 'createdAtAsc', sortWithPriority: true,
