@@ -302,6 +302,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   resolveOptimizedPlaybackUrl = true,
   preloadSubtitleManifest = false,
   broadcastDetailVideoPlayback = false,
+  onMediaNavigate,
   mountPreviewOnlyWhenVisible = false,
   preloadFullVideoDownload = true,
   sortBy: feedSortBy,
@@ -351,6 +352,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   resolveOptimizedPlaybackUrl?: boolean
   preloadSubtitleManifest?: boolean
   broadcastDetailVideoPlayback?: boolean
+  onMediaNavigate?: () => void
   mountPreviewOnlyWhenVisible?: boolean
   preloadFullVideoDownload?: boolean
   sortBy?: SortBy
@@ -1607,6 +1609,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       className="font-bold uppercase grow break-all whitespace-normal"
       prefetch={prefetch}
       rememberAnchor={!broadcastDetailVideoPlayback}
+      onNavigateStart={onMediaNavigate}
     />;
 
   // Restrict width for landscape photos
@@ -2193,6 +2196,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
               className={largeMediaContainerClassName}
               prefetch={prefetch}
               onNavigate={() => {
+                onMediaNavigate?.();
                 if (!broadcastDetailVideoPlayback) {
                   rememberMediaScrollPosition(photo.id);
                 }

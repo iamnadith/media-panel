@@ -4,6 +4,7 @@ import MediaLarge from './MediaLarge';
 import { RevalidateMedia } from './InfiniteMediaScroll';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 import type { SortBy } from './sort';
+import { announceDetailNavigationStart } from './detail-navigation-status';
 
 export default memo(function MediaListLarge({
   photos,
@@ -41,6 +42,7 @@ export default memo(function MediaListLarge({
       prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
       revalidateMedia={revalidateMedia}
       shouldZoomOnFKeydown={false}
+      onMediaNavigate={announceDetailNavigationStart}
       onVisible={index === Math.max(0, photos.length - 8)
         ? onLastMediaVisible
         : undefined}

@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaFullPage from '@/media/MediaFullPage';
 import { INFINITE_SCROLL_FULL_INITIAL } from '@/media/loading-policy';
 import useMediaScrollRestoration from '@/media/useMediaScrollRestoration';
+import { DETAIL_NAVIGATION_START_EVENT } from '@/media/detail-navigation-status';
 
 jest.mock('../src/tag', () => ({ TAG_PRIVATE: 'private' }));
 jest.mock('../src/media/useMediaScrollRestoration', () => ({
@@ -11,18 +12,22 @@ jest.mock('../src/media/useMediaScrollRestoration', () => ({
 }));
 jest.mock('../src/media/MediaLarge', () => ({
   __esModule: true,
-  default: ({ photo, priority, initiallyLoadPreviewImage, preloadFullVideoDownload, prefetch }: {
+  default: ({
+    photo, priority, initiallyLoadPreviewImage, preloadFullVideoDownload, prefetch, onMediaNavigate,
+  }: {
     photo: Media
     priority: boolean
     initiallyLoadPreviewImage: boolean
     preloadFullVideoDownload?: boolean
     prefetch?: boolean | null
+    onMediaNavigate?: () => void
   }) => <div
     data-testid={photo.id}
     data-priority={priority}
     data-eager-poster={initiallyLoadPreviewImage}
     data-warm-video={preloadFullVideoDownload}
     data-prefetch={prefetch === null ? 'auto' : prefetch}
+    onClick={onMediaNavigate}
   />,
 }));
 jest.mock('../src/media/InfiniteMediaScroll', () => ({
@@ -74,6 +79,24 @@ it('starts the next page after the raw batch when initial rows were filtered', (
 
   expect(screen.getByTestId('infinite-feed').dataset.offset)
     .toBe(String(INFINITE_SCROLL_FULL_INITIAL));
+});
+
+it('announces detail navigation from initial and appended Full cards', () => {
+  const onNavigate = jest.fn();
+  window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigate);
+  try {
+    render(<MediaFullPage
+      photos={[{ id: 'initial' } as Media]}
+      photosCount={2}
+      sortBy="takenAt"
+      sortWithPriority={false}
+    />);
+    fireEvent.click(screen.getByTestId('initial'));
+    fireEvent.click(screen.getByTestId('subsequent'));
+    expect(onNavigate).toHaveBeenCalledTimes(2);
+  } finally {
+    window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigate);
+  }
 });
 
 it('keeps the first Full-view card mounted when Back restoration settles', () => {

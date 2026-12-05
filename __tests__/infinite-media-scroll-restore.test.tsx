@@ -15,7 +15,9 @@ import { getMediaPageAction } from '../src/media/actions';
 import type { MediaPage } from '@/media/query';
 import type useVisibility from '@/utility/useVisibility';
 import { SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
-import { DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
+import {
+  announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS,
+} from '@/media/detail-navigation-status';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -564,7 +566,9 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it.each(['low', 'auto'] as const)('cancels a %s priority batch on leaving the grid and resumes it on Back', async priority => {
+  it.each([
+    ['grid', 'low'], ['grid', 'auto'], ['full', 'auto'],
+  ] as const)('cancels the outgoing %s batch (%s priority) and resumes it on Back', async (feed, priority) => {
     const cache = new Map();
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
@@ -578,17 +582,19 @@ describe('infinite media scroll restoration', () => {
       .mockResolvedValueOnce(succeeded(page(['after-back'])));
     globalThis.fetch = fetchGrid;
     const grid = <InfiniteMediaScroll
-      cacheKey={`cancel-abandoned-grid-request-${priority}`}
+      cacheKey={`cancel-abandoned-request-${feed}-${priority}`}
       initialOffset={0}
       itemsPerPage={2}
       startImmediately
       autoLoadRemaining={priority === 'low'}
-      publicPageView="grid"
+      publicPageView={feed}
       restoreCachedPagesOnRemount
     >
       {({ key, photos, pauseForNavigation }) => <div key={key}>
         {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
-        <button onClick={pauseForNavigation}>Open detail</button>
+        <button onClick={feed === 'grid' ? pauseForNavigation : () => announceDetailNavigationStart()}>
+          Open detail
+        </button>
       </div>}
     </InfiniteMediaScroll>;
     const view = render(<SWRConfig value={{ provider: () => cache }}>{grid}</SWRConfig>);

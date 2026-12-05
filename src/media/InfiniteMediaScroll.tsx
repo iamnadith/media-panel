@@ -11,7 +11,9 @@ import { getMediaPageAction } from '@/media/actions';
 import { Media, parseCachedMediaItemsDates } from '.';
 import type { MediaPage } from './query';
 import { getGridLayoutGroups } from './grid-layout-groups';
-import { DETAIL_NAVIGATION_GRACE_MS } from './detail-navigation-status';
+import {
+  DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
+} from './detail-navigation-status';
 import { MediaSetCategory } from '../category';
 import type { MediaQueryOptions } from '@/db';
 import { clsx } from 'clsx/lite';
@@ -437,9 +439,18 @@ export default function InfiniteMediaScroll({
     }, DETAIL_NAVIGATION_GRACE_MS);
     navigationPause.current = { key: feedKey, timer };
     setPausedFeed(feedKey);
-    // The router can leave Grid mounted while the detail response streams.
+    // The router can leave the feed mounted while the detail response streams.
     cancelGridRequests(feedKey);
   }, [feedKey, usesPublicFeedPages]);
+
+  useEffect(() => {
+    if (publicPageView !== 'full' || !usesPublicFeedPages) { return; }
+    // The initial Full cards are rendered outside the paginated list.
+    window.addEventListener(DETAIL_NAVIGATION_START_EVENT, pauseForNavigation);
+    return () => window.removeEventListener(
+      DETAIL_NAVIGATION_START_EVENT, pauseForNavigation,
+    );
+  }, [pauseForNavigation, publicPageView, usesPublicFeedPages]);
 
   useEffect(() => () => {
     window.clearTimeout(navigationPause.current?.timer);
