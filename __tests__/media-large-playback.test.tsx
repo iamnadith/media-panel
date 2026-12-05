@@ -360,6 +360,21 @@ const renderWithDecodedPreview = () => {
 
 afterEach(() => { mockVideoPreviewMode = 'off'; });
 
+it('registers full-player listeners only after opening the full video', async () => {
+  const add = jest.spyOn(HTMLMediaElement.prototype, 'addEventListener');
+  try {
+    const { container, preview } = renderWithDecodedPreview();
+    const hasPiPListener = (video: HTMLVideoElement) => add.mock.calls.some(([name], index) =>
+      name === 'enterpictureinpicture' && add.mock.contexts[index] === video);
+
+    expect(hasPiPListener(preview)).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    expect(hasPiPListener(container.querySelector('video[controls]')!)).toBe(true);
+  } finally {
+    add.mockRestore();
+  }
+});
+
 it('keeps a warm preview moving under the centered spinner until the full video has a frame', async () => {
   const play = jest.mocked(HTMLMediaElement.prototype.play);
   const pause = jest.mocked(HTMLMediaElement.prototype.pause);

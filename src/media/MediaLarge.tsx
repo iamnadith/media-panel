@@ -450,7 +450,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
-  const [hasTextTracks, setHasTextTracks] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
   const readCaptionPreference = useCallback(() => {
     try {
@@ -499,7 +498,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
   const [lastInlineWasPlaying, setLastInlineWasPlaying] = useState(false);
   const [zoomSource, setZoomSource] = useState<{ url: string; useCompatibility: boolean }>();
   const [zoomStartTime, setZoomStartTime] = useState<number | undefined>(undefined);
+  const playbackMediaId = useRef(photo.id);
   useEffect(() => {
+    if (playbackMediaId.current === photo.id) { return; }
+    playbackMediaId.current = photo.id;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsVideoZoomOpen(false);
     setIsFullVideoPlaying(false);
@@ -1283,24 +1285,19 @@ const MediaLargeContent = memo(function MediaLargeContent({
   }, [fetchSubtitleManifest, isLangMenuOpen, isVideo, photo.url]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (!isVideo) { setHasTextTracks(false); return; }
-    const v = videoRef.current;
+    const v = fullVideoRef.current;
     if (!v) { return; }
     const refresh = () => {
       try {
         const tracks: TextTrackList = v.textTracks as any;
         const count = tracks?.length ?? 0;
-        setHasTextTracks(count > 0 || (subtitleTracks?.length ?? 0) > 0);
         if (count > 0) {
           for (let i = 0; i < count; i++) {
             const t = tracks[i];
             if (t) { t.mode = captionsOn && i === activeCaptionIndex ? 'showing' : 'hidden'; }
           }
         }
-      } catch {
-        setHasTextTracks(false);
-      }
+      } catch { /* the video can detach while tracks are updating */ }
     };
     const onLoaded = () => refresh();
     v.addEventListener('loadedmetadata', onLoaded);
@@ -1318,12 +1315,11 @@ const MediaLargeContent = memo(function MediaLargeContent({
         (v.textTracks as any)?.removeEventListener?.('removetrack', refresh);
       } catch {}
     };
-  }, [isVideo, captionsOn, activeCaptionIndex, currentVideoUrl, subtitleTracks]);
+  }, [isFullVideoPlaying, captionsOn, activeCaptionIndex, currentVideoUrl, subtitleTracks]);
 
   // Sync UI state if user changes captions via native player controls
   useEffect(() => {
-    if (!isVideo) { return; }
-    const v = videoRef.current;
+    const v = fullVideoRef.current;
     if (!v) { return; }
     const tracks: any = v.textTracks as any;
     const handler = () => {
@@ -1344,7 +1340,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     return () => {
       try { tracks?.removeEventListener?.('change', handler); } catch {}
     };
-  }, [isVideo, isFullVideoPlaying, subtitleTracks]);
+  }, [isFullVideoPlaying, subtitleTracks]);
 
   const applyCaptionState = (show: boolean, index: number) => {
     const v = videoRef.current;
@@ -1423,23 +1419,18 @@ const MediaLargeContent = memo(function MediaLargeContent({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [photo.id, subtitleTracks]);
   useEffect(() => {
-    if (!isVideo) { return; }
-    const v = videoRef.current;
+    const v = fullVideoRef.current;
     if (!v) { return; }
     const handlePlay = () => {
-      // Only manage when full video is playing, not the preview
-      if (isFullVideoPlaying) {
-        VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
-      }
+      VideoPlaybackManager.requestPlay(v, { preferPiP: VideoPlaybackManager.isPiPActive() });
     };
     v.addEventListener('play', handlePlay);
     return () => {
       v.removeEventListener('play', handlePlay);
     };
-  }, [isVideo, isFullVideoPlaying]);
+  }, [isFullVideoPlaying]);
   useEffect(() => {
-    if (!isVideo) { return; }
-    const v = videoRef.current as any;
+    const v = fullVideoRef.current as any;
     if (!v) { return; }
     const handleEnter = () => {
       setIsPiPLocked(true);
@@ -1491,7 +1482,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
         v.removeEventListener('webkitpresentationmodechanged', handleWebkit);
       }
     };
-  }, [isVideo, currentVideoUrl]);
+  }, [isFullVideoPlaying, currentVideoUrl]);
   const selectZoomImageElement = useCallback(
     (container: HTMLElement | null) => Array
       .from(container?.getElementsByTagName('img') ?? [])
