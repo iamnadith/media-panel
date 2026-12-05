@@ -1,3 +1,4 @@
+import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Suspense, useRef } from 'react';
 import { SWRConfig } from 'swr';
@@ -325,6 +326,42 @@ describe('infinite media scroll restoration', () => {
     } finally {
       view.unmount();
       jest.useRealTimers();
+    }
+  });
+
+  it('keeps server-rendered cards visible while the first appended grid batch is rendering', async () => {
+    const load = jest.mocked(getMediaPageAction);
+    load.mockReset();
+    let sendPage!: (value: MediaPage) => void;
+    load.mockImplementationOnce(() => new Promise(resolve => { sendPage = resolve; }));
+    let finishRender!: () => void;
+    let rendering = true;
+    const renderGate = new Promise<void>(resolve => { finishRender = resolve; });
+    const initialGridPhotos = [media('server-card')];
+
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <Suspense fallback={<p>Grid unavailable</p>}>
+        <InfiniteMediaScroll cacheKey="grid-defer-first-append" initialOffset={1} itemsPerPage={2}
+          {...{ initialGridPhotos }} startImmediately autoLoadRemaining useCachedMedia={false}>
+          {({ key, photos }) => {
+            if (rendering && photos.some(photo => photo.id === 'appended-card')) { throw renderGate; }
+            return <div key={key}>{photos.map(photo => <span key={photo.id}>{photo.id}</span>)}</div>;
+          }}
+        </InfiniteMediaScroll>
+      </Suspense>
+    </SWRConfig>);
+    try {
+      expect(screen.getByText('server-card')).toBeVisible();
+      await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+      await act(async () => sendPage(page(['appended-card'])));
+      expect(screen.getByText('server-card')).toBeVisible();
+      expect(screen.queryByText('Grid unavailable')).toBeNull();
+
+      await act(async () => { rendering = false; finishRender(); });
+      expect(screen.getByText('appended-card')).toBeVisible();
+    } finally {
+      view.unmount();
+      load.mockReset();
     }
   });
 

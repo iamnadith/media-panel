@@ -652,11 +652,13 @@ export default function InfiniteMediaScroll({
     [data],
   );
   // SWR updates are synchronous external-store notifications. Let React yield
-  // while reconciling large, automatically appended grids. The first page and
-  // cached Back-navigation pages are available on their first render.
+  // while reconciling large, automatically appended grids. Cached pages are
+  // available on the first render, and an empty feed can show its first page
+  // immediately. Once SSR cards exist, even the first append can yield.
   const deferGridAppends = initialGridPhotos !== undefined && autoLoadRemaining;
   const deferredPages = useDeferredValue(deferGridAppends ? pages : undefined);
-  const visiblePages = deferGridAppends && deferredPages?.length ? deferredPages : pages;
+  const visiblePages = deferredPages && (deferredPages.length > 0 || initialGridPhotos?.length)
+    ? deferredPages : pages;
   const gridCommitPending = visiblePages !== pages;
   const isPageRequestActive = isLoading || isValidating || isRequestPending;
   // Overlap the next metadata request with rendering one appended page.
