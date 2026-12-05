@@ -29,7 +29,7 @@ import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import useMediaRoutePrefetch from './useMediaRoutePrefetch';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
-import { forgetGridPoster, rememberGridPoster, wasGridPosterRecentlyLoaded } from './recent-grid-posters';
+import { forgetGridPoster, getRecentGridPoster, rememberGridPoster, wasGridPosterRecentlyLoaded } from './recent-grid-posters';
 import useGridPosterRequest, {
   GRID_POSTER_PRELOAD_AHEAD_PX, GRID_POSTER_RELEASE_BEHIND_PX,
 } from './useGridPosterRequest';
@@ -86,26 +86,33 @@ function VideoCard({
   const posterImage = useRef<HTMLImageElement>(null);
   const stopPosterRecovery = useRef<(() => void) | undefined>(undefined);
   const failedPosterImage = useRef<HTMLImageElement | null>(null);
+  const posterSrc = getMediaPosterUrl(photo);
+  const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
   const [posterRecovery, setPosterRecovery] = useState<{
     source: string
-    attempt: 'fresh' | 'optimized' | 'failed'
+    attempt: 'original' | 'reused' | 'fresh' | 'optimized' | 'failed'
     freshSrc?: string
     retryAfter?: number
     delayedRetries?: number
-  }>();
-  const posterSrc = getMediaPosterUrl(photo);
+  } | undefined>(() => {
+    if (!generatedDrivePoster || !posterSrc) { return; }
+    const freshSrc = getRecentGridPoster(posterSrc);
+    if (freshSrc && freshSrc !== posterSrc) { return { source: posterSrc, attempt: 'reused', freshSrc }; }
+  });
   const [loadedPosterSource, setLoadedPosterSource] = useState<string>();
   const recovery = posterRecovery?.source === posterSrc ? posterRecovery : undefined;
-  const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
-  const preferDirectPoster = generatedDrivePoster && (!recovery || recovery.attempt === 'fresh');
+  const preferDirectPoster = generatedDrivePoster && recovery?.attempt !== 'optimized' && recovery?.attempt !== 'failed';
   const activePosterSrc = recovery?.freshSrc ?? posterSrc;
-  const posterKey = generatedDrivePoster && recovery
-    ? recovery.attempt === 'fresh' ? 'fresh' : 'optimized'
-    : 'original';
-  const stableDrivePoster = generatedDrivePoster && !recovery ? posterSrc : undefined;
+  const posterKey = generatedDrivePoster ? recovery?.attempt ?? 'original' : 'original';
+  const stableDrivePoster = generatedDrivePoster && (!recovery || recovery.attempt === 'original')
+    ? posterSrc : undefined;
   const retryPoster = useCallback(() => {
     if (!posterSrc || recovery?.attempt === 'failed') { return; }
-    if (generatedDrivePoster && !recovery) {
+    if (recovery?.attempt === 'reused') {
+      setPosterRecovery({ source: posterSrc, attempt: 'original' });
+      return;
+    }
+    if (stableDrivePoster) {
       const url = new URL(posterSrc);
       if (!url.search) {
         url.searchParams.set('posterRetry', String(Date.now()));
@@ -121,7 +128,7 @@ function VideoCard({
         retryAfter: Date.now() + (POSTER_RECOVERY_DELAYS_MS[delayedRetries] ?? 0),
         delayedRetries });
     }
-  }, [generatedDrivePoster, posterSrc, preferDirectPoster, recovery]);
+  }, [posterSrc, preferDirectPoster, recovery, stableDrivePoster]);
   useEffect(() => {
     if (!visible || !generatedDrivePoster || !posterSrc) { return; }
     const delayedRetries = recovery?.delayedRetries ?? 0;
@@ -194,10 +201,12 @@ function VideoCard({
     retryPoster, stableDrivePoster, visible]);
   const onPosterLoad = useCallback(() => {
     stopPosterRecovery.current?.();
-    if (stableDrivePoster) { rememberGridPoster(stableDrivePoster); }
+    if (posterSrc && (stableDrivePoster || recovery?.attempt === 'fresh')) {
+      rememberGridPoster(posterSrc, activePosterSrc);
+    }
     if (preloadVideoAfterPoster) { setLoadedPosterSource(posterSrc); }
     onPosterSettled();
-  }, [onPosterSettled, posterSrc, preloadVideoAfterPoster, setLoadedPosterSource, stableDrivePoster]);
+  }, [activePosterSrc, onPosterSettled, posterSrc, preloadVideoAfterPoster, recovery?.attempt, stableDrivePoster]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
   const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
@@ -247,7 +256,7 @@ function VideoCard({
         fetchPriority={fetchPriority}
         onImageReady={onPosterLoad}
         onError={event => {
-          if (stableDrivePoster) { forgetGridPoster(stableDrivePoster); }
+          if (generatedDrivePoster && posterSrc) { forgetGridPoster(posterSrc, activePosterSrc); }
           onPosterError();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.

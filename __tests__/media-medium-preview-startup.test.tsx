@@ -166,6 +166,33 @@ it('reuses a recently loaded Drive poster across cards without warming cold post
   }
 });
 
+it('reuses a successful Drive recovery URL and falls back to the original if it stops working', () => {
+  const posterUrl = 'https://drive.example/storage/media/reusable-recovery-poster.jpg';
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  const card = (id: string) => <MediaMedium
+    key={id} photo={{ id, posterUrl } as Media} enableVideoPreview={false} pacePosterRequests
+  />;
+  const view = render(card('before-navigation'));
+  try {
+    fireEvent.error(view.getByRole('img'));
+    const recoveredUrl = view.getByRole('img').getAttribute('src');
+    expect(recoveredUrl).toContain('posterRetry=');
+    fireEvent.load(view.getByRole('img'));
+
+    view.rerender(card('after-navigation'));
+    expect(view.getByRole('img').getAttribute('src')).toBe(recoveredUrl);
+    expect(view.getByRole('img').dataset.unoptimized).toBe('true');
+    fireEvent.error(view.getByRole('img'));
+    expect(view.getByRole('img').getAttribute('src')).toBe(posterUrl);
+
+    view.rerender(card('after-failure'));
+    expect(view.getByRole('img').getAttribute('src')).toBe(posterUrl);
+  } finally {
+    view.unmount();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  }
+});
+
 it('shares the background budget across storage and optimized posters and prioritizes the viewport', () => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
