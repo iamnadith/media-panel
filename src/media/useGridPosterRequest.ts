@@ -150,7 +150,7 @@ const onScroll = (event: Event) => {
   // intersection tracking handles small moves and nested scrollers.
   if (event.target instanceof Element) { return; }
   const moved = Math.abs(window.scrollY - (previousScrollSample?.top ?? -Infinity));
-  schedule(moved >= VIEWPORT_RECHECK_DISTANCE_PX);
+  if (moved >= VIEWPORT_RECHECK_DISTANCE_PX) { schedule(true); }
 };
 
 const onResize = () => schedule(true);

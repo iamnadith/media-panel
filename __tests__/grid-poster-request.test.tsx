@@ -91,6 +91,7 @@ it('warms posters in the current scroll direction and lets visible images start 
 
 it('skips stale work after a fling and starts cards near the new viewport', () => {
   jest.useFakeTimers();
+  const scroll = jest.replaceProperty(window, 'scrollY', 0);
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
       return new DOMRect(0, Number(this.dataset.top), 100, 100);
@@ -113,17 +114,27 @@ it('skips stale work after a fling and starts cards near the new viewport', () =
     // stay idle after that when its remaining poster is out of range.
     expect(bounds).toHaveBeenCalledTimes(1);
 
+    bounds.mockClear();
+    for (const offset of [20, 50, 75, 100, 130, 150]) {
+      scroll.replaceValue(offset);
+      fireEvent.scroll(window);
+      act(() => jest.advanceTimersByTime(20));
+    }
+    expect(bounds).not.toHaveBeenCalled();
+
     view.rerender(<>
       <Card key="old" id="old" top={viewportBottom + 80} />
       <Card key="near" id="near" top={viewportBottom + 100} />
     </>);
     expect(view.getByTestId('old').dataset.requested).toBe('false');
+    scroll.replaceValue(160);
     act(() => window.dispatchEvent(new Event('scroll')));
     act(() => jest.advanceTimersByTime(20));
     expect(view.getByTestId('old').dataset.requested).toBe('true');
   } finally {
     view.unmount();
     bounds.mockRestore();
+    scroll.restore();
     jest.useRealTimers();
   }
 });
