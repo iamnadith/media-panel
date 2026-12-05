@@ -434,6 +434,39 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(['c', 'd', 'e']);
   });
 
+  it('skips speculative preview downloads on a touch-first device until a row is selected', () => {
+    const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+    let coarse = true;
+    const pointer = new EventTarget();
+    Object.defineProperty(pointer, 'matches', { get: () => coarse });
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => query === '(pointer: coarse)' ? pointer : undefined,
+    });
+    const { cards, playing, view } = setup();
+    try {
+      expect(cards.every(card => card.dataset.preload === 'false')).toBe(true);
+      fireEvent.scroll(window);
+      nextFrame();
+      expect(playing()).toEqual([]);
+
+      hitTest.mockReturnValue(cards[1]);
+      fireEvent.touchStart(cards[1], { touches: [{ clientX: 10, clientY: 100 }] });
+      nextFrame();
+      expect(playing()).toEqual(['a', 'b', 'c']);
+      expect(cards.every(card => card.dataset.preload === 'false')).toBe(true);
+
+      coarse = false;
+      act(() => { pointer.dispatchEvent(new Event('change')); });
+      expect(cards[4].dataset.preload).toBe('true');
+    } finally {
+      view.unmount();
+      coarse = false;
+      if (originalMatchMedia) { Object.defineProperty(window, 'matchMedia', originalMatchMedia); }
+      else { Reflect.deleteProperty(window, 'matchMedia'); }
+    }
+  });
+
   it.each([72, 120])('keeps adjacent touch rows selected across tile boundary %i', boundary => {
     const photos = Array.from({ length: boundary + 8 }, (_, index) => ({ id: String(index) }) as Media);
     const { cards, playing } = setup(photos, 2);

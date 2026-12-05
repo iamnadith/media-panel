@@ -93,8 +93,7 @@ const getReducedMotionQuery = () =>
     ? undefined
     : window.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-const subscribeToReducedMotion = (callback: () => void) => {
-  const query = getReducedMotionQuery();
+const subscribeToMediaQuery = (query: MediaQueryList | undefined, callback: () => void) => {
   if (!query) { return () => {}; }
   if (query.addEventListener) {
     query.addEventListener('change', callback);
@@ -109,7 +108,7 @@ const getConnection = () => typeof navigator === 'undefined'
   ? undefined
   : (navigator as NavigatorWithCapabilities).connection;
 const subscribeToPreviewPreferences = (callback: () => void) => {
-  const unsubscribeMotion = subscribeToReducedMotion(callback);
+  const unsubscribeMotion = subscribeToMediaQuery(getReducedMotionQuery(), callback);
   const connection = getConnection();
   connection?.addEventListener?.('change', callback);
   return () => {
@@ -121,21 +120,34 @@ const allowPriorityPreview = () => canAutoplayGeneratedVideoPreview({
   reducedMotion: Boolean(getReducedMotionQuery()?.matches),
   saveData: Boolean(getConnection()?.saveData),
 });
-const deferPriorityPreview = () => false;
+const denyPreview = () => false;
 
 // Browser motion and connection settings are unknown on the server. Wait for
 // the client snapshot before enabling priority video previews.
 export const usePriorityVideoPreviewAllowed = (enabled: boolean) =>
   useSyncExternalStore(
     enabled ? subscribeToPreviewPreferences : subscribeToNothing,
-    enabled ? allowPriorityPreview : deferPriorityPreview,
-    deferPriorityPreview,
+    enabled ? allowPriorityPreview : denyPreview,
+    denyPreview,
   );
 
 const getCoarsePointerQuery = () =>
   coarsePointerQuery ??= typeof window === 'undefined'
     ? undefined
     : window.matchMedia?.('(pointer: coarse)');
+
+const subscribeToCoarsePointer = (callback: () => void) =>
+  subscribeToMediaQuery(getCoarsePointerQuery(), callback);
+const allowIdleGridPreviews = () => !getCoarsePointerQuery()?.matches;
+
+// Wait for the browser to identify the primary pointer before warming
+// videos in an unselected Smart grid.
+export const useIdleGridPreviewsAllowed = (enabled: boolean) =>
+  useSyncExternalStore(
+    enabled ? subscribeToCoarsePointer : subscribeToNothing,
+    enabled ? allowIdleGridPreviews : denyPreview,
+    denyPreview,
+  );
 
 export const canAutoplayGeneratedVideoPreview = ({
   reducedMotion,

@@ -21,6 +21,7 @@ import {
   shouldSuspendDetailSmartPreviews,
 } from './smart-preview-rows';
 import { useDetailMainVideoPlayback } from './detail-video-playback';
+import { useIdleGridPreviewsAllowed } from './video-preview-lifecycle';
 import { GridFavoriteIndicator } from './PersonalFavoriteButton';
 import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import type { SortBy } from './sort';
@@ -683,8 +684,9 @@ const MediaGridContent = memo(function MediaGridContent({
     selectedMediaIds,
     setSelectedMediaIds,
   } = useSelectMediaState();
-  const followsSmartInput = !isSelectingMedia && enableVideoPreviews &&
-    videoPreviewMode === 'smart' && !autoplaySmartPreviews;
+  const manualSmartPreviews = videoPreviewMode === 'smart' && !autoplaySmartPreviews;
+  const followsSmartInput = !isSelectingMedia && enableVideoPreviews && manualSmartPreviews;
+  const allowIdlePreviewWarmup = useIdleGridPreviewsAllowed(enableVideoPreviews && manualSmartPreviews);
 
   const cancelQueuedSmartRows = useCallback(() => {
     mousePreviewPointRef.current = undefined;
@@ -803,6 +805,7 @@ const MediaGridContent = memo(function MediaGridContent({
               observeMediaPreload: observeMedia,
               preloadVideoPreview: !areSmartPreviewsSuspended &&
                 !mountPreviewsOnlyWhenVisible &&
+                (!manualSmartPreviews || allowIdlePreviewWarmup) &&
                 !(followsSmartInput && isTouchSelected) &&
                 shouldPreloadGridPreview(videoPreviewMode),
               preloadVideoAfterPoster,
@@ -838,7 +841,7 @@ const MediaGridContent = memo(function MediaGridContent({
   }, [
     areSmartPreviewsSuspended, autoplaySmartPreviews,
     classNameMedia, enableVideoPreviews, favorites,
-    followsSmartInput, isSelectingMedia,
+    allowIdlePreviewWarmup, followsSmartInput, isSelectingMedia, manualSmartPreviews,
     mountPreviewsOnlyWhenVisible, observeEntrance, onMediaNavigate, prefetchInitialMediaLinks, prioritizeInitialPosters,
     eagerImageCount, imageSizes, linkSortBy, pacePosterRequests, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
