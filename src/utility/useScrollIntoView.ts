@@ -10,9 +10,9 @@ export default function useScrollIntoView({
 }) {
   useEffect(() => {
     if (
+      shouldScrollIntoView &&
       ref?.current &&
-      !isElementEntirelyInViewport(ref.current) &&
-      shouldScrollIntoView
+      !isElementEntirelyInViewport(ref.current)
     ) {
       ref.current.scrollIntoView({ behavior: 'smooth' });
     }
