@@ -195,13 +195,16 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   start,
   dormant,
   className,
+  categories,
   renderBatch,
 }: {
   photos: Media[]
   start: number
   dormant: boolean
   className: string
-  renderBatch: (batch: Media[], index: number, dormant: boolean) => ReactNode
+  renderBatch: (
+    batch: Media[], index: number, categories: MediaSetCategory, dormant?: boolean,
+  ) => ReactNode
   renderTile: GridTileRenderer
   categories: MediaSetCategory
 }) {
@@ -209,15 +212,16 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   return <div data-media-grid-layout-group={start / GRID_BATCHES_PER_LAYOUT_GROUP}
     data-media-grid-complete-group={photos.length === GRID_LAYOUT_GROUP_SIZE || undefined}
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
-    {batches.map((batch, index) => renderBatch(batch, start + index, dormant))}
+    {batches.map((batch, index) => renderBatch(batch, start + index, categories, dormant))}
   </div>;
 }, (previous, next) => {
-  if (!previous.dormant || !next.dormant || previous.start !== next.start ||
+  if (previous.dormant !== next.dormant || previous.start !== next.start ||
       previous.className !== next.className || previous.renderTile !== next.renderTile ||
+      (!next.dormant && previous.renderBatch !== next.renderBatch) ||
       !sameCategories(previous.categories, next.categories)) { return false; }
   if (previous.photos === next.photos) { return true; }
 
-  // Pagination creates a new feed array. A dormant group can keep its old
+  // Pagination creates a new feed array. A group can keep its old
   // tiles as long as the cards in its own range still match.
   return previous.photos.length === next.photos.length &&
     previous.photos.every((photo, index) => photo === next.photos[index]);
@@ -589,6 +593,7 @@ const MediaGridContent = memo(function MediaGridContent({
   const gridRef = useRef<HTMLDivElement>(null);
   const mousePreviewPointRef = useRef<PreviewPoint | undefined>(undefined);
   const smartPreviewIdsByBatch = useMemo(() => {
+    if (!smartPreviewPositions.length) { return; }
     const selections = new Map<number, Set<string>>();
     for (const position of smartPreviewPositions) {
       const index = getCurrentPreviewIndex(position, photos);
@@ -875,21 +880,27 @@ const MediaGridContent = memo(function MediaGridContent({
     query, selectedMedia?.id, selectedMediaIds, setSelectedMediaIds,
     shouldAnimate, shuffleSeed, tileAspectRatio, windowMedia,
   ]);
-  const renderBatch = (batch: Media[], index: number, dormant = false) => (
+  const focusedPreviewId = focusedPreview?.id;
+  const renderBatch = useCallback((
+    batch: Media[], index: number, categories: MediaSetCategory, dormant = false,
+  ) => (
     <GridTileBatch
       key={index}
       photos={batch}
       offset={index * GRID_RENDER_BATCH_SIZE}
       categories={categories}
       renderTile={renderTile}
-      smartPreviewIds={(!dormant && smartPreviewIdsByBatch.get(index)) || EMPTY_PREVIEW_IDS}
+      smartPreviewIds={(!dormant && smartPreviewIdsByBatch?.get(index)) || EMPTY_PREVIEW_IDS}
       isTouchSelection={!dormant && isTouchSelection}
-      focusedPreviewId={!dormant && focusedBatch === index ? focusedPreview?.id : undefined}
+      focusedPreviewId={!dormant && focusedBatch === index ? focusedPreviewId : undefined}
       renderMedia={!dormant &&
         (!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last))
         ? renderTileMedia : undefined}
     />
-  );
+  ), [
+    focusedBatch, focusedPreviewId, isTouchSelection, nearbyBatches,
+    renderTile, renderTileMedia, smartPreviewIdsByBatch, windowMedia,
+  ]);
   const tileGridClassName = clsx('grid items-center', GRID_GAP_CLASSNAME, columnsClass,
     'grid-cols-[repeat(var(--media-grid-columns),minmax(0,1fr))]');
   return (
@@ -980,7 +991,7 @@ const MediaGridContent = memo(function MediaGridContent({
             {...{ start, dormant, categories, renderTile, renderBatch }}
             className={tileGridClassName}
           />;
-        }) : tileBatches?.map((batch, index) => renderBatch(batch, index))}
+        }) : tileBatches?.map((batch, index) => renderBatch(batch, index, categories))}
         {additionalTile && <div key="more">{additionalTile}</div>}
       </div>
     </div>

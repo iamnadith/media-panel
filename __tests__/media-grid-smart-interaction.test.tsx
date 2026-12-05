@@ -236,7 +236,7 @@ it('keeps the lightbox overflow link in the same grid as its media tiles', () =>
   expect(overflowTile.parentElement).toBe(firstTile.parentElement);
 });
 
-it('appends batches without rebuilding unchanged dormant grid groups', () => {
+it('appends batches without rebuilding unchanged active and dormant grid groups', () => {
   const photos = Array.from({ length: 2400 }, (_, i) => ({ id: String(i) }) as Media);
   const view = render(<MediaGrid photos={photos} />);
   expect(mockCreateGridBatch.mock.calls.length).toBeGreaterThanOrEqual(100);
@@ -244,7 +244,7 @@ it('appends batches without rebuilding unchanged dormant grid groups', () => {
 
   view.rerender(<MediaGrid photos={[...photos, { id: 'new' } as Media]} />);
   expect(view.container.querySelector('a[data-media-id="new"]')).not.toBeNull();
-  expect(mockCreateGridBatch).toHaveBeenCalledTimes(6);
+  expect(mockCreateGridBatch).toHaveBeenCalledTimes(1);
 
   const replacement = [...photos];
   replacement[1200] = { id: 'replaced' } as Media;
