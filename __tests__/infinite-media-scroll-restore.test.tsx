@@ -14,6 +14,7 @@ import { getMediaPageAction } from '../src/media/actions';
 import type { MediaPage } from '@/media/query';
 import type useVisibility from '@/utility/useVisibility';
 import { SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
+import { DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -540,7 +541,10 @@ describe('infinite media scroll restoration', () => {
       readPublicGridPage
       restoreCachedPagesOnRemount
     >
-      {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      {({ key, photos, pauseForNavigation }) => <div key={key}>
+        {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+        <button onClick={pauseForNavigation}>Open detail</button>
+      </div>}
     </InfiniteMediaScroll>;
     const view = render(<SWRConfig value={{ provider: () => cache }}>{grid}</SWRConfig>);
     try {
@@ -549,6 +553,8 @@ describe('infinite media scroll restoration', () => {
         fireEvent.click(await screen.findByRole('button', { name: 'Load more', busy: false }));
       }
       await waitFor(() => expect(batchSignal).toBeDefined());
+      fireEvent.click(screen.getByRole('button', { name: 'Open detail' }));
+      expect(batchSignal?.aborted).toBe(true);
       view.rerender(<SWRConfig value={{ provider: () => cache }}>{null}</SWRConfig>);
       await waitFor(() => expect(batchSignal?.aborted).toBe(true));
 
@@ -562,6 +568,46 @@ describe('infinite media scroll restoration', () => {
     } finally {
       view.unmount();
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('resumes a paused batch at the same offset when detail navigation never commits', async () => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['current'], true) })
+      .mockImplementationOnce((_url, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }))
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['recovered']) });
+    globalThis.fetch = fetchGrid;
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="pause-for-stalled-detail" initialOffset={0} itemsPerPage={2}
+        startImmediately readPublicGridPage>
+        {({ key, photos, pauseForNavigation }) => <div key={key}>
+          {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+          <button onClick={pauseForNavigation}>Open detail</button>
+        </div>}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await screen.findByText('current');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more', busy: false }));
+      await waitFor(() => expect(fetchGrid).toHaveBeenCalledTimes(2));
+      fireEvent.click(screen.getByRole('button', { name: 'Open detail' }));
+      expect(fetchGrid.mock.calls[1][1].signal.aborted).toBe(true);
+      await act(async () => { await jest.advanceTimersByTimeAsync(DETAIL_NAVIGATION_GRACE_MS - 1); });
+      expect(fetchGrid).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('current')).toBeTruthy();
+
+      await act(async () => { await jest.advanceTimersByTimeAsync(1); });
+      expect(await screen.findByText('recovered')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(3);
+      expect(fetchGrid.mock.calls[2][0]).toBe(fetchGrid.mock.calls[1][0]);
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
     }
   });
 

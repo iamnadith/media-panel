@@ -11,6 +11,7 @@ import { getMediaPageAction } from '@/media/actions';
 import { Media, parseCachedMediaItemsDates } from '.';
 import type { MediaPage } from './query';
 import { getGridLayoutGroups } from './grid-layout-groups';
+import { DETAIL_NAVIGATION_GRACE_MS } from './detail-navigation-status';
 import { MediaSetCategory } from '../category';
 import type { MediaQueryOptions } from '@/db';
 import { clsx } from 'clsx/lite';
@@ -147,6 +148,11 @@ const rememberedFeeds = new Map<string, {
 }>();
 const activeFeeds = new Map<string, number>();
 const activeGridRequests = new Map<string, Set<GridPageRequest>>();
+const cancelGridRequests = (feedKey: string) => {
+  activeGridRequests.get(feedKey)?.forEach(({ pageKey, controller, background }) => {
+    controller.abort(new CancelledGridPage(pageKey, background));
+  });
+};
 
 const getFeedPageKey = (key: string, index: number) =>
   `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
@@ -358,6 +364,7 @@ export default function InfiniteMediaScroll({
     photos: Media[]
     photoLayoutGroups?: Media[][]
     initialViewportCardIndex?: number
+    pauseForNavigation?: () => void
     onLastMediaVisible?: () => void
     revalidateMedia?: RevalidateMedia
   }) => ReactNode
@@ -400,6 +407,27 @@ export default function InfiniteMediaScroll({
   const backgroundPageKey = useRef<string | undefined>(undefined);
   const usesPublicGridPages = readPublicGridPage && useCachedMedia &&
     !includeHiddenMedia && !includeMissingStorageStatus;
+  const [pausedFeed, setPausedFeed] = useState<string>();
+  const navigationPause = useRef<{ key: string, timer: number } | undefined>(undefined);
+  const isNavigationPaused = pausedFeed === feedKey;
+
+  const pauseForNavigation = useCallback(() => {
+    if (!usesPublicGridPages) { return; }
+    window.clearTimeout(navigationPause.current?.timer);
+    const timer = window.setTimeout(() => {
+      navigationPause.current = undefined;
+      setPausedFeed(undefined);
+    }, DETAIL_NAVIGATION_GRACE_MS);
+    navigationPause.current = { key: feedKey, timer };
+    setPausedFeed(feedKey);
+    // The router can leave Grid mounted while the detail response streams.
+    cancelGridRequests(feedKey);
+  }, [feedKey, usesPublicGridPages]);
+
+  useEffect(() => () => {
+    window.clearTimeout(navigationPause.current?.timer);
+    navigationPause.current = undefined;
+  }, []);
   
   const { utility } = useAppText();
 
@@ -466,6 +494,9 @@ export default function InfiniteMediaScroll({
       pauseWhenOffline();
     }
     try {
+      if (gridRequest && navigationPause.current?.key === feedKey) {
+        throw new CancelledGridPage(keyWithSize, gridRequest.background);
+      }
       const options = {
         offset: shuffleAfterId ? 0 : initialOffset + (pageIndex === 0
           ? 0
@@ -608,9 +639,9 @@ export default function InfiniteMediaScroll({
   // Overlap the next metadata request with rendering one appended page.
   // Stop when two batches are waiting so a slow device can catch up.
   const isRenderBacklogged = gridCommitPending && pages.length - visiblePages.length !== 1;
-  const isPageRequestBlocked = isPageRequestActive || isRenderBacklogged;
+  const isPageRequestBlocked = isNavigationPaused || isPageRequestActive || isRenderBacklogged;
   const isLoadingOrValidating = isPageRequestActive || gridCommitPending ||
-    (waitingForShuffleReload && hasStartedLoading);
+    isNavigationPaused || (waitingForShuffleReload && hasStartedLoading);
 
   useEffect(() => {
     if (!restoreCachedPagesOnRemount && !usesPublicGridPages) { return; }
@@ -623,10 +654,7 @@ export default function InfiniteMediaScroll({
       // An immediate remount or another view of the same feed can still use
       // this request. Let those effects register before cancelling.
       queueMicrotask(() => {
-        if (activeFeeds.has(feedKey)) { return; }
-        activeGridRequests.get(feedKey)?.forEach(({ pageKey, controller, background }) => {
-          controller.abort(new CancelledGridPage(pageKey, background));
-        });
+        if (!activeFeeds.has(feedKey)) { cancelGridRequests(feedKey); }
       });
     };
   }, [feedKey, restoreCachedPagesOnRemount, usesPublicGridPages]);
@@ -679,7 +707,8 @@ export default function InfiniteMediaScroll({
   }, [feedKey]);
 
   const advancePage = useCallback((background: boolean) => {
-    if (!hasStartedLoading || !pages.length || error || isFinished) { return; }
+    if (navigationPause.current?.key === feedKey ||
+        !hasStartedLoading || !pages.length || error || isFinished) { return; }
     // A fast gesture can cross the sentinel while the previous page is still
     // in flight. Keep one bounded request queued instead of dropping the
     // signal and leaving the user at the end of the rendered feed.
@@ -739,7 +768,7 @@ export default function InfiniteMediaScroll({
   }, [advancePage, autoLoadRemaining, error, isFinished, isPageRequestBlocked, pages.length]);
 
   const retryFailedPage = useCallback((background = false) => {
-    if (loadingPageRef.current) { return; }
+    if (navigationPause.current?.key === feedKey || loadingPageRef.current) { return; }
     backgroundPageKey.current = background && error instanceof CancelledGridPage
       ? error.pageKey
       : undefined;
@@ -749,7 +778,7 @@ export default function InfiniteMediaScroll({
         failedPageKeysRef.current.has(String(key)) ||
         (error instanceof CancelledGridPage && error.pageKey === key),
     }));
-  }, [error, mutate, runPageRequest]);
+  }, [error, feedKey, mutate, runPageRequest]);
 
   useEffect(() => {
     if (error instanceof CancelledGridPage) {
@@ -835,7 +864,7 @@ export default function InfiniteMediaScroll({
   });
 
   useEffect(() => {
-    if (!isMoreButtonVisible || isFinished || error ||
+    if (!isMoreButtonVisible || isFinished || isNavigationPaused || error ||
         (isPageRequestBlocked && !backgroundPageKey.current)) { return; }
     let frame: number | undefined;
     const checkLoadAhead = () => {
@@ -861,7 +890,8 @@ export default function InfiniteMediaScroll({
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
     };
-  }, [advance, error, isFinished, isPageRequestBlocked, isMoreButtonVisible, loadAheadPx, promoteBackgroundPage]);
+  }, [advance, error, isFinished, isNavigationPaused, isPageRequestBlocked,
+    isMoreButtonVisible, loadAheadPx, promoteBackgroundPage]);
 
   useEffect(() => {
     if (!restorationAnchor || error || isFinished || isLoadingOrValidating ||
@@ -913,6 +943,7 @@ export default function InfiniteMediaScroll({
           photos, 
           photoLayoutGroups: continuousGrid?.layoutGroups,
           initialViewportCardIndex,
+          pauseForNavigation: usesPublicGridPages ? pauseForNavigation : undefined,
           onLastMediaVisible: index === displayPages.length - 1
             ? advance
             : undefined,
