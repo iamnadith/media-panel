@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import CommandKClient from '@/cmdk/CommandKClient';
 import type { Media } from '@/media';
 import { searchMediaAction } from '@/media/actions';
+import { selectShuffleAction } from '@/media/sort/shuffle-actions';
 
 const mockPush = jest.fn();
 let mockPathname = '/';
@@ -33,6 +34,7 @@ jest.mock('../src/auth/actions', () => ({
   searchUsersCommandAction: jest.fn(),
 }));
 jest.mock('../src/media/actions', () => ({ searchMediaAction: jest.fn() }));
+jest.mock('../src/media/sort/shuffle-actions', () => ({ selectShuffleAction: jest.fn(async () => {}) }));
 jest.mock('../src/media/MediaDate', () => () => null);
 jest.mock('../src/media/MediaStringEntity', () => ({
   formatMediaStringEntity: (value: string) => value,
@@ -95,10 +97,12 @@ beforeEach(() => {
 
 afterEach(() => jest.useRealTimers());
 
-it('opens the shuffled feed from the search panel sort options', async () => {
+it('starts a fresh shuffle when selected from a different sort', async () => {
+  mockPathname = '/full/taken-at/descending';
   renderCommandMenu();
   await act(async () => { fireEvent.click(screen.getByText('Shuffle')); });
-  expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/(grid|full)\/shuffle\/descending$/));
+  expect(selectShuffleAction).toHaveBeenCalledWith('/full/shuffle/descending');
+  expect(mockPush).not.toHaveBeenCalled();
 });
 
 it('hides the direction choices while Shuffle is selected', () => {
@@ -106,6 +110,8 @@ it('hides the direction choices while Shuffle is selected', () => {
   renderCommandMenu();
   expect(screen.getByText('Shuffle')).toBeTruthy();
   expect(screen.queryByText(/^(Newest|Oldest) First$/i)).toBeNull();
+  fireEvent.click(screen.getByText('Shuffle'));
+  expect(selectShuffleAction).not.toHaveBeenCalled();
 });
 
 it.each(['r&d', 'street-food'])('shows a server match for %s', async query => {

@@ -5,6 +5,8 @@ import IconCheck from '@/components/icons/IconCheck';
 import { clsx } from 'clsx/lite';
 import { useAppText } from '@/i18n/state/client';
 import { COLOR_SORT_ENABLED } from '@/app/config';
+import { selectShuffleAction } from './shuffle-actions';
+import type { MoreMenuSection } from '@/components/more/MoreMenu';
 
 export default function SortMenu({
   isOpen,
@@ -55,7 +57,7 @@ export default function SortMenu({
     href: pathAscending,
   }];
 
-  const itemsSortType = [{
+  const itemsSortType: MoreMenuSection['items'] = [{
     ...renderLabel(appText.sort.takenAt, isTakenAt),
     icon: renderIcon(isTakenAt),
     href: pathTakenAt,
@@ -75,7 +77,7 @@ export default function SortMenu({
   itemsSortType.push({
     ...renderLabel(appText.sort.shuffle, isShuffle),
     icon: renderIcon(isShuffle),
-    href: pathShuffle,
+    ...(isShuffle ? { href: pathShuffle } : { action: () => selectShuffleAction(pathShuffle) }),
   });
 
   return (

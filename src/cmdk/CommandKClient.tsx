@@ -102,6 +102,7 @@ import { CgClose, CgFileDocument } from 'react-icons/cg';
 import { FaRegUserCircle } from 'react-icons/fa';
 import IconCheck from '@/components/icons/IconCheck';
 import { getSortStateFromPath } from '@/media/sort/path';
+import { selectShuffleAction } from '@/media/sort/shuffle-actions';
 import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import IconSort from '@/components/icons/IconSort';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
@@ -883,7 +884,7 @@ export default function CommandKClient({
     });
   }
 
-  const sortItems = [...(isShuffle ? [] : [{
+  const sortItems: CommandKItem[] = [...(isShuffle ? [] : [{
     label: descendingLabel,
     path: pathDescending,
     annotation: renderCheck(!isAscending),
@@ -911,7 +912,12 @@ export default function CommandKClient({
 
   sortItems.push({
     label: appText.sort.shuffle,
-    path: pathShuffle,
+    ...(isShuffle ? { path: pathShuffle } : {
+      action: async () => {
+        await selectShuffleAction(pathShuffle);
+        return true;
+      },
+    }),
     annotation: renderCheck(isShuffle),
   });
 

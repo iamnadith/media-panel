@@ -25,7 +25,7 @@ import {
   getSortStateFromPath,
   hasExplicitMediaSort,
 } from '../src/media/sort/path';
-import { isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE } from '../src/media/sort';
+import { isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE } from '../src/media/sort';
 import { getShuffleSeed, withShuffleSession } from '../src/media/sort/shuffle';
 import { cookies } from 'next/headers';
 import type { NextRequest } from 'next/server';
@@ -165,6 +165,9 @@ describe('shuffle session', () => {
     const [, newSeed] = jest.mocked(response.cookies.set).mock.calls[0];
     expect(isShuffleSeed(newSeed)).toBe(true);
     expect(newSeed).not.toBe(seed);
+    expect(response.cookies.set).toHaveBeenCalledWith(
+      SHUFFLE_ROTATED_ON_RELOAD_COOKIE, '1', expect.objectContaining({ httpOnly: false }),
+    );
     expect(withShuffleSession(makeRequest(path, { ...headers, 'sec-purpose': 'prefetch' }, seed)))
       .toBe(true);
     expect(withShuffleSession(makeRequest('/full/shuffle/descending', {
@@ -173,12 +176,10 @@ describe('shuffle session', () => {
     }, newSeed))).toBe(true);
   });
 
-  it('consumes the automatic page recovery marker without reseeding', () => {
+  it('preserves the automatic page recovery marker for the browser check', () => {
     const response = withShuffleSession(makeRequest('/grid/shuffle/descending', {
       'sec-fetch-dest': 'document', 'cache-control': 'max-age=0',
     }, seed, true));
-    if (response === true) { throw new Error('Expected to clear the recovery marker'); }
-    expect(response.cookies.delete).toHaveBeenCalledWith(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE);
-    expect(response.cookies.set).not.toHaveBeenCalled();
+    expect(response).toBe(true);
   });
 });

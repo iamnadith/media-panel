@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { reloadPreservingShuffle } from '@/media/sort/reload';
+import { reloadPreservingShuffle, shouldRotateShuffleAfterNavigation } from '@/media/sort/reload';
+import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
 
 // Mobile Safari/Chrome can restore the document from a frozen compositor
 // state while leaving the App Router tree mounted but visually blank. Keep
@@ -11,6 +12,17 @@ export default function PageResumeRecovery() {
   const router = useRouter();
   const hiddenAtRef = useRef<number | undefined>(undefined);
   const recoveringRef = useRef(false);
+  const checkedShuffleNavigation = useRef(false);
+
+  useEffect(() => {
+    if (checkedShuffleNavigation.current) { return; }
+    checkedShuffleNavigation.current = true;
+    // A proxy can strip browser cache directives. The browser can still
+    // identify its own reload and ask for a fresh order once.
+    if (shouldRotateShuffleAfterNavigation()) {
+      void rotateShuffleSeedAction().catch(error => console.error('Failed to reshuffle', error));
+    }
+  }, []);
 
   useEffect(() => {
     let recoveryTimer: number | undefined;

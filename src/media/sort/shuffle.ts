@@ -2,10 +2,18 @@ import { randomBytes } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cache } from 'react';
-import { isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, type SortBy } from '.';
+import {
+  isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE, type SortBy,
+} from '.';
 
-const SHUFFLE_SEED_COOKIE = 'media-shuffle-seed';
-const createShuffleSeed = () => randomBytes(16).toString('hex');
+export const SHUFFLE_SEED_COOKIE = 'media-shuffle-seed';
+export const createShuffleSeed = () => randomBytes(16).toString('hex');
+export const shuffleCookieOptions = (secure: boolean) => ({
+  httpOnly: true,
+  sameSite: 'lax' as const,
+  secure,
+  path: '/',
+});
 const readSessionSeed = cache(async () => (await cookies()).get(SHUFFLE_SEED_COOKIE)?.value);
 const createRequestShuffleSeed = cache(createShuffleSeed);
 
@@ -38,18 +46,16 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   const isRecovery = request.cookies.get(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE)?.value === '1';
   const shouldRotate = isReload && !isRecovery;
   const hasSeed = isShuffleSeed(currentSeed);
-  if (hasSeed && !shouldRotate && !isRecovery) { return unchanged; }
+  if (hasSeed && !shouldRotate) { return unchanged; }
 
   const nextResponse = response ?? NextResponse.next();
-  if (isRecovery) { nextResponse.cookies.delete(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE); }
-  if (shouldRotate || !hasSeed) {
-    const linkedSeed = request.nextUrl.searchParams.get('shuffle');
-    const seed = !shouldRotate && isShuffleSeed(linkedSeed) ? linkedSeed : createShuffleSeed();
-    nextResponse.cookies.set(SHUFFLE_SEED_COOKIE, seed, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: request.nextUrl.protocol === 'https:',
-      path: '/',
+  const linkedSeed = request.nextUrl.searchParams.get('shuffle');
+  const seed = !shouldRotate && isShuffleSeed(linkedSeed) ? linkedSeed : createShuffleSeed();
+  const options = shuffleCookieOptions(request.nextUrl.protocol === 'https:');
+  nextResponse.cookies.set(SHUFFLE_SEED_COOKIE, seed, options);
+  if (shouldRotate) {
+    nextResponse.cookies.set(SHUFFLE_ROTATED_ON_RELOAD_COOKIE, '1', {
+      ...options, httpOnly: false, maxAge: 60,
     });
   }
   return nextResponse;
