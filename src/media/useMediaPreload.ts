@@ -11,16 +11,24 @@ const PRELOAD_AHEAD_PX = 2000;
 const RELEASE_BEHIND_PX = 500;
 
 type Entry = {
-  isInRange: boolean
+  // The first report after changing margins must also apply an offscreen result.
+  isInRange?: boolean
+  rangeObserver?: RangeObserver
   setInRange: (inRange: boolean) => void
   setRetained?: (retained: boolean) => void
   setVisible?: (visible: boolean) => void
   viewportTime: number
 }
 
+type RangeObserver = {
+  observer: IntersectionObserver
+  rootMargin: string
+  targetCount: number
+}
+
 const entriesByElement = new WeakMap<Element, Entry>();
 let activeEntryCount = 0;
-const observers = new Map<string, IntersectionObserver>();
+const observers = new Map<string, RangeObserver>();
 let viewportObserver: IntersectionObserver | undefined;
 const retainedEntries = new Set<Entry>();
 const pendingRangeEntries = new Map<Entry, boolean>();
@@ -87,10 +95,13 @@ const setEntryRange = (entry: Entry, isInRange: boolean) => {
   if (isInRange) { retainEntry(entry); }
 };
 
-const recordRangeEntries = (changes: IntersectionObserverEntry[]) => {
+const recordRangeEntries = (
+  rangeObserver: RangeObserver,
+  changes: IntersectionObserverEntry[],
+) => {
   changes.forEach(change => {
     const entry = entriesByElement.get(change.target);
-    if (!entry) { return; }
+    if (!entry || entry.rangeObserver !== rangeObserver) { return; }
     pendingRangeEntries.set(entry, change.isIntersecting);
     if (!entry.setVisible || !change.isIntersecting || change.time <= entry.viewportTime) { return; }
     // The wider observer already provides geometry clipped by scrolling
@@ -129,13 +140,17 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   const rootMargin = `${releaseBehindPx}px 0px ${preloadAheadPx}px 0px`;
   const existing = observers.get(rootMargin);
   if (existing) { return existing; }
-  const observer = new IntersectionObserver(observerEntries => {
-    recordRangeEntries(observerEntries);
-    applyRangeEntries();
-    applyViewportEntries();
-  }, { root: null, rootMargin, threshold: 0 });
-  observers.set(rootMargin, observer);
-  return observer;
+  const rangeObserver: RangeObserver = {
+    rootMargin,
+    targetCount: 0,
+    observer: new IntersectionObserver(observerEntries => {
+      recordRangeEntries(rangeObserver, observerEntries);
+      applyRangeEntries();
+      applyViewportEntries();
+    }, { root: null, rootMargin, threshold: 0 }),
+  };
+  observers.set(rootMargin, rangeObserver);
+  return rangeObserver;
 };
 
 const updateViewportEntries = (changes: IntersectionObserverEntry[]) => {
@@ -159,7 +174,9 @@ const onPageShow = () => {
   if (document.hidden) { return; }
   // Flush decisions the browser already computed without synchronously
   // measuring every card. Normal observer delivery handles the next frame.
-  observers.forEach(observer => { recordRangeEntries(observer.takeRecords()); });
+  observers.forEach(rangeObserver => {
+    recordRangeEntries(rangeObserver, rangeObserver.observer.takeRecords());
+  });
   applyRangeEntries();
   updateViewportEntries(viewportObserver?.takeRecords() ?? []);
 };
@@ -176,8 +193,6 @@ const detachPageListeners = () => {
   arePageListenersAttached = false;
   pendingRangeEntries.clear();
   pendingViewportEntries.clear();
-  observers.forEach(observer => observer.disconnect());
-  observers.clear();
   viewportObserver?.disconnect();
   viewportObserver = undefined;
   retainedEntries.clear();
@@ -219,8 +234,9 @@ export default function useMediaPreload({
       return;
     }
     const element = getObservationTarget?.(anchor) ?? anchor;
+    const rangeObserver = getObserver(preloadAheadPx, releaseBehindPx);
     const entry: Entry = {
-      isInRange: false,
+      rangeObserver,
       viewportTime: -Infinity,
       setInRange: setIsInRange,
       setRetained: retainAfterLeavingRange ? setHasBeenInRange : undefined,
@@ -229,14 +245,16 @@ export default function useMediaPreload({
     entriesByElement.set(element, entry);
     activeEntryCount++;
     attachPageListeners();
-    const observer = getObserver(preloadAheadPx, releaseBehindPx);
     // Grid posters already use native lazy loading. Let the browser measure
     // a newly mounted batch together instead of reading layout for every card.
-    if ((!deferInitialMeasurement || !observer) && !document.hidden) {
+    if ((!deferInitialMeasurement || !rangeObserver) && !document.hidden) {
       setEntryRange(entry, isInPreloadRange(element, preloadAheadPx, releaseBehindPx));
       pruneRetainedEntries();
     }
-    observer?.observe(element);
+    if (rangeObserver) {
+      rangeObserver.targetCount++;
+      rangeObserver.observer.observe(element);
+    }
     const viewport = trackViewport ? getViewportObserver() : undefined;
     if (trackViewport && (measureInitialViewport || !viewport)) {
       // A scroll jump can enable an entirely new batch. Give cards already
@@ -246,7 +264,15 @@ export default function useMediaPreload({
     viewport?.observe(element);
 
     return () => {
-      observer?.unobserve(element);
+      if (rangeObserver) {
+        rangeObserver.targetCount--;
+        if (rangeObserver.targetCount === 0) {
+          rangeObserver.observer.disconnect();
+          observers.delete(rangeObserver.rootMargin);
+        } else {
+          rangeObserver.observer.unobserve(element);
+        }
+      }
       viewport?.unobserve(element);
       entriesByElement.delete(element);
       activeEntryCount--;

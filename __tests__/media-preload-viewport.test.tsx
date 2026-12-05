@@ -2,6 +2,71 @@ import { act, render } from '@testing-library/react';
 import { useRef } from 'react';
 import useMediaPreload from '@/media/useMediaPreload';
 
+it('releases empty ranges and ignores stale preload updates after resize', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const ranges: {
+    notify: IntersectionObserverCallback
+    observer: IntersectionObserver
+  }[] = [];
+  globalThis.IntersectionObserver = jest.fn(notify => {
+    const observer = {
+      observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn(),
+    } as unknown as IntersectionObserver;
+    ranges.push({ notify, observer });
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+
+  function Card({ id, distance }: { id: string, distance: number }) {
+    const ref = useRef<HTMLDivElement>(null);
+    const { shouldLoad } = useMediaPreload({
+      ref,
+      preloadAheadPx: distance,
+      deferInitialMeasurement: true,
+      retainAfterLeavingRange: false,
+    });
+    return <div ref={ref} data-testid={id} data-load={shouldLoad} />;
+  }
+  const cards = (first: number, second: number) => <>
+    <Card id="first" distance={first} />
+    <Card id="second" distance={second} />
+  </>;
+  const view = render(cards(1800, 1800));
+  try {
+    const first = view.getByTestId('first');
+    const second = view.getByTestId('second');
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0].observer.observe).toHaveBeenCalledTimes(2);
+    const bounds = new DOMRect(0, 0, 120, 80);
+    const send = (
+      { notify, observer }: typeof ranges[number],
+      isIntersecting: boolean,
+    ) => act(() => notify([{
+      target: second, isIntersecting, intersectionRatio: isIntersecting ? 1 : 0,
+      boundingClientRect: bounds, intersectionRect: isIntersecting ? bounds : new DOMRect(),
+      rootBounds: null, time: performance.now(),
+    }], observer));
+    send(ranges[0], true);
+    expect(second.dataset.load).toBe('true');
+
+    view.rerender(cards(1400, 1800));
+    expect(ranges[0].observer.unobserve).toHaveBeenCalledWith(first);
+    expect(ranges[0].observer.disconnect).not.toHaveBeenCalled();
+    view.rerender(cards(1400, 1400));
+    expect(ranges).toHaveLength(2);
+    expect(ranges[0].observer.disconnect).toHaveBeenCalledTimes(1);
+
+    send(ranges[1], false);
+    expect(second.dataset.load).toBe('false');
+    send(ranges[0], true);
+    expect(second.dataset.load).toBe('false');
+    send(ranges[1], true);
+    expect(second.dataset.load).toBe('true');
+  } finally {
+    view.unmount();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
+
 it('marks an on-screen card visible as its batch enables observation', () => {
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
