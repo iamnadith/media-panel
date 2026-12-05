@@ -143,7 +143,7 @@ it('reuses a recently recovered Grid poster on the detail page and retries throu
   expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
 });
 
-it('observes Full posters for resize recovery only within the preload range', () => {
+it('observes Full posters and sidebars only within the preload range', () => {
   const intersection = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');
   const resize = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
   const resizeTargets = new Set<Element>();
@@ -163,9 +163,13 @@ it('observes Full posters for resize recovery only within the preload range', ()
     disconnect() {}
   }
   class ImageObserver {
-    observe(target: Element) { resizeTargets.add(target); }
+    private target?: Element;
+    observe(target: Element) {
+      this.target = target;
+      resizeTargets.add(target);
+    }
     unobserve(target: Element) { resizeTargets.delete(target); }
-    disconnect() {}
+    disconnect() { if (this.target) { resizeTargets.delete(this.target); } }
   }
   Object.defineProperty(window, 'IntersectionObserver', { configurable: true, value: RangeObserver });
   Object.defineProperty(window, 'ResizeObserver', { configurable: true, value: ImageObserver });
@@ -177,9 +181,12 @@ it('observes Full posters for resize recovery only within the preload range', ()
   />)}</>);
   try {
     const posters = [...view.container.querySelectorAll('img')];
+    const sidebars = [...view.container.querySelectorAll<HTMLElement>('.sticky.top-4.self-start')];
     expect(posters).toHaveLength(12);
+    expect(sidebars).toHaveLength(12);
     expect(posters.every(poster => poster.getAttribute('loading') === 'lazy')).toBe(true);
     expect(posters.filter(poster => resizeTargets.has(poster))).toHaveLength(0);
+    expect(sidebars.filter(sidebar => resizeTargets.has(sidebar))).toHaveLength(0);
 
     const poster = posters[6];
     const update = [...moveIntoRange].find(([target]) => target.contains(poster))?.[1];
@@ -187,10 +194,13 @@ it('observes Full posters for resize recovery only within the preload range', ()
     act(() => update!(true));
     expect(poster.getAttribute('loading')).toBe('eager');
     expect(posters.filter(image => resizeTargets.has(image))).toEqual([poster]);
+    expect(sidebars.filter(sidebar => resizeTargets.has(sidebar))).toEqual([sidebars[6]]);
+    expect(sidebars[6].style.getPropertyValue('--mask-color-start')).toBe('rgba(0, 0, 0, 1)');
 
     act(() => update!(false));
     expect(poster.getAttribute('loading')).toBe('lazy');
     expect(posters.filter(image => resizeTargets.has(image))).toHaveLength(0);
+    expect(sidebars.filter(sidebar => resizeTargets.has(sidebar))).toHaveLength(0);
   } finally {
     view.unmount();
     if (intersection) { Object.defineProperty(window, 'IntersectionObserver', intersection); }

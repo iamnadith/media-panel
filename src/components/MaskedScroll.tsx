@@ -12,6 +12,7 @@ export default function MaskedScroll({
   setMaxSize,
   hideScrollbar,
   updateMaskOnEvents,
+  observeMask,
   scrollToEndOnMount,
   style,
   children,
@@ -32,6 +33,7 @@ export default function MaskedScroll({
     setMaxSize,
     hideScrollbar,
     updateMaskOnEvents,
+    observeMask,
     scrollToEndOnMount,
   });
 

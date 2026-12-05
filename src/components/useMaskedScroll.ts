@@ -1,4 +1,3 @@
-import useElementHeight from '@/utility/useElementHeight';
 import {
   CSSProperties,
   RefObject,
@@ -10,6 +9,7 @@ import { useDebouncedCallback } from 'use-debounce';
 
 const CSS_VAR_MASK_COLOR_START = '--mask-color-start';
 const CSS_VAR_MASK_COLOR_END   = '--mask-color-end';
+let registeredMaskProperties = false;
 
 export default function useMaskedScroll({
   ref: containerRef,
@@ -18,12 +18,14 @@ export default function useMaskedScroll({
   animationDuration = 0.2,
   setMaxSize = true,
   hideScrollbar = true,
+  observeMask = true,
   // Disable when calling 'updateMask' explicitly
   updateMaskOnEvents = true,
   scrollToEndOnMount,
 }: {
   ref: RefObject<HTMLDivElement | null>
   updateMaskOnEvents?: boolean
+  observeMask?: boolean
   direction?: 'vertical' | 'horizontal'
   fadeSize?: number
   animationDuration?: number
@@ -32,8 +34,6 @@ export default function useMaskedScroll({
   scrollToEndOnMount?: boolean
 }) {
   const isVertical = direction === 'vertical';
-
-  const containerHeight = useElementHeight(containerRef);
 
   const _updateMask = useCallback(() => {
     const ref = containerRef?.current;
@@ -55,37 +55,33 @@ export default function useMaskedScroll({
 
   const updateMask = useDebouncedCallback(_updateMask, 50, { leading: true });
 
-  // Update on scroll/resize
   useEffect(() => {
+    if (!observeMask) { return; }
     const ref = containerRef?.current;
-    if (ref && updateMaskOnEvents) {
-      ref.addEventListener('scroll', updateMask);
-      ref.addEventListener('resize', updateMask);
-      return () => {
-        ref.removeEventListener('scroll', updateMask);
-        ref.removeEventListener('resize', updateMask);
-      };
-    }
-  }, [containerRef, updateMask, updateMaskOnEvents]);
-
-  // Update on container height change
-  useEffect(() => {
-    if (updateMaskOnEvents) {
-      updateMask();
-    }
-  }, [containerHeight, updateMaskOnEvents, updateMask]);
-
-  // Update on mount when not responding to events
-  useEffect(() => {
+    if (!ref) { return; }
+    updateMask();
     if (!updateMaskOnEvents) {
-      updateMask();
+      return () => updateMask.cancel();
     }
-  }, [updateMask, updateMaskOnEvents]);
+    const observer = typeof ResizeObserver === 'undefined'
+      ? undefined
+      : new ResizeObserver(() => updateMask());
+    observer?.observe(ref);
+    ref.addEventListener('scroll', updateMask, { passive: true });
+    ref.addEventListener('resize', updateMask);
+    return () => {
+      observer?.disconnect();
+      ref.removeEventListener('scroll', updateMask);
+      ref.removeEventListener('resize', updateMask);
+      updateMask.cancel();
+    };
+  }, [containerRef, observeMask, updateMask, updateMaskOnEvents]);
 
   useEffect(() => {
+    if (!scrollToEndOnMount) { return; }
     const ref = containerRef?.current;
     const contentRect = ref?.children[0]?.getBoundingClientRect();
-    if (scrollToEndOnMount && ref && contentRect) {
+    if (ref && contentRect) {
       ref.scrollTo(isVertical
         ? { top: contentRect.height }
         : { left: contentRect.width });
@@ -93,20 +89,18 @@ export default function useMaskedScroll({
   }, [containerRef, scrollToEndOnMount, isVertical]);
 
   useEffect(() => {
-    try {
-      window.CSS.registerProperty({
-        name: CSS_VAR_MASK_COLOR_START,
-        syntax: '<color>',
-        initialValue: 'rgba(0, 0, 0, 1)',
-        inherits: false,
-      });
-      window.CSS.registerProperty({
-        name: CSS_VAR_MASK_COLOR_END,
-        syntax: '<color>',
-        initialValue: 'rgba(0, 0, 0, 1)',
-        inherits: false,
-      });
-    } catch {}
+    if (registeredMaskProperties) { return; }
+    registeredMaskProperties = true;
+    for (const name of [CSS_VAR_MASK_COLOR_START, CSS_VAR_MASK_COLOR_END]) {
+      try {
+        window.CSS?.registerProperty?.({
+          name,
+          syntax: '<color>',
+          initialValue: 'rgba(0, 0, 0, 1)',
+          inherits: false,
+        });
+      } catch { /* The property can already be registered during hot reload. */ }
+    }
   }, []);
 
   const styleMask: CSSProperties = useMemo(() => {

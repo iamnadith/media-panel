@@ -2211,7 +2211,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
         sideHiddenOnMobile={false}
         contentSide={
           <div className="md:absolute inset-0 -mt-1">
-            <MaskedScroll className="sticky top-4 self-start">
+            <MaskedScroll
+              className="sticky top-4 self-start"
+              observeMask={Boolean(priority) || isInPreloadRange}
+            >
               <DivDebugBaselineGrid className={clsx(
                 'relative',
                 'grid grid-cols-2 md:grid-cols-1',
