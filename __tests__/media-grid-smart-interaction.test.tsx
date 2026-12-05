@@ -383,6 +383,28 @@ describe('grid Smart preview input', () => {
     return { cards, playing, view };
   };
 
+  it('subscribes to Smart preview input only when it can use it and keeps the subscription through appends', () => {
+    const eventName = 'media-grid-smart-preview-activation';
+    const add = jest.spyOn(window, 'addEventListener');
+    const remove = jest.spyOn(window, 'removeEventListener');
+    mockAppState.mockReturnValueOnce({
+      videoPreviewMode: 'off', isWideGrid: false, isCommandKOpen: false, isGridHighDensity: false,
+    });
+    const { view } = setup();
+    try {
+      expect(add.mock.calls.filter(([name]) => name === eventName)).toHaveLength(0);
+      view.rerender(<MediaGrid photos={media} />);
+      view.rerender(<MediaGrid photos={[...media, { id: 'appended' } as Media]} />);
+      expect(add.mock.calls.filter(([name]) => name === eventName)).toHaveLength(1);
+      view.rerender(<MediaGrid photos={media} autoplaySmartPreviews />);
+      expect(remove.mock.calls.filter(([name]) => name === eventName)).toHaveLength(1);
+    } finally {
+      view.unmount();
+      add.mockRestore();
+      remove.mockRestore();
+    }
+  });
+
   it('activates the hovered row without a scroll or pointer move', () => {
     const { cards, playing } = setup();
     const hover = new MouseEvent('pointerover', { bubbles: true });

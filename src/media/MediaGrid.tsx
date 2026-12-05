@@ -617,7 +617,18 @@ const MediaGridContent = memo(function MediaGridContent({
     mainPlaybackMediaId !== undefined,
     isMainVideoPlaying,
   );
+  const {
+    isSelectingMedia,
+    selectedMediaIds,
+    setSelectedMediaIds,
+  } = useSelectMediaState();
+  const manualSmartPreviews = videoPreviewMode === 'smart' && !autoplaySmartPreviews;
+  const followsSmartInput = !isSelectingMedia && enableVideoPreviews && manualSmartPreviews;
+  const allowIdlePreviewWarmup = useIdleGridPreviewsAllowed(enableVideoPreviews && manualSmartPreviews);
+  const committedPhotos = useRef(photos);
+  useLayoutEffect(() => { committedPhotos.current = photos; }, [photos]);
   useEffect(() => {
+    if (!followsSmartInput) { return; }
     const syncActivePreviews = (event: Event) => {
       const { activeIds, origin, positions, isTouchSelection = false } = (
         event as CustomEvent<SmartPreviewActivationDetail>
@@ -626,7 +637,7 @@ const MediaGridContent = memo(function MediaGridContent({
       const nextPositions = origin === gridRef.current && positions
         ? positions
         : activeIds.flatMap(id => {
-          const index = photos.findLastIndex(photo => photo.id === id);
+          const index = committedPhotos.current.findLastIndex(photo => photo.id === id);
           return index < 0 ? [] : [{ id, index }];
         });
       setSmartSelection(current => (
@@ -641,7 +652,7 @@ const MediaGridContent = memo(function MediaGridContent({
       SMART_PREVIEW_ACTIVATION_EVENT,
       syncActivePreviews,
     );
-  }, [photos]);
+  }, [followsSmartInput]);
   const queueSmartRows = useCallback((
     getCard: () => HTMLElement | null | undefined,
     includeAdjacentRows: boolean,
@@ -691,15 +702,6 @@ const MediaGridContent = memo(function MediaGridContent({
       ));
     });
   }, [isWideGrid]);
-
-  const {
-    isSelectingMedia,
-    selectedMediaIds,
-    setSelectedMediaIds,
-  } = useSelectMediaState();
-  const manualSmartPreviews = videoPreviewMode === 'smart' && !autoplaySmartPreviews;
-  const followsSmartInput = !isSelectingMedia && enableVideoPreviews && manualSmartPreviews;
-  const allowIdlePreviewWarmup = useIdleGridPreviewsAllowed(enableVideoPreviews && manualSmartPreviews);
 
   const cancelQueuedSmartRows = useCallback(() => {
     mousePreviewPointRef.current = undefined;
@@ -892,8 +894,8 @@ const MediaGridContent = memo(function MediaGridContent({
   return (
     <div
       ref={gridRef}
-      onTouchStart={trackTouch}
-      onTouchMove={trackTouch}
+      onTouchStart={followsSmartInput ? trackTouch : undefined}
+      onTouchMove={followsSmartInput ? trackTouch : undefined}
       {...{ [DATA_KEY_MEDIA_GRID]: selectable, className }}
     >
       <div
@@ -950,16 +952,18 @@ const MediaGridContent = memo(function MediaGridContent({
           }
           trackMouse(event);
         }}
-        onPointerMove={trackMouse}
-        onPointerOver={trackMouse}
+        onPointerMove={followsSmartInput ? trackMouse : undefined}
+        onPointerOver={followsSmartInput ? trackMouse : undefined}
         onPointerLeave={event => {
           if (event.pointerType === 'mouse') {
             setFocusedPreview(undefined);
             cancelQueuedSmartRows();
-            window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
-              SMART_PREVIEW_ACTIVATION_EVENT,
-              { detail: { activeIds: [] } },
-            ));
+            if (followsSmartInput) {
+              window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
+                SMART_PREVIEW_ACTIVATION_EVENT,
+                { detail: { activeIds: [] } },
+              ));
+            }
           }
         }}
         className={groupFixedTiles
