@@ -27,6 +27,7 @@ const MAX_REMEMBERED_DIRECT_FALLBACK_SOURCES = 512;
 const directFallbackSources = new Map<string, number>();
 const OPTIMIZER_COOLDOWN_MS = 30_000;
 const VISIBLE_IMAGE_FALLBACK_MS = 4_000;
+const FAILED_DIRECT_IMAGE_RETRY_MS = 1_000;
 let optimizerUnavailableUntil: number | undefined;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
@@ -168,6 +169,7 @@ export default function ImageWithFallback({
 
   const [loadedSource, setLoadedSource] = useState<ImageProps['src']>();
   const [failedSource, setFailedSource] = useState<ImageProps['src']>();
+  const [directRetry, setDirectRetry] = useState(0);
   const isLoading = loadedSource !== props.src;
   const didError = failedSource === props.src;
   const [isDirectFallback, setIsDirectFallback] = useState(() =>
@@ -204,7 +206,8 @@ export default function ImageWithFallback({
   );
 
   useLayoutEffect(() => {
-    if (placeholderOnly || !fallbackToUnoptimized || !directFallbackSrc || isDirectFallback) {
+    if (placeholderOnly || !fallbackToUnoptimized || !directFallbackSrc ||
+      unoptimized || isDirectFallback) {
       return;
     }
     let fallbackFrame: number | undefined;
@@ -234,11 +237,14 @@ export default function ImageWithFallback({
     return () => {
       cancelFallback();
     };
-  }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, placeholderOnly, props.src, refProp]);
+  }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, placeholderOnly,
+    props.src, refProp, unoptimized]);
 
   useEffect(() => {
-    if (!recoverVisibleImage || !isLoading || placeholderOnly || unoptimized ||
-      isDirectFallback || !directFallbackSrc || !/^https?:\/\//i.test(directFallbackSrc)) { return; }
+    const isDirect = unoptimized || isDirectFallback;
+    if (!recoverVisibleImage || !isLoading || placeholderOnly ||
+      (isDirect && !didError) || !directFallbackSrc ||
+      !/^https?:\/\//i.test(directFallbackSrc)) { return; }
     const canRecover = () => !document.hidden && navigator.onLine &&
       loadedSourceRef.current !== props.src && !isImageLoaded(refProp?.current ?? ref.current);
     const isStillVisible = () => {
@@ -256,36 +262,40 @@ export default function ImageWithFallback({
       cancelProbe?.();
       cancelProbe = undefined;
     };
-    const schedule = () => {
+    const schedule = (delay: number) => {
       cancel();
       if (!canRecover()) { return; }
       timer = window.setTimeout(() => {
-        // Keep the optimized request alive. Only switch after the direct
-        // response is usable, and never treat slowness as an optimizer failure.
-        // The viewport observer can still hold the previous frame's value.
-        // Recheck geometry at request start and before swapping the image.
+        // Keep an unfinished optimized request alive. Only swap it, or retry
+        // a failed direct image, when storage has returned a usable response.
         cancelProbe = queueVisibleImageProbe(directFallbackSrc, isStillVisible, () => {
-          if (isStillVisible()) { setIsDirectFallback(true); }
+          if (!isStillVisible()) { return; }
+          if (isDirect) { setDirectRetry(attempt => attempt + 1); }
+          else { setIsDirectFallback(true); }
         });
-      }, VISIBLE_IMAGE_FALLBACK_MS);
+      }, delay);
     };
-    schedule();
-    document.addEventListener('visibilitychange', schedule);
-    window.addEventListener('online', schedule);
+    const onVisibilityChange = () => schedule(isDirect
+      ? FAILED_DIRECT_IMAGE_RETRY_MS
+      : VISIBLE_IMAGE_FALLBACK_MS);
+    const onOnline = () => schedule(isDirect ? 0 : VISIBLE_IMAGE_FALLBACK_MS);
+    onVisibilityChange();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('online', onOnline);
     window.addEventListener('offline', cancel);
     return () => {
       cancel();
-      document.removeEventListener('visibilitychange', schedule);
-      window.removeEventListener('online', schedule);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', cancel);
     };
-  }, [directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, props.src,
+  }, [didError, directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, props.src,
     recoverVisibleImage, refProp, unoptimized]);
 
   const onError = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
       loadedSourceRef.current = undefined;
-      if (fallbackToUnoptimized && !isDirectFallback) {
+      if (fallbackToUnoptimized && !unoptimized && !isDirectFallback) {
         // A transformed image can fail because the optimizer is unavailable or
         // over quota even though the stable storage object is healthy. Retry the
         // same URL directly before showing the permanent image fallback.
@@ -300,6 +310,7 @@ export default function ImageWithFallback({
       }
       // A failed direct request gives us no working route to remember.
       if (directFallbackSrc) { directFallbackSources.delete(directFallbackSrc); }
+      failedTransformSource.current = undefined;
       setFailedSource(props.src);
       onImageError?.(event);
     },
@@ -309,6 +320,7 @@ export default function ImageWithFallback({
       isDirectFallback,
       onImageError,
       props.src,
+      unoptimized,
     ],
   );
 
@@ -331,7 +343,7 @@ export default function ImageWithFallback({
     // delivering another React load event, leaving the opaque fallback over
     // a valid bitmap until refresh. Track size only until the image is ready.
     return observeImageState(image, syncLoadedState);
-  }, [isLoading, markImageReady, placeholderOnly, refProp]);
+  }, [directRetry, isLoading, markImageReady, placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {
@@ -351,7 +363,7 @@ export default function ImageWithFallback({
         className,
       )}
     >
-      {!placeholderOnly && <Image ref={refProp ?? ref} {...{
+      {!placeholderOnly && <Image key={directRetry} ref={refProp ?? ref} {...{
         ...props,
         priority,
         unoptimized: unoptimized || isDirectFallback,

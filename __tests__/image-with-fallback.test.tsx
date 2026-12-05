@@ -383,6 +383,43 @@ describe('optimized image fallback', () => {
     }
   });
 
+  it('restores a visible poster after both paths fail offline', () => {
+    jest.useFakeTimers();
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const direct = document.createElement('img');
+    const createImage = jest.spyOn(window, 'Image').mockImplementation(() => direct);
+    const src = 'https://storage.example/reconnect-poster.jpg';
+    const view = render(<ImageWithFallback src={src} width={300} height={200}
+      alt="Poster" fallbackToUnoptimized recoverVisibleImage />);
+    try {
+      fireEvent.error(view.getByAltText('Poster'));
+      const failed = view.getByAltText('Poster');
+      expect(failed.getAttribute('src')).toBe(src);
+      fireEvent.error(failed);
+      expect(failed.className).toContain('opacity-0');
+      act(() => { jest.advanceTimersByTime(6_000); });
+      expect(createImage).not.toHaveBeenCalled();
+
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      act(() => { jest.advanceTimersByTime(0); });
+      expect(direct.src).toBe(src);
+      expect(view.getByAltText('Poster')).toBe(failed);
+      fireEvent.load(direct);
+
+      const retry = view.getByAltText('Poster');
+      expect(retry).not.toBe(failed);
+      expect(retry.getAttribute('src')).toBe(src);
+      fireEvent.load(retry);
+      expect(retry.className).not.toContain('opacity-0');
+      act(() => { jest.advanceTimersByTime(10_000); });
+      expect(createImage).toHaveBeenCalledTimes(1);
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
   it('tries the optimizer on remount if the direct fallback also failed', () => {
     const src = 'https://storage.example/recover-transform.jpg';
     const poster = <ImageWithFallback src={src} width={300} height={200}
