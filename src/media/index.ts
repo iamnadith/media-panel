@@ -258,22 +258,36 @@ export const normalizeStoredArray = (value?: unknown): string[] => {
     .filter((item): item is string => Boolean(item));
 };
 
-export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
+export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'grid' = 'full'): Media => {
   const photoDb = camelcaseKeys(
     photoDbRaw as unknown as Record<string, unknown>,
   ) as unknown as MediaDb;
   const mediaType = (photoDb.mediaType ?? 'photo') as MediaType;
+  const dimensions = {
+    mediaWidth: photoDb.mediaWidth != null ? Number(photoDb.mediaWidth) : undefined,
+    mediaHeight: photoDb.mediaHeight != null ? Number(photoDb.mediaHeight) : undefined,
+  };
+  if (projection === 'grid') {
+    // Grid rows deliberately omit admin and EXIF data. Their accessible
+    // card labels use the original title, description and timestamps.
+    return {
+      ...photoDb,
+      ...dimensions,
+      mediaType,
+      title: normalizeStoredText(photoDb.title),
+      colorData: photoDb.colorData || undefined,
+      categories: [],
+      performers: [],
+      contentType: [],
+      tags: [],
+      takenAtNaiveFormatted: '',
+    } as Media;
+  }
   const durationSeconds = photoDb.durationSeconds != null
     ? Number(photoDb.durationSeconds)
     : undefined;
   const frameRate = photoDb.frameRate != null
     ? Number(photoDb.frameRate)
-    : undefined;
-  const mediaWidth = photoDb.mediaWidth != null
-    ? Number(photoDb.mediaWidth)
-    : undefined;
-  const mediaHeight = photoDb.mediaHeight != null
-    ? Number(photoDb.mediaHeight)
     : undefined;
   const transcodeStatus = photoDb.transcodeStatus &&
     TRANSCODE_STATUSES.includes(photoDb.transcodeStatus as any)
@@ -289,8 +303,7 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb): Media => {
     watched: Boolean(photoDb.watched),
     durationSeconds,
     frameRate,
-    mediaWidth,
-    mediaHeight,
+    ...dimensions,
     transcodeStatus,
     title: normalizeStoredText(photoDb.title),
     tags: normalizeStoredArray(photoDb.tags),

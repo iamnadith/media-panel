@@ -56,10 +56,11 @@ import { mapWithConcurrency } from '@/utility/concurrency';
 const parseMediaRowsSafely = (
   rows: MediaDb[],
   source: string,
+  projection?: 'grid',
 ) =>
   rows.flatMap(row => {
     try {
-      return [parseMediaFromDb(row)];
+      return [parseMediaFromDb(row, projection)];
     } catch (error: any) {
       console.error(`Failed to parse media row from ${source}`, {
         id: (row as Partial<MediaDb>)?.id,
@@ -1221,7 +1222,7 @@ const getMediaListResult = (
     const hasRawLookahead = !shouldMergeVirtualVideos && pageLimit !== undefined;
     const pageRows = hasRawLookahead ? rows.slice(0, pageLimit) : rows;
     const dbMedia = dedupeMediaByStorageKey(
-      parseMediaRowsSafely(pageRows, 'getMedia'),
+      parseMediaRowsSafely(pageRows, 'getMedia', gridPage ? 'grid' : undefined),
     );
     const hydratedDbMedia = dbOptions.includeMissingStorageStatus
       ? await attachMissingStorageStatus(dbMedia)

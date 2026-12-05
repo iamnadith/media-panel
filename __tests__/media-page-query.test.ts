@@ -90,6 +90,7 @@ it('projects background thumbnail metadata without replacing the page window', a
   expect(sql).not.toContain('recipe_data');
   expect(sql).toContain('octet_length(p.blur_data) > 6000');
   expect(parameters).toEqual([2, 144]);
+  expect(parseMediaFromDb).toHaveBeenCalledWith(first, 'grid');
 });
 
 it('projects the initial grid page with the original placeholders and sort', async () => {

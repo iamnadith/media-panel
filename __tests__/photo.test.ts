@@ -1,5 +1,5 @@
-// This suite exercises URL/description helpers, not DB row conversion. Keep
-// the incidental ESM-only dependency out of Jest's CommonJS module loader.
+// Test rows already use camel case. Keep the ESM-only dependency out of
+// Jest's CommonJS module loader.
 jest.mock('camelcase-keys', () => ({
   __esModule: true,
   default: (value: unknown) => value,
@@ -11,8 +11,28 @@ import {
   getMediaPlaybackUrl,
   getMediaPosterUrl,
   getMediaPreviewUrl,
+  parseMediaFromDb,
   Media,
+  type MediaDb,
 } from '@/media';
+
+it('parses the fields Grid uses without deriving its admin update status', () => {
+  const date = new Date('2025-01-01T12:00:00Z');
+  const stored = {
+    id: 'grid-video', url: '/video.mp4', extension: 'mp4', mediaType: 'video',
+    title: '  Saved title  ', semanticDescription: 'Video description',
+    posterUrl: '/video-poster.jpg', previewUrl: '/video-preview.mp4',
+    mediaWidth: '1280', mediaHeight: '720', blurData: 'data:image/jpeg;base64,AA==',
+    takenAt: date, updatedAt: date, createdAt: date, takenAtNaive: '2025-01-01 12:00:00',
+  } as unknown as MediaDb;
+  const card = parseMediaFromDb(stored, 'grid');
+  expect(card).toMatchObject({
+    ...stored, title: 'Saved title', mediaWidth: 1280, mediaHeight: 720,
+  });
+  expect(card).not.toHaveProperty('updateStatus');
+  expect(card.takenAtNaiveFormatted).toBe('');
+  expect(parseMediaFromDb(stored).updateStatus).toBeDefined();
+});
 
 const PHOTO: Partial<Media> = {
   takenAt: new Date('2025-01-01 12:00:00'),
