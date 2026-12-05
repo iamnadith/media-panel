@@ -237,6 +237,7 @@ function useNearbyGridBatches(
     let measuredScrollTop: number | undefined;
     let measuredTileCount = 0;
     let measuredWidth = -1;
+    let measuredViewportWidth = -1;
     let measuredHeight = -1;
     const bounds = new Map<number, { top: number, bottom: number }>();
     const update = () => {
@@ -244,8 +245,9 @@ function useNearbyGridBatches(
       measuredScrollTop = window.scrollY;
       const tileCount = committedTileCount.current;
       const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
+      const viewportWidth = window.innerWidth;
       const { top: gridTop, width, height } = grid.getBoundingClientRect();
-      if (width !== measuredWidth || tileCount < measuredTileCount ||
+      if (width !== measuredWidth || viewportWidth !== measuredViewportWidth || tileCount < measuredTileCount ||
           (tileCount === measuredTileCount && height !== measuredHeight) ||
           (!groupFixedTiles && tileCount !== measuredTileCount)) {
         bounds.clear();
@@ -256,6 +258,7 @@ function useNearbyGridBatches(
       }
       measuredTileCount = tileCount;
       measuredWidth = width;
+      measuredViewportWidth = viewportWidth;
       measuredHeight = height;
       let gridLayoutTop: number | undefined;
       // Measure only the batches tested by the boundary searches. Reading
@@ -317,10 +320,6 @@ function useNearbyGridBatches(
         schedule();
       }
     };
-    const onResize = () => {
-      bounds.clear();
-      schedule();
-    };
     const onRestoredScroll = (event: Event) => {
       if (!(event.target instanceof Element) || !event.target.contains(grid)) { return; }
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
@@ -332,7 +331,8 @@ function useNearbyGridBatches(
     scheduleMeasurement.current = schedule;
     schedule();
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
-    window.addEventListener('resize', onResize, { passive: true });
+    // Browser chrome changes the visible band without moving grid rows.
+    window.addEventListener('resize', schedule, { passive: true });
     window.addEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
     resize?.observe(grid);
@@ -340,7 +340,7 @@ function useNearbyGridBatches(
       scheduleMeasurement.current = undefined;
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onResize);
+      window.removeEventListener('resize', schedule);
       window.removeEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);
       resize?.disconnect();
     };

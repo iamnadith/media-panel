@@ -17,6 +17,7 @@ import type { MediaSetCategories } from '@/category';
 
 type GridCategoryData = Promise<MediaSetCategories>;
 type SidebarProps = Omit<ComponentProps<typeof MediaGridSidebar>, keyof MediaSetCategories>;
+type GridSidebarProps = Omit<SidebarProps, 'containerHeight'> & { categoryData: GridCategoryData };
 
 function MobileGridCategories({ categoryData }: { categoryData: GridCategoryData }) {
   const categories = use(categoryData);
@@ -32,9 +33,33 @@ function MobileGridCategories({ categoryData }: { categoryData: GridCategoryData
   />;
 }
 
-function DesktopGridCategories({ categoryData, ...props }: SidebarProps & { categoryData: GridCategoryData }) {
+function DesktopGridCategories({ categoryData, ...props }: GridSidebarProps & { containerHeight: number }) {
   const categories = use(categoryData);
   return <MediaGridSidebar {...categories} {...props} />;
+}
+
+function DesktopGridSidebar(props: GridSidebarProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const viewportHeight = useViewportHeight();
+  const containerHeight = useMemo(() =>
+    viewportHeight - (ref.current?.getBoundingClientRect().y ?? 0),
+  [viewportHeight]);
+
+  return <MaskedScroll
+    ref={ref}
+    className={clsx(
+      'sticky top-0',
+      // Optical adjustment for headerless recents
+      IS_RECENTS_FIRST ? '-mb-4.5 -mt-4.5' : '-mb-5 -mt-5',
+      'max-h-screen py-4',
+    )}
+    fadeSize={100}
+    setMaxSize={false}
+  >
+    <Suspense>
+      <DesktopGridCategories {...props} containerHeight={containerHeight} />
+    </Suspense>
+  </MaskedScroll>;
 }
 
 export default function MediaGridPageClient({
@@ -60,13 +85,6 @@ export default function MediaGridPageClient({
   sortWithPriority: boolean
   shuffleSeed?: string
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  const viewPortHeight = useViewportHeight();
-  const containerHeight = useMemo(() =>
-    viewPortHeight - (ref.current?.getBoundingClientRect().y ?? 0),
-  [viewPortHeight]);
-
   return (
     <div>
       {SHOW_CATEGORIES_ON_MOBILE &&
@@ -85,27 +103,12 @@ export default function MediaGridPageClient({
         excludeFromFeeds
         prioritizeInitialMedia
         sidebar={
-          <MaskedScroll
-            ref={ref}
-            className={clsx(
-              'sticky top-0',
-              // Optical adjustment for headerless recents
-              IS_RECENTS_FIRST ? '-mb-4.5 -mt-4.5' : '-mb-5 -mt-5',
-              'max-h-screen py-4',
-            )}
-            fadeSize={100}
-            setMaxSize={false}
-          >
-            <Suspense>
-              <DesktopGridCategories
-                categoryData={categoryData}
-                photosCount={photosCountWithExcludes}
-                containerHeight={containerHeight}
-                aboutTextSafelyParsedHtml={aboutTextSafelyParsedHtml}
-                aboutTextHasBrParagraphBreaks={aboutTextHasBrParagraphBreaks}
-              />
-            </Suspense>
-          </MaskedScroll>
+          <DesktopGridSidebar
+            categoryData={categoryData}
+            photosCount={photosCountWithExcludes}
+            aboutTextSafelyParsedHtml={aboutTextSafelyParsedHtml}
+            aboutTextHasBrParagraphBreaks={aboutTextHasBrParagraphBreaks}
+          />
         }
       />
     </div>

@@ -456,6 +456,8 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   const photos = Array.from({ length: 720 }, (_, index) => ({ id: String(index) }) as Media);
   const view = render(<><div data-testid="sidebar" /><MediaGrid photos={photos} /></>);
   const viewportScroll = jest.replaceProperty(window, 'scrollY', 0);
+  const viewportHeight = jest.replaceProperty(window, 'innerHeight', window.innerHeight);
+  const viewportWidth = jest.replaceProperty(window, 'innerWidth', window.innerWidth);
   try {
     let scroll = 0;
     const animatedTile = 528;
@@ -579,6 +581,12 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(view.getByTestId('0').dataset.deferMedia).toBe('false');
     expect(view.getByTestId('0').dataset.observeMedia).toBe('true');
 
+    viewportHeight.replaceValue(window.innerHeight - 50);
+    fireEvent.resize(window);
+    nextFrame();
+    expect(measurements[0].readTop).toHaveBeenCalledTimes(1);
+
+    viewportWidth.replaceValue(window.innerWidth + 50);
     fireEvent.resize(window);
     nextFrame();
     expect(measurements[0].readTop).toHaveBeenCalledTimes(2);
@@ -625,6 +633,8 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   } finally {
     view.unmount();
     viewportScroll.restore();
+    viewportHeight.restore();
+    viewportWidth.restore();
     jest.useRealTimers();
     globalThis.IntersectionObserver = originalObserver;
   }
