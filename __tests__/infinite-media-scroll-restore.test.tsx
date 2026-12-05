@@ -181,7 +181,7 @@ describe('infinite media scroll restoration', () => {
   });
 
   it('captures a dormant grid link by its outer tile position', () => {
-    const { getByText } = render(<div>
+    const { getByText } = render(<div data-media-grid-layout="flat">
       <div data-site-header>Header</div>
       <div>
         <a data-media-smart-preview-card data-media-dormant-link data-preview-id="cold"
@@ -202,16 +202,20 @@ describe('infinite media scroll restoration', () => {
 
   it('skips offscreen layout groups when saving a viewport anchor', () => {
     const { getByTestId, getByText } = render(<>
-      <div data-testid="past-group" data-media-grid-layout-group>
-        <div data-media-smart-preview-card><a data-media-id="past">Past card</a></div>
-      </div>
-      <div data-testid="visible-group" data-media-grid-layout-group>
-        <div>
-          <a data-media-smart-preview-card data-media-dormant-link data-preview-id="visible"
-            data-media-id="visible">Visible card</a>
+      <div data-media-grid-layout="grouped">
+        <div data-testid="past-group" data-media-grid-layout-group>
+          <div data-media-smart-preview-card><a data-media-id="past">Past card</a></div>
+        </div>
+        <div data-testid="visible-group" data-media-grid-layout-group>
+          <div>
+            <a data-media-smart-preview-card data-media-dormant-link data-preview-id="visible"
+              data-media-id="visible">Visible card</a>
+          </div>
         </div>
       </div>
-      <div data-media-smart-preview-card><a data-media-id="standalone">Standalone card</a></div>
+      <div data-media-grid-layout="flat">
+        <div data-media-smart-preview-card><a data-media-id="standalone">Standalone card</a></div>
+      </div>
     </>);
     getByTestId('past-group').getBoundingClientRect = () => new DOMRect(0, -900, 200, 800);
     getByTestId('visible-group').getBoundingClientRect = () => new DOMRect(0, 30, 200, 400);

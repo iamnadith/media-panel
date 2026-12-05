@@ -104,8 +104,10 @@ it('gives the active grid control a focusable button role', () => {
 });
 
 it.each([false, true])('animates a visible card without rescanning the feed (card node replaced: %s)', replaceCard => {
-  const media = render(<div data-media-grid-layout-group="">
-    <div data-testid="motion-card" data-media-smart-preview-card="" data-preview-id="visible" />
+  const media = render(<div data-media-grid-layout="grouped">
+    <div data-media-grid-layout-group="">
+      <div data-testid="motion-card" data-media-smart-preview-card="" data-preview-id="visible" />
+    </div>
   </div>);
   const card = media.getByTestId('motion-card');
   const measureGroup = jest.fn(() => new DOMRect(0, 0, 400, 400));

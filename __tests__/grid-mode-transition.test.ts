@@ -2,10 +2,13 @@ import { getGridCardsNearViewport, getGridModeCardTransition } from '@/media/gri
 
 it('measures only nearby groups across multiple grids and keeps standalone cards', () => {
   const container = document.body.appendChild(document.createElement('main'));
-  const standalone = container.appendChild(document.createElement('a'));
+  const flatGrid = container.appendChild(document.createElement('div'));
+  flatGrid.dataset.mediaGridLayout = 'flat';
+  const standalone = flatGrid.appendChild(document.createElement('a'));
   standalone.dataset.testCard = 'standalone';
   const makeGrid = (count: number, initialTop: number) => {
     const grid = container.appendChild(document.createElement('div'));
+    grid.dataset.mediaGridLayout = 'grouped';
     return Array.from({ length: count }, (_, index) => {
       const group = grid.appendChild(document.createElement('div'));
       group.dataset.mediaGridLayoutGroup = '';
@@ -13,18 +16,23 @@ it('measures only nearby groups across multiple grids and keeps standalone cards
       card.dataset.testCard = String(index);
       const measure = jest.fn(() => new DOMRect(0, initialTop + index * 100, 100, 100));
       group.getBoundingClientRect = measure;
-      return { card, measure };
+      return { card, measure, group };
     });
   };
+  const documentQueries = jest.spyOn(document, 'querySelectorAll');
   try {
     const longGrid = makeGrid(100, -6000);
     const shortGrid = makeGrid(2, 50);
+    const offscreenQueries = jest.spyOn(longGrid[50].group, 'querySelectorAll');
     expect(getGridCardsNearViewport('[data-test-card]', 0, 150)).toEqual([
       standalone, longGrid[60].card, longGrid[61].card, shortGrid[0].card,
     ]);
     const measuredGroups = longGrid.filter(group => group.measure.mock.calls.length);
     expect(measuredGroups.length).toBeLessThan(12);
+    expect(documentQueries.mock.calls).toEqual([['[data-media-grid-layout]']]);
+    expect(offscreenQueries).not.toHaveBeenCalled();
   } finally {
+    documentQueries.mockRestore();
     container.remove();
   }
 });

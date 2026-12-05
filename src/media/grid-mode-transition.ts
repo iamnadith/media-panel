@@ -13,8 +13,6 @@ export type GridModeCardTransition = {
   scaleY: number
 }
 
-const LAYOUT_GROUP_SELECTOR = '[data-media-grid-layout-group]';
-
 export const getUntransformedLayoutTop = (element: HTMLElement | null) => {
   let top = 0;
   let current = element;
@@ -31,27 +29,18 @@ export const getGridCardsNearViewport = (
   bottom: number,
   groupBounds = new Map<HTMLElement, DOMRect>(),
 ) => {
-  const groups = document.querySelectorAll<HTMLElement>(LAYOUT_GROUP_SELECTOR);
-  if (!groups.length) { return Array.from(document.querySelectorAll<HTMLElement>(cardSelector)); }
-  // Group bounds can rule out hundreds of cards without reading their layout.
-  // Also include cards from grids that use a single layout, such as lightboxes.
-  const cards = Array.from(document.querySelectorAll<HTMLElement>(
-    `:is(${cardSelector}):not(${LAYOUT_GROUP_SELECTOR} *)`,
-  ));
-  const groupsByGrid = new Map<HTMLElement, HTMLElement[]>();
-  for (const group of groups) {
-    const grid = group.parentElement;
-    if (!grid) { continue; }
-    const gridGroups = groupsByGrid.get(grid);
-    if (gridGroups) { gridGroups.push(group); }
-    else { groupsByGrid.set(grid, [group]); }
-  }
-  const visibleGroups = new Set<HTMLElement>();
-  for (const gridGroups of groupsByGrid.values()) {
+  const cards: HTMLElement[] = [];
+  const grids = document.querySelectorAll<HTMLElement>('[data-media-grid-layout]');
+  for (const grid of grids) {
+    if (grid.dataset.mediaGridLayout !== 'grouped') {
+      for (const card of grid.querySelectorAll<HTMLElement>(cardSelector)) { cards.push(card); }
+      continue;
+    }
+    const groups = grid.children;
     // MediaGrid stacks these sibling groups top to bottom. Locate the first
     // overlapping group without measuring the full catalog during navigation.
     const rectAt = (index: number) => {
-      const group = gridGroups[index];
+      const group = groups[index] as HTMLElement;
       const measured = groupBounds.get(group);
       if (measured) { return measured; }
       const rect = group.getBoundingClientRect();
@@ -59,20 +48,15 @@ export const getGridCardsNearViewport = (
       return rect;
     };
     let start = 0;
-    let end = gridGroups.length;
+    let end = groups.length;
     while (start < end) {
       const middle = Math.floor((start + end) / 2);
       if (rectAt(middle).bottom <= top) { start = middle + 1; }
       else { end = middle; }
     }
-    for (let index = start; index < gridGroups.length; index++) {
+    for (let index = start; index < groups.length; index++) {
       if (rectAt(index).top >= bottom) { break; }
-      visibleGroups.add(gridGroups[index]);
-    }
-  }
-  for (const group of groups) {
-    if (visibleGroups.has(group)) {
-      cards.push(...group.querySelectorAll<HTMLElement>(cardSelector));
+      cards.push(...groups[index].querySelectorAll<HTMLElement>(cardSelector));
     }
   }
   return cards;

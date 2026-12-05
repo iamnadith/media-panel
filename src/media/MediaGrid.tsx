@@ -826,6 +826,7 @@ const MediaGridContent = memo(function MediaGridContent({
     >
       <div
         ref={tileGridRef}
+        data-media-grid-layout={groupFixedTiles ? 'grouped' : 'flat'}
         onAnimationEnd={event => {
           const tile = event.target;
           if (event.animationName !== 'media-grid-enter' ||
