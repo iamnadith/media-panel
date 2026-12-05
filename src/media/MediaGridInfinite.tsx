@@ -10,6 +10,7 @@ const EMPTY_INITIAL_MEDIA: Media[] = [];
 
 const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   photos,
+  photoLayoutGroups,
   sortBy,
   shuffleSeed,
   query,
@@ -22,6 +23,7 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
   return <MediaGrid {...{
     photos,
+    photoLayoutGroups,
     prioritizeInitialPosters: true,
     ...categories,
     sortBy,
@@ -51,7 +53,7 @@ export default function MediaGridInfinite({
   sortWithPriority?: boolean
   excludeFromFeeds?: boolean
   query?: string
-} & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
+} & Omit<ComponentProps<typeof MediaGrid>, 'photos' | 'photoLayoutGroups'>) {
   const excludeIds = useMemo(
     () => shuffleSeed ? undefined : initialPhotos?.map(photo => photo.id),
     [initialPhotos, shuffleSeed],
@@ -87,9 +89,10 @@ export default function MediaGridInfinite({
       restoreCachedPagesOnRemount
       {...categories}
     >
-      {({ key, photos }) => <InfiniteMediaGridResults
+      {({ key, photos, photoLayoutGroups }) => <InfiniteMediaGridResults
         key={key}
         photos={photos}
+        photoLayoutGroups={photoLayoutGroups}
         {...categories}
         sortBy={sortBy}
         shuffleSeed={shuffleSeed}

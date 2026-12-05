@@ -29,6 +29,7 @@ import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delive
 import { getFeedSortByFromPath } from './sort/path';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import { getUntransformedLayoutTop } from './grid-mode-transition';
+import { getGridLayoutGroups, GRID_LAYOUT_GROUP_SIZE } from './grid-layout-groups';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
@@ -39,8 +40,6 @@ const GRID_WINDOW_THRESHOLD = 72;
 // Smaller batches limit how many interactive cards mount at once. The
 // activation margin leaves room for poster and preview observers farther down.
 const GRID_RENDER_BATCH_SIZE = 24;
-// Each layout group ends on a row boundary at every grid breakpoint (2–6 columns).
-const GRID_LAYOUT_GROUP_SIZE = 120;
 const GRID_BATCHES_PER_LAYOUT_GROUP = GRID_LAYOUT_GROUP_SIZE / GRID_RENDER_BATCH_SIZE;
 const GRID_MEDIA_BAND_MARGIN = 2600;
 // Leave at least 2400px for the preview observers even between layout checks.
@@ -322,6 +321,7 @@ function useNearbyGridBatches(
 
 type MediaGridProps = {
   photos: Media[]
+  photoLayoutGroups?: Media[][]
   selectedMedia?: Media
   sortBy?: SortBy
   shuffleSeed?: string
@@ -370,6 +370,7 @@ export default function MediaGrid({ animate = true, animateOnFirstLoadOnly, ...p
 // every layout group when the grid's inputs have not changed.
 const MediaGridContent = memo(function MediaGridContent({
   photos,
+  photoLayoutGroups,
   selectedMedia,
   sortBy,
   shuffleSeed,
@@ -487,10 +488,9 @@ const MediaGridContent = memo(function MediaGridContent({
   const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
   const tileBatches = useMemo(() => groupFixedTiles ? undefined : sliceTileBatches(photos),
     [groupFixedTiles, photos]);
-  const layoutGroups = useMemo(() => groupFixedTiles ? Array.from(
-    { length: Math.ceil(photos.length / GRID_LAYOUT_GROUP_SIZE) },
-    (_, group) => photos.slice(group * GRID_LAYOUT_GROUP_SIZE, (group + 1) * GRID_LAYOUT_GROUP_SIZE),
-  ) : undefined, [groupFixedTiles, photos]);
+  const layoutGroups = useMemo(() => groupFixedTiles
+    ? photoLayoutGroups ?? getGridLayoutGroups(photos)
+    : undefined, [groupFixedTiles, photoLayoutGroups, photos]);
   const [smartSelection, setSmartSelection] = useState({
     ids: new Set<string>(),
     isTouchSelection: false,

@@ -799,6 +799,31 @@ describe('infinite media scroll restoration', () => {
       .toEqual([0, 0, 0]);
   });
 
+  it('keeps completed grid layout groups stable while appending to a partial group', async () => {
+    const firstCards = Array.from({ length: 121 }, (_, index) => media(`card-${index}`));
+    const load = jest.mocked(getMediaPageAction);
+    load.mockReset().mockResolvedValueOnce(page(['appended-card']));
+    const delivered = jest.fn();
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="stable-grid-layout-groups" initialOffset={121}
+        itemsPerPage={2} initialGridPhotos={firstCards} useCachedMedia={false}
+      >
+        {({ key, photos, photoLayoutGroups }) => {
+          delivered(photoLayoutGroups);
+          return <div key={key}>{photos.at(-1)?.id}</div>;
+        }}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+
+    const [completeGroup, partialGroup] = delivered.mock.lastCall![0];
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('appended-card')).toBeTruthy();
+    const [unchangedGroup, expandedGroup] = delivered.mock.lastCall![0];
+    expect(unchangedGroup).toBe(completeGroup);
+    expect(expandedGroup).not.toBe(partialGroup);
+    expect(expandedGroup.map(({ id }: Media) => id)).toEqual(['card-120', 'appended-card']);
+  });
+
   it('keeps earlier Full-view batches stable after the next page appends', async () => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockReset()

@@ -10,6 +10,7 @@ import Spinner from '@/components/Spinner';
 import { getMediaPageAction } from '@/media/actions';
 import { Media, parseCachedMediaItemsDates } from '.';
 import type { MediaPage } from './query';
+import { getGridLayoutGroups } from './grid-layout-groups';
 import { MediaSetCategory } from '../category';
 import type { MediaQueryOptions } from '@/db';
 import { clsx } from 'clsx/lite';
@@ -194,6 +195,7 @@ type ContinuousGrid = {
   initial: Media[]
   pages: MediaPage[]
   photos: Media[]
+  layoutGroups: Media[][]
   ids: Set<string>
   storageUrls: Set<string>
 };
@@ -246,7 +248,10 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
       photos[initialIds.size] = photo;
       initialIds.add(photo.id);
     }
-    if (prefix.pages.length === pages.length) { return { ...prefix, initial, pages, photos }; }
+    if (prefix.pages.length === pages.length) {
+      const layoutGroups = getGridLayoutGroups(photos, prefix.layoutGroups);
+      return { ...prefix, initial, pages, photos, layoutGroups };
+    }
   }
   const ids = new Set(prefix?.ids);
   const storageUrls = new Set(prefix?.storageUrls);
@@ -263,7 +268,10 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
       if (addStorageUrl(storageUrls, photo)) { append(photo); }
     }
   }
-  return { initial, pages, photos, ids, storageUrls };
+  const layoutGroups = getGridLayoutGroups(
+    photos, previous?.layoutGroups, prefix?.initial === initial ? prefix.photos.length : 0,
+  );
+  return { initial, pages, photos, layoutGroups, ids, storageUrls };
 };
 
 const useContinuousGrid = (initial: Media[] | undefined, pages: MediaPage[], remembered?: ContinuousGrid) => {
@@ -342,6 +350,7 @@ export default function InfiniteMediaScroll({
   children: (props: {
     key: string
     photos: Media[]
+    photoLayoutGroups?: Media[][]
     onLastMediaVisible?: () => void
     revalidateMedia?: RevalidateMedia
   }) => ReactNode
@@ -840,6 +849,7 @@ export default function InfiniteMediaScroll({
         children({
           key: initialGridPhotos !== undefined ? `${cacheKey}-continuous` : `${cacheKey}-${index}`,
           photos, 
+          photoLayoutGroups: continuousGrid?.layoutGroups,
           onLastMediaVisible: index === displayPages.length - 1
             ? advance
             : undefined,
