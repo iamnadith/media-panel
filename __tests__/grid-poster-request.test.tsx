@@ -148,6 +148,39 @@ it('expires stalled background images without discarding a card already visible'
   }
 });
 
+it('retries a stalled poster before it enters view when the user approaches it', () => {
+  jest.useFakeTimers();
+  const scroll = jest.replaceProperty(window, 'scrollY', 0);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top) - window.scrollY, 100, 80);
+    });
+  const view = render(<Card id="stalled" top={window.innerHeight + 520} />);
+  const poster = view.getByTestId('stalled');
+  const scrollTo = (offset: number) => {
+    scroll.replaceValue(offset);
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(20));
+  };
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(poster.dataset.requested).toBe('true');
+    act(() => jest.advanceTimersByTime(10_000));
+    expect(poster.dataset.requested).toBe('false');
+
+    scrollTo(250);
+    expect(poster.dataset.requested).toBe('true');
+    expect(poster.dataset.priority).toBe('low');
+    scrollTo(560);
+    expect(poster.dataset.priority).toBe('high');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    scroll.restore();
+    jest.useRealTimers();
+  }
+});
+
 it('warms posters in the current scroll direction and lets visible images start immediately', () => {
   jest.useFakeTimers();
   const scrollTop = jest.replaceProperty(window, 'scrollY', 0);

@@ -16,6 +16,7 @@ type PosterRequest = {
   start: (visible?: boolean) => void
   cancel: () => void
   started: boolean
+  retryDistance?: number
 };
 
 const queued = new Set<PosterRequest>();
@@ -35,6 +36,10 @@ const getPosterBounds = (request: PosterRequest, viewportWidth: number) => {
   if (bounds.width > 0 && bounds.height > 0 &&
     bounds.left < viewportWidth && bounds.right > 0) { return bounds; }
 };
+
+const isWithinPreloadRange = (bounds: DOMRect, height: number) =>
+  bounds.bottom > -GRID_POSTER_RELEASE_BEHIND_PX &&
+  bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
 
 const schedule = (checkViewport = false) => {
   const hasWork = queued.size > 0 || (checkViewport && activeBackground.size > 0);
@@ -58,9 +63,6 @@ const schedule = (checkViewport = false) => {
     previousScrollSample = { top: scrollTop, time };
     const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
     const behindPenalty = Math.min(320, height / 2);
-    const isWithinPreloadRange = (bounds: DOMRect) =>
-      bounds.bottom > -GRID_POSTER_RELEASE_BEHIND_PX &&
-      bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
     if (checkActive) {
       // A poster can already have a low-priority request when a fast scroll
       // exposes it. Promote the existing image before the observer catches up.
@@ -69,7 +71,7 @@ const schedule = (checkViewport = false) => {
         if (bounds && bounds.bottom > 0 && bounds.top < height) {
           request.start(true);
           removeBackgroundSlot(request);
-        } else if (!bounds || !isWithinPreloadRange(bounds)) {
+        } else if (!bounds || !isWithinPreloadRange(bounds, height)) {
           // A fling can leave all slots occupied by posters a few screens
           // away. Release their image elements and requeue them for later.
           removeBackgroundSlot(request);
@@ -83,10 +85,11 @@ const schedule = (checkViewport = false) => {
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
     for (const request of queued) {
+      if (request.retryDistance !== undefined && !checkActive) { continue; }
       const bounds = getPosterBounds(request, viewportWidth);
       // A fling can move queued cards away before the observer reports
       // their exit. Save this batch for the rows that are still nearby.
-      if (!bounds || !isWithinPreloadRange(bounds)) { continue; }
+      if (!bounds || !isWithinPreloadRange(bounds, height)) { continue; }
       const { top, bottom } = bounds;
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
       if (side === 0) {
@@ -96,11 +99,16 @@ const schedule = (checkViewport = false) => {
         request.start(true);
         continue;
       }
+      const distance = Math.max(top - height, -bottom);
+      if (request.retryDistance !== undefined) {
+        if (distance > request.retryDistance) { continue; }
+        request.retryDistance = undefined;
+      }
       // The viewport can still promote posters while all speculative slots
       // are full. Rank offscreen work only when a new request can start.
       if (available === 0) { continue; }
       const penalty = side === -direction ? behindPenalty : 0;
-      candidates.push({ request, distance: Math.max(top - height, -bottom, 0) + penalty });
+      candidates.push({ request, distance: distance + penalty });
     }
     if (candidates.length > 1) { candidates.sort((a, b) => a.distance - b.distance); }
     const startCount = Math.min(available, candidates.length);
@@ -108,13 +116,19 @@ const schedule = (checkViewport = false) => {
       const { request } = candidates[index];
       queued.delete(request);
       const timeout = window.setTimeout(() => {
+        const height = window.innerHeight;
         const bounds = document.hidden ? undefined : getPosterBounds(request, window.innerWidth);
-        if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
+        if (bounds && bounds.bottom > 0 && bounds.top < height) {
           request.start(true);
         } else {
-          // Keep the speculative budget bounded when storage stalls. An
-          // expired poster can still load on visibility or re-entering range.
+          // Park stalled work until the card gets closer. A parked poster can
+          // still be promoted directly if a fling puts it in the viewport.
           request.cancel();
+          if (bounds && isWithinPreloadRange(bounds, height)) {
+            request.retryDistance = Math.max(bounds.top - height, -bounds.bottom) -
+              VIEWPORT_RECHECK_DISTANCE_PX;
+            queued.add(request);
+          }
         }
         releaseBackground(request);
       }, BACKGROUND_SLOT_TIMEOUT_MS);
@@ -251,6 +265,7 @@ export default function useGridPosterRequest({
       releaseBackground(request);
     } else if (pauseBackground) {
       remove(request);
+      request.retryDistance = undefined;
       if (activeBackground.has(request)) {
         request.cancel();
         releaseBackground(request);
@@ -263,6 +278,7 @@ export default function useGridPosterRequest({
       schedule();
     } else if (!request.started) {
       remove(request);
+      request.retryDistance = undefined;
     }
   }, [immediate, limited, nearby, pauseBackground, source]);
 
