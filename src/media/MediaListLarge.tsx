@@ -24,37 +24,45 @@ export default function MediaListLarge({
   onLastMediaVisible?: () => void
   revalidateMedia?: RevalidateMedia
 }) {
+  const items = photos.map((photo, index) =>
+    <MediaLarge
+      key={photo.id}
+      photo={photo}
+      sortBy={sortBy}
+      shuffleSeed={shuffleSeed}
+      priority={prioritizeInitialMedia && index === 0}
+      // Keep the first posters immediate. Remaining rows are promoted
+      // when they approach the viewport in MediaLarge.
+      initiallyLoadPreviewImage={prioritizeInitialMedia && index < 2}
+      // The first item gets a head start. Later videos sign on playback
+      // intent, so scrolling alone doesn't sign every file in range.
+      preloadFullVideoDownload={prioritizeInitialMedia && index === 0}
+      prefetch={prioritizeInitialMedia && index < 3 ? null : false}
+      prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
+      revalidateMedia={revalidateMedia}
+      shouldZoomOnFKeydown={false}
+      onVisible={index === Math.max(0, photos.length - 8)
+        ? onLastMediaVisible
+        : undefined}
+    />);
+
+  if (!animate) {
+    return <div className="space-y-1">
+      {items.map(item => <div key={item.key}>{item}</div>)}
+    </div>;
+  }
+
   return (
     <AnimateItems
       className="space-y-1"
-      type={animate ? 'scale' : 'none'}
+      type="scale"
       fade={false}
       duration={0.7}
       staggerDelay={MEDIA_ENTRANCE_STAGGER_DELAY}
       distanceOffset={0}
       staggerOnFirstLoadOnly={false}
       removeTransformAfterAnimation
-      items={photos.map((photo, index) =>
-        <MediaLarge
-          key={photo.id}
-          photo={photo}
-          sortBy={sortBy}
-          shuffleSeed={shuffleSeed}
-          priority={prioritizeInitialMedia && index === 0}
-          // Keep the first posters immediate. Remaining rows are promoted
-          // when they approach the viewport in MediaLarge.
-          initiallyLoadPreviewImage={prioritizeInitialMedia && index < 2}
-          // The first item gets a head start. Later videos sign on playback
-          // intent, so scrolling alone doesn't sign every file in range.
-          preloadFullVideoDownload={prioritizeInitialMedia && index === 0}
-          prefetch={prioritizeInitialMedia && index < 3 ? null : false}
-          prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
-          revalidateMedia={revalidateMedia}
-          shouldZoomOnFKeydown={false}
-          onVisible={index === Math.max(0, photos.length - 8)
-            ? onLastMediaVisible
-            : undefined}
-        />)}
+      items={items}
       itemKeys={photos.map(photo => photo.id)}
     />
   );

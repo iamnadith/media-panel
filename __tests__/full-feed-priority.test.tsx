@@ -10,7 +10,7 @@ jest.mock('../src/media/useMediaScrollRestoration', () => ({
 }));
 jest.mock('../src/components/AnimateItems', () => ({
   __esModule: true,
-  default: ({ items }: { items: React.ReactNode[] }) => <>{items}</>,
+  default: ({ items }: { items: React.ReactNode[] }) => <div data-testid="full-feed-motion">{items}</div>,
 }));
 jest.mock('../src/media/MediaLarge', () => ({
   __esModule: true,
@@ -58,6 +58,8 @@ it('only gives the initial full-feed media eager startup priority', () => {
     .toEqual(['true', 'false', 'false', 'false']);
   expect(['first', 'second', 'third', 'subsequent'].map(id => screen.getByTestId(id).dataset.prefetch))
     .toEqual(['auto', 'auto', 'auto', 'false']);
+  expect(screen.getByTestId('full-feed-motion').contains(screen.getByTestId('first'))).toBe(true);
+  expect(screen.getByTestId('full-feed-motion').contains(screen.getByTestId('subsequent'))).toBe(false);
 });
 
 it('starts the next page after the raw batch when initial rows were filtered', () => {
