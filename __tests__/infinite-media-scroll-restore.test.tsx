@@ -94,12 +94,13 @@ const feed = (cacheKey = 'restore-deep-grid-card') => <InfiniteMediaScroll
   </div>}
 </InfiniteMediaScroll>;
 
-const RevalidationFeed = () => <InfiniteMediaScroll
+const RevalidationFeed = ({ initialGridPhotos }: { initialGridPhotos?: Media[] }) => <InfiniteMediaScroll
   cacheKey="retry-stale-revalidation"
   initialOffset={0}
   itemsPerPage={2}
   startImmediately
   useCachedMedia={false}
+  initialGridPhotos={initialGridPhotos}
 >
   {({ key, photos, revalidateMedia }) => <div key={key}>
     {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
@@ -220,10 +221,13 @@ describe('infinite media scroll restoration', () => {
   it('loads every remaining batch sequentially without input', async () => {
     jest.useFakeTimers();
     const initialGridPhotos = [media('server-first'), media('server-first')];
+    const firstFetched = media('automatic-first');
+    const readFirstUrl = jest.fn(() => '/automatic-first');
+    Object.defineProperty(firstFetched, 'url', { get: readFirstUrl, enumerable: false });
     const load = jest.mocked(getMediaPageAction);
     load.mockReset()
       .mockResolvedValueOnce({
-        photos: [media('server-first', '/changed-url'), media('automatic-first')],
+        photos: [media('server-first', '/changed-url'), firstFetched],
         hasMore: true,
       })
       .mockResolvedValueOnce({
@@ -255,6 +259,7 @@ describe('infinite media scroll restoration', () => {
         .toEqual(['server-first', 'automatic-first', 'automatic-next', 'automatic-end']);
       expect(load.mock.calls.map(([options]) => [options.offset, options.limit]))
         .toEqual([[0, 288], [288, 864], [1152, 864]]);
+      expect(readFirstUrl).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
       await waitFor(() => expect(onExhausted).toHaveReturnedWith(true));
       expect(onExhausted).not.toHaveReturnedWith(false);
@@ -713,6 +718,28 @@ describe('infinite media scroll restoration', () => {
     expect(await screen.findByText('fresh-card')).toBeTruthy();
     expect(fetchMedia.mock.calls.map(([options]) => options.offset))
       .toEqual([0, 0, 0]);
+  });
+
+  it('rebuilds continuous-grid deduplication when a revalidated earlier page changes', async () => {
+    const fetchMedia = jest.mocked(getMediaPageAction);
+    fetchMedia.mockReset()
+      .mockResolvedValueOnce({ photos: [media('stale-card', '/shared')], hasMore: true })
+      .mockResolvedValueOnce({ photos: [media('later-copy', '/SHARED'), media('last-card')], hasMore: false })
+      .mockResolvedValueOnce({ photos: [media('fresh-card', '/updated')], hasMore: true });
+
+    render(<SWRConfig value={{ provider: () => new Map() }}>
+      <RevalidationFeed initialGridPhotos={[]} />
+    </SWRConfig>);
+
+    expect(await screen.findByText('stale-card')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('last-card')).toBeTruthy();
+    expect(screen.queryByText('later-copy')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh loaded page' }));
+
+    expect(await screen.findByText('fresh-card')).toBeTruthy();
+    expect(screen.getByText('later-copy')).toBeTruthy();
+    expect(screen.queryByText('stale-card')).toBeNull();
   });
 
   it('continues past short and empty pages until the source is exhausted', async () => {

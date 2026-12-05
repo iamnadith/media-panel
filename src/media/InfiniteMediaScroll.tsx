@@ -168,6 +168,61 @@ export type RevalidateMedia = (
   revalidateRemainingMedia?: boolean,
 ) => Promise<any>;
 
+const addStorageUrl = (seen: Set<string>, photo: Media) => {
+  const url = photo.url.toLowerCase();
+  if (seen.has(url)) { return false; }
+  seen.add(url);
+  return true;
+};
+
+type ContinuousGrid = {
+  initial: Media[]
+  pages: MediaPage[]
+  photos: Media[]
+  ids: Set<string>
+  storageUrls: Set<string>
+};
+
+const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: ContinuousGrid): ContinuousGrid => {
+  // Revalidation can replace an earlier page. Rebuild deduplication in that
+  // case, since a card dropped from that page can make a later card visible.
+  const prefix = previous?.initial === initial && previous.pages.length <= pages.length &&
+    previous.pages.every((page, index) => page === pages[index]) ? previous : undefined;
+  if (prefix?.pages.length === pages.length) { return { ...prefix, pages }; }
+  const photos = prefix ? prefix.photos.slice() : [];
+  const ids = new Set(prefix?.ids);
+  const storageUrls = new Set(prefix?.storageUrls);
+  const append = (photo: Media) => {
+    if (ids.has(photo.id)) { return; }
+    ids.add(photo.id);
+    photos.push(photo);
+  };
+  // Initial SSR cards participate only in ID deduplication. Fetched URLs
+  // must be recorded even when an existing ID already owns the display slot.
+  if (!prefix) { initial.forEach(append); }
+  for (let index = prefix?.pages.length ?? 0; index < pages.length; index++) {
+    for (const photo of pages[index].photos) {
+      if (addStorageUrl(storageUrls, photo)) { append(photo); }
+    }
+  }
+  return { initial, pages, photos, ids, storageUrls };
+};
+
+const useContinuousGridPhotos = (initial: Media[] | undefined, pages: MediaPage[]) => {
+  const [grid, setGrid] = useState(() => initial && mergeContinuousGrid(initial, pages));
+  if (!initial) {
+    if (grid) { setGrid(undefined); }
+    return undefined;
+  }
+  if (grid?.initial === initial && grid.pages === pages) { return grid.photos; }
+  // Derive before rendering children, including on Back when cached pages
+  // are already present. Deferred or interrupted renders can reuse the
+  // previous snapshot because the append path leaves its sets untouched.
+  const next = mergeContinuousGrid(initial, pages, grid);
+  setGrid(next);
+  return next.photos;
+};
+
 export default function InfiniteMediaScroll({
   cacheKey,
   initialOffset,
@@ -455,34 +510,12 @@ export default function InfiniteMediaScroll({
     }
   }, [cache, pages, restoreCachedPagesOnRemount, feedKey]);
 
+  const continuousGridPhotos = useContinuousGridPhotos(initialGridPhotos, visiblePages);
   const displayPages = useMemo(() => {
+    if (continuousGridPhotos) { return [continuousGridPhotos]; }
     const seenStorageUrls = new Set<string>();
-    const isNewStorageUrl = (photo: Media) => {
-      const storageUrl = photo.url.toLowerCase();
-      if (seenStorageUrls.has(storageUrl)) { return false; }
-      seenStorageUrls.add(storageUrl);
-      return true;
-    };
-    if (initialGridPhotos === undefined) {
-      return visiblePages.map(({ photos }) => photos.filter(isNewStorageUrl));
-    }
-    const seenIds = new Set<string>();
-    const gridPhotos: Media[] = [];
-    const append = (photo: Media) => {
-      if (seenIds.has(photo.id)) { return; }
-      seenIds.add(photo.id);
-      gridPhotos.push(photo);
-    };
-    // Keep server-rendered cards first. Storage URL deduplication applies
-    // across fetched pages, even if a fetched card's ID is already present.
-    initialGridPhotos.forEach(append);
-    for (const { photos } of visiblePages) {
-      for (const photo of photos) {
-        if (isNewStorageUrl(photo)) { append(photo); }
-      }
-    }
-    return [gridPhotos];
-  }, [initialGridPhotos, visiblePages]);
+    return visiblePages.map(({ photos }) => photos.filter(photo => addStorageUrl(seenStorageUrls, photo)));
+  }, [continuousGridPhotos, visiblePages]);
 
   const isFinished = pages.at(-1)?.hasMore === false;
   useEffect(() => {
