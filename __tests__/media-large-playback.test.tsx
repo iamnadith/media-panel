@@ -586,6 +586,51 @@ it('cancels in-flight playback URL renewal when leaving the video', async () => 
   }
 });
 
+it.each([false, true])('restores a renewed video position and preserves paused state (%s)', async paused => {
+  jest.useFakeTimers();
+  const original = 'https://storage.example/initial-playback';
+  const renewed = 'https://storage.example/renewed-playback';
+  let signingCalls = 0;
+  const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation(async (url, options) => {
+    if (options?.method !== 'HEAD' || String(url).includes('verify=1')) {
+      return new Response(null, { status: 404 });
+    }
+    signingCalls++;
+    return new Response(null, { status: 204, headers: {
+      'x-media-signed-download': signingCalls === 1 ? original : renewed,
+      'x-media-signed-download-expires-at': String(Date.now() + (signingCalls === 1 ? 60_000 : 120_000)),
+    } });
+  });
+  try {
+    const view = render(<MediaLarge
+      photo={{ ...photo, url: 'https://drive.example/storage/library/video.mp4' }}
+      priority showTitle={false} resolveOptimizedPlaybackUrl={false}
+    />);
+    await act(async () => {});
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    const player = view.container.querySelector<HTMLVideoElement>('video[controls]')!;
+    expect(player.getAttribute('src')).toBe(original);
+    player.currentTime = 35;
+    Object.defineProperty(player, 'paused', { value: paused });
+    await act(async () => { jest.advanceTimersByTime(1_000); });
+    expect(player.getAttribute('src')).toBe(renewed);
+
+    const play = jest.fn().mockResolvedValue(undefined);
+    player.play = play;
+    player.currentTime = 0;
+    fireEvent.loadedMetadata(player);
+    expect(player.currentTime).toBe(35);
+    expect(play).toHaveBeenCalledTimes(paused ? 0 : 1);
+    player.currentTime = 42;
+    fireEvent.loadedMetadata(player);
+    expect(player.currentTime).toBe(42);
+    view.unmount();
+  } finally {
+    fetchDownload.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('gives the compatibility warmup normal priority when the browser cannot play Matroska', () => {
   const capability = jest.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
   const fetchDownload = jest.spyOn(global, 'fetch').mockResolvedValue({

@@ -373,6 +373,12 @@ export default function MediaLarge({
   const retriedPlaybackUrls = useRef(new Set<string>());
   const fullVideoResumeTime = useRef(0);
   const fullVideoAttemptRef = useRef(0);
+  const pendingRenewalResume = useRef<{
+    attempt: number
+    source: string
+    time: number
+    wasPlaying: boolean
+  } | undefined>(undefined);
   const pipRequested = useRef(false);
   const [fullVideoRetryCount, setFullVideoRetryCount] = useState(0);
   const [needsManualFullVideoPlay, setNeedsManualFullVideoPlay] = useState(false);
@@ -778,16 +784,12 @@ export default function MediaLarge({
         setFullVideoDeliveryExpiresAt(expiresAt);
         return true;
       }
-      const resumeTime = Number.isFinite(video.currentTime)
-        ? video.currentTime
-        : 0;
-      const wasPlaying = !video.paused && !video.ended;
-      const restorePlayback = () => {
-        try { video.currentTime = resumeTime; } catch {}
-        if (wasPlaying) { void video.play().catch(() => undefined); }
+      pendingRenewalResume.current = {
+        attempt: ++fullVideoAttemptRef.current,
+        source: signedUrl,
+        time: Number.isFinite(video.currentTime) ? video.currentTime : 0,
+        wasPlaying: !video.paused && !video.ended,
       };
-      video.addEventListener('loadedmetadata', restorePlayback, { once: true });
-      fullVideoAttemptRef.current += 1;
       setFullVideoDeliveryExpiresAt(expiresAt);
       setFullVideoDeliveryUrl(signedUrl);
       return true;
@@ -1851,6 +1853,14 @@ export default function MediaLarge({
                     onLoadedMetadata={(e) => {
                       const v = e.currentTarget as HTMLVideoElement;
                       if (isFullVideoElement) {
+                        const renewal = pendingRenewalResume.current;
+                        if (renewal && renewal.attempt !== fullVideoAttemptRef.current) {
+                          pendingRenewalResume.current = undefined;
+                        } else if (renewal && v.getAttribute('src') === renewal.source) {
+                          pendingRenewalResume.current = undefined;
+                          try { v.currentTime = renewal.time; } catch {}
+                          if (renewal.wasPlaying) { void v.play().catch(() => undefined); }
+                        }
                         if (fullVideoResumeTime.current > 0) {
                           try { v.currentTime = fullVideoResumeTime.current; } catch {}
                           fullVideoResumeTime.current = 0;
