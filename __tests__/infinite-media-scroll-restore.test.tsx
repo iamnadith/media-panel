@@ -447,7 +447,7 @@ describe('infinite media scroll restoration', () => {
     const duplicateBatch = 8;
     const failingBatch = 16;
     const batchSize = 864;
-    const verifyGrid = jest.fn<void, [Media[]]>();
+    const verifyGrid = jest.fn<void, [Media[], Media[][] | undefined]>();
     let failures = 0;
     const fetchGrid = jest.fn(async (url: string) => {
       const options = JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!);
@@ -466,9 +466,9 @@ describe('infinite media scroll restoration', () => {
         initialGridPhotos={[media('initial-grid-card')]} initialShuffleAfterId="boundary-0"
         itemsPerPage={batchSize} sortBy="shuffle" shuffleSeed={shuffleSeed}
         startImmediately readPublicGridPage autoLoadRemaining>
-        {({ photos }) => {
-          verifyGrid(photos);
-          return <output>{photos.at(-1)?.id}</output>;
+        {({ key, photos, photoLayoutGroups }) => {
+          verifyGrid(photos, photoLayoutGroups);
+          return <output key={key}>{photos.at(-1)?.id}</output>;
         }}
       </InfiniteMediaScroll>
     </SWRConfig>);
@@ -482,6 +482,11 @@ describe('infinite media scroll restoration', () => {
       expect(ids).toEqual(['initial-grid-card', ...Array.from({ length: batchCount }, (_, batch) => (
         batch === duplicateBatch ? [] : Array.from({ length: batchSize }, (_, index) => `${batch}-${index}`)
       )).flat()]);
+      const beforeAndAfterDuplicate = verifyGrid.mock.calls.filter(([photos]) =>
+        photos.length === 1 + duplicateBatch * batchSize);
+      expect(beforeAndAfterDuplicate.length).toBeGreaterThan(1);
+      expect(new Set(beforeAndAfterDuplicate.map(([photos]) => photos)).size).toBe(1);
+      expect(new Set(beforeAndAfterDuplicate.map(([, groups]) => groups)).size).toBe(1);
       const requests = fetchGrid.mock.calls.map(([url]) =>
         JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!));
       expect(requests.map(request => request.shuffleAfterId)).toEqual(Array.from({ length: batchCount }, (_, batch) => (

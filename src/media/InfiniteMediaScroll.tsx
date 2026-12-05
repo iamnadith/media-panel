@@ -250,10 +250,13 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
       previous.initial.every((photo, index) => photo.id === initial[index].id))
   ) ? previous : undefined;
   if (prefix?.initial === initial && prefix.pages.length === pages.length) { return { ...prefix, pages }; }
-  const photos = prefix ? prefix.photos.slice() : [];
+  // A page can advance the cursor without adding a card. Keep the displayed
+  // arrays and lookup sets shared until a change actually needs a new copy.
+  let photos = prefix?.photos ?? [];
   if (prefix && prefix.initial !== initial) {
     // Next can deliver new objects for the initial cards on Back. Refresh
     // those cards while keeping the fetched suffix and its deduplicated keys.
+    photos = photos.slice();
     const initialIds = new Set<string>();
     for (const photo of initial) {
       if (initialIds.has(photo.id)) { continue; }
@@ -265,10 +268,12 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
       return { ...prefix, initial, pages, photos, layoutGroups };
     }
   }
-  const ids = new Set(prefix?.ids);
-  const storageUrls = new Set(prefix?.storageUrls);
+  let ids = prefix?.ids ?? new Set<string>();
+  let storageUrls = prefix?.storageUrls ?? new Set<string>();
   const append = (photo: Media) => {
     if (ids.has(photo.id)) { return; }
+    if (ids === prefix?.ids) { ids = new Set(ids); }
+    if (photos === prefix?.photos) { photos = photos.slice(); }
     ids.add(photo.id);
     photos.push(photo);
   };
@@ -277,12 +282,18 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
   if (!prefix) { initial.forEach(append); }
   for (let index = prefix?.pages.length ?? 0; index < pages.length; index++) {
     for (const photo of pages[index].photos) {
-      if (addStorageUrl(storageUrls, photo)) { append(photo); }
+      const url = photo.url.toLowerCase();
+      if (storageUrls.has(url)) { continue; }
+      if (storageUrls === prefix?.storageUrls) { storageUrls = new Set(storageUrls); }
+      storageUrls.add(url);
+      append(photo);
     }
   }
-  const layoutGroups = getGridLayoutGroups(
-    photos, previous?.layoutGroups, prefix?.initial === initial ? prefix.photos.length : 0,
-  );
+  const layoutGroups = prefix && photos === prefix.photos
+    ? prefix.layoutGroups
+    : getGridLayoutGroups(
+      photos, previous?.layoutGroups, prefix?.initial === initial ? prefix.photos.length : 0,
+    );
   return { initial, pages, photos, layoutGroups, ids, storageUrls };
 };
 
