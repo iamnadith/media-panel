@@ -433,9 +433,14 @@ export default function useMediaScrollRestoration(
     let lastScrollSave = -Infinity;
     let pendingScrollTop: number | undefined;
     let scrollSaveTimer: ReturnType<typeof setTimeout> | undefined;
+    let scrollSaveIdle: number | undefined;
     const flushScrollPosition = () => {
       clearTimeout(scrollSaveTimer);
       scrollSaveTimer = undefined;
+      if (scrollSaveIdle !== undefined) {
+        window.cancelIdleCallback(scrollSaveIdle);
+        scrollSaveIdle = undefined;
+      }
       if (pendingScrollTop === undefined) { return; }
       const top = pendingScrollTop;
       pendingScrollTop = undefined;
@@ -452,11 +457,21 @@ export default function useMediaScrollRestoration(
       // for its grid row until a real input event cancels restoration.
       if (restoring || wasPageHidden || document.hidden || !isCurrentEntry()) { return; }
       pendingScrollTop = Math.max(0, Math.round(window.scrollY));
-      const delay = scrollSaveInterval - (performance.now() - lastScrollSave);
-      if (delay <= 0) { flushScrollPosition(); }
-      else if (scrollSaveTimer === undefined) {
-        scrollSaveTimer = setTimeout(flushScrollPosition, delay);
-      }
+      if (scrollSaveTimer !== undefined || scrollSaveIdle !== undefined) { return; }
+      const delay = Math.max(0, scrollSaveInterval - (performance.now() - lastScrollSave));
+      // Storage writes are synchronous. Give rendering priority during a
+      // scroll burst, with a deadline and a synchronous flush on exit.
+      scrollSaveTimer = setTimeout(() => {
+        scrollSaveTimer = undefined;
+        if (typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function') {
+          scrollSaveIdle = window.requestIdleCallback(() => {
+            scrollSaveIdle = undefined;
+            flushScrollPosition();
+          }, { timeout: 350 });
+        } else {
+          flushScrollPosition();
+        }
+      }, delay);
     };
     const cancelResumeFrame = () => {
       if (resumeFrame === undefined) { return; }

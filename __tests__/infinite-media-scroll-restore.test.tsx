@@ -1168,6 +1168,13 @@ describe('infinite media scroll restoration', () => {
     window.history.replaceState(null, '', '/grid?scroll-check');
     const scrollY = jest.replaceProperty(window, 'scrollY', 0);
     const getItem = jest.spyOn(Storage.prototype, 'getItem');
+    const setItem = jest.spyOn(Storage.prototype, 'setItem');
+    const idleDescriptor = Object.getOwnPropertyDescriptor(window, 'requestIdleCallback');
+    const cancelDescriptor = Object.getOwnPropertyDescriptor(window, 'cancelIdleCallback');
+    let saveWhenIdle!: IdleRequestCallback;
+    const requestIdle = jest.fn((callback: IdleRequestCallback) => { saveWhenIdle = callback; return 1; });
+    Object.defineProperty(window, 'requestIdleCallback', { configurable: true, value: requestIdle });
+    Object.defineProperty(window, 'cancelIdleCallback', { configurable: true, value: jest.fn() });
     const probe = render(<ScrollRestorationProbe />);
     const key = scrollStorageKey();
     try {
@@ -1175,10 +1182,12 @@ describe('infinite media scroll restoration', () => {
       scrollY.replaceValue(420);
       fireEvent.scroll(window);
       act(() => { jest.advanceTimersByTime(20); });
+      expect(requestIdle).toHaveBeenCalledWith(expect.any(Function), { timeout: 350 });
+      expect(setItem.mock.calls.some(([storageKey]) => storageKey === key)).toBe(false);
       scrollY.replaceValue(580);
       fireEvent.scroll(window);
       rememberMediaScrollPosition('selected-card');
-      act(() => { jest.advanceTimersByTime(150); });
+      act(() => { saveWhenIdle({ didTimeout: false, timeRemaining: () => 10 }); });
       expect(getItem).not.toHaveBeenCalledWith(key);
       expect(window.sessionStorage.getItem(key)).toBe('{"top":580,"anchorId":"selected-card"}');
     } finally {
@@ -1186,6 +1195,11 @@ describe('infinite media scroll restoration', () => {
       window.sessionStorage.removeItem(key);
       window.history.replaceState(null, '', initialUrl);
       getItem.mockRestore();
+      setItem.mockRestore();
+      if (idleDescriptor) { Object.defineProperty(window, 'requestIdleCallback', idleDescriptor); }
+      else { Reflect.deleteProperty(window, 'requestIdleCallback'); }
+      if (cancelDescriptor) { Object.defineProperty(window, 'cancelIdleCallback', cancelDescriptor); }
+      else { Reflect.deleteProperty(window, 'cancelIdleCallback'); }
       scrollY.restore();
       jest.useRealTimers();
     }
@@ -1207,14 +1221,15 @@ describe('infinite media scroll restoration', () => {
       const firstKey = scrollStorageKey();
       scrollY.replaceValue(330);
       fireEvent.scroll(window);
-      expect(window.sessionStorage.getItem(firstKey)).toBe('{"top":330}');
+      expect(window.sessionStorage.getItem(firstKey)).toBeNull();
 
       await act(async () => { window.history.pushState(null, '', secondUrl); });
+      expect(window.sessionStorage.getItem(firstKey)).toBe('{"top":330}');
       const secondKey = scrollStorageKey();
       expect(secondKey).not.toBe(firstKey);
       scrollY.replaceValue(780);
       fireEvent.scroll(window);
-      expect(window.sessionStorage.getItem(secondKey)).toBe('{"top":780}');
+      await waitFor(() => expect(window.sessionStorage.getItem(secondKey)).toBe('{"top":780}'));
 
       await act(async () => {
         const travelled = new Promise<void>(resolve =>
