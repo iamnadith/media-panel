@@ -40,6 +40,7 @@ type SavedScrollPosition = {
   anchorId?: string
   anchorOffset?: number
 };
+const positionWriteListeners = new Map<string, Set<(position: SavedScrollPosition) => void>>();
 
 const getStorageKey = () => {
   if (typeof window === 'undefined') { return undefined; }
@@ -92,6 +93,7 @@ export const guardMediaHistoryScroll = () => {
 };
 
 const writePosition = (key: string, position: SavedScrollPosition) => {
+  positionWriteListeners.get(key)?.forEach(listener => listener(position));
   try { window.sessionStorage.setItem(key, JSON.stringify(position)); } catch {
     // Session storage can be unavailable in privacy/restricted browser modes.
   }
@@ -261,6 +263,11 @@ export default function useMediaScrollRestoration(
     try {
       saved = parseSavedPosition(window.sessionStorage.getItem(key));
     } catch { /* Scroll still works when storage is disabled. */ }
+    let latestPosition = saved;
+    const recordPosition = (position: SavedScrollPosition) => { latestPosition = position; };
+    const positionListeners = positionWriteListeners.get(key) ?? new Set();
+    positionListeners.add(recordPosition);
+    positionWriteListeners.set(key, positionListeners);
     let restoring = Boolean(saved && (saved.top > 0 || saved.anchorId));
     // Keep returning grids settled for the lifetime of this route, including
     // rows that arrive after the initial scroll correction.
@@ -392,12 +399,10 @@ export default function useMediaScrollRestoration(
       const top = pendingScrollTop;
       pendingScrollTop = undefined;
       lastScrollSave = performance.now();
-      try {
-        // A card click can record its precise anchor while a scroll write is
-        // pending. Keep the anchor and its original position together.
-        const previous = parseSavedPosition(window.sessionStorage.getItem(key));
-        if (previous?.anchorId || previous?.top === top) { return; }
-      } catch { /* continue with the captured scroll position */ }
+      // A card click can record its precise anchor while a scroll write is
+      // pending. Observe that write without reading and parsing storage on
+      // every scroll flush.
+      if (latestPosition?.anchorId || latestPosition?.top === top) { return; }
       writePosition(key, { top });
     };
     const onScroll = () => {
@@ -550,6 +555,8 @@ export default function useMediaScrollRestoration(
       disposed = true;
       cancelResumeFrame();
       flushScrollPosition();
+      positionListeners.delete(recordPosition);
+      if (!positionListeners.size) { positionWriteListeners.delete(key); }
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', cancelForUserInput);
       window.removeEventListener('touchmove', cancelForUserInput);

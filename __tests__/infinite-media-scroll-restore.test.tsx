@@ -940,6 +940,35 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('avoids storage reads during scroll and preserves a clicked anchor over a pending save', () => {
+    jest.useFakeTimers();
+    const initialUrl = location.href;
+    window.history.replaceState(null, '', '/grid?scroll-check');
+    const scrollY = jest.replaceProperty(window, 'scrollY', 0);
+    const getItem = jest.spyOn(Storage.prototype, 'getItem');
+    const probe = render(<ScrollRestorationProbe />);
+    const key = scrollStorageKey();
+    try {
+      getItem.mockClear();
+      scrollY.replaceValue(420);
+      fireEvent.scroll(window);
+      act(() => { jest.advanceTimersByTime(20); });
+      scrollY.replaceValue(580);
+      fireEvent.scroll(window);
+      rememberMediaScrollPosition('selected-card');
+      act(() => { jest.advanceTimersByTime(150); });
+      expect(getItem).not.toHaveBeenCalledWith(key);
+      expect(window.sessionStorage.getItem(key)).toBe('{"top":580,"anchorId":"selected-card"}');
+    } finally {
+      probe.unmount();
+      window.sessionStorage.removeItem(key);
+      window.history.replaceState(null, '', initialUrl);
+      getItem.mockRestore();
+      scrollY.restore();
+      jest.useRealTimers();
+    }
+  });
+
   it('saves and restores query-only visits without the Navigation API', async () => {
     const initialUrl = location.href;
     const firstUrl = '/search?query=first';
