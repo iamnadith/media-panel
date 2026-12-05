@@ -594,11 +594,14 @@ describe('infinite media scroll restoration', () => {
 
   it.each([false, true])('recovers a background grid page after a connection loss (offline: %s)', async (offline) => {
     const originalFetch = globalThis.fetch;
-    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(!offline);
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
     const fetchGrid = jest.fn()
       .mockResolvedValueOnce(succeeded(page(['grid-before-disconnect'], true)))
-      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(async () => {
+        online.mockReturnValue(!offline);
+        throw new TypeError('Failed to fetch');
+      })
       .mockResolvedValueOnce(succeeded(page(['grid-after-disconnect'], true)))
       .mockResolvedValueOnce(succeeded(page(['grid-after-resume'])));
     globalThis.fetch = fetchGrid;
@@ -631,6 +634,51 @@ describe('infinite media scroll restoration', () => {
     } finally {
       online.mockRestore();
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it.each([false, true])('resumes the next Grid batch immediately after an offline event (in flight: %s)', async inFlight => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    const success = (value: MediaPage) => ({ ok: true, json: async () => value });
+    const fetchGrid = jest.fn().mockResolvedValueOnce(success(page(['before-offline'], true)));
+    if (inFlight) {
+      fetchGrid.mockImplementationOnce((_url, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+        signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+      }));
+    }
+    fetchGrid.mockResolvedValueOnce(success(page(['last-after-online'])));
+    globalThis.fetch = fetchGrid;
+    const tick = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey={`grid-pause-offline-${inFlight}`} initialOffset={0} itemsPerPage={2}
+        autoLoadRemaining startImmediately readPublicGridPage>
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await tick(0);
+      expect(screen.getByText('before-offline')).toBeTruthy();
+      if (inFlight) { await tick(200); }
+      online.mockReturnValue(false);
+      fireEvent(window, new Event('offline'));
+      await tick(1_000);
+      expect(fetchGrid).toHaveBeenCalledTimes(inFlight ? 2 : 1);
+      if (inFlight) { expect(fetchGrid.mock.calls[1][1].signal.aborted).toBe(true); }
+
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      await tick(200);
+      expect(screen.getByText('last-after-online')).toBeTruthy();
+      expect(fetchGrid.mock.calls.map(([url]) =>
+        JSON.parse(new URLSearchParams(url.split('?')[1]).get('page')!).offset,
+      )).toEqual(inFlight ? [0, 2, 2] : [0, 2]);
+    } finally {
+      view.unmount();
+      online.mockRestore();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
     }
   });
 

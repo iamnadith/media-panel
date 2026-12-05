@@ -415,6 +415,11 @@ export default function InfiniteMediaScroll({
         gridRequest.controller.abort(new CancelledGridPage(keyWithSize, true));
       }
     });
+    const pauseWhenOffline = gridRequest && (() => {
+      if (!navigator.onLine) {
+        gridRequest.controller.abort(new CancelledGridPage(keyWithSize, gridRequest.background));
+      }
+    });
     if (gridRequest) {
       const requests = activeGridRequests.get(feedKey) ?? new Set();
       requests.add(gridRequest);
@@ -423,6 +428,10 @@ export default function InfiniteMediaScroll({
     if (pauseWhenHidden) {
       document.addEventListener('visibilitychange', pauseWhenHidden);
       pauseWhenHidden();
+    }
+    if (pauseWhenOffline) {
+      window.addEventListener('offline', pauseWhenOffline);
+      pauseWhenOffline();
     }
     try {
       const options = {
@@ -457,6 +466,7 @@ export default function InfiniteMediaScroll({
       throw error;
     } finally {
       if (pauseWhenHidden) { document.removeEventListener('visibilitychange', pauseWhenHidden); }
+      if (pauseWhenOffline) { window.removeEventListener('offline', pauseWhenOffline); }
       if (gridRequest) {
         const requests = activeGridRequests.get(feedKey);
         if (requests?.delete(gridRequest) && requests.size === 0) {
@@ -670,11 +680,11 @@ export default function InfiniteMediaScroll({
       timer = idle = undefined;
     };
     const load = () => {
-      if (!document.hidden && !loadingPageRef.current) { advancePage(true); }
+      if (!document.hidden && navigator.onLine && !loadingPageRef.current) { advancePage(true); }
     };
     const schedule = () => {
       cancel();
-      if (document.hidden) { return; }
+      if (document.hidden || !navigator.onLine) { return; }
       // Keep one sequential request and yield between batches. The viewport
       // sentinel can still start that same page immediately on a fast scroll.
       if (window.requestIdleCallback) {
@@ -685,9 +695,13 @@ export default function InfiniteMediaScroll({
     };
     schedule();
     document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('online', schedule);
+    window.addEventListener('offline', cancel);
     return () => {
       cancel();
       document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('online', schedule);
+      window.removeEventListener('offline', cancel);
     };
   }, [advancePage, autoLoadRemaining, error, isFinished, isPageRequestBlocked, pages.length]);
 
