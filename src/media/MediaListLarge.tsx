@@ -44,8 +44,10 @@ export default function MediaListLarge({
           // Keep the first posters immediate. Remaining rows are promoted
           // when they approach the viewport in MediaLarge.
           initiallyLoadPreviewImage={prioritizeInitialMedia && index < 2}
-          preloadFullVideoDownload
-          prefetch={index < 3}
+          // The first item gets a head start. Later videos sign on playback
+          // intent, so scrolling alone doesn't sign every file in range.
+          preloadFullVideoDownload={prioritizeInitialMedia && index === 0}
+          prefetch={prioritizeInitialMedia && index < 3 ? null : false}
           prefetchRelatedLinks={prefetchFirstMediaLinks && index === 0}
           revalidateMedia={revalidateMedia}
           shouldZoomOnFKeydown={false}

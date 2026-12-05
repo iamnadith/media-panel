@@ -274,7 +274,7 @@ export default function MediaLarge({
   primaryTag?: string
   priority?: boolean
   initiallyLoadPreviewImage?: boolean
-  prefetch?: boolean
+  prefetch?: boolean | null
   prefetchRelatedLinks?: boolean
   recent?: boolean
   year?: string

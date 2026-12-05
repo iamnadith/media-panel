@@ -14,14 +14,18 @@ jest.mock('../src/components/AnimateItems', () => ({
 }));
 jest.mock('../src/media/MediaLarge', () => ({
   __esModule: true,
-  default: ({ photo, priority, initiallyLoadPreviewImage }: {
+  default: ({ photo, priority, initiallyLoadPreviewImage, preloadFullVideoDownload, prefetch }: {
     photo: Media
     priority: boolean
     initiallyLoadPreviewImage: boolean
+    preloadFullVideoDownload?: boolean
+    prefetch?: boolean | null
   }) => <div
     data-testid={photo.id}
     data-priority={priority}
     data-eager-poster={initiallyLoadPreviewImage}
+    data-warm-video={preloadFullVideoDownload}
+    data-prefetch={prefetch === null ? 'auto' : prefetch}
   />,
 }));
 jest.mock('../src/media/InfiniteMediaScroll', () => ({
@@ -50,6 +54,10 @@ it('only gives the initial full-feed media eager startup priority', () => {
   expect(screen.getByTestId('third').dataset.eagerPoster).toBe('false');
   expect(screen.getByTestId('subsequent').dataset.priority).toBe('false');
   expect(screen.getByTestId('subsequent').dataset.eagerPoster).toBe('false');
+  expect(['first', 'second', 'third', 'subsequent'].map(id => screen.getByTestId(id).dataset.warmVideo))
+    .toEqual(['true', 'false', 'false', 'false']);
+  expect(['first', 'second', 'third', 'subsequent'].map(id => screen.getByTestId(id).dataset.prefetch))
+    .toEqual(['auto', 'auto', 'auto', 'false']);
 });
 
 it('starts the next page after the raw batch when initial rows were filtered', () => {

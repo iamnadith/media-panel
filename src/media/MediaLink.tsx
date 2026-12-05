@@ -33,7 +33,7 @@ export default function MediaLink({
   ref?: RefObject<HTMLAnchorElement | null>
   photo?: Media
   scroll?: boolean
-  prefetch?: boolean
+  prefetch?: boolean | null
   rememberAnchor?: boolean
   nextMediaAnimation?: AnimationConfig
   className?: string
