@@ -366,13 +366,14 @@ describe('infinite media scroll restoration', () => {
   });
 
   it.each([
-    ['a server error', { ok: false, status: 500 }],
-    ['a gateway error', { ok: false, status: 503 }],
+    ['a server error', { ok: false, status: 500 }, 'grid'],
+    ['a gateway error', { ok: false, status: 503 }, 'grid'],
     ['an invalid JSON response', {
       ok: true, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
-    }],
-    ['an incomplete pagination response', { ok: true, json: async () => ({ photos: [] }) }],
-  ])('automatically retries the same grid batch after %s', async (_label, response) => {
+    }, 'grid'],
+    ['an incomplete pagination response', { ok: true, json: async () => ({ photos: [] }) }, 'grid'],
+    ['a Full-view gateway error', { ok: false, status: 503 }, 'full'],
+  ] as const)('automatically retries the same feed batch after %s', async (_label, response, view) => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
     const fetchGrid = jest.fn()
@@ -387,7 +388,7 @@ describe('infinite media scroll restoration', () => {
           initialOffset={0}
           itemsPerPage={2}
           startImmediately
-          readPublicGridPage
+          publicPageView={view}
         >
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
@@ -400,8 +401,9 @@ describe('infinite media scroll restoration', () => {
       expect(fetchGrid).toHaveBeenCalledTimes(3);
       expect(fetchGrid.mock.calls[1]).toEqual(fetchGrid.mock.calls[2]);
       expect(fetchGrid.mock.calls[1][1]).toMatchObject({ priority: 'auto' });
-      expect(JSON.parse(new URLSearchParams(fetchGrid.mock.calls[2][0].split('?')[1])
-        .get('page')!)).toMatchObject({ offset: 2, limit: 2 });
+      const search = new URLSearchParams(fetchGrid.mock.calls[2][0].split('?')[1]);
+      expect(search.get('view')).toBe(view === 'full' ? 'full' : null);
+      expect(JSON.parse(search.get('page')!)).toMatchObject({ offset: 2, limit: 2 });
     } finally {
       globalThis.fetch = originalFetch;
     }
@@ -421,7 +423,7 @@ describe('infinite media scroll restoration', () => {
         <InfiniteMediaScroll cacheKey="shuffled" initialOffset={48}
           initialShuffleAfterId="raw-initial-boundary"
           itemsPerPage={2} sortBy="shuffle" shuffleSeed={shuffleSeed}
-          startImmediately readPublicGridPage>
+          startImmediately publicPageView="grid">
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
       </SWRConfig>);
@@ -451,7 +453,7 @@ describe('infinite media scroll restoration', () => {
     const feedForSeed = (seed: string) => <SWRConfig value={{ provider: () => cache }}>
       <InfiniteMediaScroll key={seed} cacheKey="shuffle-pending-reload" initialOffset={48}
         initialShuffleAfterId={`boundary-${seed[0]}`} itemsPerPage={2}
-        sortBy="shuffle" shuffleSeed={seed} startImmediately readPublicGridPage>
+        sortBy="shuffle" shuffleSeed={seed} startImmediately publicPageView="grid">
         {({ photos }) => <div>{photos.map(photo => <span key={photo.id}>{photo.id}</span>)}</div>}
       </InfiniteMediaScroll>
     </SWRConfig>;
@@ -502,7 +504,7 @@ describe('infinite media scroll restoration', () => {
       <InfiniteMediaScroll cacheKey="deep-shuffle-through-the-end" initialOffset={48}
         initialGridPhotos={[media('initial-grid-card')]} initialShuffleAfterId="boundary-0"
         itemsPerPage={batchSize} sortBy="shuffle" shuffleSeed={shuffleSeed}
-        startImmediately readPublicGridPage autoLoadRemaining>
+        startImmediately publicPageView="grid" autoLoadRemaining>
         {({ key, photos, photoLayoutGroups }) => {
           verifyGrid(photos, photoLayoutGroups);
           return <output key={key}>{photos.at(-1)?.id}</output>;
@@ -549,7 +551,7 @@ describe('infinite media scroll restoration', () => {
           initialOffset={0}
           itemsPerPage={2}
           startImmediately
-          readPublicGridPage
+          publicPageView="grid"
         >
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
@@ -581,7 +583,7 @@ describe('infinite media scroll restoration', () => {
       itemsPerPage={2}
       startImmediately
       autoLoadRemaining={priority === 'low'}
-      readPublicGridPage
+      publicPageView="grid"
       restoreCachedPagesOnRemount
     >
       {({ key, photos, pauseForNavigation }) => <div key={key}>
@@ -626,7 +628,7 @@ describe('infinite media scroll restoration', () => {
     globalThis.fetch = fetchGrid;
     const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll cacheKey="pause-for-stalled-detail" initialOffset={0} itemsPerPage={2}
-        startImmediately readPublicGridPage>
+        startImmediately publicPageView="grid">
         {({ key, photos, pauseForNavigation }) => <div key={key}>
           {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
           <button onClick={pauseForNavigation}>Open detail</button>
@@ -671,7 +673,7 @@ describe('infinite media scroll restoration', () => {
     globalThis.fetch = fetchGrid;
     const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll cacheKey="pause-hidden-grid" initialOffset={0} itemsPerPage={2}
-        startImmediately autoLoadRemaining readPublicGridPage>
+        startImmediately autoLoadRemaining publicPageView="grid">
         {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
       </InfiniteMediaScroll>
     </SWRConfig>);
@@ -718,7 +720,7 @@ describe('infinite media scroll restoration', () => {
         initialOffset={0}
         itemsPerPage={2}
         autoLoadRemaining
-        readPublicGridPage
+        publicPageView="grid"
         startImmediately
       >
         {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
@@ -760,7 +762,7 @@ describe('infinite media scroll restoration', () => {
           itemsPerPage={2}
           startImmediately
           autoLoadRemaining
-          readPublicGridPage
+          publicPageView="grid"
         >
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
@@ -797,7 +799,7 @@ describe('infinite media scroll restoration', () => {
           itemsPerPage={2}
           startImmediately
           autoLoadRemaining
-          readPublicGridPage
+          publicPageView="grid"
         >
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
@@ -837,7 +839,7 @@ describe('infinite media scroll restoration', () => {
     const tick = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
     const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll cacheKey={`grid-pause-offline-${inFlight}`} initialOffset={0} itemsPerPage={2}
-        autoLoadRemaining startImmediately readPublicGridPage>
+        autoLoadRemaining startImmediately publicPageView="grid">
         {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
       </InfiniteMediaScroll>
     </SWRConfig>);
@@ -876,7 +878,7 @@ describe('infinite media scroll restoration', () => {
     const advanceTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
     const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll cacheKey="urgent-grid-recovery" initialOffset={0} itemsPerPage={2}
-        startImmediately autoLoadRemaining readPublicGridPage>
+        startImmediately autoLoadRemaining publicPageView="grid">
         {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
       </InfiniteMediaScroll>
     </SWRConfig>);
@@ -917,7 +919,7 @@ describe('infinite media scroll restoration', () => {
     try {
       render(<SWRConfig value={{ provider: () => new Map() }}>
         <InfiniteMediaScroll cacheKey="long-outage" initialOffset={0} itemsPerPage={2}
-          startImmediately autoLoadRemaining readPublicGridPage>
+          startImmediately autoLoadRemaining publicPageView="grid">
           {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
         </InfiniteMediaScroll>
       </SWRConfig>);

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-import { getGridMetadataPageCached } from '@/media/cache';
+import { getGridMetadataPageCached, getMediaPageCached } from '@/media/cache';
 import { GRID_METADATA_PAGE_SIZE } from '@/media';
 import { isShuffleSeed, SORT_BY_OPTIONS } from '@/media/sort';
+import { INFINITE_SCROLL_FULL_MULTIPLE } from '@/media/loading-policy';
 
 const text = z.string().max(1024);
 const privateResponse = { 'Cache-Control': 'private, no-store' };
@@ -36,8 +37,10 @@ const fields = z.object({
 
 export async function GET(request: NextRequest) {
   const parameters = request.nextUrl.searchParams.get('page') ?? '';
+  const view = request.nextUrl.searchParams.get('view') ?? 'grid';
   const options = fields.safeParse(parseParameters(parameters));
-  if (!options.success) {
+  if (!options.success || (view !== 'grid' && view !== 'full') ||
+      (view === 'full' && options.data.limit > INFINITE_SCROLL_FULL_MULTIPLE)) {
     return NextResponse.json({ error: 'Invalid grid page' }, {
       status: 400,
       headers: privateResponse,
@@ -45,7 +48,18 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const page = await getGridMetadataPageCached({ ...options.data, hidden: 'exclude' });
+    const page = view === 'full'
+      ? await getMediaPageCached({
+        offset: options.data.offset,
+        limit: options.data.limit,
+        sortBy: options.data.sortBy,
+        sortWithPriority: options.data.sortWithPriority,
+        shuffleSeed: options.data.shuffleSeed,
+        shuffleAfterId: options.data.shuffleAfterId,
+        excludeFromFeeds: true,
+        hidden: 'exclude',
+      })
+      : await getGridMetadataPageCached({ ...options.data, hidden: 'exclude' });
     return NextResponse.json(page, { headers: privateResponse });
   } catch {
     return NextResponse.json({ error: 'Could not load grid page' }, {

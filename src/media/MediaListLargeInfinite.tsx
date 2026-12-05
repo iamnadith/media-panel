@@ -34,6 +34,7 @@ export default function MediaListLargeInfinite({
       sortWithPriority={sortWithPriority}
       excludeFromFeeds={excludeFromFeeds}
       wrapMoreButtonInGrid
+      publicPageView="full"
       loadAheadViewports={FULL_LIST_LOAD_AHEAD_VIEWPORTS}
       restoreCachedPagesOnRemount
     >

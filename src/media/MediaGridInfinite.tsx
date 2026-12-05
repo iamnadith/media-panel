@@ -84,7 +84,7 @@ export default function MediaGridInfinite({
       initialItemsPerPage={GRID_METADATA_FIRST_PAGE_SIZE}
       initialGridPhotos={initialPhotos ?? EMPTY_INITIAL_MEDIA}
       autoLoadRemaining
-      readPublicGridPage
+      publicPageView="grid"
       startImmediately
       sortBy={sortBy}
       shuffleSeed={shuffleSeed}

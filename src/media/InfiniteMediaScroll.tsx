@@ -71,11 +71,13 @@ const waitForGridRetry = (signal: AbortSignal, foreground: AbortSignal) => new P
   foreground.addEventListener('abort', retry, { once: true });
 });
 
-async function fetchPublicGridPage(
+async function fetchPublicFeedPage(
   options: MediaQueryOptions,
   { controller, foreground, background }: GridPageRequest,
+  view: 'grid' | 'full' | undefined,
 ): Promise<MediaPage> {
   const search = new URLSearchParams({ page: JSON.stringify(options) });
+  if (view === 'full') { search.set('view', view); }
   const url = `/api/media/grid-page?${search}`;
   const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
@@ -340,7 +342,7 @@ export default function InfiniteMediaScroll({
   wrapMoreButtonInGrid,
   initialGridPhotos,
   autoLoadRemaining = false,
-  readPublicGridPage = false,
+  publicPageView,
   loadAheadViewports = 2,
   startImmediately = false,
   useCachedMedia = true,
@@ -363,7 +365,7 @@ export default function InfiniteMediaScroll({
   wrapMoreButtonInGrid?: boolean
   initialGridPhotos?: Media[]
   autoLoadRemaining?: boolean
-  readPublicGridPage?: boolean
+  publicPageView?: 'grid' | 'full'
   loadAheadViewports?: number
   startImmediately?: boolean
   useCachedMedia?: boolean
@@ -386,7 +388,7 @@ export default function InfiniteMediaScroll({
     shuffleSeed, initialShuffleAfterId,
     excludeFromFeeds, query, camera, lens, tag, recipe, film, focal,
     album, category, contentType, performer, recent, studio, year,
-    includeHiddenMedia, includeMissingStorageStatus, readPublicGridPage, useCachedMedia,
+    includeHiddenMedia, includeMissingStorageStatus, publicPageView, useCachedMedia,
   });
   const feedKey = `${snapshotKey}-exclude-${excludedIdsKey}`;
   const rememberedFeed = restoreCachedPagesOnRemount
@@ -420,14 +422,14 @@ export default function InfiniteMediaScroll({
       document.documentElement.hasAttribute(SHUFFLE_RELOAD_PENDING)),
   );
   const backgroundPageKey = useRef<string | undefined>(undefined);
-  const usesPublicGridPages = readPublicGridPage && useCachedMedia &&
+  const usesPublicFeedPages = Boolean(publicPageView) && useCachedMedia &&
     !includeHiddenMedia && !includeMissingStorageStatus;
   const [pausedFeed, setPausedFeed] = useState<string>();
   const navigationPause = useRef<{ key: string, timer: number } | undefined>(undefined);
   const isNavigationPaused = pausedFeed === feedKey;
 
   const pauseForNavigation = useCallback(() => {
-    if (!usesPublicGridPages) { return; }
+    if (!usesPublicFeedPages) { return; }
     window.clearTimeout(navigationPause.current?.timer);
     const timer = window.setTimeout(() => {
       navigationPause.current = undefined;
@@ -437,7 +439,7 @@ export default function InfiniteMediaScroll({
     setPausedFeed(feedKey);
     // The router can leave Grid mounted while the detail response streams.
     cancelGridRequests(feedKey);
-  }, [feedKey, usesPublicGridPages]);
+  }, [feedKey, usesPublicFeedPages]);
 
   useEffect(() => () => {
     window.clearTimeout(navigationPause.current?.timer);
@@ -484,7 +486,7 @@ export default function InfiniteMediaScroll({
       ? initialShuffleAfterId
       : (cache.get(getFeedPageKey(feedKey, pageIndex - 1))?.data as MediaPage | undefined)
         ?.shuffleAfterId);
-    const gridRequest = usesPublicGridPages
+    const gridRequest = usesPublicFeedPages
       ? {
         pageKey: keyWithSize,
         controller: new AbortController(),
@@ -542,7 +544,7 @@ export default function InfiniteMediaScroll({
         focal,
       };
       const page = gridRequest
-        ? await fetchPublicGridPage(options, gridRequest)
+        ? await fetchPublicFeedPage(options, gridRequest, publicPageView)
         : await getMediaPageAction(options, useCachedMedia);
       failedPageKeysRef.current.delete(keyWithSize);
       return page;
@@ -560,7 +562,8 @@ export default function InfiniteMediaScroll({
       }
     }
   }, [
-    usesPublicGridPages,
+    usesPublicFeedPages,
+    publicPageView,
     cache,
     feedKey,
     restoreCachedPagesOnRemount,
@@ -669,7 +672,7 @@ export default function InfiniteMediaScroll({
     isNavigationPaused || (waitingForShuffleReload && hasStartedLoading);
 
   useEffect(() => {
-    if (!restoreCachedPagesOnRemount && !usesPublicGridPages) { return; }
+    if (!restoreCachedPagesOnRemount && !usesPublicFeedPages) { return; }
     activeFeeds.set(feedKey, (activeFeeds.get(feedKey) ?? 0) + 1);
     return () => {
       const remaining = (activeFeeds.get(feedKey) ?? 1) - 1;
@@ -682,7 +685,7 @@ export default function InfiniteMediaScroll({
         if (!activeFeeds.has(feedKey)) { cancelGridRequests(feedKey); }
       });
     };
-  }, [feedKey, restoreCachedPagesOnRemount, usesPublicGridPages]);
+  }, [feedKey, restoreCachedPagesOnRemount, usesPublicFeedPages]);
 
   const continuousGrid = useContinuousGrid(initialGridPhotos, visiblePages, rememberedFeed?.grid);
   useEffect(() => {
@@ -825,7 +828,7 @@ export default function InfiniteMediaScroll({
         window.removeEventListener('online', resumeCancelledPage);
       };
     }
-    if (!usesPublicGridPages || isLoadingOrValidating ||
+    if (!usesPublicFeedPages || isLoadingOrValidating ||
       !(error instanceof TypeError || error instanceof TransientGridResponseError ||
         error?.name === 'AbortError')) { return; }
     if (pageRecoveryRef.current?.feedKey !== feedKey ||
@@ -868,7 +871,7 @@ export default function InfiniteMediaScroll({
       document.removeEventListener('visibilitychange', schedule);
     };
   }, [autoLoadRemaining, error, feedKey, isLoadingOrValidating, isMoreButtonVisible, pages.length,
-    restorationAnchor, retryFailedPage, usesPublicGridPages]);
+    restorationAnchor, retryFailedPage, usesPublicFeedPages]);
 
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,
@@ -975,7 +978,7 @@ export default function InfiniteMediaScroll({
           photos, 
           photoLayoutGroups: continuousGrid?.layoutGroups,
           initialViewportCardIndex,
-          pauseForNavigation: usesPublicGridPages ? pauseForNavigation : undefined,
+          pauseForNavigation: usesPublicFeedPages ? pauseForNavigation : undefined,
           onLastMediaVisible: index === displayPages.length - 1
             ? advance
             : undefined,
