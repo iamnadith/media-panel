@@ -574,6 +574,24 @@ html {
   contain: layout;
 }
 
+@supports (content-visibility: auto) and (width: 1cqi) {
+  .media-grid-size-container {
+    container-type: inline-size;
+  }
+
+  .media-grid-size-container > [data-media-grid-complete-group] {
+    /* Use the same height awake and dormant so rounded tracks cannot move the feed. */
+    --media-grid-rows: calc(var(--media-grid-group-size) / var(--media-grid-columns));
+    --media-grid-tile-width: calc((100cqi - (var(--media-grid-columns) - 1) * var(--media-grid-gap)) / var(--media-grid-columns));
+    block-size: calc(var(--media-grid-rows) * var(--media-grid-tile-width) / var(--media-grid-tile-aspect) + (var(--media-grid-rows) - 1) * var(--media-grid-gap));
+    grid-auto-rows: minmax(0, 1fr);
+  }
+
+  .media-grid-size-container > .media-grid-dormant-group[data-media-grid-complete-group] {
+    content-visibility: auto;
+  }
+}
+
 .media-grid-defer-paint {
   /* Fixed-ratio tiles already reserve their space in the grid. */
   content-visibility: auto;

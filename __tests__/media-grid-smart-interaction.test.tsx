@@ -260,6 +260,17 @@ it('mounts the saved card batch before the first scroll frame on a cached Back n
     ?.hasAttribute('data-media-dormant-link')).toBe(true);
 });
 
+it('marks complete groups for reserved height in a windowed grid', () => {
+  const photos = Array.from({ length: 245 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<MediaGrid photos={photos} />);
+  const groups = [...view.container.querySelectorAll('[data-media-grid-layout-group]')];
+
+  expect(groups.map(group => group.hasAttribute('data-media-grid-complete-group')))
+    .toEqual([true, true, false]);
+  expect(groups[0].parentElement?.classList.contains('media-grid-size-container')).toBe(true);
+  expect(groups[1].classList.contains('media-grid-dormant-group')).toBe(true);
+});
+
 it('activates the restored grid neighborhood without waiting for a scroll frame', () => {
   jest.useFakeTimers();
   const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);

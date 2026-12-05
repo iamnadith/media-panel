@@ -195,6 +195,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
 }) {
   const batches = useMemo(() => sliceTileBatches(photos), [photos]);
   return <div data-media-grid-layout-group={start / GRID_BATCHES_PER_LAYOUT_GROUP}
+    data-media-grid-complete-group={photos.length === GRID_LAYOUT_GROUP_SIZE || undefined}
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
     {batches.map((batch, index) => renderBatch(batch, start + index, dormant))}
   </div>;
@@ -476,18 +477,20 @@ const MediaGridContent = memo(function MediaGridContent({
   // on desktop. Match the column breakpoints so Next selects a source that
   // fills the card on high-DPR screens without oversizing dense rows.
   const { columnsClass, imageSizes } = small ? {
-    columnsClass: 'grid-cols-3 xs:grid-cols-6',
+    columnsClass: '[--media-grid-columns:3] xs:[--media-grid-columns:6]',
     imageSizes: undefined,
   } : isWideGrid ? {
-    columnsClass: 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5',
+    columnsClass: '[--media-grid-columns:2] sm:[--media-grid-columns:3] ' +
+      'xl:[--media-grid-columns:4] 2xl:[--media-grid-columns:5]',
     imageSizes: '(min-width: 96rem) 192px, (min-width: 80rem) 240px, ' +
       '(min-width: 48rem) 25vw, (min-width: 40rem) 33.34vw, 50vw',
   } : isGridHighDensity ? {
-    columnsClass: 'grid-cols-2 xs:grid-cols-4 lg:grid-cols-6',
+    columnsClass: '[--media-grid-columns:2] xs:[--media-grid-columns:4] lg:[--media-grid-columns:6]',
     imageSizes: '(min-width: 64rem) min(12.5vw, 160px), ' +
       '(min-width: 48rem) 18.75vw, (min-width: 24.5rem) 25vw, 50vw',
   } : {
-    columnsClass: 'grid-cols-2 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4',
+    columnsClass: '[--media-grid-columns:2] sm:[--media-grid-columns:4] ' +
+      'md:[--media-grid-columns:3] lg:[--media-grid-columns:4]',
     imageSizes: '(min-width: 64rem) min(18.75vw, 240px), ' +
       '(min-width: 40rem) 25vw, 50vw',
   };
@@ -822,7 +825,8 @@ const MediaGridContent = memo(function MediaGridContent({
         (!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last))}
     />
   );
-  const tileGridClassName = clsx('grid', GRID_GAP_CLASSNAME, columnsClass, 'items-center');
+  const tileGridClassName = clsx('grid items-center', GRID_GAP_CLASSNAME, columnsClass,
+    'grid-cols-[repeat(var(--media-grid-columns),minmax(0,1fr))]');
   return (
     <div
       ref={gridRef}
@@ -833,6 +837,10 @@ const MediaGridContent = memo(function MediaGridContent({
       <div
         ref={tileGridRef}
         data-media-grid-layout={groupFixedTiles ? 'grouped' : 'flat'}
+        style={groupFixedTiles && windowMedia ? {
+          '--media-grid-group-size': GRID_LAYOUT_GROUP_SIZE,
+          '--media-grid-tile-aspect': tileAspectRatio,
+        } as CSSProperties : undefined}
         onAnimationEnd={event => {
           const tile = event.target;
           if (event.animationName !== 'media-grid-enter' ||
@@ -893,7 +901,7 @@ const MediaGridContent = memo(function MediaGridContent({
           }
         }}
         className={groupFixedTiles
-          ? clsx('flex flex-col', GRID_GAP_CLASSNAME)
+          ? clsx('flex flex-col', GRID_GAP_CLASSNAME, windowMedia && 'media-grid-size-container')
           : clsx(tileGridClassName, windowMedia ? 'grid-flow-row' : 'grid-flow-row-dense')}
       >
         {layoutGroups ? layoutGroups.map((groupPhotos, group) => {
