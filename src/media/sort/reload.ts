@@ -27,7 +27,7 @@ export const SHUFFLE_RELOAD_BEFORE_PAINT = `(() => {
     document.cookie = ticket + ';Path=/;Max-Age=20;SameSite=Lax';
     if (readCookies().includes(ticket)) {
       root.setAttribute('${SHUFFLE_RELOAD_NAVIGATING}', '');
-      location.replace(location.href);
+      location.reload();
     }
   } catch {
     root.removeAttribute('${SHUFFLE_RELOAD_NAVIGATING}');

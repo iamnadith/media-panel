@@ -11,10 +11,12 @@ const mockRouter = { refresh: mockRefresh };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
 jest.mock('../src/media/sort/shuffle-actions', () => ({ rotateShuffleSeedAction: jest.fn(async () => 'fresh-seed') }));
 
-const runBeforePaint = (pathname: string, replace: (href: string) => void = () => {
+const runBeforePaint = (path: string, reload: () => void = () => {
   throw new Error('Navigation unavailable');
 }) =>
-  new Function('location', SHUFFLE_RELOAD_BEFORE_PAINT)({ pathname, search: '', href: pathname, replace });
+  new Function('location', SHUFFLE_RELOAD_BEFORE_PAINT)(Object.assign(
+    new URL(path, 'https://media.example'), { reload },
+  ));
 
 it.each([
   ['reload', undefined, true],
@@ -83,21 +85,22 @@ it('requests the new server-rendered order before hydration without repeating th
   });
   jest.useFakeTimers({ doNotFake: ['performance'] });
   const root = document.documentElement;
-  const replace = jest.fn();
-  const pathname = '/grid/shuffle/descending';
+  const reload = jest.fn();
+  const path = '/grid/shuffle/descending';
+  const withFragment = `${path}#cards`;
   jest.mocked(rotateShuffleSeedAction).mockClear();
   try {
-    runBeforePaint(pathname, replace);
-    expect(document.cookie).toContain(`${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent(pathname)}`);
-    expect(replace).toHaveBeenCalledWith(pathname);
+    runBeforePaint(withFragment, reload);
+    expect(document.cookie).toContain(`${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent(path)}`);
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(root.hasAttribute(SHUFFLE_RELOAD_NAVIGATING)).toBe(true);
     const view = render(<PageResumeRecovery />);
     expect(rotateShuffleSeedAction).not.toHaveBeenCalled();
     view.unmount();
 
     root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
-    runBeforePaint(pathname, replace);
-    expect(replace).toHaveBeenCalledTimes(1);
+    runBeforePaint(withFragment, reload);
+    expect(reload).toHaveBeenCalledTimes(1);
   } finally {
     root.removeAttribute(SHUFFLE_RELOAD_PENDING);
     root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
