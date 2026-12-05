@@ -122,17 +122,36 @@ describe('optimized image fallback', () => {
     const view = render(tree(false));
     const poster = view.getByAltText('Poster');
     const placeholder = poster.nextElementSibling;
+    expect(placeholder).toBeTruthy();
     fireEvent.load(poster);
-    expect(placeholder?.classList.contains('opacity-0')).toBe(true);
+    expect(placeholder?.isConnected).toBe(false);
 
     mockImageRender.mockClear();
     view.rerender(tree(true));
     expect(mockImageRender).not.toHaveBeenCalled();
 
     view.rerender(tree(true, true));
-    expect(placeholder?.classList.contains('opacity-100')).toBe(true);
+    expect(poster.nextElementSibling).toBeTruthy();
     view.rerender(tree(true));
-    expect(placeholder?.classList.contains('opacity-0')).toBe(true);
+    expect(poster.nextElementSibling).toBeNull();
+  });
+
+  it('releases a loaded card blur and shows it again for a new source', () => {
+    const blurDataURL = 'data:image/jpeg;base64,dGlueQ==';
+    const poster = (src: string) => <ImageWithFallback
+      src={src} alt="Poster" width={300} height={200}
+      blurDataURL={blurDataURL} revealBeforeHydration
+    />;
+    const view = render(poster('/poster.jpg'));
+    const findBlur = () => view.container.querySelector('img[src^="data:"]');
+    const load = () => fireEvent.load(view.container.querySelector('img')!);
+    expect(findBlur()).toBeTruthy();
+    load();
+    expect(findBlur()).toBeNull();
+    view.rerender(poster('/replacement.jpg'));
+    expect(findBlur()).toBeTruthy();
+    load();
+    expect(findBlur()).toBeNull();
   });
 
   it('renders only the inline blur during the remote image cooldown', () => {
@@ -164,13 +183,13 @@ describe('optimized image fallback', () => {
     />);
     const [image, placeholder] = container.querySelectorAll('img');
     expect(placeholder.src).toBe(tiny);
-    expect(placeholder.parentElement?.className).toContain('opacity-100');
+    expect(placeholder.isConnected).toBe(true);
 
     fireEvent.error(image);
     expect(image.src).toBe(src);
     fireEvent.error(image);
     expect(image.className).toContain('opacity-0');
-    expect(placeholder.parentElement?.className).toContain('opacity-100');
+    expect(placeholder.isConnected).toBe(true);
   });
 
   it('keeps a transformed image until it really errors', () => {

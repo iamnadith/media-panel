@@ -160,14 +160,16 @@ export default function ImageWithFallback({
   onImageReady?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null);
-  const hasLoadedRef = useRef(false);
+  const loadedSourceRef = useRef<ImageProps['src']>(undefined);
   const readySource = useRef<ImageProps['src'] | undefined>(undefined);
   const failedTransformSource = useRef<string | undefined>(undefined);
 
   const shouldDebugImageFallbacks = useContext(ImageFallbackDebugContext);
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [didError, setDidError] = useState(false);
+  const [loadedSource, setLoadedSource] = useState<ImageProps['src']>();
+  const [failedSource, setFailedSource] = useState<ImageProps['src']>();
+  const isLoading = loadedSource !== props.src;
+  const didError = failedSource === props.src;
   const [isDirectFallback, setIsDirectFallback] = useState(() =>
     fallbackToUnoptimized && typeof props.src === 'string' && (
       (directFallbackSources.get(props.src) ?? 0) > Date.now()
@@ -179,9 +181,9 @@ export default function ImageWithFallback({
     : undefined;
 
   const markImageReady = useCallback(() => {
-    hasLoadedRef.current = true;
-    setIsLoading(false);
-    setDidError(false);
+    loadedSourceRef.current = props.src;
+    setLoadedSource(props.src);
+    setFailedSource(undefined);
     if (isDirectFallback && directFallbackSrc &&
       failedTransformSource.current === directFallbackSrc) {
       failedTransformSource.current = undefined;
@@ -219,10 +221,10 @@ export default function ImageWithFallback({
       // waiting on a quota-limited optimizer and request storage directly.
       fallbackFrame = window.requestAnimationFrame(() => {
         fallbackFrame = undefined;
-        if (hasLoadedRef.current || isImageLoaded(getImage())) { return; }
-        hasLoadedRef.current = false;
-        setIsLoading(true);
-        setDidError(false);
+        if (loadedSourceRef.current === props.src || isImageLoaded(getImage())) { return; }
+        loadedSourceRef.current = undefined;
+        setLoadedSource(undefined);
+        setFailedSource(undefined);
         setIsDirectFallback(true);
       });
     };
@@ -232,13 +234,13 @@ export default function ImageWithFallback({
     return () => {
       cancelFallback();
     };
-  }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, placeholderOnly, refProp]);
+  }, [directFallbackSrc, fallbackToUnoptimized, isDirectFallback, placeholderOnly, props.src, refProp]);
 
   useEffect(() => {
     if (!recoverVisibleImage || !isLoading || placeholderOnly || unoptimized ||
       isDirectFallback || !directFallbackSrc || !/^https?:\/\//i.test(directFallbackSrc)) { return; }
     const canRecover = () => !document.hidden && navigator.onLine &&
-      !hasLoadedRef.current && !isImageLoaded(refProp?.current ?? ref.current);
+      loadedSourceRef.current !== props.src && !isImageLoaded(refProp?.current ?? ref.current);
     const isStillVisible = () => {
       if (!canRecover()) { return false; }
       const image = refProp?.current ?? ref.current;
@@ -277,11 +279,12 @@ export default function ImageWithFallback({
       window.removeEventListener('online', schedule);
       window.removeEventListener('offline', cancel);
     };
-  }, [directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, recoverVisibleImage, refProp, unoptimized]);
+  }, [directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, props.src,
+    recoverVisibleImage, refProp, unoptimized]);
 
   const onError = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
-      hasLoadedRef.current = false;
+      loadedSourceRef.current = undefined;
       if (fallbackToUnoptimized && !isDirectFallback) {
         // A transformed image can fail because the optimizer is unavailable or
         // over quota even though the stable storage object is healthy. Retry the
@@ -291,13 +294,13 @@ export default function ImageWithFallback({
           failedTransformSource.current = directFallbackSrc;
         }
         setIsDirectFallback(true);
-        setIsLoading(true);
-        setDidError(false);
+        setLoadedSource(undefined);
+        setFailedSource(undefined);
         return;
       }
       // A failed direct request gives us no working route to remember.
       if (directFallbackSrc) { directFallbackSources.delete(directFallbackSrc); }
-      setDidError(true);
+      setFailedSource(props.src);
       onImageError?.(event);
     },
     [
@@ -305,6 +308,7 @@ export default function ImageWithFallback({
       fallbackToUnoptimized,
       isDirectFallback,
       onImageError,
+      props.src,
     ],
   );
 
@@ -361,7 +365,9 @@ export default function ImageWithFallback({
         onLoad,
         onError,
       }} />}
-      <div
+      {/* Release the decoded blur and its rendering layer after the real image loads. */}
+      {(placeholderOnly || isLoading || didError || shouldDebugImageFallbacks) && <div
+        aria-hidden={!placeholderOnly || undefined}
         className={clsx(
           '@container',
           'absolute inset-0 pointer-events-none',
@@ -369,9 +375,6 @@ export default function ImageWithFallback({
           revealBeforeHydration && 'z-0',
           !(BLUR_ENABLED && blurDataURL) &&
             (classNameFallback ?? 'bg-main'),
-          (placeholderOnly || isLoading || didError || shouldDebugImageFallbacks)
-            ? 'opacity-100'
-            : 'opacity-0',
         )}
       >
         {(BLUR_ENABLED && blurDataURL)
@@ -387,7 +390,7 @@ export default function ImageWithFallback({
             'w-full h-full',
             classNameFallback ?? 'bg-gray-100/50 dark:bg-gray-900/50',
           )} />}
-      </div>
+      </div>}
       {!placeholderOnly && showLoadingIndicator && isLoading && !didError &&
         !(BLUR_ENABLED && blurDataURL) &&
         <span className={clsx(
