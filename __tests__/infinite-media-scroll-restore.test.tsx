@@ -1474,6 +1474,51 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('keeps the saved card for the same Shuffle order and drops it when the order changes', () => {
+    const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const scrollY = jest.replaceProperty(window, 'scrollY', 400);
+    const oldSeed = 'a'.repeat(32);
+    const newSeed = 'b'.repeat(32);
+    ensureLegacyHistoryTracking();
+    const key = scrollStorageKey();
+    function ShuffleFeed({ seed }: { seed: string }) {
+      const ref = useRef<HTMLDivElement>(null);
+      useMediaScrollRestoration('shuffled-anchor', false, false, undefined, ref, seed);
+      return <div ref={ref} data-shuffle-feed={seed}>
+        {seed === oldSeed && <a data-media-id="old-card">Saved card</a>}
+      </div>;
+    }
+    const first = render(<ShuffleFeed seed={oldSeed} />);
+    try {
+      const card = screen.getByText('Saved card');
+      Object.defineProperty(card, 'offsetTop', { value: 450 });
+      rememberMediaScrollPosition('old-card', card);
+      const saved = window.sessionStorage.getItem(key)!;
+      expect(JSON.parse(saved)).toMatchObject({ anchorId: 'old-card', shuffleSeed: oldSeed });
+      first.unmount();
+
+      const layout = jest.spyOn(HTMLElement.prototype, 'offsetTop', 'get')
+        .mockImplementation(function (this: HTMLElement) { return this.dataset.mediaId === 'old-card' ? 500 : 0; });
+      try {
+        const view = render(<ShuffleFeed seed={oldSeed} />);
+        expect(scroll).toHaveBeenLastCalledWith({ top: 450, behavior: 'auto' });
+        window.sessionStorage.setItem(key, saved);
+        view.rerender(<ShuffleFeed seed={newSeed} />);
+        expect(scroll).toHaveBeenLastCalledWith({ top: 0, left: 0, behavior: 'instant' });
+        expect(document.documentElement.dataset.mediaScrollRestoring).toBeUndefined();
+        expect(JSON.parse(window.sessionStorage.getItem(key)!)).toEqual({ top: 0, shuffleSeed: newSeed });
+        view.unmount();
+      } finally {
+        layout.mockRestore();
+      }
+    } finally {
+      first.unmount();
+      window.sessionStorage.removeItem(key);
+      scrollY.restore();
+      scroll.mockRestore();
+    }
+  });
+
   it('waits for the saved card without repeating restoration for preview mounts', async () => {
     const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     let nextFrame: FrameRequestCallback | undefined;

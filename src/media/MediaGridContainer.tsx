@@ -16,13 +16,14 @@ import { GRID_SPACE_CLASSNAME } from '@/components';
 import { SortBy } from './sort';
 import useMediaScrollRestoration from './useMediaScrollRestoration';
 
-function MediaGridScrollRestoration({ cacheKey, feedComplete, query, feedRef }: {
+function MediaGridScrollRestoration({ cacheKey, feedComplete, query, feedRef, shuffleSeed }: {
   cacheKey: string
   feedComplete: boolean
   query?: string
   feedRef: RefObject<HTMLDivElement | null>
+  shuffleSeed?: string
 }) {
-  useMediaScrollRestoration(cacheKey, false, feedComplete, query, feedRef);
+  useMediaScrollRestoration(cacheKey, false, feedComplete, query, feedRef, shuffleSeed);
   return null;
 }
 
@@ -96,7 +97,7 @@ export default function MediaGridContainer({
             }} />}
         </div>
         <MediaGridScrollRestoration
-          cacheKey={cacheKey} feedComplete={!hasMore} query={query} feedRef={feedRef}
+          cacheKey={cacheKey} feedComplete={!hasMore} query={query} feedRef={feedRef} shuffleSeed={shuffleSeed}
         />
       </div>}
       contentSide={sidebar}

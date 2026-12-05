@@ -38,6 +38,7 @@ export default function MediaFullPage({
       : !initialHasMore,
     undefined,
     feedRef,
+    shuffleSeed,
   );
 
   // The initial SQL batch can yield fewer cards after parsing and deduplication.

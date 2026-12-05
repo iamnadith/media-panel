@@ -42,6 +42,7 @@ type SavedScrollPosition = {
   top: number
   anchorId?: string
   anchorOffset?: number
+  shuffleSeed?: string
 };
 const positionWriteListeners = new Map<string, Set<(position: SavedScrollPosition) => void>>();
 
@@ -70,6 +71,7 @@ const parseSavedPosition = (raw: string | null): SavedScrollPosition | undefined
           Number.isFinite(parsed.anchorOffset)
           ? parsed.anchorOffset
           : undefined,
+        shuffleSeed: typeof parsed.shuffleSeed === 'string' ? parsed.shuffleSeed : undefined,
       };
     }
   } catch { /* Ignore damaged or incomplete snapshots. */ }
@@ -128,10 +130,12 @@ export const rememberMediaScrollPosition = (
   const anchorOffset = resolvedAnchor
     ? getLayoutTop(resolvedAnchor) - window.scrollY
     : undefined;
+  const shuffleSeed = resolvedAnchor?.closest<HTMLElement>('[data-shuffle-feed]')?.dataset.shuffleFeed;
   writePosition(key, {
     top: Math.max(0, Math.round(window.scrollY)),
     ...(anchorId && { anchorId }),
     ...(anchorOffset !== undefined && { anchorOffset }),
+    ...(shuffleSeed && { shuffleSeed }),
   });
 };
 
@@ -220,6 +224,7 @@ export default function useMediaScrollRestoration(
   feedComplete = false,
   committedSearchQuery?: string,
   feedRef?: RefObject<HTMLElement | null>,
+  shuffleSeed?: string,
 ) {
   const pathname = usePathname();
   const [restoredEntry, setRestoredEntry] = useState(false);
@@ -266,6 +271,15 @@ export default function useMediaScrollRestoration(
     try {
       saved = parseSavedPosition(window.sessionStorage.getItem(key));
     } catch { /* Scroll still works when storage is disabled. */ }
+    const writeFeedPosition = (position: SavedScrollPosition) =>
+      writePosition(key, shuffleSeed ? { ...position, shuffleSeed } : position);
+    const changedShuffle = Boolean(shuffleSeed && saved?.shuffleSeed && saved.shuffleSeed !== shuffleSeed);
+    if (changedShuffle) {
+      // A saved card can land anywhere in a fresh order. Its old offset and
+      // anchor would otherwise trigger pagination before the new grid paints.
+      saved = undefined;
+      writeFeedPosition({ top: 0 });
+    }
     let latestPosition = saved;
     const recordPosition = (position: SavedScrollPosition) => { latestPosition = position; };
     const positionListeners = positionWriteListeners.get(key) ?? new Set();
@@ -276,7 +290,7 @@ export default function useMediaScrollRestoration(
     // rows that arrive after the initial scroll correction.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRestoredEntry(restoring);
-    if (resetAtStart && !saved?.anchorId && !saved?.top && window.scrollY) {
+    if ((resetAtStart || changedShuffle) && !saved?.anchorId && !saved?.top && window.scrollY) {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
     let mutationObserver: MutationObserver | undefined;
@@ -332,7 +346,7 @@ export default function useMediaScrollRestoration(
         // Consume the one-shot card anchor after the exact layout position is
         // restored. Normal scrolling must write a numeric position again,
         // rather than repeatedly trying to find an old card on later visits.
-        writePosition(key, { top: target });
+        writeFeedPosition({ top: target });
         stopRestoring();
         notifyScrollRestored();
         return;
@@ -379,7 +393,7 @@ export default function useMediaScrollRestoration(
       if (Math.abs(window.scrollY - target) > 2) {
         window.scrollTo({ top: target, behavior: 'auto' });
       }
-      writePosition(key, { top: target });
+      writeFeedPosition({ top: target });
       stopRestoring();
       notifyScrollRestored();
     };
@@ -430,7 +444,7 @@ export default function useMediaScrollRestoration(
       // pending. Observe that write without reading and parsing storage on
       // every scroll flush.
       if (latestPosition?.anchorId || latestPosition?.top === top) { return; }
-      writePosition(key, { top });
+      writeFeedPosition({ top });
     };
     const onScroll = () => {
       // Browser history and Next navigation can both dispatch scroll events.
@@ -456,7 +470,7 @@ export default function useMediaScrollRestoration(
         cancelResumeFrame();
       }
       if (!restoring) { return; }
-      writePosition(key, { top: Math.max(0, Math.round(window.scrollY)) });
+      writeFeedPosition({ top: Math.max(0, Math.round(window.scrollY)) });
       stopRestoring();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -479,7 +493,7 @@ export default function useMediaScrollRestoration(
         latest = parseSavedPosition(window.sessionStorage.getItem(key));
       } catch { /* continue with the in-memory position */ }
       if (latest?.anchorId) { return; }
-      writePosition(key, { top: Math.max(0, Math.round(window.scrollY)) });
+      writeFeedPosition({ top: Math.max(0, Math.round(window.scrollY)) });
     };
 
     const restoreAfterPageShow = () => {
@@ -601,7 +615,7 @@ export default function useMediaScrollRestoration(
     };
   }, [
     pathname, routeKey, resetAtStart, feedComplete, committedSearchQuery,
-    historyRevision, feedRef,
+    historyRevision, feedRef, shuffleSeed,
   ]);
 
   return restoredEntry;
