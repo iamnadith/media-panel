@@ -329,6 +329,7 @@ describe('infinite media scroll restoration', () => {
   });
 
   it.each([
+    ['a server error', { ok: false, status: 500 }],
     ['a gateway error', { ok: false, status: 503 }],
     ['an invalid JSON response', {
       ok: true, json: async () => { throw new SyntaxError('Unexpected end of JSON input'); },
@@ -645,7 +646,8 @@ describe('infinite media scroll restoration', () => {
         expect(screen.getByText('before-hide')).toBeTruthy();
 
         hidden.mockReturnValue(false);
-        fireEvent(document, new Event('visibilitychange'));
+        if (index === 0) { fireEvent(window, new Event('pageshow')); }
+        else { fireEvent(document, new Event('visibilitychange')); }
       }
       expect(await screen.findByText('after-show')).toBeTruthy();
       expect(fetchGrid).toHaveBeenCalledTimes(4);
@@ -698,10 +700,10 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it.each([2, 3])('keeps loading when a gateway outage spans %i background attempts', async failures => {
+  it.each([[2, 503], [3, 500]])('recovers after %i HTTP %i responses', async (failures, status) => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
-    const unavailable = { ok: false, status: 503 };
+    const unavailable = { ok: false, status };
     const fetchGrid = jest.fn().mockResolvedValueOnce(succeeded(page(['before-outage'], true)));
     for (let attempt = 0; attempt < failures; attempt++) { fetchGrid.mockResolvedValueOnce(unavailable); }
     fetchGrid
@@ -891,7 +893,7 @@ describe('infinite media scroll restoration', () => {
       expect(fetchGrid).toHaveBeenCalledTimes(8);
 
       hidden.mockReturnValue(false);
-      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(window, new Event('pageshow'));
       await advanceTime(29_999);
       expect(fetchGrid).toHaveBeenCalledTimes(8);
       fetchGrid.mockResolvedValueOnce({ ok: true, json: async () => page(['last-card']) });

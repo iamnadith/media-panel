@@ -86,7 +86,7 @@ async function fetchPublicGridPage(
       await response.body?.cancel().catch(() => undefined);
       throw new Error('Grid page request unexpectedly redirected');
     }
-    if ([502, 503, 504].includes(response.status)) {
+    if ([500, 502, 503, 504].includes(response.status)) {
       await response.body?.cancel().catch(() => undefined);
       throw new TransientGridResponseError(`Temporary grid page failure (${response.status})`);
     }
@@ -769,11 +769,13 @@ export default function InfiniteMediaScroll({
     };
     schedule();
     document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('pageshow', schedule);
     window.addEventListener('online', schedule);
     window.addEventListener('offline', cancel);
     return () => {
       cancel();
       document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('pageshow', schedule);
       window.removeEventListener('online', schedule);
       window.removeEventListener('offline', cancel);
     };
@@ -802,9 +804,11 @@ export default function InfiniteMediaScroll({
       };
       resumeCancelledPage();
       document.addEventListener('visibilitychange', resumeCancelledPage);
+      window.addEventListener('pageshow', resumeCancelledPage);
       window.addEventListener('online', resumeCancelledPage);
       return () => {
         document.removeEventListener('visibilitychange', resumeCancelledPage);
+        window.removeEventListener('pageshow', resumeCancelledPage);
         window.removeEventListener('online', resumeCancelledPage);
       };
     }
@@ -841,10 +845,12 @@ export default function InfiniteMediaScroll({
       if (!document.hidden) { retryFailedPage(); }
     };
     schedule();
+    window.addEventListener('pageshow', schedule);
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', schedule);
     return () => {
       window.clearTimeout(timer);
+      window.removeEventListener('pageshow', schedule);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', schedule);
     };
