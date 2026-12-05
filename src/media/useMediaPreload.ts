@@ -15,6 +15,7 @@ type Entry = {
   setInRange: (inRange: boolean) => void
   setRetained?: (retained: boolean) => void
   setVisible?: (visible: boolean) => void
+  viewportTime: number
 }
 
 const entriesByElement = new WeakMap<Element, Entry>();
@@ -89,7 +90,18 @@ const setEntryRange = (entry: Entry, isInRange: boolean) => {
 const recordRangeEntries = (changes: IntersectionObserverEntry[]) => {
   changes.forEach(change => {
     const entry = entriesByElement.get(change.target);
-    if (entry) { pendingRangeEntries.set(entry, change.isIntersecting); }
+    if (!entry) { return; }
+    pendingRangeEntries.set(entry, change.isIntersecting);
+    if (!entry.setVisible || !change.isIntersecting || change.time <= entry.viewportTime) { return; }
+    // The wider observer already provides geometry clipped by scrolling
+    // ancestors. Visible cards can claim priority in the same update, without
+    // waiting for the dedicated observer or forcing another layout read.
+    const { top, bottom, left, right } = change.intersectionRect;
+    if (bottom > Math.max(0, top) && right > Math.max(0, left) &&
+      top < window.innerHeight && left < window.innerWidth) {
+      entry.viewportTime = change.time;
+      pendingViewportEntries.set(entry, true);
+    }
   });
 };
 
@@ -104,6 +116,12 @@ const applyRangeEntries = () => {
   pruneRetainedEntries();
 };
 
+const applyViewportEntries = () => {
+  if (document.hidden) { return; }
+  pendingViewportEntries.forEach((visible, entry) => { entry.setVisible?.(visible); });
+  pendingViewportEntries.clear();
+};
+
 const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   if (typeof IntersectionObserver === 'undefined') { return undefined; }
   // In the usual downward scroll direction, the bottom margin is ahead and
@@ -114,6 +132,7 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
   const observer = new IntersectionObserver(observerEntries => {
     recordRangeEntries(observerEntries);
     applyRangeEntries();
+    applyViewportEntries();
   }, { root: null, rootMargin, threshold: 0 });
   observers.set(rootMargin, observer);
   return observer;
@@ -122,11 +141,12 @@ const getObserver = (preloadAheadPx: number, releaseBehindPx: number) => {
 const updateViewportEntries = (changes: IntersectionObserverEntry[]) => {
   for (const change of changes) {
     const entry = entriesByElement.get(change.target);
-    if (entry) { pendingViewportEntries.set(entry, change.isIntersecting); }
+    if (entry?.setVisible && change.time >= entry.viewportTime) {
+      entry.viewportTime = change.time;
+      pendingViewportEntries.set(entry, change.isIntersecting);
+    }
   }
-  if (document.hidden) { return; }
-  pendingViewportEntries.forEach((visible, entry) => { entry.setVisible?.(visible); });
-  pendingViewportEntries.clear();
+  applyViewportEntries();
 };
 
 const getViewportObserver = () => {
@@ -201,6 +221,7 @@ export default function useMediaPreload({
     const element = getObservationTarget?.(anchor) ?? anchor;
     const entry: Entry = {
       isInRange: false,
+      viewportTime: -Infinity,
       setInRange: setIsInRange,
       setRetained: retainAfterLeavingRange ? setHasBeenInRange : undefined,
       setVisible: trackViewport ? setIsVisible : undefined,

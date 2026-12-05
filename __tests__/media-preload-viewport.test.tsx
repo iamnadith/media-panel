@@ -85,6 +85,59 @@ it('starts loading from the outer tile without waiting for another frame', () =>
   }
 });
 
+it('promotes visible posters from preload geometry and ignores stale or clipped entries', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const callbacks = new Map<string, IntersectionObserverCallback>();
+  const observer = {
+    observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn(),
+  } as unknown as IntersectionObserver;
+  globalThis.IntersectionObserver = jest.fn((callback, options) => {
+    callbacks.set(options?.rootMargin ?? 'viewport', callback);
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+
+  function Card() {
+    const ref = useRef<HTMLDivElement>(null);
+    const { shouldLoad, isVisible } = useMediaPreload({
+      ref, trackViewport: true, deferInitialMeasurement: true,
+    });
+    return <div ref={ref} data-testid="card" data-load={shouldLoad} data-visible={isVisible} />;
+  }
+
+  const view = render(<Card />);
+  try {
+    const target = view.getByTestId('card');
+    const notifyRange = callbacks.get('500px 0px 2000px 0px')!;
+    const notifyViewport = callbacks.get('viewport')!;
+    const visibleRect = new DOMRect(0, 10, 120, 80);
+    const boundingClientRect = new DOMRect(0, 0, 120, window.innerHeight + 200);
+    const notify = (callback: IntersectionObserverCallback, time: number,
+      intersectionRect = visibleRect, isIntersecting = true) => act(() => {
+      callback([{
+        target, time, isIntersecting, boundingClientRect, intersectionRect,
+        intersectionRatio: intersectionRect.height / boundingClientRect.height,
+        rootBounds: null,
+      }], observer);
+    });
+
+    notify(notifyRange, 10);
+    expect(target.dataset.load).toBe('true');
+    expect(target.dataset.visible).toBe('true');
+    notify(notifyViewport, 30, new DOMRect(), false);
+    notify(notifyRange, 20);
+    expect(target.dataset.visible).toBe('false');
+    notify(notifyRange, 40, new DOMRect(0, window.innerHeight + 40, 120, 80));
+    expect(target.dataset.visible).toBe('false');
+    notify(notifyRange, 50);
+    notify(notifyViewport, 50, new DOMRect(), false);
+    notify(notifyRange, 50);
+    expect(target.dataset.visible).toBe('false');
+  } finally {
+    view.unmount();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
+
 it('raises poster priority from pending viewport records on return', () => {
   const originalObserver = globalThis.IntersectionObserver;
   const rangeRecords = jest.fn(() => []);
