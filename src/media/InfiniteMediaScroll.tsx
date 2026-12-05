@@ -36,29 +36,44 @@ class CancelledGridPage extends Error {
   }
 }
 
-const waitForGridRetry = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+type GridPageRequest = {
+  pageKey: string
+  controller: AbortController
+  foreground: AbortController
+  background: boolean
+};
+
+const waitForGridRetry = (signal: AbortSignal, foreground: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal.aborted) { reject(signal.reason); return; }
-  const abort = () => {
+  if (foreground.aborted) { resolve(); return; }
+  const clear = () => {
     window.clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    foreground.removeEventListener('abort', retry);
+  };
+  const abort = () => {
+    clear();
     reject(signal.reason);
   };
-  const timer = window.setTimeout(() => {
-    signal.removeEventListener('abort', abort);
+  const retry = () => {
+    clear();
     resolve();
-  }, GRID_BACKGROUND_RETRY_DELAY_MS);
+  };
+  const timer = window.setTimeout(retry, GRID_BACKGROUND_RETRY_DELAY_MS);
   signal.addEventListener('abort', abort, { once: true });
+  foreground.addEventListener('abort', retry, { once: true });
 });
 
 async function fetchPublicGridPage(
   options: MediaQueryOptions,
-  priority: RequestPriority,
-  controller = new AbortController(),
+  { controller, foreground, background }: GridPageRequest,
 ): Promise<MediaPage> {
   const search = new URLSearchParams({ page: JSON.stringify(options) });
   const url = `/api/media/grid-page?${search}`;
   const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
   const request = async (): Promise<MediaPage> => {
+    const priority = background && !foreground.signal.aborted ? 'low' : 'auto';
     const response = await fetch(url, { signal: controller.signal, priority });
     if (response.redirected) {
       await response.body?.cancel().catch(() => undefined);
@@ -95,10 +110,10 @@ async function fetchPublicGridPage(
       if (!canRetry(error)) { throw error; }
       return request();
     }).catch(async error => {
-      if (priority !== 'low' || !canRetry(error)) { throw error; }
+      if (!background || !canRetry(error)) { throw error; }
       // A rolling restart can outlast two attempts made back-to-back.
       // Keep the same offset pending through a short, cancellable delay.
-      await waitForGridRetry(controller.signal);
+      await waitForGridRetry(controller.signal, foreground.signal);
       if (!canRetry(error)) { throw error; }
       return request();
     });
@@ -124,11 +139,7 @@ const rememberedFeeds = new Map<string, {
   cache: Cache
 }>();
 const activeFeeds = new Map<string, number>();
-const activeGridRequests = new Map<string, Set<{
-  pageKey: string
-  controller: AbortController
-  background: boolean
-}>>();
+const activeGridRequests = new Map<string, Set<GridPageRequest>>();
 
 const getFeedPageKey = (key: string, index: number) =>
   `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
@@ -334,6 +345,7 @@ export default function InfiniteMediaScroll({
       ? {
         pageKey: keyWithSize,
         controller: new AbortController(),
+        foreground: new AbortController(),
         background: backgroundPageKey.current === keyWithSize,
       }
       : undefined;
@@ -374,10 +386,8 @@ export default function InfiniteMediaScroll({
         film,
         focal,
       };
-      const page = usesPublicGridPages
-        ? await fetchPublicGridPage(
-          options, gridRequest?.background ? 'low' : 'auto', gridRequest?.controller,
-        )
+      const page = gridRequest
+        ? await fetchPublicGridPage(options, gridRequest)
         : await getMediaPageAction(options, useCachedMedia);
       failedPageKeysRef.current.delete(keyWithSize);
       return page;
@@ -534,12 +544,24 @@ export default function InfiniteMediaScroll({
     });
   }, []);
 
+  const promoteBackgroundPage = useCallback(() => {
+    const key = backgroundPageKey.current;
+    if (!key) { return; }
+    backgroundPageKey.current = undefined;
+    // Keep a body already in transit. Promote the next attempt and wake any
+    // backoff for this page as soon as the viewport needs it.
+    activeGridRequests.get(feedKey)?.forEach(request => {
+      if (request.pageKey === key) { request.foreground.abort(); }
+    });
+  }, [feedKey]);
+
   const advancePage = useCallback((background: boolean) => {
     if (!hasStartedLoading || !pages.length || error || isFinished) { return; }
     // A fast gesture can cross the sentinel while the previous page is still
     // in flight. Keep one bounded request queued instead of dropping the
     // signal and leaving the user at the end of the rendered feed.
     if (isLoadingOrValidating || loadingPageRef.current) {
+      if (!background) { promoteBackgroundPage(); }
       queuedAdvanceRef.current = true;
       return;
     }
@@ -547,7 +569,7 @@ export default function InfiniteMediaScroll({
     runPageRequest(() => setSize(pages.length + 1));
   }, [
     error, feedKey, hasStartedLoading, isFinished, isLoadingOrValidating,
-    setSize, pages.length, runPageRequest,
+    setSize, pages.length, promoteBackgroundPage, runPageRequest,
   ]);
   const advance = useCallback(() => advancePage(false), [advancePage]);
 
@@ -680,13 +702,15 @@ export default function InfiniteMediaScroll({
   });
 
   useEffect(() => {
-    if (!isMoreButtonVisible || isFinished || isLoadingOrValidating || error) { return; }
+    if (!isMoreButtonVisible || isFinished || error ||
+        (isLoadingOrValidating && !backgroundPageKey.current)) { return; }
     let frame: number | undefined;
     const checkLoadAhead = () => {
       frame = undefined;
       const sentinel = buttonContainerRef.current;
       if (sentinel && sentinel.getBoundingClientRect().top <= window.innerHeight + loadAheadPx) {
-        advance();
+        if (isLoadingOrValidating) { promoteBackgroundPage(); }
+        else { advance(); }
       }
     };
     const onScroll = (event: Event) => {
@@ -704,7 +728,7 @@ export default function InfiniteMediaScroll({
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
     };
-  }, [advance, error, isFinished, isLoadingOrValidating, isMoreButtonVisible, loadAheadPx]);
+  }, [advance, error, isFinished, isLoadingOrValidating, isMoreButtonVisible, loadAheadPx, promoteBackgroundPage]);
 
   useEffect(() => {
     if (!restorationAnchor || error || isFinished || isLoadingOrValidating ||

@@ -463,6 +463,46 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('promotes the same background batch when the sentinel enters range during retry backoff', async () => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const unavailable = { ok: false, status: 503 };
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['before-backoff'], true) })
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce(unavailable)
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['after-backoff']) });
+    globalThis.fetch = fetchGrid;
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll
+        cacheKey="foreground-grid-during-backoff"
+        initialOffset={0}
+        itemsPerPage={2}
+        autoLoadRemaining
+        readPublicGridPage
+        startImmediately
+      >
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+
+    try {
+      await act(async () => {});
+      expect(screen.getByText('before-backoff')).toBeTruthy();
+      await act(async () => { await jest.advanceTimersByTimeAsync(180); });
+      expect(fetchGrid.mock.calls.map(([, options]) => options.priority)).toEqual(['auto', 'low', 'low']);
+
+      await act(async () => { mockVisibility.mock.lastCall![0].onVisible?.(); });
+      expect(screen.getByText('after-backoff')).toBeTruthy();
+      expect(fetchGrid.mock.calls.slice(1).map(([url, options]) => [url, options.priority]))
+        .toEqual(['low', 'low', 'auto'].map(priority => [fetchGrid.mock.calls[1][0], priority]));
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it.each([2, 3])('keeps loading when a gateway outage spans %i background attempts', async failures => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
