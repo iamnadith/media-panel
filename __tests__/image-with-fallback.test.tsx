@@ -71,9 +71,11 @@ describe('optimized image fallback', () => {
       return observer;
     }) as unknown as typeof ResizeObserver;
     jest.useFakeTimers();
+    const onImageReady = jest.fn();
     const view = render(<>
       <ImageWithFallback src="/loaded.jpg" alt="Loaded" width={300} height={200} />
-      <ImageWithFallback src="/resized.jpg" alt="Resized" width={300} height={200} />
+      <ImageWithFallback src="/resized.jpg" alt="Resized" width={300} height={200}
+        onImageReady={onImageReady} />
     </>);
     try {
       const loaded = view.getByAltText('Loaded');
@@ -100,6 +102,9 @@ describe('optimized image fallback', () => {
       });
       expect(unobserve).toHaveBeenCalledWith(resized);
       expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(onImageReady).toHaveBeenCalledTimes(1);
+      fireEvent.load(resized);
+      expect(onImageReady).toHaveBeenCalledTimes(1);
     } finally {
       view.unmount();
       globalThis.ResizeObserver = originalResizeObserver;

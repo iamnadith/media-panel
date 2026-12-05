@@ -214,7 +214,7 @@ function VideoCard({
         classNameImage="w-full h-full object-cover"
         loading={eager ? 'eager' : 'lazy'}
         fetchPriority={fetchPriority}
-        onLoad={onPosterLoad}
+        onImageReady={onPosterLoad}
         onError={event => {
           onPosterSettled();
           failedPosterImage.current = event.currentTarget;
@@ -457,7 +457,7 @@ function MediaMedium({
                 priority={priority}
                 loading={eagerPreviewImage ? 'eager' : 'lazy'}
                 fetchPriority={fetchPriority}
-                onLoad={onPosterSettled}
+                onImageReady={onPosterSettled}
                 onError={onPosterSettled}
                 showLoadingIndicator
               />)}

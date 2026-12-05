@@ -141,6 +141,7 @@ export default function ImageWithFallback({
   fallbackToUnoptimized = false,
   recoverVisibleImage = false,
   revealBeforeHydration = false,
+  onImageReady,
   onLoad: onImageLoad,
   onError: onImageError,
   showLoadingIndicator = false,
@@ -156,9 +157,11 @@ export default function ImageWithFallback({
   revealBeforeHydration?: boolean
   showLoadingIndicator?: boolean
   placeholderOnly?: boolean
+  onImageReady?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null);
   const hasLoadedRef = useRef(false);
+  const readySource = useRef<ImageProps['src'] | undefined>(undefined);
   const failedTransformSource = useRef<string | undefined>(undefined);
 
   const shouldDebugImageFallbacks = useContext(ImageFallbackDebugContext);
@@ -175,19 +178,27 @@ export default function ImageWithFallback({
     ? props.src
     : undefined;
 
+  const markImageReady = useCallback(() => {
+    hasLoadedRef.current = true;
+    setIsLoading(false);
+    setDidError(false);
+    if (isDirectFallback && directFallbackSrc &&
+      failedTransformSource.current === directFallbackSrc) {
+      failedTransformSource.current = undefined;
+      recordOptimizerFailure(directFallbackSrc);
+    }
+    if (onImageReady && readySource.current !== props.src) {
+      readySource.current = props.src;
+      onImageReady();
+    }
+  }, [directFallbackSrc, isDirectFallback, onImageReady, props.src]);
+
   const onLoad = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
-      hasLoadedRef.current = true;
-      setIsLoading(false);
-      setDidError(false);
-      if (isDirectFallback && directFallbackSrc &&
-        failedTransformSource.current === directFallbackSrc) {
-        failedTransformSource.current = undefined;
-        recordOptimizerFailure(directFallbackSrc);
-      }
+      markImageReady();
       onImageLoad?.(event);
     },
-    [directFallbackSrc, isDirectFallback, onImageLoad],
+    [markImageReady, onImageLoad],
   );
 
   useLayoutEffect(() => {
@@ -300,14 +311,12 @@ export default function ImageWithFallback({
     const image = refProp?.current ?? ref.current;
     if (!image) { return; }
     const syncLoadedState = () => {
-      if (isImageLoaded(image)) {
-        setIsLoading(false);
-      }
+      if (isImageLoaded(image)) { markImageReady(); }
     };
     if (isImageLoaded(image)) {
       // Eager offscreen images can finish before React attaches onLoad. Sync
       // from the DOM so their fallback cannot remain over a decoded image.
-      setIsLoading(false);
+      markImageReady();
       return;
     }
 
@@ -316,7 +325,7 @@ export default function ImageWithFallback({
     // delivering another React load event, leaving the opaque fallback over
     // a valid bitmap until refresh. Track size only until the image is ready.
     return observeImageState(image, syncLoadedState);
-  }, [isLoading, placeholderOnly, refProp]);
+  }, [isLoading, markImageReady, placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {

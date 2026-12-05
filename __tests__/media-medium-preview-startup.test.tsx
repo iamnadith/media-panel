@@ -22,21 +22,21 @@ jest.mock('../src/media/media-poster-delivery', () => ({
   isGeneratedDrivePoster: (src: string) => src.startsWith('https://drive.example/'),
 }));
 jest.mock('../src/components/image/ImageMedium', () => function ImageMedium({
-  ref, src, loading, fetchPriority, unoptimized, onLoad, onError, placeholderOnly, blurDataURL,
+  ref, src, loading, fetchPriority, unoptimized, onImageReady, onError, placeholderOnly, blurDataURL,
 }: {
   ref: Ref<HTMLImageElement>
   src: string
   loading: 'lazy' | 'eager'
   fetchPriority: 'auto' | 'high' | 'low'
   unoptimized: boolean
-  onLoad: ReactEventHandler<HTMLImageElement>
+  onImageReady: () => void
   onError: ReactEventHandler<HTMLImageElement>
   placeholderOnly?: boolean
   blurDataURL?: string
 }) {
   return placeholderOnly ? <img src={blurDataURL} alt="Placeholder" /> :
     <img ref={ref} src={src} loading={loading} fetchPriority={fetchPriority}
-      data-unoptimized={unoptimized} onLoad={onLoad} onError={onError} alt="Poster" />;
+      data-unoptimized={unoptimized} onLoad={onImageReady} onError={onError} alt="Poster" />;
 });
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
