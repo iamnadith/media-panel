@@ -13,7 +13,7 @@ const RELEASE_BEHIND_PX = 500;
 type Entry = {
   isInRange: boolean
   setInRange: (inRange: boolean) => void
-  setRetained: (retained: boolean) => void
+  setRetained?: (retained: boolean) => void
   setVisible?: (visible: boolean) => void
 }
 
@@ -61,6 +61,7 @@ const canIntersectViewport = (tile: HTMLElement) => {
 };
 
 const retainEntry = (entry: Entry) => {
+  if (!entry.setRetained) { return; }
   const wasRetained = retainedEntries.delete(entry);
   retainedEntries.add(entry);
   if (!wasRetained) { entry.setRetained(true); }
@@ -74,7 +75,7 @@ const pruneRetainedEntries = () => {
     // which is the black flash seen during fast grid scrolling.
     if (entry.isInRange) { continue; }
     retainedEntries.delete(entry);
-    entry.setRetained(false);
+    entry.setRetained?.(false);
   }
 };
 
@@ -172,6 +173,7 @@ export default function useMediaPreload({
   deferInitialMeasurement = false,
   trackViewport = false,
   measureInitialViewport = false,
+  retainAfterLeavingRange = true,
   getObservationTarget,
 }: {
   ref: RefObject<HTMLElement | null>
@@ -181,6 +183,7 @@ export default function useMediaPreload({
   deferInitialMeasurement?: boolean
   trackViewport?: boolean
   measureInitialViewport?: boolean
+  retainAfterLeavingRange?: boolean
   getObservationTarget?: (element: HTMLElement) => HTMLElement
 }) {
   const [isInRange, setIsInRange] = useState(false);
@@ -199,7 +202,7 @@ export default function useMediaPreload({
     const entry: Entry = {
       isInRange: false,
       setInRange: setIsInRange,
-      setRetained: setHasBeenInRange,
+      setRetained: retainAfterLeavingRange ? setHasBeenInRange : undefined,
       setVisible: trackViewport ? setIsVisible : undefined,
     };
     entriesByElement.set(element, entry);
@@ -233,12 +236,12 @@ export default function useMediaPreload({
     };
   }, [
     deferInitialMeasurement, enabled, getObservationTarget, measureInitialViewport, preloadAheadPx,
-    ref, releaseBehindPx, trackViewport,
+    ref, releaseBehindPx, retainAfterLeavingRange, trackViewport,
   ]);
 
   return {
     isInRange: enabled && isInRange,
     isVisible: enabled && isVisible,
-    shouldLoad: enabled && (isInRange || hasBeenInRange),
+    shouldLoad: enabled && (isInRange || (retainAfterLeavingRange && hasBeenInRange)),
   };
 }

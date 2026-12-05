@@ -179,6 +179,46 @@ it('releases the oldest offscreen posters when a preload update only contains ex
   }
 });
 
+it('uses observer geometry and keeps no retained load state for mounted full-size posters', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  let notify!: IntersectionObserverCallback;
+  const observer = { observe: jest.fn(), unobserve: jest.fn(), disconnect: jest.fn() } as unknown as IntersectionObserver;
+  globalThis.IntersectionObserver = jest.fn(callback => {
+    notify = callback;
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+  const measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+
+  function Card() {
+    const ref = useRef<HTMLDivElement>(null);
+    const { shouldLoad } = useMediaPreload({
+      ref, deferInitialMeasurement: true, retainAfterLeavingRange: false,
+    });
+    return <div ref={ref} data-testid="full-poster" data-load={shouldLoad} />;
+  }
+
+  const view = render(<Card />);
+  try {
+    const target = view.getByTestId('full-poster');
+    expect(measure).not.toHaveBeenCalled();
+    expect(observer.observe).toHaveBeenCalledWith(target);
+    const bounds = new DOMRect(0, 0, 120, 80);
+    const send = (isIntersecting: boolean) => act(() => notify([{
+      target, isIntersecting, boundingClientRect: bounds,
+      intersectionRect: isIntersecting ? bounds : new DOMRect(),
+      intersectionRatio: isIntersecting ? 1 : 0, rootBounds: null, time: performance.now(),
+    }], observer));
+    send(true);
+    expect(target.dataset.load).toBe('true');
+    send(false);
+    expect(target.dataset.load).toBe('false');
+  } finally {
+    view.unmount();
+    measure.mockRestore();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
+
 it('measures a grouped viewport once and skips tile rectangles in offscreen groups', async () => {
   const originalObserver = globalThis.IntersectionObserver;
   const observe = jest.fn();

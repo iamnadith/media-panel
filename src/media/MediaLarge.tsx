@@ -1097,11 +1097,12 @@ export default function MediaLarge({
   } = useMediaPreload({
     ref,
     preloadAheadPx: fullImagePreloadDistance,
+    deferInitialMeasurement: true,
+    retainAfterLeavingRange: false,
   });
   // Keep the poster/image element mounted for every public full-page item.
-  // Its native lazy policy controls bytes, while the preload hook continues
-  // to warm adjacent full-video delivery. This removes the blank-frame race
-  // when someone scrolls quickly past a row.
+  // Native lazy loading and the shared range observer prepare upcoming
+  // images without measuring every previously loaded card on mount.
   const shouldLoadPreviewImage = true;
   const eagerMediaImage = Boolean(priority) || initiallyLoadPreviewImage ||
     isPageResuming || isInPreloadRange;
