@@ -87,6 +87,28 @@ it('abandons a related-card hover prefetch when detail navigation starts', () =>
   }
 });
 
+it('waits for scrolling to stop before prefetching the card under a stationary pointer', () => {
+  jest.useFakeTimers();
+  mockPrefetch.mockClear();
+  const view = render(<MediaMedium photo={{ id: 'hovered' } as Media} enableVideoPreview={false} />);
+  try {
+    fireEvent(view.getByRole('link'), Object.assign(
+      new Event('pointerover', { bubbles: true }), { pointerType: 'mouse' },
+    ));
+    for (let frame = 0; frame < 6; frame++) {
+      act(() => { jest.advanceTimersByTime(80); });
+      fireEvent.scroll(window);
+    }
+    expect(mockPrefetch).not.toHaveBeenCalled();
+    act(() => { jest.advanceTimersByTime(120); });
+    expect(mockPrefetch).toHaveBeenCalledTimes(1);
+    expect(mockPrefetch).toHaveBeenCalledWith('/video');
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
 it('shows an inline video poster while queued and promotes its sharp source on visibility', () => {
   jest.useFakeTimers();
   const posterUrl = 'https://drive.example/storage/media/related-poster.jpg';

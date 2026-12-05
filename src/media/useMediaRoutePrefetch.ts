@@ -1,30 +1,46 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { getDetailNavigationVersion } from './detail-navigation-status';
 
 const HOVER_PREFETCH_DELAY_MS = 120;
 
 export default function useMediaRoutePrefetch(href?: string) {
   const router = useRouter();
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), [href]);
+  const cancelHover = useRef<(() => void) | undefined>(undefined);
+  const cancel = useCallback(() => { cancelHover.current?.(); }, []);
+  useEffect(() => cancel, [cancel, href]);
 
-  const cancel = () => clearTimeout(timer.current);
   return {
     cancel,
-    onHover: () => {
+    onHover: (link: HTMLAnchorElement) => {
       if (!href) { return; }
       cancel();
       const navigationVersion = getDetailNavigationVersion();
-      // Scrolling may move several links under a stationary pointer. A route
-      // that is already leaving can also keep its links mounted temporarily.
-      timer.current = setTimeout(() => {
-        if (navigationVersion === getDetailNavigationVersion()) {
-          router.prefetch(href);
-        }
-      }, HOVER_PREFETCH_DELAY_MS);
+      let timer: number;
+      const stop = () => {
+        window.clearTimeout(timer);
+        window.removeEventListener('scroll', onScroll, true);
+        cancelHover.current = undefined;
+      };
+      const schedule = () => {
+        timer = window.setTimeout(() => {
+          stop();
+          if (link.isConnected && navigationVersion === getDetailNavigationVersion()) {
+            router.prefetch(href);
+          }
+        }, HOVER_PREFETCH_DELAY_MS);
+      };
+      const onScroll = (event: Event) => {
+        if (event.target instanceof Element && !event.target.contains(link)) { return; }
+        // Wait for a scroll to settle before warming the link under the pointer.
+        window.clearTimeout(timer);
+        schedule();
+      };
+      cancelHover.current = stop;
+      window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+      schedule();
     },
     onFocusVisible: () => {
       if (!href) { return; }

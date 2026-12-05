@@ -81,7 +81,7 @@ export default function MediaLink({
             }
           },
           onPointerEnter: (event: React.PointerEvent<HTMLAnchorElement>) => {
-            if (event.pointerType !== 'touch') { intentPrefetch.onHover(); }
+            if (event.pointerType !== 'touch') { intentPrefetch.onHover(event.currentTarget); }
           },
           onPointerLeave: intentPrefetch.cancel,
           onFocus: (event: React.FocusEvent<HTMLAnchorElement>) => {

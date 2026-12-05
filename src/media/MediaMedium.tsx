@@ -391,7 +391,7 @@ function MediaMedium({
       onPointerEnter={event => {
         if (event.pointerType === 'mouse') {
           if (hoverPreviewEnabled) { setIsHovered(true); }
-          intentPrefetch.onHover();
+          intentPrefetch.onHover(event.currentTarget);
         }
       }}
       onPointerDown={() => {
