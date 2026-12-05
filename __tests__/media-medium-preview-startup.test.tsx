@@ -115,6 +115,41 @@ it('shares the background budget across storage and optimized posters and priori
   }
 });
 
+it.each([false, true])('raises the priority of a pending poster after fast scrolling (frame already queued: %s)', alreadyQueued => {
+  jest.useFakeTimers();
+  let top = window.innerHeight + 100;
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(() => new DOMRect(0, top, 100, 60));
+  const scrollY = jest.replaceProperty(window, 'scrollY', 0);
+  const photo = { id: 'already-requested', posterUrl: '/queued-poster.jpg' } as Media;
+  const second = { id: 'newly-queued', posterUrl: '/next-poster.jpg' } as Media;
+  const cards = (includeSecond: boolean) => <>
+    <MediaMedium photo={photo} deferOffscreenMedia enableVideoPreview={false} />
+    {includeSecond && <MediaMedium photo={second} deferOffscreenMedia enableVideoPreview={false} />}
+  </>;
+  const view = render(cards(false));
+  try {
+    act(() => { jest.advanceTimersByTime(20); });
+    const poster = view.container.querySelector('img')!;
+    expect(poster.getAttribute('fetchpriority')).toBe('low');
+
+    // The native viewport observer hasn't delivered its change yet.
+    top = 100;
+    if (alreadyQueued) { view.rerender(cards(true)); }
+    scrollY.replaceValue(1200);
+    fireEvent.scroll(window);
+    act(() => { jest.advanceTimersByTime(20); });
+
+    expect(view.container.querySelector('img')).toBe(poster);
+    expect(poster.getAttribute('fetchpriority')).toBe('high');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    scrollY.restore();
+    jest.useRealTimers();
+  }
+});
+
 it('shows row feedback and starts muted playback before the first frame', () => {
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockReturnValue({ top: 100, bottom: 200, left: 0, right: 100, width: 100, height: 100 } as DOMRect);

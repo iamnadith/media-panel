@@ -20,6 +20,7 @@ type PosterRequest = {
 const queued = new Set<PosterRequest>();
 const activeBackground = new Map<PosterRequest, number>();
 let frame: number | undefined;
+let checkViewportOnNextFrame = false;
 let nextBatchTimer: number | undefined;
 let previousScrollSample: { top: number, time: number } | undefined;
 let scrollDirection = 0;
@@ -29,10 +30,15 @@ const hasBackgroundCapacity = () => nextBatchTimer === undefined &&
   activeBackground.size < MAX_BACKGROUND_POSTERS;
 
 const schedule = (checkViewport = false) => {
-  if (document.hidden || frame !== undefined || queued.size === 0 ||
+  const hasWork = queued.size > 0 || (checkViewport && activeBackground.size > 0);
+  if (document.hidden || !hasWork ||
     (!checkViewport && !hasBackgroundCapacity())) { return; }
+  checkViewportOnNextFrame ||= checkViewport;
+  if (frame !== undefined) { return; }
   frame = window.requestAnimationFrame(time => {
     frame = undefined;
+    const checkActive = checkViewportOnNextFrame;
+    checkViewportOnNextFrame = false;
     if (document.hidden) { return; }
     const height = window.innerHeight;
     const viewportWidth = window.innerWidth;
@@ -45,17 +51,35 @@ const schedule = (checkViewport = false) => {
     previousScrollSample = { top: scrollTop, time };
     const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
     const behindPenalty = Math.min(320, height / 2);
+    const getBounds = (request: PosterRequest) => {
+      const bounds = request.tile.getBoundingClientRect();
+      if (bounds.width <= 0 || bounds.height <= 0 || bounds.left >= viewportWidth || bounds.right <= 0) {
+        return undefined;
+      }
+      return bounds;
+    };
+    if (checkActive) {
+      // A poster can already have a low-priority request when a fast scroll
+      // exposes it. Promote the existing image before the observer catches up.
+      for (const request of activeBackground.keys()) {
+        const bounds = getBounds(request);
+        if (bounds && bounds.bottom > 0 && bounds.top < height) {
+          request.start(true);
+          removeBackgroundSlot(request);
+        }
+      }
+    }
     const available = hasBackgroundCapacity() ? MAX_BACKGROUND_POSTERS - activeBackground.size : 0;
     const candidates: { request: PosterRequest, distance: number }[] = [];
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
     for (const request of queued) {
-      const { top, bottom, left, right, width, height: tileHeight } = request.tile.getBoundingClientRect();
+      const bounds = getBounds(request);
       // A fling can move queued cards away before the observer reports
       // their exit. Save this batch for the rows that are still nearby.
-      if (width <= 0 || tileHeight <= 0 || bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
-          top >= height + GRID_POSTER_PRELOAD_AHEAD_PX ||
-          left >= viewportWidth || right <= 0) { continue; }
+      if (!bounds || bounds.bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
+          bounds.top >= height + GRID_POSTER_PRELOAD_AHEAD_PX) { continue; }
+      const { top, bottom } = bounds;
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
       if (side === 0) {
         // Scroll can outrun the observer callback. Start live viewport
@@ -85,24 +109,27 @@ const schedule = (checkViewport = false) => {
         nextBatchTimer = undefined;
         schedule();
       }, BACKGROUND_BATCH_INTERVAL_MS);
-    } else if (queued.size === 0) {
-      cancelScheduledBatch();
-      removeQueueListeners();
-    }
+    } else { settleEmptyQueue(); }
     // Wait for scroll, resize, or a new observer entry when the queue only
     // contains cards outside the live preload window. Polling cannot help.
   });
 };
 
-const releaseBackground = (request: PosterRequest) => {
+const removeBackgroundSlot = (request: PosterRequest) => {
   const timeout = activeBackground.get(request);
-  if (timeout === undefined) { return; }
+  if (timeout === undefined) { return false; }
   window.clearTimeout(timeout);
-  activeBackground.delete(request);
+  return activeBackground.delete(request);
+};
+
+const releaseBackground = (request: PosterRequest) => {
+  if (!removeBackgroundSlot(request)) { return; }
+  settleEmptyQueue();
   schedule();
 };
 
 const cancelScheduledBatch = () => {
+  checkViewportOnNextFrame = false;
   if (frame !== undefined) {
     window.cancelAnimationFrame(frame);
     frame = undefined;
@@ -140,10 +167,19 @@ const removeQueueListeners = () => {
   window.removeEventListener('resize', onResize);
 };
 
-const remove = (request: PosterRequest) => {
-  if (!queued.delete(request) || queued.size > 0) { return; }
+const settleEmptyQueue = () => {
+  if (queued.size > 0) { return; }
+  if (activeBackground.size > 0) {
+    window.clearTimeout(nextBatchTimer);
+    nextBatchTimer = undefined;
+    return;
+  }
   cancelScheduledBatch();
   removeQueueListeners();
+};
+
+const remove = (request: PosterRequest) => {
+  if (queued.delete(request)) { settleEmptyQueue(); }
 };
 
 export default function useGridPosterRequest({
@@ -190,7 +226,7 @@ export default function useGridPosterRequest({
       remove(request);
       releaseBackground(request);
     } else if (!request.started && nearby) {
-      if (queued.size === 0) {
+      if (queued.size === 0 && activeBackground.size === 0) {
         addQueueListeners();
       }
       queued.add(request);
