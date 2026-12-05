@@ -890,7 +890,7 @@ export default function MediaLarge({
       setIsFullVideoPlaying(true);
       setIsPiPLocked(false);
     });
-    return fullVideoRef.current;
+    return { video: fullVideoRef.current, useCompatibility: source.useCompatibility };
   };
   const toggleFullVideoPiP = async (video: HTMLVideoElement) => {
     const succeeded = await VideoPlaybackManager.togglePiP(video);
@@ -1928,19 +1928,35 @@ export default function MediaLarge({
                 'bg-black/0 hover:bg-black/10 focus:bg-black/10 transition-colors',
                 'cursor-pointer',
               )}
-              onPointerEnter={warmPreferredFullVideoDownload}
-              onPointerDown={warmPreferredFullVideoDownload}
+              onPointerEnter={event => {
+                if (event.pointerType === 'mouse') { warmPreferredFullVideoDownload(); }
+              }}
+              onPointerDown={event => {
+                // A finger or pen landing on the overlay can start a scroll.
+                // Wait for the click to distinguish a tap from a gesture.
+                if (event.pointerType === 'mouse') { warmPreferredFullVideoDownload(); }
+              }}
               onClick={async () => {
                 if (isPreparingFullVideo) { return; }
                 setIsPreparingFullVideo(true);
                 try {
-                  const video = startFullVideo();
+                  const { video, useCompatibility } = startFullVideo();
                   if (!video) { return; }
                   const attempt = fullVideoAttemptRef.current;
-                  const result = await VideoPlaybackManager.requestPlay(video, {
+                  const playback = VideoPlaybackManager.requestPlay(video, {
                     preferPiP: VideoPlaybackManager.isPiPActive(),
                     preserveVideoUntilPlaying: previewVideoRef.current,
                   });
+                  // The player is already requesting the chosen source. Warm
+                  // only its fallback after play starts in the input event.
+                  if (compatibilityPlaybackUrl) {
+                    warmFullVideoDownload(
+                      useCompatibility ? photo.url : compatibilityPlaybackUrl,
+                      !useCompatibility,
+                      'low',
+                    );
+                  }
+                  const result = await playback;
                   if (result !== 'playing') {
                     handleFullVideoPlayFailure(
                       video, attempt, result === 'blocked',
@@ -2334,7 +2350,7 @@ export default function MediaLarge({
                           onClick={async () => {
                             const video = isFullVideoPlaying
                               ? fullVideoRef.current
-                              : startFullVideo();
+                              : startFullVideo().video;
                             if (!video) { return; }
                             setNeedsManualPiP(false);
                             if (VideoPlaybackManager.supportsDocumentPiP() ||

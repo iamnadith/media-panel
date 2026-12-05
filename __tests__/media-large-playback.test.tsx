@@ -348,7 +348,9 @@ it('warms a nearby original and checks the compatibility file on playback intent
     expect(fetchDownload.mock.calls[0][0]).not.toContain('verify=1');
     expect(fetchDownload.mock.calls[0][1]).toMatchObject({ method: 'HEAD', priority: 'low' });
     await act(async () => {
-      fireEvent.pointerDown(screen.getByRole('button', { name: 'Play video' }));
+      fireEvent(screen.getByRole('button', { name: 'Play video' }), Object.assign(
+        new Event('pointerdown', { bubbles: true }), { pointerType: 'mouse' },
+      ));
     });
     expect(fetchDownload).toHaveBeenCalledTimes(2);
     expect(fetchDownload.mock.calls[1][0]).toContain('video-stream.mp4');
@@ -357,6 +359,41 @@ it('warms a nearby original and checks the compatibility file on playback intent
   } finally {
     fetchDownload.mockRestore();
     bounds.mockRestore();
+  }
+});
+
+it('skips video warmups during a touch scroll and starts playback on a confirmed tap', async () => {
+  const fetchDownload = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+  const play = jest.mocked(HTMLMediaElement.prototype.play);
+  play.mockClear();
+  try {
+    const view = render(<MediaLarge
+      photo={{ ...photo, url: 'https://drive.example/storage/library/video.mp4' }}
+      preloadFullVideoDownload={false}
+      showTitle={false}
+    />);
+    const playButton = screen.getByRole('button', { name: 'Play video' });
+    for (const type of ['pointerover', 'pointerdown', 'pointercancel']) {
+      fireEvent(playButton, Object.assign(new Event(type, { bubbles: true }), { pointerType: 'touch' }));
+    }
+    expect(fetchDownload).not.toHaveBeenCalled();
+    expect(play).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(playButton);
+      const video = view.container.querySelector('video[controls]');
+      expect(video?.getAttribute('src')).toContain('video.mp4');
+      expect(play.mock.contexts).toContain(video);
+    });
+    const warmups = fetchDownload.mock.calls.filter(([, options]) => options?.method === 'HEAD');
+    expect(warmups).toHaveLength(1);
+    const [warmup] = warmups;
+    const warmupOrder = fetchDownload.mock.invocationCallOrder[fetchDownload.mock.calls.indexOf(warmup)];
+    expect(play.mock.invocationCallOrder[0]).toBeLessThan(warmupOrder);
+    expect(warmup[0]).toContain('video-stream.mp4');
+    expect(warmup[1]).toMatchObject({ priority: 'low' });
+  } finally {
+    fetchDownload.mockRestore();
   }
 });
 
