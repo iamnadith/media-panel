@@ -1,7 +1,9 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import MediaGrid from '@/media/MediaGrid';
 import MediaDetailRelated from '@/media/MediaDetailRelated';
-import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
+import {
+  announceDetailNavigationStart, announceMediaNavigationStart, DETAIL_NAVIGATION_GRACE_MS,
+} from '@/media/detail-navigation-status';
 import type { Media } from '@/media';
 import type { SortBy } from '@/media/sort';
 import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
@@ -139,6 +141,31 @@ it('releases the outgoing related previews immediately and keeps the poster link
     act(() => jest.advanceTimersByTime(4_000));
     expect(view.getByTestId('a').dataset.playing).toBe('true');
     expect(view.getByTestId('a').dataset.pausedPoster).toBe('false');
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
+it('pauses only the current grid and resumes it if navigation stalls', () => {
+  jest.useFakeTimers();
+  const grid = (scope: string) => <MediaGrid photos={media} navigationScope={scope} />;
+  const view = render(grid('first'));
+  try {
+    const link = view.getByTestId('a');
+    expect(link.dataset.pausedPoster).toBe('false');
+    act(() => announceMediaNavigationStart());
+    expect(link.dataset.pausedPoster).toBe('true');
+    expect(view.getByTestId('a')).toBe(link);
+
+    view.rerender(grid('second'));
+    expect(link.dataset.pausedPoster).toBe('false');
+    view.rerender(grid('first'));
+    expect(link.dataset.pausedPoster).toBe('false');
+    fireEvent.click(link);
+    expect(link.dataset.pausedPoster).toBe('true');
+    act(() => { jest.advanceTimersByTime(DETAIL_NAVIGATION_GRACE_MS); });
+    expect(link.dataset.pausedPoster).toBe('false');
   } finally {
     view.unmount();
     jest.useRealTimers();

@@ -33,6 +33,9 @@ import {
 } from './useMediaScrollRestoration';
 import { getUntransformedLayoutTop } from './grid-mode-transition';
 import { getGridLayoutGroups, GRID_LAYOUT_GROUP_SIZE } from './grid-layout-groups';
+import {
+  announceMediaNavigationStart, DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
+} from './detail-navigation-status';
 
 const WIDE_GRID_ASPECT_RATIO = 16 / 9;
 const INITIAL_GRID_IMAGE_COUNT = 8;
@@ -416,7 +419,7 @@ type MediaGridProps = {
   prioritizeInitialPosters?: boolean
   initialPosterCount?: number
   pacePosterRequests?: boolean
-  pauseBackgroundPosters?: boolean
+  navigationScope?: string
   className?: string
   classNameMedia?: string
   animate?: boolean
@@ -435,7 +438,10 @@ type MediaGridProps = {
   animateOnFirstLoadOnly?: boolean
 } & MediaSetCategory;
 
-export default function MediaGrid({ animate = true, animateOnFirstLoadOnly, ...props }: MediaGridProps) {
+export default function MediaGrid({
+  animate = true, animateOnFirstLoadOnly, navigationScope, onMediaNavigate,
+  enableVideoPreviews = true, ...props
+}: MediaGridProps) {
   const {
     hasLoadedWithAnimations,
     isGridHighDensity,
@@ -443,8 +449,34 @@ export default function MediaGrid({ animate = true, animateOnFirstLoadOnly, ...p
     videoPreviewMode = 'smart',
   } = useAppState();
   const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
+  const scope = props.mainPlaybackMediaId ?? navigationScope;
+  // A return to the same scope can happen before its old pause would expire.
+  const navigation = useMemo(() => ({ scope }), [scope]);
+  const [leaving, setLeaving] = useState<typeof navigation>();
+  useEffect(() => {
+    if (!navigation.scope) { return; }
+    let resumeTimer: number | undefined;
+    const onNavigationStart = () => {
+      setLeaving(navigation);
+      window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(() => setLeaving(undefined), DETAIL_NAVIGATION_GRACE_MS);
+    };
+    window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+    return () => {
+      window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+      window.clearTimeout(resumeTimer);
+    };
+  }, [navigation]);
+  const navigate = useCallback(() => {
+    if (scope) { announceMediaNavigationStart(); }
+    onMediaNavigate?.();
+  }, [onMediaNavigate, scope]);
+  const isLeaving = leaving === navigation;
   return <MediaGridContent
     {...props}
+    onMediaNavigate={scope || onMediaNavigate ? navigate : undefined}
+    enableVideoPreviews={enableVideoPreviews && !isLeaving}
+    pauseBackgroundPosters={isLeaving}
     shouldAnimate={animate && !(animateOnFirstLoadOnly && hasLoadedWithAnimations)}
     isGridHighDensity={isGridHighDensity}
     isWideGrid={isWideGrid}
@@ -488,9 +520,10 @@ const MediaGridContent = memo(function MediaGridContent({
   videoPreviewMode,
   favoriteIds,
   ...categories
-}: Omit<MediaGridProps, 'animate' | 'animateOnFirstLoadOnly'> &
+}: Omit<MediaGridProps, 'animate' | 'animateOnFirstLoadOnly' | 'navigationScope'> &
   Pick<AppStateContextType, 'isGridHighDensity' | 'isWideGrid'> & {
     shouldAnimate: boolean
+    pauseBackgroundPosters: boolean
     videoPreviewMode: NonNullable<AppStateContextType['videoPreviewMode']>
     favoriteIds?: string[]
   }) {

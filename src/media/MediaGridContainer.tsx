@@ -93,6 +93,7 @@ export default function MediaGridContainer({
               sortBy,
               query,
               ...categories,
+              navigationScope: `${cacheKey}:${shuffleSeed ?? sortBy ?? ''}`,
               animate: categories.animate !== false,
             }} />}
         </div>

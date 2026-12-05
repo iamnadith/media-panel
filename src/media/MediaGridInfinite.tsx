@@ -3,8 +3,7 @@
 import { GRID_METADATA_FIRST_PAGE_SIZE, GRID_METADATA_PAGE_SIZE, Media } from '.';
 import InfiniteMediaScroll from './InfiniteMediaScroll';
 import MediaGrid from './MediaGrid';
-import { ComponentProps, memo, useCallback, useMemo } from 'react';
-import { announceDetailNavigationStart } from './detail-navigation-status';
+import { ComponentProps, memo, useMemo } from 'react';
 import { SortBy } from './sort';
 
 const EMPTY_INITIAL_MEDIA: Media[] = [];
@@ -15,7 +14,6 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   sortBy,
   shuffleSeed,
   query,
-  onMediaNavigate,
   ...categories
 }: {
   photos: Media[]
@@ -23,10 +21,6 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   shuffleSeed?: string
   query?: string
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
-  const navigate = useCallback(() => {
-    announceDetailNavigationStart();
-    onMediaNavigate?.();
-  }, [onMediaNavigate]);
   return <MediaGrid {...{
     photos,
     photoLayoutGroups,
@@ -35,7 +29,6 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
     sortBy,
     shuffleSeed,
     query,
-    onMediaNavigate: navigate,
   }} />;
 });
 
@@ -101,6 +94,7 @@ export default function MediaGridInfinite({
         photos={photos}
         photoLayoutGroups={photoLayoutGroups}
         initialViewportCardIndex={initialViewportCardIndex}
+        navigationScope={cacheKey}
         {...categories}
         sortBy={sortBy}
         shuffleSeed={shuffleSeed}
