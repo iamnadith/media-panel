@@ -6,11 +6,14 @@ import { clsx } from 'clsx/lite';
 import { useAppText } from '@/i18n/state/client';
 import { COLOR_SORT_ENABLED } from '@/app/config';
 import { selectOrderedSortAction, selectShuffleAction } from './shuffle-actions';
+import { getOrderedSortSelection } from '.';
+import { announceMediaNavigationStart } from '../detail-navigation-status';
 import type { MoreMenuSection } from '@/components/more/MoreMenu';
 
 export default function SortMenu({
   isOpen,
   setIsOpen,
+  sortBy,
   isAscending,
   isTakenAt,
   isUploadedAt,
@@ -29,6 +32,12 @@ export default function SortMenu({
   setIsOpen?: (isOpen: boolean) => void
 } & ReturnType<typeof getSortStateFromPath>) {
   const appText = useAppText();
+  const selectOrder = (path: string) => {
+    if (getOrderedSortSelection(path)?.sortBy !== sortBy) {
+      announceMediaNavigationStart();
+    }
+    return selectOrderedSortAction(path);
+  };
 
   const renderIcon = (isChecked: boolean) => isChecked
     ? <IconCheck size={13} className="translate-x-[-2px]" />
@@ -47,37 +56,40 @@ export default function SortMenu({
       !isShuffle && !isAscending,
     ),
     icon: renderIcon(!isShuffle && !isAscending),
-    action: () => selectOrderedSortAction(pathDescending),
+    action: () => selectOrder(pathDescending),
   }, {
     ...renderLabel(
       ascendingLabel,
       !isShuffle && isAscending,
     ),
     icon: renderIcon(!isShuffle && isAscending),
-    action: () => selectOrderedSortAction(pathAscending),
+    action: () => selectOrder(pathAscending),
   }];
 
   const itemsSortType: MoreMenuSection['items'] = [{
     ...renderLabel(appText.sort.takenAt, isTakenAt),
     icon: renderIcon(isTakenAt),
-    action: () => selectOrderedSortAction(pathTakenAt),
+    action: () => selectOrder(pathTakenAt),
   }, {
     ...renderLabel(appText.sort.uploadedAtShort, isUploadedAt),
     icon: renderIcon(isUploadedAt),
-    action: () => selectOrderedSortAction(pathUploadedAt),
+    action: () => selectOrder(pathUploadedAt),
   }];
 
   if (COLOR_SORT_ENABLED) {
     itemsSortType.push({
       ...renderLabel(appText.sort.color, isColor),
       icon: renderIcon(isColor),
-      action: () => selectOrderedSortAction(pathColor),
+      action: () => selectOrder(pathColor),
     });
   }
   itemsSortType.push({
     ...renderLabel(appText.sort.shuffle, isShuffle),
     icon: renderIcon(isShuffle),
-    ...(isShuffle ? { href: pathShuffle } : { action: () => selectShuffleAction(pathShuffle) }),
+    ...(isShuffle ? { href: pathShuffle } : { action: () => {
+      announceMediaNavigationStart();
+      return selectShuffleAction(pathShuffle);
+    } }),
   });
 
   return (

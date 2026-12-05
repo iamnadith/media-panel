@@ -16,20 +16,17 @@ const InfiniteMediaGridResults = memo(function InfiniteMediaGridResults({
   shuffleSeed,
   query,
   onMediaNavigate,
-  pauseForNavigation,
   ...categories
 }: {
   photos: Media[]
   sortBy?: SortBy
   shuffleSeed?: string
   query?: string
-  pauseForNavigation?: () => void
 } & Omit<ComponentProps<typeof MediaGrid>, 'photos'>) {
   const navigate = useCallback(() => {
     announceDetailNavigationStart();
-    pauseForNavigation?.();
     onMediaNavigate?.();
-  }, [onMediaNavigate, pauseForNavigation]);
+  }, [onMediaNavigate]);
   return <MediaGrid {...{
     photos,
     photoLayoutGroups,
@@ -99,12 +96,11 @@ export default function MediaGridInfinite({
       restoreCachedPagesOnRemount
       {...categories}
     >
-      {({ key, photos, photoLayoutGroups, initialViewportCardIndex, pauseForNavigation }) => <InfiniteMediaGridResults
+      {({ key, photos, photoLayoutGroups, initialViewportCardIndex }) => <InfiniteMediaGridResults
         key={key}
         photos={photos}
         photoLayoutGroups={photoLayoutGroups}
         initialViewportCardIndex={initialViewportCardIndex}
-        pauseForNavigation={pauseForNavigation}
         {...categories}
         sortBy={sortBy}
         shuffleSeed={shuffleSeed}

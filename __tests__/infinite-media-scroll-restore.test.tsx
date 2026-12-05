@@ -591,9 +591,9 @@ describe('infinite media scroll restoration', () => {
       publicPageView={feed}
       restoreCachedPagesOnRemount
     >
-      {({ key, photos, pauseForNavigation }) => <div key={key}>
+      {({ key, photos }) => <div key={key}>
         {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
-        <button onClick={feed === 'grid' ? pauseForNavigation : () => announceDetailNavigationStart()}>
+        <button onClick={() => announceDetailNavigationStart()}>
           Open detail
         </button>
       </div>}
@@ -636,9 +636,9 @@ describe('infinite media scroll restoration', () => {
     const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll cacheKey="pause-for-stalled-detail" initialOffset={0} itemsPerPage={2}
         startImmediately publicPageView="grid">
-        {({ key, photos, pauseForNavigation }) => <div key={key}>
+        {({ key, photos }) => <div key={key}>
           {photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
-          <button onClick={pauseForNavigation}>Open detail</button>
+          <button onClick={() => announceDetailNavigationStart()}>Open detail</button>
         </div>}
       </InfiniteMediaScroll>
     </SWRConfig>);

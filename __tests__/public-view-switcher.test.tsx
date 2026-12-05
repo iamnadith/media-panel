@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import type { ComponentProps } from 'react';
 import AppViewSwitcher, { type SwitcherSelection } from '@/app/AppViewSwitcher';
 import useStickyNav from '@/app/useStickyNav';
+import { DETAIL_NAVIGATION_START_EVENT } from '@/media/detail-navigation-status';
 
 const mockNavigate = jest.fn();
 const mockPrefetch = jest.fn();
@@ -19,8 +20,8 @@ jest.mock('next/navigation', () => ({
 jest.mock('next/link', () => ({
   __esModule: true,
   default: function Link({
-    children, href, ref, onPointerEnter, onFocus, 'aria-label': label,
-  }: ComponentProps<'a'>) {
+    children, href, ref, onPointerEnter, onFocus, onNavigate, 'aria-label': label,
+  }: ComponentProps<'a'> & { onNavigate?: () => void }) {
     return <a
       href={href}
       ref={ref}
@@ -29,6 +30,8 @@ jest.mock('next/link', () => ({
       onFocus={onFocus}
       onClick={event => {
         event.preventDefault();
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
+        onNavigate?.();
         mockNavigate(href);
       }}
     >
@@ -103,6 +106,25 @@ it('warms the matching Shuffle view on mouse intent without navigating', () => {
 
   expect(mockPrefetch).toHaveBeenCalledWith('/full/shuffle');
   expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+it('pauses the outgoing feed for a view switch in the same tab', () => {
+  mockPathname = '/grid';
+  const leaving = jest.fn();
+  window.addEventListener(DETAIL_NAVIGATION_START_EVENT, leaving);
+  try {
+    renderSwitcher('grid');
+    const full = screen.getByRole('link', { name: 'Full' });
+    fireEvent.click(full, { ctrlKey: true });
+    expect(leaving).not.toHaveBeenCalled();
+    fireEvent.click(full);
+    expect(leaving).toHaveBeenCalledTimes(1);
+    expect(leaving.mock.invocationCallOrder[0]).toBeLessThan(
+      mockNavigate.mock.invocationCallOrder[0],
+    );
+  } finally {
+    window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, leaving);
+  }
 });
 
 it('keeps cached feed pages when visiting a different sort', () => {

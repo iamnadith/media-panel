@@ -379,7 +379,6 @@ export default function InfiniteMediaScroll({
     photos: Media[]
     photoLayoutGroups?: Media[][]
     initialViewportCardIndex?: number
-    pauseForNavigation?: () => void
     onLastMediaVisible?: () => void
     revalidateMedia?: RevalidateMedia
   }) => ReactNode
@@ -446,13 +445,13 @@ export default function InfiniteMediaScroll({
   }, [feedKey, usesPublicFeedPages]);
 
   useEffect(() => {
-    if (publicPageView !== 'full' || !usesPublicFeedPages) { return; }
-    // The initial Full cards are rendered outside the paginated list.
+    if (!usesPublicFeedPages) { return; }
+    // Header controls and initial Full cards are outside the paginated list.
     window.addEventListener(DETAIL_NAVIGATION_START_EVENT, pauseForNavigation);
     return () => window.removeEventListener(
       DETAIL_NAVIGATION_START_EVENT, pauseForNavigation,
     );
-  }, [pauseForNavigation, publicPageView, usesPublicFeedPages]);
+  }, [pauseForNavigation, usesPublicFeedPages]);
 
   useEffect(() => () => {
     window.clearTimeout(navigationPause.current?.timer);
@@ -993,7 +992,6 @@ export default function InfiniteMediaScroll({
           photos, 
           photoLayoutGroups: continuousGrid?.layoutGroups,
           initialViewportCardIndex,
-          pauseForNavigation: usesPublicFeedPages ? pauseForNavigation : undefined,
           onLastMediaVisible: index === displayPages.length - 1
             ? advance
             : undefined,

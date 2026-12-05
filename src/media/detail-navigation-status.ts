@@ -19,3 +19,5 @@ export const announceDetailNavigationStart = (
     { detail: direction },
   ));
 };
+
+export const announceMediaNavigationStart = () => announceDetailNavigationStart();

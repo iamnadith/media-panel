@@ -37,6 +37,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import SortMenu from '@/media/sort/SortMenu';
 import Spinner from '@/components/Spinner';
 import { selectOrderedSortAction } from '@/media/sort/shuffle-actions';
+import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 import {
   setMediaSortPreferenceAction,
 } from '@/auth/actions';
@@ -338,6 +339,7 @@ export default function AppViewSwitcher({
       active={currentSelection === 'full'}
       prefetch={false}
       onPrefetch={prefetchView}
+      onNavigate={announceMediaNavigationStart}
       loadingDelay={0}
       tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
         content: appText.nav.full,
@@ -364,6 +366,7 @@ export default function AppViewSwitcher({
       active={currentSelection === 'grid'}
       prefetch={false}
       onPrefetch={prefetchView}
+      onNavigate={announceMediaNavigationStart}
       loadingDelay={0}
       onClick={() => {
         if (currentSelection === 'grid') {
@@ -489,7 +492,10 @@ export default function AppViewSwitcher({
                 !isSortedByDefault && '*:bg-medium *:text-main!',
               )}
               onClick={() => {
-                if (!isSortPending) { startSortTransition(() => selectOrderedSortAction(pathSortToggle)); }
+                if (!isSortPending) {
+                  announceMediaNavigationStart();
+                  startSortTransition(() => selectOrderedSortAction(pathSortToggle));
+                }
               }}
               ariaLabel={isAscending
                 ? appText.sort.viewNewest

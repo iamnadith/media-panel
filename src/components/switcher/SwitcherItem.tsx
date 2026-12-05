@@ -16,6 +16,7 @@ export default function SwitcherItem({
   hrefRef,
   className: classNameProp,
   onClick,
+  onNavigate,
   active,
   isInteractive = true,
   noPadding,
@@ -33,6 +34,7 @@ export default function SwitcherItem({
   hrefRef?: RefObject<HTMLAnchorElement | null>
   className?: string
   onClick?: () => void
+  onNavigate?: () => void
   active?: boolean
   isInteractive?: boolean
   noPadding?: boolean
@@ -80,6 +82,7 @@ export default function SwitcherItem({
       title,
       'aria-label': label,
       onClick,
+      onNavigate,
       className,
       prefetch,
       onPointerEnter: onPrefetch && (event => {
