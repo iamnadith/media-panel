@@ -838,15 +838,17 @@ export default function InfiniteMediaScroll({
       };
     }
     const recovery = pageRecoveryRef.current;
+    const needsPageNow = isMoreButtonVisible || Boolean(restorationAnchor);
+    const shouldRetry = autoLoadRemaining || needsPageNow;
     // Keep an active feed moving after a longer outage while capping the
     // frequency of requests once the short recovery attempts are exhausted.
-    const isUrgent = !recovery.usedUrgentRetry && (isMoreButtonVisible || Boolean(restorationAnchor));
+    const isUrgent = !recovery.usedUrgentRetry && needsPageNow;
     const delay = isUrgent ? 0 : (GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts] ??
       GRID_PAGE_RECOVERY_MAX_DELAY_MS);
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
-      if (!autoLoadRemaining || document.hidden || !navigator.onLine) {
+      if (!shouldRetry || document.hidden || !navigator.onLine) {
         return;
       }
       timer = window.setTimeout(() => {
@@ -858,7 +860,7 @@ export default function InfiniteMediaScroll({
     };
     const onOnline = () => {
       window.clearTimeout(timer);
-      if (!document.hidden) { retryFailedPage(); }
+      if (shouldRetry && !document.hidden) { retryFailedPage(); }
     };
     schedule();
     window.addEventListener('pageshow', schedule);

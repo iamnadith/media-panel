@@ -954,6 +954,45 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('retries a failed Full batch once it is needed and stops retrying when the user moves away', async () => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const fetchFull = jest.fn().mockResolvedValue({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['current-full-card'], true) });
+    globalThis.fetch = fetchFull;
+    const advanceTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="full-visible-recovery" initialOffset={0} itemsPerPage={2}
+        startImmediately publicPageView="full">
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await screen.findByText('current-full-card');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      await advanceTime(10_000);
+      expect(fetchFull).toHaveBeenCalledTimes(3);
+
+      act(() => mockVisibility.mock.lastCall![0].onVisible?.());
+      await advanceTime(1);
+      expect(fetchFull).toHaveBeenCalledTimes(5);
+      act(() => mockVisibility.mock.lastCall![0].onHidden?.());
+      await advanceTime(10_000);
+      expect(fetchFull).toHaveBeenCalledTimes(5);
+
+      fetchFull.mockResolvedValueOnce({ ok: true, json: async () => page(['recovered-full-card']) });
+      act(() => mockVisibility.mock.lastCall![0].onVisible?.());
+      await advanceTime(2_000);
+      expect(screen.getByText('recovered-full-card')).toBeTruthy();
+      expect(screen.getByText('current-full-card')).toBeTruthy();
+      expect(fetchFull.mock.calls.slice(1).every(([url]) => url === fetchFull.mock.calls[1][0])).toBe(true);
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('loads the first page from the button before the observer signals', async () => {
     jest.mocked(getMediaPageAction).mockResolvedValueOnce(page(['manual-card']));
     render(<SWRConfig value={{ provider: () => new Map() }}>
