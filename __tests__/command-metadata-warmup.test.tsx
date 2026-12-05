@@ -55,3 +55,48 @@ it('loads immediately on open and shares the pending request across toggles', as
   expect(load).toHaveBeenCalledTimes(1);
   expect(view.getByTestId('command-panel').textContent).toBe('Media count');
 });
+
+it('keeps the search shell usable after a warmup fails and retries on open', async () => {
+  const load = jest.mocked(getCommandKDataAction);
+  load.mockRejectedValueOnce(new Error('Temporary database outage'))
+    .mockResolvedValueOnce({ footer: 'Media count' } as CommandKData);
+  const view = render(<DeferredCommandK />);
+  await act(async () => { jest.advanceTimersByTime(1200); });
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(view.getByTestId('command-panel').textContent).toBe('');
+  await act(async () => { jest.advanceTimersByTime(5000); });
+  expect(load).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    mockIsOpen = true;
+    view.rerender(<DeferredCommandK />);
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(view.getByTestId('command-panel').textContent).toBe('Media count');
+});
+
+it('does not start background metadata reads while hidden', async () => {
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const load = jest.mocked(getCommandKDataAction);
+  load.mockResolvedValue({ footer: 'Media count' } as CommandKData);
+  const view = render(<DeferredCommandK />);
+  try {
+    act(() => {
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersByTime(5000);
+    });
+    expect(load).not.toHaveBeenCalled();
+
+    await act(async () => {
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersByTime(1200);
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('command-panel').textContent).toBe('Media count');
+  } finally {
+    view.unmount();
+    hidden.mockRestore();
+  }
+});

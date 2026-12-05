@@ -35,23 +35,42 @@ export default function DeferredCommandK() {
   const [data, setData] = useState<CommandKData>(EMPTY_COMMAND_K_DATA);
   const { isCommandKOpen } = useAppState();
   const request = useRef<Promise<CommandKData> | undefined>(undefined);
+  const hasAttemptedWarmup = useRef(false);
 
   useEffect(() => {
     let isActive = true;
     const load = () => {
-      request.current ??= getCommandKDataAction().catch(() => EMPTY_COMMAND_K_DATA);
-      void request.current.then(result => {
+      hasAttemptedWarmup.current = true;
+      const pending = request.current ??= getCommandKDataAction();
+      void pending.then(result => {
         if (isActive) { setData(result); }
+      }, () => {
+        // Keep the search shell usable. The next explicit open can retry.
+        if (request.current === pending) { request.current = undefined; }
       });
     };
     // Give the route and its first images a head start. Opening search also
     // starts the same request immediately if the warmup has not fired yet.
     let timer: number | undefined;
+    const scheduleWarmup = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) {
+        timer = window.setTimeout(() => {
+          if (document.hidden) { return; }
+          document.removeEventListener('visibilitychange', scheduleWarmup);
+          load();
+        }, COMMAND_METADATA_WARMUP_DELAY_MS);
+      }
+    };
     if (isCommandKOpen || request.current) { load(); }
-    else { timer = window.setTimeout(load, COMMAND_METADATA_WARMUP_DELAY_MS); }
+    else if (!hasAttemptedWarmup.current) {
+      document.addEventListener('visibilitychange', scheduleWarmup);
+      scheduleWarmup();
+    }
     return () => {
       isActive = false;
       window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', scheduleWarmup);
     };
   }, [isCommandKOpen]);
 
