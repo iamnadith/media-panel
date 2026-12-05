@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaFullPage from '@/media/MediaFullPage';
 import { INFINITE_SCROLL_FULL_INITIAL } from '@/media/loading-policy';
+import useMediaScrollRestoration from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/tag', () => ({ TAG_PRIVATE: 'private' }));
 jest.mock('../src/media/useMediaScrollRestoration', () => ({
@@ -73,4 +74,20 @@ it('starts the next page after the raw batch when initial rows were filtered', (
 
   expect(screen.getByTestId('infinite-feed').dataset.offset)
     .toBe(String(INFINITE_SCROLL_FULL_INITIAL));
+});
+
+it('keeps the first Full-view card mounted when Back restoration settles', () => {
+  const restore = jest.mocked(useMediaScrollRestoration);
+  const props = {
+    photos: [{ id: 'retained' } as Media],
+    photosCount: 1,
+    sortBy: 'takenAt' as const,
+    sortWithPriority: false,
+  };
+  restore.mockReturnValueOnce(false);
+  const view = render(<MediaFullPage {...props} />);
+  const initial = screen.getByTestId('retained');
+  restore.mockReturnValueOnce(true);
+  view.rerender(<MediaFullPage {...props} />);
+  expect(screen.getByTestId('retained')).toBe(initial);
 });

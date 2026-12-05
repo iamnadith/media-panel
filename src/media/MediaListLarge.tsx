@@ -1,15 +1,17 @@
 import AnimateItems from '@/components/AnimateItems';
+import { memo } from 'react';
 import { Media } from '.';
 import MediaLarge from './MediaLarge';
 import { RevalidateMedia } from './InfiniteMediaScroll';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 import type { SortBy } from './sort';
 
-export default function MediaListLarge({
+export default memo(function MediaListLarge({
   photos,
   sortBy,
   shuffleSeed,
   animate = true,
+  staticLayout = false,
   prioritizeInitialMedia = true,
   prefetchFirstMediaLinks,
   onLastMediaVisible,
@@ -19,6 +21,7 @@ export default function MediaListLarge({
   sortBy?: SortBy
   shuffleSeed?: string
   animate?: boolean
+  staticLayout?: boolean
   prioritizeInitialMedia?: boolean
   prefetchFirstMediaLinks?: boolean
   onLastMediaVisible?: () => void
@@ -46,7 +49,9 @@ export default function MediaListLarge({
         : undefined}
     />);
 
-  if (!animate) {
+  // Appended batches have a stable static layout. Keep the initial batch's
+  // wrappers mounted when history restoration changes its animation mode.
+  if (staticLayout) {
     return <div className="space-y-1">
       {items.map(item => <div key={item.key}>{item}</div>)}
     </div>;
@@ -55,7 +60,7 @@ export default function MediaListLarge({
   return (
     <AnimateItems
       className="space-y-1"
-      type="scale"
+      type={animate ? 'scale' : 'none'}
       fade={false}
       duration={0.7}
       staggerDelay={MEDIA_ENTRANCE_STAGGER_DELAY}
@@ -66,4 +71,4 @@ export default function MediaListLarge({
       itemKeys={photos.map(photo => photo.id)}
     />
   );
-}
+});

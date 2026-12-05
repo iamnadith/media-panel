@@ -2,7 +2,9 @@
 
 import useSwrInfinite, { unstable_serialize } from 'swr/infinite';
 import { type Cache, useSWRConfig } from 'swr';
-import { ReactNode, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ReactNode, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState,
+} from 'react';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
 import { getMediaPageAction } from '@/media/actions';
@@ -198,6 +200,33 @@ type ContinuousGrid = {
 
 const matchesPagePrefix = (prefix: MediaPage[], pages: MediaPage[]) =>
   prefix.length <= pages.length && prefix.every((page, index) => page === pages[index]);
+
+type PagedMedia = {
+  pages: MediaPage[]
+  photosByPage: Media[][]
+  storageUrls: Set<string>
+};
+
+const usePagedMedia = (pages: MediaPage[] | undefined) => {
+  const [snapshot, setSnapshot] = useState<PagedMedia>();
+  if (snapshot?.pages === pages) { return snapshot?.photosByPage; }
+  if (!pages) {
+    setSnapshot(undefined);
+    return;
+  }
+
+  // Earlier Full-view batches can retain their exact card arrays when the
+  // API appends a page. Rebuild if an earlier page changed because it may
+  // have added or released a URL used by a later batch.
+  const prefix = snapshot && matchesPagePrefix(snapshot.pages, pages) ? snapshot : undefined;
+  const photosByPage = prefix ? prefix.photosByPage.slice() : [];
+  const storageUrls = new Set(prefix?.storageUrls);
+  for (let index = photosByPage.length; index < pages.length; index++) {
+    photosByPage.push(pages[index].photos.filter(photo => addStorageUrl(storageUrls, photo)));
+  }
+  setSnapshot({ pages, photosByPage, storageUrls });
+  return photosByPage;
+};
 
 const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: ContinuousGrid): ContinuousGrid => {
   // Revalidation can replace an earlier page. Rebuild deduplication in that
@@ -488,6 +517,8 @@ export default function InfiniteMediaScroll({
         onDiscarded: () => finishRememberedFeedRequest(false),
       },
     );
+  const currentPages = useRef(data);
+  useLayoutEffect(() => { currentPages.current = data; }, [data]);
 
   const buttonContainerRef = useRef<HTMLDivElement>(null);
   const loadingPageRef = useRef(false);
@@ -544,11 +575,8 @@ export default function InfiniteMediaScroll({
   }, [cache, continuousGrid, pages, restoreCachedPagesOnRemount, feedKey]);
 
   const continuousGridPhotos = continuousGrid?.photos;
-  const displayPages = useMemo(() => {
-    if (continuousGridPhotos) { return [continuousGridPhotos]; }
-    const seenStorageUrls = new Set<string>();
-    return visiblePages.map(({ photos }) => photos.filter(photo => addStorageUrl(seenStorageUrls, photo)));
-  }, [continuousGridPhotos, visiblePages]);
+  const pagedMedia = usePagedMedia(continuousGridPhotos ? undefined : visiblePages);
+  const displayPages = continuousGridPhotos ? [continuousGridPhotos] : pagedMedia ?? [];
 
   const isFinished = pages.at(-1)?.hasMore === false;
   useEffect(() => {
@@ -705,14 +733,16 @@ export default function InfiniteMediaScroll({
   const revalidateMedia: RevalidateMedia = useCallback((
     photoId: string,
     revalidateRemainingMedia?: boolean,
-  ) => mutate(data, {
-    revalidate: (_page: MediaPage | undefined, key: string) => {
-      const i = (data ?? []).findIndex(page =>
-        page?.photos.some(photo => photo.id === photoId));
-      const size = getSizeFromKey(String(key));
-      return revalidateRemainingMedia ? size >= i : size === i;
-    },
-  } as any), [data, mutate]);
+  ) => {
+    const data = currentPages.current;
+    const index = (data ?? []).findIndex(page => page?.photos.some(photo => photo.id === photoId));
+    return mutate(data, {
+      revalidate: (_page: MediaPage | undefined, key: string) => {
+        const size = getSizeFromKey(String(key));
+        return revalidateRemainingMedia ? size >= index : size === index;
+      },
+    } as any);
+  }, [mutate]);
 
   useVisibility({
     ref: buttonContainerRef,
