@@ -271,6 +271,38 @@ it('marks complete groups for reserved height in a windowed grid', () => {
   expect(groups[1].classList.contains('media-grid-dormant-group')).toBe(true);
 });
 
+it('wakes a distant fixed-height group without measuring its skipped tiles', () => {
+  jest.useFakeTimers();
+  const photos = Array.from({ length: 600 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<div data-testid="feed"><MediaGrid photos={photos} /></div>);
+  try {
+    const feed = view.getByTestId('feed');
+    const grid = feed.querySelector<HTMLElement>('[data-media-grid-layout]')!;
+    const groups = Array.from(grid.children) as HTMLElement[];
+    grid.getBoundingClientRect = () => new DOMRect(0, -18000, 200, 30000);
+    const readDormantTile = jest.fn(() => 0);
+    groups.forEach((group, index) => {
+      group.getBoundingClientRect = () => new DOMRect(0, index * 6000 - 18000, 200, 6000);
+      if (index > 0) {
+        group.style.contentVisibility = 'auto';
+        group.style.rowGap = '0px';
+        group.style.setProperty('--media-grid-columns', '2');
+        Array.from(group.children).forEach(tile => {
+          Object.defineProperty(tile, 'offsetTop', { get: readDormantTile });
+        });
+      }
+    });
+
+    fireEvent(feed, new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
+    expect(readDormantTile).not.toHaveBeenCalled();
+    expect(view.getByTestId('360').dataset.observeMedia).toBe('true');
+    expect(view.queryByTestId('599')).toBeNull();
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
 it('activates the restored grid neighborhood without waiting for a scroll frame', () => {
   jest.useFakeTimers();
   const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);

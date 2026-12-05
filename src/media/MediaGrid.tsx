@@ -266,6 +266,28 @@ function useNearbyGridBatches(
       measuredViewportWidth = viewportWidth;
       measuredHeight = height;
       let gridLayoutTop: number | undefined;
+      const groupGeometry = new Map<HTMLElement, {
+        top: number, columns: number, rowPitch: number, gap: number
+      } | undefined>();
+      const getReservedGroupGeometry = (group: HTMLElement) => {
+        if (groupGeometry.has(group)) { return groupGeometry.get(group); }
+        const style = window.getComputedStyle(group);
+        const columns = Number(style.getPropertyValue('--media-grid-columns'));
+        const gap = Number.parseFloat(style.rowGap);
+        const rows = GRID_LAYOUT_GROUP_SIZE / columns;
+        // Reading a skipped tile's offsets forces the browser to lay out its
+        // contents. The group's own box is sufficient for fixed-height rows.
+        let geometry;
+        if (style.contentVisibility === 'auto' && columns > 0 &&
+            Number.isInteger(rows) && Number.isFinite(gap)) {
+          const rect = group.getBoundingClientRect();
+          if (rect.height > 0) {
+            geometry = { top: rect.top - gridTop, columns, gap, rowPitch: (rect.height + gap) / rows };
+          }
+        }
+        groupGeometry.set(group, geometry);
+        return geometry;
+      };
       // Measure only the batches tested by the boundary searches. Reading
       // every batch on Back or after an append forces layout across the feed.
       const getBounds = (batch: number) => {
@@ -273,10 +295,22 @@ function useNearbyGridBatches(
         if (measured) { return measured; }
         const start = batch * GRID_RENDER_BATCH_SIZE;
         const end = Math.min(tileCount, start + GRID_RENDER_BATCH_SIZE) - 1;
-        const tiles = groupFixedTiles
-          ? grid.children[Math.floor(start / GRID_LAYOUT_GROUP_SIZE)].children
-          : grid.children;
-        const groupOffset = groupFixedTiles ? start - start % GRID_LAYOUT_GROUP_SIZE : 0;
+        const group = groupFixedTiles
+          ? grid.children[Math.floor(start / GRID_LAYOUT_GROUP_SIZE)] as HTMLElement
+          : undefined;
+        const groupOffset = group ? start - start % GRID_LAYOUT_GROUP_SIZE : 0;
+        const geometry = group?.matches('.media-grid-dormant-group[data-media-grid-complete-group]')
+          ? getReservedGroupGeometry(group) : undefined;
+        if (geometry) {
+          const { top, columns, rowPitch, gap } = geometry;
+          const current = {
+            top: top + Math.floor((start - groupOffset) / columns) * rowPitch,
+            bottom: top + (Math.floor((end - groupOffset) / columns) + 1) * rowPitch - gap,
+          };
+          bounds.set(batch, current);
+          return current;
+        }
+        const tiles = group?.children ?? grid.children;
         const firstTile = tiles[start - groupOffset] as HTMLElement;
         const lastTile = tiles[end - groupOffset] as HTMLElement;
         // Tile transforms can change without resizing the grid. Cache layout
