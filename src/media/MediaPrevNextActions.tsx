@@ -35,6 +35,7 @@ import type { SortBy } from './sort';
 import Spinner from '@/components/Spinner';
 import {
   announceDetailNavigationStart,
+  DETAIL_NAVIGATION_GRACE_MS,
   DETAIL_NAVIGATION_START_EVENT,
   type DetailNavigationDirection,
 } from './detail-navigation-status';
@@ -97,19 +98,27 @@ export default function MediaPrevNextActions({
     : undefined;
 
   useEffect(() => {
+    let resetTimer: number | undefined;
     const onNavigationStart = (event: Event) => {
       const direction = (event as CustomEvent<DetailNavigationDirection | null>).detail;
-      if (!direction) { return; }
+      window.clearTimeout(resetTimer);
+      if (!direction) {
+        setLoadingNavigation(undefined);
+        return;
+      }
       setLoadingNavigation({
         photoId: photo?.id,
         direction,
       });
+      // A cancelled or failed route change can leave this header mounted.
+      // Clear its busy indicator when the same grace period as the previews ends.
+      resetTimer = window.setTimeout(() => setLoadingNavigation(undefined), DETAIL_NAVIGATION_GRACE_MS);
     };
     window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
-    return () => window.removeEventListener(
-      DETAIL_NAVIGATION_START_EVENT,
-      onNavigationStart,
-    );
+    return () => {
+      window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+      window.clearTimeout(resetTimer);
+    };
   }, [photo?.id]);
 
   const photoTitle = photo
