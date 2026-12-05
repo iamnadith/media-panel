@@ -84,12 +84,12 @@ const readSavedPosition = (key: string) => {
   }
 };
 
-export const getSavedMediaScrollAnchor = (shuffleSeed?: string) => {
+export const getSavedMediaFeedPosition = (shuffleSeed?: string) => {
   const key = getStorageKey();
   if (!key) { return undefined; }
   const saved = readSavedPosition(key);
   if (shuffleSeed && saved?.shuffleSeed && shuffleSeed !== saved.shuffleSeed) { return undefined; }
-  return saved?.anchorId;
+  return saved;
 };
 
 export const guardMediaHistoryScroll = () => {
@@ -371,13 +371,15 @@ export default function useMediaScrollRestoration(
         document.documentElement.scrollHeight - window.innerHeight,
       );
       const target = Math.min(saved.top, maxScroll);
-      if (Math.abs(window.scrollY - target) > 2) {
+      const shouldMove = Math.abs(window.scrollY - target) > 2;
+      if (shouldMove) {
         window.scrollTo({ top: target, behavior: 'auto' });
-        notifyScrollRestored();
       }
-      if (!saved.anchorId && maxScroll >= saved.top - 2) {
-        stopRestoring();
-      }
+      const reachedSavedOffset = !saved.anchorId && maxScroll >= saved.top - 2;
+      if (reachedSavedOffset) { stopRestoring(); }
+      // Native Back may already be at the saved offset. A newly mounted grid
+      // still needs to activate rows there before it paints dormant cards.
+      if (shouldMove || reachedSavedOffset) { notifyScrollRestored(); }
     };
 
     const scheduleRestore = () => {

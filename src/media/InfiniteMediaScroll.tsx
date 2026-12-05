@@ -23,7 +23,7 @@ import { SHUFFLE_RELOAD_PENDING } from './sort/reload';
 import { SWR_KEYS } from '@/swr';
 import { useAppText } from '@/i18n/state/client';
 import {
-  getSavedMediaScrollAnchor,
+  getSavedMediaFeedPosition,
   hasMediaScrollAnchor,
   MEDIA_FEED_PAGE_COMMITTED_EVENT,
   useMediaFeedRestorationAnchor,
@@ -397,24 +397,26 @@ export default function InfiniteMediaScroll({
     ? rememberedFeeds.get(feedKey)
     : undefined;
   const rememberedPages = rememberedFeed?.pages;
-  // Only a cached client remount can have a deep first render. Use the saved
-  // anchor to mount its batch first, before restoration measures exact rows.
-  const [initialViewportCardIndex] = useState(() => {
-    const grid = rememberedFeed?.grid;
-    if (!initialGridPhotos || !grid || initialGridPhotos.length !== grid.initial.length ||
-        initialGridPhotos.some((photo, index) => photo.id !== grid.initial[index].id)) {
-      return undefined;
-    }
-    const anchor = getSavedMediaScrollAnchor(shuffleSeed);
-    if (!anchor) { return undefined; }
-    const index = grid.photos.findIndex(photo => photo.id === anchor);
-    return index >= 0 ? index : undefined;
-  });
   const { cache } = useSWRConfig();
-  const replay = useRef(
-    rememberedFeed && rememberedFeed.cache !== cache && getSavedMediaScrollAnchor(shuffleSeed)
-      ? { cache, feedKey, pages: rememberedFeed.pages } : undefined,
-  );
+  const [{ initialViewportCardIndex, initialReplay }] = useState(() => {
+    if (!rememberedFeed) { return {}; }
+    const saved = getSavedMediaFeedPosition(shuffleSeed);
+    const grid = rememberedFeed.grid;
+    // Mount the selected batch before restoration measures the exact row.
+    const index = saved?.anchorId && initialGridPhotos && grid &&
+      initialGridPhotos.length === grid.initial.length &&
+      initialGridPhotos.every((photo, index) => photo.id === grid.initial[index].id)
+      ? grid.photos.findIndex(photo => photo.id === saved.anchorId)
+      : -1;
+    const isRestoring = saved && (saved.anchorId || saved.top > 0);
+    return {
+      initialViewportCardIndex: index >= 0 ? index : undefined,
+      initialReplay: isRestoring && rememberedFeed.cache !== cache
+        ? { cache, feedKey, pages: rememberedFeed.pages }
+        : undefined,
+    };
+  });
+  const replay = useRef(initialReplay);
   const initialPageCountRef = useRef(Math.max(1, rememberedPages?.length ?? 0));
   const [hasStartedLoading, setHasStartedLoading] = useState(
     startImmediately || Boolean(rememberedPages?.length),
@@ -480,7 +482,7 @@ export default function InfiniteMediaScroll({
   const fetcher = useCallback(async (keyWithSize: string) => {
     const pageIndex = getSizeFromKey(keyWithSize);
     // SWR's visual fallback lacks the individual page entries in a new
-    // provider. An anchored Back navigation can restore those locally too.
+    // provider. Back can restore those locally from a saved card or offset.
     const snapshot = replay.current;
     if (snapshot?.cache === cache && snapshot.feedKey === feedKey && !cache.get(keyWithSize)?.data) {
       const saved = snapshot.pages[pageIndex];

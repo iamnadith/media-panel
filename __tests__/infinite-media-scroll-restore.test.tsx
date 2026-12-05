@@ -8,6 +8,7 @@ import useMediaScrollRestoration, {
   captureMediaViewportAnchor,
   hasMediaScrollAnchor,
   MEDIA_FEED_PAGE_COMMITTED_EVENT,
+  MEDIA_FEED_SCROLL_RESTORED_EVENT,
   rememberMediaScrollPosition,
 } from '@/media/useMediaScrollRestoration';
 import type { Media } from '@/media';
@@ -1593,6 +1594,35 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('wakes restored rows when the browser already reached the saved offset', () => {
+    const scrollY = jest.replaceProperty(window, 'scrollY', 900);
+    const scrollHeight = jest.spyOn(document.documentElement, 'scrollHeight', 'get')
+      .mockReturnValue(window.innerHeight + 1800);
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const onRestored = jest.fn();
+    const key = scrollStorageKey();
+    window.sessionStorage.setItem(key, JSON.stringify({ top: 900 }));
+    function RestoredGrid() {
+      const ref = useRef<HTMLDivElement>(null);
+      useMediaScrollRestoration('native-offset', false, false, undefined, ref);
+      return <div ref={ref} />;
+    }
+    window.addEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestored);
+    try {
+      const view = render(<RestoredGrid />);
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(onRestored).toHaveBeenCalledTimes(1);
+      expect(document.documentElement.dataset.mediaScrollRestoring).toBeUndefined();
+      view.unmount();
+    } finally {
+      window.removeEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestored);
+      scrollY.restore();
+      scrollHeight.mockRestore();
+      scrollTo.mockRestore();
+      window.sessionStorage.removeItem(key);
+    }
+  });
+
   it('coalesces delayed anchor checks into one animation frame', async () => {
     const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     let nextFrame: FrameRequestCallback | undefined;
@@ -1901,25 +1931,26 @@ describe('infinite media scroll restoration', () => {
     );
   });
 
-  it('restores an anchored feed into a new cache and fetches only the next unseen page', async () => {
+  it.each(['card', 'offset'])('restores a saved %s into a new cache and only fetches the unseen page', async savedBy => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockImplementation(async options => options.offset === 0
       ? page(['first-a', 'first-b'], true)
       : page(['deep-card', 'second-b'], true));
 
     const first = render(<SWRConfig value={{ provider: () => new Map() }}>
-      {feed()}
+      {feed(`restored-from-${savedBy}`)}
     </SWRConfig>);
     await screen.findByText('first-a');
     fireEvent.click(screen.getByText('Next page'));
     const anchor = await screen.findByText('deep-card');
-    rememberMediaScrollPosition('deep-card', anchor);
+    const savedKey = scrollStorageKey();
+    if (savedBy === 'card') { rememberMediaScrollPosition('deep-card', anchor); }
+    else { window.sessionStorage.setItem(savedKey, JSON.stringify({ top: 900 })); }
     first.unmount();
 
-    const savedKey = scrollStorageKey();
     fetchMedia.mockClear().mockResolvedValue(page(['next-unseen-card']));
     const view = render(<SWRConfig value={{ provider: () => new Map() }}>
-      {feed()}
+      {feed(`restored-from-${savedBy}`)}
     </SWRConfig>);
     try {
       expect(screen.getByText('deep-card')).toBeTruthy();
