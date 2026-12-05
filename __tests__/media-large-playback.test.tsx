@@ -470,7 +470,7 @@ it('skips video warmups during a touch scroll and starts playback on a confirmed
   }
 });
 
-it('cancels signing and compatibility warmups when the player moves to another video', () => {
+it('cancels outgoing signing and compatibility warmups when detail navigation starts', () => {
   const signals: AbortSignal[] = [];
   const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation((_url, init) => {
     const signal = init?.signal;
@@ -482,12 +482,15 @@ it('cancels signing and compatibility warmups when the player moves to another v
   const renderVideo = (name: string) => <MediaLarge
     photo={{ ...photo, id: name, url: `https://drive.example/storage/library/${name}.mp4` }}
     priority
+    broadcastDetailVideoPlayback
     showTitle={false}
   />;
   const view = render(renderVideo('first'));
   try {
     expect(signals.map(signal => signal.aborted)).toEqual([false, false]);
     expect(fetchDownload.mock.calls.map(([, options]) => options?.priority)).toEqual(['auto', 'low']);
+    act(() => announceDetailNavigationStart('next'));
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
     view.rerender(renderVideo('second'));
     expect(signals.map(signal => signal.aborted)).toEqual([true, true, false, false]);
     view.unmount();

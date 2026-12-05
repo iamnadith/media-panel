@@ -383,6 +383,7 @@ export default function MediaLarge({
     expiresAt: number
   }>());
   const pendingFullVideoWarmups = useRef(new Map<string, AbortController>());
+  const isLeavingDetail = useRef(false);
   const unavailableFullVideoWarmups = useRef(new Map<string, number>());
   const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
     useState(false);
@@ -823,14 +824,24 @@ export default function MediaLarge({
   useEffect(() => {
     const pending = pendingFullVideoWarmups.current;
     const prepared = preparedFullVideoDownloads.current;
-    return () => {
-      // Signing and compatibility checks can still be waiting on Drive when
-      // the user moves to another video. Release their browser requests.
+    const cancelWarmups = () => {
       pending.forEach(controller => controller.abort());
       pending.clear();
+    };
+    isLeavingDetail.current = false;
+    const onNavigationStart = () => {
+      isLeavingDetail.current = true;
+      cancelWarmups();
+    };
+    if (broadcastDetailVideoPlayback) {
+      window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+    }
+    return () => {
+      window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+      cancelWarmups();
       prepared.clear();
     };
-  }, [photo.id, photo.url, compatibilityPlaybackUrl]);
+  }, [broadcastDetailVideoPlayback, photo.id, photo.url, compatibilityPlaybackUrl]);
 
   const warmFullVideoDownload = useCallback((
     sourceUrl = photo.url,
@@ -954,6 +965,7 @@ export default function MediaLarge({
     warmFullVideoDownload,
   ]);
   const prewarmFullVideoDownload = useCallback(() => {
+    if (isLeavingDetail.current) { return; }
     const preferred = priority ? getPreferredFullVideoUrl() : undefined;
     warmFullVideoDownload(photo.url, false, preferred === photo.url ? 'auto' : 'low');
     // Keep the alternate warmup behind visible detail images. Explicit play
