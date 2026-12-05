@@ -247,6 +247,20 @@ it('appends batches without rebuilding unchanged dormant grid groups', () => {
   expect(view.container.querySelector('a[data-media-id="replaced"]')).not.toBeNull();
 });
 
+it('updates active previews without rebuilding offscreen links in a deep grid', () => {
+  const photos = Array.from({ length: 2400 }, (_, i) => ({ id: String(i) }) as Media);
+  const view = render(<MediaGrid photos={photos} />);
+  expect(view.getByTestId('0').dataset.playing).toBe('false');
+  const dormantLink = view.container.querySelector('a[data-media-id="2399"]');
+  expect(dormantLink?.hasAttribute('data-media-dormant-link')).toBe(true);
+  mockCreateGridBatch.mockClear();
+
+  view.rerender(<MediaGrid photos={photos} autoplaySmartPreviews />);
+  expect(view.getByTestId('0').dataset.playing).toBe('true');
+  expect(mockCreateGridBatch).toHaveBeenCalledTimes(5);
+  expect(view.container.querySelector('a[data-media-id="2399"]')).toBe(dormantLink);
+});
+
 it('mounts the saved card batch before the first scroll frame on a cached Back navigation', () => {
   const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);
   const view = render(<MediaGrid photos={photos} initialViewportCardIndex={180} />);
