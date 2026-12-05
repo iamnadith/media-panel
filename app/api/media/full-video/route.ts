@@ -29,6 +29,7 @@ type SignedDownload = {
   value: Promise<{ url: string }>
   refreshing: boolean
   verifiedUntil?: number
+  missingUntil?: number
   checkingRange?: Promise<number>
 };
 const signedDownloads = new Map<string, SignedDownload>();
@@ -69,6 +70,7 @@ const getSignedDownload = (key: string, downloadName?: string, refresh = false) 
 
 const verifyPlaybackRange = (download: SignedDownload, url: string): Promise<number> => {
   if ((download.verifiedUntil ?? 0) > Date.now()) { return Promise.resolve(206); }
+  if ((download.missingUntil ?? 0) > Date.now()) { return Promise.resolve(404); }
   // Verify the same signed GET the browser will use. Some Drive proxies
   // reject object HEAD requests, which otherwise trigger a storage list.
   download.checkingRange ??= (async () => {
@@ -84,7 +86,13 @@ const verifyPlaybackRange = (download: SignedDownload, url: string): Promise<num
       download.verifiedUntil = Date.now() + PLAYBACK_RANGE_REUSE_MS;
       return 206;
     }
-    return response.status === 404 ? 404 : 502;
+    // Many originals do not need a compatibility copy. Share a recent miss
+    // on this signature without treating proxy failures as a missing file.
+    if (response.status === 404) {
+      download.missingUntil = Date.now() + PLAYBACK_RANGE_REUSE_MS;
+      return 404;
+    }
+    return 502;
   })().finally(() => { download.checkingRange = undefined; });
   return download.checkingRange;
 };

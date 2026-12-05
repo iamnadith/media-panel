@@ -124,6 +124,45 @@ it.each([[404, 404], [200, 502], [206, 502], [403, 502]])(
     expect(missing.headers.get('x-media-signed-download')).toBeNull();
   });
 
+it('shares a missing compatibility check briefly and rechecks on explicit refresh', async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+  sign.mockResolvedValueOnce({ url: 'https://delivery.test/optional' });
+  sign.mockResolvedValueOnce({ url: 'https://delivery.test/new-optional' });
+  storageFetch.mockImplementation(async () => new Response(null, { status: 404 }));
+  const file = 'optional-stream.mp4';
+
+  expect((await HEAD(request(file, true))).status).toBe(404);
+  jest.advanceTimersByTime(29_000);
+  expect((await HEAD(request(file, true))).status).toBe(404);
+  expect(storageFetch).toHaveBeenCalledTimes(1);
+
+  jest.advanceTimersByTime(1_000);
+  expect((await HEAD(request(file, true))).status).toBe(404);
+  expect(storageFetch).toHaveBeenCalledTimes(2);
+
+  storageFetch.mockResolvedValueOnce(new Response(null, {
+    status: 206, headers: { 'content-range': 'bytes 0-0/1000' },
+  }));
+  const retry = request(file, true);
+  retry.nextUrl.searchParams.set('refresh', '1');
+  expect((await HEAD(retry)).status).toBe(204);
+  expect(storageFetch).toHaveBeenCalledTimes(3);
+  expect(sign).toHaveBeenCalledTimes(2);
+});
+
+it('rechecks a transient storage failure on the next warmup', async () => {
+  sign.mockResolvedValue({ url: 'https://delivery.test/transient' });
+  storageFetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  storageFetch.mockResolvedValueOnce(new Response(null, {
+    status: 206, headers: { 'content-range': 'bytes 0-0/1000' },
+  }));
+  const file = 'unavailable-briefly.mp4';
+  expect((await HEAD(request(file, true))).status).toBe(502);
+  expect((await HEAD(request(file, true))).status).toBe(204);
+  expect(storageFetch).toHaveBeenCalledTimes(2);
+});
+
 it('keeps unauthorized requests away from signing and storage', async () => {
   jest.mocked(isSessionAuthorized).mockResolvedValue(false);
   expect((await HEAD(request('unauthorized.mp4', true))).status).toBe(401);
