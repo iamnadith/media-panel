@@ -114,7 +114,7 @@ it('deduplicates eligible shuffle rows before applying the cursor and reading ca
     sortBy: 'shuffle', shuffleSeed, shuffleAfterId: 'prior-row', excludeFromFeeds: true, limit: 1,
   })).resolves.toEqual({ photos: [card], hasMore: true, shuffleAfterId: card.id });
   const [sql, parameters] = select.mock.lastCall!;
-  expect(sql).toMatch(/SELECT MIN\(p\.id\) AS id FROM media p\s+WHERE[^]*exclude_from_feeds IS NOT TRUE[^]*GROUP BY LOWER\(p\.url\)\s*\) p WHERE/);
+  expect(sql).toMatch(/SELECT MIN\(p\.id\) AS id FROM media p\s+WHERE[^]*exclude_from_feeds IS NOT TRUE[^]*GROUP BY LOWER\(p\.url\)\s*\) p\s+WHERE/);
   expect(sql).toContain(`WHERE (md5('${shuffleSeed}' || p.id), p.id) > (md5('${shuffleSeed}' || $1::text), $1::text)`);
   expect(sql).toContain('JOIN shuffle_page ON shuffle_page.id = p.id');
   expect(parameters).toEqual(['prior-row', 2, 0]);
@@ -128,6 +128,7 @@ it.each(['full', 'cards'] as const)('keeps the primary image placeholder in the 
     photos: [primary], indexNumber: 5,
   });
   const [sql, parameters] = select.mock.lastCall!;
+  expect(sql).toMatch(/SELECT DISTINCT ON \(LOWER\(p\.url\)\)/);
   expect(sql).toContain('m.id <> $1');
   expect(sql).toContain('WHERE id = $1');
   expect(sql).toContain('ORDER BY nearby.row_number');
@@ -137,4 +138,21 @@ it.each(['full', 'cards'] as const)('keeps the primary image placeholder in the 
     expect(sql).toContain('m.transcode_status');
     expect(sql).not.toContain('jsonb_populate_record');
   }
+});
+
+it('ranks shuffled detail neighbors from the same eligible URL representatives as Grid', async () => {
+  const select = jest.mocked(query);
+  const shuffleSeed = 'b'.repeat(32);
+  const card = { ...mediaRow('selected', 'https://example.test/selected'), row_number: '126' };
+  select.mockResolvedValueOnce(record([card]));
+
+  await expect(getMediaNearId(card.id, {
+    sortBy: 'shuffle', shuffleSeed, excludeFromFeeds: true, limit: 25,
+  }, 'cards')).resolves.toEqual({ photos: [card], indexNumber: 126 });
+
+  const [sql, parameters] = select.mock.lastCall!;
+  expect(sql).toMatch(/SELECT MIN\(p\.id\) AS id FROM media p\s+WHERE[^]*exclude_from_feeds IS NOT TRUE[^]*GROUP BY LOWER\(p\.url\)/);
+  expect(sql).not.toContain('DISTINCT ON');
+  expect(sql).toContain(`OVER (ORDER BY md5('${shuffleSeed}' || id), id)`);
+  expect(parameters).toEqual([card.id, 12, 12]);
 });

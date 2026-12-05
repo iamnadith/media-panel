@@ -1152,6 +1152,12 @@ const selectGridMedia = (page: 'initial' | 'background') => `
       THEN NULL ELSE p.blur_data END`} AS blur_data
   FROM media p`;
 
+// Shuffled feeds and their detail links must use the same eligible row per
+// URL. Aggregation avoids sorting by URL just to select the lowest ID.
+const selectShuffleIds = (joins: string | undefined, wheres: string) => `
+  SELECT MIN(p.id) AS id FROM media p
+  ${joins ?? ''} ${wheres} GROUP BY LOWER(p.url)`;
+
 const getMediaListResult = (
   options: MediaQueryOptions = {},
   includeLookahead = false,
@@ -1196,15 +1202,11 @@ const getMediaListResult = (
       lastValuesIndex + (shuffleBoundary ? 1 : 0),
     );
     values.push(...limitAndOffsetValues);
-    // Keep the lowest ID per case-insensitive URL, matching nearby navigation.
-    // Aggregation lets Postgres avoid sorting by URL before ranking the IDs.
     // Fetch the large media fields for the chosen page alone.
     const pageQuery = shuffleOrder ? `
       WITH shuffle_page AS MATERIALIZED (
-        SELECT p.id FROM (
-          SELECT MIN(p.id) AS id FROM media p
-          ${joins ?? ''} ${wheres} GROUP BY LOWER(p.url)
-        ) p ${shuffleBoundary} ${shuffleOrder} ${limitAndOffset}
+        SELECT p.id FROM (${selectShuffleIds(joins, wheres)}) p
+        ${shuffleBoundary} ${shuffleOrder} ${limitAndOffset}
       )
       ${sql[0]} JOIN shuffle_page ON shuffle_page.id = p.id ${shuffleOrder}
     ` : [
@@ -1311,21 +1313,20 @@ export const getMediaNearId = async (
     let valuesIndex = lastValuesIndex;
     const primaryIdParameter = valuesIndex++;
     const nearbyCards = projection === 'cards';
+    const deduped = options.sortBy === 'shuffle' ? selectShuffleIds(joins, wheres) : `
+      SELECT DISTINCT ON (LOWER(p.url))
+        p.id, p.created_at, p.updated_at,
+        p.taken_at, p.priority_order, p.color_sort
+      FROM media p
+      ${joins ?? ''} ${wheres}
+      ${getOrderByFromOptions(options, {
+        leadingClauses: ['LOWER(p.url)'],
+        tableAlias: 'p',
+      })}`;
 
     return query(
       `
-        WITH deduped AS (
-          SELECT DISTINCT ON (LOWER(p.url))
-            p.id, p.url, p.created_at, p.updated_at,
-            p.taken_at, p.priority_order, p.color_sort
-          FROM media p
-          ${joins ? `${joins}` : ''}
-          ${wheres}
-          ${options.sortBy === 'shuffle' ? 'ORDER BY LOWER(p.url), p.id' : getOrderByFromOptions(options, {
-            leadingClauses: ['LOWER(p.url)'],
-            tableAlias: 'p',
-          })}
-        ),
+        WITH deduped AS (${deduped}),
         twi AS (
           SELECT deduped.id, row_number()
           OVER (${getOrderByFromOptions(options)}) as row_number
