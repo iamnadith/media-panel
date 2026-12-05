@@ -24,10 +24,11 @@ export default function ZoomControls({
 
   const {
     open,
+    openFromImage,
     reset,
     zoomTo,
     zoomLevel,
-    refViewerContainer,
+    viewerContainer,
   } = useImageZoomControls({
     refImageContainer,
     ...props,
@@ -59,10 +60,11 @@ export default function ZoomControls({
     <div
       ref={refImageContainer}
       className={clsx('h-full', props.isEnabled && 'cursor-zoom-in')}
+      onClick={props.isEnabled ? event => openFromImage(event.target) : undefined}
     >
       {children}
-      {refViewerContainer.current
-        ? createPortal(button, refViewerContainer.current)
+      {props.isEnabled && viewerContainer?.isConnected
+        ? createPortal(button, viewerContainer)
         : null}
     </div>
   );
