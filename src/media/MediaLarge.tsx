@@ -85,7 +85,8 @@ import useVideoPreviewLifecycle, {
 import useVideoPreviewRecovery from './useVideoPreviewRecovery';
 import usePreviewSourceRecovery from './usePreviewSourceRecovery';
 import {
-  announceDetailNavigationStart, DETAIL_NAVIGATION_START_EVENT, getLastDetailNavigationDirection,
+  announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
+  getLastDetailNavigationDirection,
 } from './detail-navigation-status';
 import { releaseVideoElement } from './release-video-element';
 import useMediaPreload from './useMediaPreload';
@@ -802,27 +803,40 @@ export default function MediaLarge({
     if (!isVideo || !isFullVideoPlaying) { return; }
     const expiresAt = fullVideoDeliveryExpiresAt ??
       Date.now() + FULL_VIDEO_URL_TTL_MS;
-    const delay = Math.max(1_000, expiresAt - Date.now() - FULL_VIDEO_RENEWAL_LEAD_MS);
-    let retryTimer: number | undefined;
-    let cancelled = false;
+    const getDelay = () => expiresAt - Date.now() - FULL_VIDEO_RENEWAL_LEAD_MS;
+    let timer: number | undefined;
     let controller: AbortController | undefined;
-    const runRenewal = () => {
-      controller = new AbortController();
-      return renewFullVideoPlayback(controller);
-    };
-    const timer = window.setTimeout(async () => {
-      const renewed = await runRenewal();
-      if (!renewed && !cancelled && Date.now() + 30_000 < expiresAt) {
-        retryTimer = window.setTimeout(() => { void runRenewal(); }, 30_000);
-      }
-    }, delay);
-    return () => {
-      cancelled = true;
+    const cancelRenewal = () => {
       controller?.abort();
+      controller = undefined;
       window.clearTimeout(timer);
-      window.clearTimeout(retryTimer);
     };
-  }, [fullVideoDeliveryExpiresAt, isFullVideoPlaying, isVideo, renewFullVideoPlayback]);
+    const scheduleRenewal = (delay: number, allowRetry = true) => {
+      timer = window.setTimeout(async () => {
+        const request = new AbortController();
+        controller = request;
+        const renewed = await renewFullVideoPlayback(request);
+        if (controller !== request) { return; }
+        controller = undefined;
+        if (!renewed && allowRetry && Date.now() + 30_000 < expiresAt) {
+          scheduleRenewal(30_000, false);
+        }
+      }, delay);
+    };
+    const onNavigationStart = () => {
+      cancelRenewal();
+      // If navigation stalls, the original player still needs a valid URL.
+      scheduleRenewal(Math.max(DETAIL_NAVIGATION_GRACE_MS, getDelay()));
+    };
+    scheduleRenewal(Math.max(1_000, getDelay()));
+    if (broadcastDetailVideoPlayback) {
+      window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+    }
+    return () => {
+      cancelRenewal();
+      window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
+    };
+  }, [broadcastDetailVideoPlayback, fullVideoDeliveryExpiresAt, isFullVideoPlaying, isVideo, renewFullVideoPlayback]);
 
   useEffect(() => {
     const pending = pendingFullVideoWarmups.current;

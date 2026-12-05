@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaLarge from '@/media/MediaLarge';
-import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
+import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 const mockRouter = { prefetch: jest.fn() };
@@ -539,7 +539,7 @@ it('cancels outgoing signing and compatibility warmups when detail navigation st
   }
 });
 
-it('cancels in-flight playback URL renewal when leaving the video', async () => {
+it.each([false, true])('cancels in-flight playback URL renewal when leaving the video (detail: %s)', async detail => {
   jest.useFakeTimers();
   const preparedUrl = 'https://storage.example/signed-original';
   const renewalSignals: AbortSignal[] = [];
@@ -569,6 +569,7 @@ it('cancels in-flight playback URL renewal when leaving the video', async () => 
     const view = render(<MediaLarge
       photo={{ ...photo, url: 'https://drive.example/storage/library/video.mp4' }}
       priority
+      broadcastDetailVideoPlayback={detail}
       showTitle={false}
       resolveOptimizedPlaybackUrl={false}
     />);
@@ -578,8 +579,17 @@ it('cancels in-flight playback URL renewal when leaving the video', async () => 
     await act(async () => { jest.advanceTimersByTime(1_000); });
     expect(renewalSignals.map(signal => signal.aborted)).toEqual([false]);
 
+    if (detail) {
+      await act(async () => { announceDetailNavigationStart('next'); });
+      expect(renewalSignals.map(signal => signal.aborted)).toEqual([true]);
+      expect(view.container.querySelector('video[controls]')?.getAttribute('src')).toBe(preparedUrl);
+      await act(async () => { jest.advanceTimersByTime(DETAIL_NAVIGATION_GRACE_MS - 1); });
+      expect(renewalSignals).toHaveLength(1);
+      await act(async () => { jest.advanceTimersByTime(1); });
+      expect(renewalSignals.map(signal => signal.aborted)).toEqual([true, false]);
+    }
     view.unmount();
-    expect(renewalSignals.map(signal => signal.aborted)).toEqual([true]);
+    expect(renewalSignals.map(signal => signal.aborted)).toEqual(detail ? [true, true] : [true]);
   } finally {
     fetchDownload.mockRestore();
     jest.useRealTimers();
