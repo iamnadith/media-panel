@@ -558,7 +558,12 @@ export default function InfiniteMediaScroll({
   const deferredPages = useDeferredValue(deferGridAppends ? pages : undefined);
   const visiblePages = deferGridAppends && deferredPages?.length ? deferredPages : pages;
   const gridCommitPending = visiblePages !== pages;
-  const isLoadingOrValidating = isLoading || isValidating || isRequestPending || gridCommitPending;
+  const isPageRequestActive = isLoading || isValidating || isRequestPending;
+  // Overlap the next metadata request with rendering one appended page.
+  // Stop when two batches are waiting so a slow device can catch up.
+  const isRenderBacklogged = gridCommitPending && pages.length - visiblePages.length !== 1;
+  const isPageRequestBlocked = isPageRequestActive || isRenderBacklogged;
+  const isLoadingOrValidating = isPageRequestActive || gridCommitPending;
 
   useEffect(() => {
     if (!restoreCachedPagesOnRemount && !usesPublicGridPages) { return; }
@@ -625,7 +630,7 @@ export default function InfiniteMediaScroll({
     // A fast gesture can cross the sentinel while the previous page is still
     // in flight. Keep one bounded request queued instead of dropping the
     // signal and leaving the user at the end of the rendered feed.
-    if (isLoadingOrValidating || loadingPageRef.current) {
+    if (isPageRequestBlocked || loadingPageRef.current) {
       if (!background) { promoteBackgroundPage(); }
       queuedAdvanceRef.current = true;
       return;
@@ -633,20 +638,20 @@ export default function InfiniteMediaScroll({
     backgroundPageKey.current = background ? getFeedPageKey(feedKey, pages.length) : undefined;
     runPageRequest(() => setSize(pages.length + 1));
   }, [
-    error, feedKey, hasStartedLoading, isFinished, isLoadingOrValidating,
+    error, feedKey, hasStartedLoading, isFinished, isPageRequestBlocked,
     setSize, pages.length, promoteBackgroundPage, runPageRequest,
   ]);
   const advance = useCallback(() => advancePage(false), [advancePage]);
 
   useEffect(() => {
-    if (isLoadingOrValidating) { return; }
+    if (isPageRequestBlocked) { return; }
     const hadQueuedAdvance = queuedAdvanceRef.current;
     queuedAdvanceRef.current = false;
     if (hadQueuedAdvance && !isFinished && !error) { advance(); }
-  }, [advance, error, isFinished, isLoadingOrValidating]);
+  }, [advance, error, isFinished, isPageRequestBlocked]);
 
   useEffect(() => {
-    if (!autoLoadRemaining || !pages.length || isFinished || isLoadingOrValidating || error) { return; }
+    if (!autoLoadRemaining || !pages.length || isFinished || isPageRequestBlocked || error) { return; }
     let timer: number | undefined;
     let idle: number | undefined;
     const cancel = () => {
@@ -660,7 +665,7 @@ export default function InfiniteMediaScroll({
     const schedule = () => {
       cancel();
       if (document.hidden) { return; }
-      // Keep one sequential request and yield between commits. The viewport
+      // Keep one sequential request and yield between batches. The viewport
       // sentinel can still start that same page immediately on a fast scroll.
       if (window.requestIdleCallback) {
         idle = window.requestIdleCallback(load, { timeout: 500 });
@@ -674,7 +679,7 @@ export default function InfiniteMediaScroll({
       cancel();
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [advancePage, autoLoadRemaining, error, isFinished, isLoadingOrValidating, pages.length]);
+  }, [advancePage, autoLoadRemaining, error, isFinished, isPageRequestBlocked, pages.length]);
 
   const retryFailedPage = useCallback((background = false) => {
     if (loadingPageRef.current) { return; }
@@ -774,13 +779,13 @@ export default function InfiniteMediaScroll({
 
   useEffect(() => {
     if (!isMoreButtonVisible || isFinished || error ||
-        (isLoadingOrValidating && !backgroundPageKey.current)) { return; }
+        (isPageRequestBlocked && !backgroundPageKey.current)) { return; }
     let frame: number | undefined;
     const checkLoadAhead = () => {
       frame = undefined;
       const sentinel = buttonContainerRef.current;
       if (sentinel && sentinel.getBoundingClientRect().top <= window.innerHeight + loadAheadPx) {
-        if (isLoadingOrValidating) { promoteBackgroundPage(); }
+        if (isPageRequestBlocked) { promoteBackgroundPage(); }
         else { advance(); }
       }
     };
@@ -799,7 +804,7 @@ export default function InfiniteMediaScroll({
       window.removeEventListener('scroll', onScroll, true);
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
     };
-  }, [advance, error, isFinished, isLoadingOrValidating, isMoreButtonVisible, loadAheadPx, promoteBackgroundPage]);
+  }, [advance, error, isFinished, isPageRequestBlocked, isMoreButtonVisible, loadAheadPx, promoteBackgroundPage]);
 
   useEffect(() => {
     if (!restorationAnchor || error || isFinished || isLoadingOrValidating ||

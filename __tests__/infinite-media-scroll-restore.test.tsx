@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useRef } from 'react';
+import { Suspense, useRef } from 'react';
 import { SWRConfig } from 'swr';
 import InfiniteMediaScroll from '@/media/InfiniteMediaScroll';
 import MediaGridContainer from '@/media/MediaGridContainer';
@@ -267,6 +267,48 @@ describe('infinite media scroll restoration', () => {
       window.removeEventListener('media-feed-exhausted', onExhausted);
       view.unmount();
       load.mockReset();
+      jest.useRealTimers();
+    }
+  });
+
+  it('downloads one metadata page ahead of a delayed grid render and then waits', async () => {
+    jest.useFakeTimers();
+    const load = jest.mocked(getMediaPageAction);
+    load.mockReset()
+      .mockResolvedValueOnce(page(['already-visible'], true))
+      .mockResolvedValueOnce(page(['render-pending'], true))
+      .mockResolvedValueOnce(page(['prefetched-ahead'], true))
+      .mockResolvedValueOnce(page(['finished-grid']));
+    let resumeRender!: () => void;
+    let renderPending = true;
+    const renderGate = new Promise<void>(resolve => { resumeRender = resolve; });
+    const tick = () => act(async () => { await jest.advanceTimersByTimeAsync(200); });
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <Suspense>
+        <InfiniteMediaScroll cacheKey="grid-render-network-overlap" initialOffset={0} itemsPerPage={2}
+          initialGridPhotos={[]} startImmediately autoLoadRemaining useCachedMedia={false}>
+          {({ photos }) => {
+            if (renderPending && photos.some(photo => photo.id === 'render-pending')) { throw renderGate; }
+            return <div>{photos.map(photo => <span key={photo.id}>{photo.id}</span>)}</div>;
+          }}
+        </InfiniteMediaScroll>
+      </Suspense>
+    </SWRConfig>);
+    try {
+      await screen.findByText('already-visible');
+      await tick();
+      await tick();
+      expect(load.mock.calls.map(([options]) => options.offset)).toEqual([0, 2, 4]);
+      expect(screen.queryByText('prefetched-ahead')).toBeNull();
+      await tick();
+      expect(load).toHaveBeenCalledTimes(3);
+
+      await act(async () => { renderPending = false; resumeRender(); });
+      await tick();
+      expect(screen.getByText('finished-grid')).toBeTruthy();
+      expect(load.mock.calls.map(([options]) => options.offset)).toEqual([0, 2, 4, 6]);
+    } finally {
+      view.unmount();
       jest.useRealTimers();
     }
   });
