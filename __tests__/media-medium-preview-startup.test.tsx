@@ -1,12 +1,13 @@
 import { act, fireEvent, render } from '@testing-library/react';
-import type { ReactNode, Ref, ReactEventHandler } from 'react';
+import type { ReactNode, Ref, ReactEventHandler, PointerEventHandler } from 'react';
 import MediaMedium from '@/media/MediaMedium';
 import type { Media } from '@/media';
 import type useMediaPreload from '@/media/useMediaPreload';
+import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
 
+const mockPrefetch = jest.fn();
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/grid',
-  useRouter: () => ({ prefetch: jest.fn() }),
+  useRouter: () => ({ prefetch: mockPrefetch }),
 }));
 jest.mock('../src/app/path', () => ({ pathForMedia: () => '/video' }));
 jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: () => undefined }));
@@ -40,12 +41,15 @@ jest.mock('../src/components/image/ImageMedium', () => function ImageMedium({
 });
 jest.mock('../src/components/LinkWithStatus', () => ({
   __esModule: true,
-  default: ({ children, ref, onNavigate, trackLoadingStatus }: {
+  default: ({ children, ref, onNavigate, trackLoadingStatus, onPointerEnter, onPointerLeave }: {
     children: (props: { isLoading: boolean }) => ReactNode
     ref: Ref<HTMLAnchorElement>
     onNavigate?: () => void
     trackLoadingStatus?: boolean
-  }) => <a href="#video" ref={ref} data-track-status={trackLoadingStatus} onClick={event => {
+    onPointerEnter?: PointerEventHandler<HTMLAnchorElement>
+    onPointerLeave?: PointerEventHandler<HTMLAnchorElement>
+  }) => <a href="#video" ref={ref} data-track-status={trackLoadingStatus}
+    onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onClick={event => {
     event.preventDefault();
     onNavigate?.();
   }}>{children({ isLoading: false })}</a>,
@@ -56,6 +60,32 @@ jest.mock('../src/media/useMediaPreload', () => (options: Parameters<typeof useM
   mockPreload(options));
 jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
 jest.mock('../src/media/color/MediaColors', () => () => null);
+
+it('abandons a related-card hover prefetch when detail navigation starts', () => {
+  jest.useFakeTimers();
+  mockPrefetch.mockClear();
+  const view = render(<MediaMedium photo={{ id: 'related' } as Media} enableVideoPreview={false} />);
+  const link = view.getByRole('link');
+  const pointer = (type: 'pointerover' | 'pointerout') => fireEvent(link, Object.assign(
+    new Event(type, { bubbles: true }), { pointerType: 'mouse' },
+  ));
+  try {
+    pointer('pointerover');
+    act(() => { jest.advanceTimersByTime(80); });
+    announceDetailNavigationStart('next');
+    act(() => { jest.advanceTimersByTime(120); });
+    expect(mockPrefetch).not.toHaveBeenCalled();
+
+    pointer('pointerout');
+    pointer('pointerover');
+    act(() => { jest.advanceTimersByTime(120); });
+    expect(mockPrefetch).toHaveBeenCalledTimes(1);
+    expect(mockPrefetch).toHaveBeenCalledWith('/video');
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
 
 it('shares the background budget across storage and optimized posters and prioritizes the viewport', () => {
   jest.useFakeTimers();

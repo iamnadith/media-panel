@@ -26,6 +26,7 @@ import useVideoPreviewLifecycle from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
+import { getDetailNavigationVersion } from './detail-navigation-status';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
 import useGridPosterRequest, {
   GRID_POSTER_PRELOAD_AHEAD_PX, GRID_POSTER_RELEASE_BEHIND_PX,
@@ -368,6 +369,7 @@ function MediaMedium({
       flickerThreshold={0}
       trackLoadingStatus={shouldRenderMedia || hasNavigationIntent}
       onNavigate={() => {
+        clearTimeout(hoverPrefetchTimer.current);
         onNavigateStart?.();
         setHasNavigationIntent(true);
         rememberMediaScrollPosition(photo.id, ref.current ?? undefined);
@@ -378,8 +380,11 @@ function MediaMedium({
           // A scroll can move many cards under a stationary pointer. Reserve
           // speculative route requests for cards the pointer pauses over.
           clearTimeout(hoverPrefetchTimer.current);
+          const navigationVersion = getDetailNavigationVersion();
           hoverPrefetchTimer.current = setTimeout(() => {
-            router.prefetch(href);
+            // A detail route can remain mounted while the next one loads.
+            // Skip outdated hover intent once a real navigation starts.
+            if (navigationVersion === getDetailNavigationVersion()) { router.prefetch(href); }
           }, HOVER_PREFETCH_DELAY_MS);
         }
       }}
