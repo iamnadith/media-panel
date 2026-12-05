@@ -213,6 +213,7 @@ it('renders the detail before neighbours and adds navigation without replacing i
   const detail = await pendingDetail;
   await act(async () => { render(detail); });
   const hero = screen.getByTestId('detail-hero');
+  const title = screen.getByRole('heading', { level: 1 });
   expect(hero.dataset.photoId).toBe(selected.id);
   expect(screen.queryByRole('link', { name: 'Next' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Swipe next' })).toBeNull();
@@ -234,6 +235,7 @@ it('renders the detail before neighbours and adds navigation without replacing i
   }
   expect(load).toHaveBeenCalled();
   expect(screen.getByTestId('detail-hero')).toBe(hero);
+  expect(screen.getByRole('heading', { level: 1 })).toBe(title);
   expectSearchLink('Previous', previous.id);
   expectSearchLink('Next', next.id);
   expectSearchLink('Swipe previous', previous.id);

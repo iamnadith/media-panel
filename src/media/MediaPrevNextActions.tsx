@@ -49,20 +49,29 @@ export type AdjacentMedia = {
   next?: Media
 };
 
+export type AdjacentMediaNavigation = {
+  adjacentMedia: AdjacentMedia
+  sortBy?: SortBy
+  shuffleSeed?: string
+  query?: string
+};
+
 export default function MediaPrevNextActions({
   photo,
   photos = [],
-  adjacentMedia,
+  adjacentMedia: initialAdjacentMedia,
+  deferredNavigation,
   className,
   hasAiTextGeneration,
-  sortBy,
-  shuffleSeed,
-  query,
+  sortBy: initialSortBy,
+  shuffleSeed: initialShuffleSeed,
+  query: initialQuery,
   ...categories
 }: {
   photo?: Media
   photos?: Media[]
   adjacentMedia?: AdjacentMedia
+  deferredNavigation?: Promise<AdjacentMediaNavigation>
   className?: string
   hasAiTextGeneration: boolean
   sortBy?: SortBy
@@ -79,6 +88,27 @@ export default function MediaPrevNextActions({
 
   const appText = useAppText();
   const pathname = usePathname();
+  const [resolvedNavigation, setResolvedNavigation] = useState<{
+    source: Promise<AdjacentMediaNavigation>
+    value: AdjacentMediaNavigation
+  }>();
+  useEffect(() => {
+    if (!deferredNavigation) { return; }
+    let active = true;
+    void deferredNavigation.then(value => {
+      if (active) { setResolvedNavigation({ source: deferredNavigation, value }); }
+    }, () => undefined);
+    return () => { active = false; };
+  }, [deferredNavigation]);
+  const { adjacentMedia, sortBy, shuffleSeed, query } =
+    resolvedNavigation && resolvedNavigation.source === deferredNavigation
+      ? resolvedNavigation.value
+      : {
+        adjacentMedia: initialAdjacentMedia,
+        sortBy: initialSortBy,
+        shuffleSeed: initialShuffleSeed,
+        query: initialQuery,
+      };
   const [loadingNavigation, setLoadingNavigation] = useState<{
     photoId?: string
     direction: DetailNavigationDirection

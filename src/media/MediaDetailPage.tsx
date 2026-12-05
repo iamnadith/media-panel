@@ -233,14 +233,18 @@ export default function MediaDetailPage({
         : undefined,
     };
   };
-  const renderTitleHeader = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) =>
+  const getAdjacentNavigation = ({ photos, sortBy, shuffleSeed, query }: DetailNavigation) => ({
+    adjacentMedia: getAdjacentMedia(photos),
+    sortBy,
+    shuffleSeed,
+    query,
+  });
+  const initialHeader =
     <MediaHeader
       selectedMedia={photo}
       photos={[photo]}
-      adjacentMedia={getAdjacentMedia(photos)}
-      sortBy={sortBy}
-      shuffleSeed={shuffleSeed}
-      query={query}
+      {...getAdjacentNavigation({ photos, sortBy, shuffleSeed, query })}
+      deferredNavigation={collectionMetadata ? undefined : detailNavigation?.then(getAdjacentNavigation)}
       recipe={recipe}
       hasAiTextGeneration={AI_CONTENT_GENERATION_ENABLED}
     />;
@@ -258,7 +262,6 @@ export default function MediaDetailPage({
   const heroProps = detailNavigation
     ? { deferredSwipePaths: detailNavigation.then(getSwipePaths) }
     : getSwipePaths(initialNavigation);
-  const initialHeader = renderTitleHeader(initialNavigation);
   const deferredHeader = collectionMetadata
     ? <DeferredCollectionHeader
       metadata={collectionMetadata}
@@ -266,10 +269,7 @@ export default function MediaDetailPage({
       initialNavigation={initialNavigation}
       render={renderCollectionHeader}
     />
-    : detailNavigation && <DeferredNavigationSection
-      navigation={detailNavigation}
-      render={renderTitleHeader}
-    />;
+    : undefined;
 
   return (
     <div>
