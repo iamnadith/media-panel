@@ -27,6 +27,7 @@ import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import useMediaRoutePrefetch from './useMediaRoutePrefetch';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
+import { forgetGridPoster, rememberGridPoster, wasGridPosterRecentlyLoaded } from './recent-grid-posters';
 import useGridPosterRequest, {
   GRID_POSTER_PRELOAD_AHEAD_PX, GRID_POSTER_RELEASE_BEHIND_PX,
 } from './useGridPosterRequest';
@@ -95,6 +96,7 @@ function VideoCard({
   const posterKey = generatedDrivePoster && recovery
     ? recovery.attempt === 'fresh' ? 'fresh' : 'optimized'
     : 'original';
+  const stableDrivePoster = generatedDrivePoster && !recovery ? posterSrc : undefined;
   const retryPoster = useCallback(() => {
     if (!posterSrc || recovery?.attempt === 'failed') { return; }
     if (generatedDrivePoster && !recovery) {
@@ -163,9 +165,10 @@ function VideoCard({
   }, [generatedDrivePoster, posterSrc, recovery, retryPoster, visible]);
   const onPosterLoad = useCallback(() => {
     stopPosterRecovery.current?.();
+    if (stableDrivePoster) { rememberGridPoster(stableDrivePoster); }
     if (preloadVideoAfterPoster) { setLoadedPosterSource(posterSrc); }
     onPosterSettled();
-  }, [onPosterSettled, posterSrc, preloadVideoAfterPoster, setLoadedPosterSource]);
+  }, [onPosterSettled, posterSrc, preloadVideoAfterPoster, setLoadedPosterSource, stableDrivePoster]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
   const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
@@ -215,6 +218,7 @@ function VideoCard({
         fetchPriority={fetchPriority}
         onImageReady={onPosterLoad}
         onError={event => {
+          if (stableDrivePoster) { forgetGridPoster(stableDrivePoster); }
           onPosterSettled();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
@@ -332,14 +336,22 @@ function MediaMedium({
     ? 'high'
     : initiallyLoadPreviewImage ? 'auto' : 'low';
   const isVideo = isVideoMedia(photo);
+  const posterSource = isVideo ? getMediaPosterUrl(photo) : photo.url;
+  const isWarmPoster = Boolean(isVideo && isInRange && posterSource &&
+    wasGridPosterRecentlyLoaded(posterSource));
+  const shouldLoadPosterImmediately = requestedPriority === 'high' || smartPreviewSelected || isHovered;
+  // A warm hint can miss the browser cache. Keep native lazy loading for
+  // these offscreen images so they do not compete with visible downloads.
+  const eagerVideoPoster = eagerPreviewImage &&
+    (!isWarmPoster || initiallyLoadPreviewImage || shouldLoadPosterImmediately);
   // Share one speculative request budget across all poster delivery paths.
-  // A visible card bypasses the queue even while earlier rows are loading.
+  // Visible and recently loaded posters can bypass pending background work.
   const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled } = useGridPosterRequest({
-    source: isVideo ? getMediaPosterUrl(photo) : photo.url,
+    source: posterSource,
     tileRef: ref,
     limited: (pacePosterRequests || deferOffscreenMedia) && !initiallyLoadPreviewImage,
     nearby: isInRange,
-    immediate: requestedPriority === 'high' || smartPreviewSelected || isHovered,
+    immediate: shouldLoadPosterImmediately || isWarmPoster,
   });
   const fetchPriority = visibleInQueue ? 'high' : requestedPriority;
 
@@ -418,7 +430,7 @@ function MediaMedium({
               photo={photo}
               imageSizes={imageSizes}
               cardRef={ref}
-              eager={eagerPreviewImage}
+              eager={eagerVideoPoster}
               fetchPriority={fetchPriority}
               hovered={hoverPreviewEnabled && isHovered}
               visible={Boolean(isVisible)}

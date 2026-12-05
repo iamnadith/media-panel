@@ -114,6 +114,36 @@ it('shows an inline video poster while queued and promotes its sharp source on v
   }
 });
 
+it('reuses a recently loaded Drive poster across cards without warming cold posters', () => {
+  jest.useFakeTimers();
+  const posterUrl = 'https://drive.example/storage/media/reused-poster.jpg';
+  const coldUrl = 'https://drive.example/storage/media/cold-poster.jpg';
+  const card = (id: string, url: string, eager = false) => <MediaMedium
+    key={id}
+    photo={{ id, posterUrl: url } as Media}
+    pacePosterRequests
+    initiallyLoadPreviewImage={eager}
+    enableVideoPreview={false}
+  />;
+  const view = render(card('previous-page', posterUrl, true));
+  try {
+    fireEvent.load(view.getByRole('img'));
+    view.rerender(<>{card('overlap', posterUrl)}{card('cold', coldUrl)}</>);
+    const reused = view.getByRole('img');
+    expect(reused.getAttribute('src')).toBe(posterUrl);
+    expect(reused.getAttribute('loading')).toBe('lazy');
+    expect(reused.getAttribute('fetchpriority')).toBe('low');
+    expect(view.container.querySelector(`img[src="${coldUrl}"]`)).toBeNull();
+
+    fireEvent.error(reused);
+    view.rerender(card('after-failure', posterUrl));
+    expect(view.queryByRole('img')).toBeNull();
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
 it('shares the background budget across storage and optimized posters and prioritizes the viewport', () => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
