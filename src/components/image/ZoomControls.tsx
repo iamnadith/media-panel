@@ -32,6 +32,7 @@ export default function ZoomControls({
   const {
     open,
     openFromImage,
+    warmViewer,
     reset,
     zoomTo,
     zoomLevel,
@@ -68,6 +69,9 @@ export default function ZoomControls({
     <div
       ref={refImageContainer}
       className={clsx('h-full', props.isEnabled && 'cursor-zoom-in')}
+      onPointerEnter={props.isEnabled ? event => {
+        if (event.pointerType === 'mouse') { warmViewer(); }
+      } : undefined}
       onClick={props.isEnabled ? event => openFromImage(event.target) : undefined}
     >
       {children}

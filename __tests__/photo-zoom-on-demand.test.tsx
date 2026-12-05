@@ -15,7 +15,7 @@ beforeEach(() => {
   jest.mocked(Viewer).mockImplementation(() => ({ show, destroy }) as unknown as Viewer);
 });
 
-it('mounts a lazy photo without initializing Viewer and opens it on the first click', () => {
+it('mounts a lazy photo without initializing Viewer and opens it on the first click', async () => {
   const onKeyboardCommandsChange = jest.fn();
   const { unmount } = render(<ZoomControls isEnabled {...{ onKeyboardCommandsChange }}>
     <img alt="Photo" src="/photo.jpg" loading="lazy" />
@@ -26,7 +26,7 @@ it('mounts a lazy photo without initializing Viewer and opens it on the first cl
   expect(useMetaThemeColor).not.toHaveBeenCalled();
   expect(photo.getAttribute('loading')).toBe('lazy');
 
-  fireEvent.click(photo);
+  await act(async () => { fireEvent.click(photo); });
 
   expect(Viewer).toHaveBeenCalledTimes(1);
   expect(Viewer).toHaveBeenCalledWith(photo, expect.any(Object));
@@ -43,7 +43,7 @@ it('mounts a lazy photo without initializing Viewer and opens it on the first cl
   expect(destroy).toHaveBeenCalledTimes(1);
 });
 
-it('uses the current photo when the explicit zoom control is opened', () => {
+it('uses the current photo when the explicit zoom control is opened', async () => {
   const controls = createRef<ZoomControlsRef>();
   const selectImageElement = (container: HTMLElement | null) =>
     container?.querySelector<HTMLImageElement>('img[data-zoomable]') ?? null;
@@ -58,7 +58,7 @@ it('uses the current photo when the explicit zoom control is opened', () => {
   rerender(<ZoomControls ref={controls} isEnabled {...{ selectImageElement }}>
     <img alt="Photo" src="/photo.jpg" data-zoomable />
   </ZoomControls>);
-  controls.current?.open();
+  await act(async () => { controls.current?.open(); });
   controls.current?.open();
 
   expect(Viewer).toHaveBeenCalledTimes(1);

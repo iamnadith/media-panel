@@ -6,8 +6,18 @@ import {
   useRef,
   useState,
 } from 'react';
-import Viewer from 'viewerjs';
+import type Viewer from 'viewerjs';
 import type ZoomControls from './ZoomControls';
+
+let viewerConstructor: typeof Viewer | undefined;
+let viewerImport: Promise<typeof Viewer> | undefined;
+const loadViewer = () => viewerImport ??= import('viewerjs').then(({ default: Viewer }) => {
+  viewerConstructor = Viewer;
+  return Viewer;
+}).catch(error => {
+  viewerImport = undefined;
+  throw error;
+});
 
 export default function useImageZoomControls({
   refImageContainer,
@@ -19,6 +29,7 @@ export default function useImageZoomControls({
 } & Omit<ComponentProps<typeof ZoomControls>, 'ref' | 'children'>) {
   const viewerRef = useRef<Viewer | null>(null);
   const viewerImageRef = useRef<HTMLImageElement | null>(null);
+  const pendingOpen = useRef<HTMLImageElement | null>(null);
   const themeResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [viewerContainer, setViewerContainer] = useState<HTMLDivElement | null>(null);
@@ -26,9 +37,6 @@ export default function useImageZoomControls({
   const [zoomLevel, setZoomLevel] = useState(1);
 
   const [colorLight, setColorLight] = useState<string>();
-
-  const close = useCallback(() =>
-    viewerRef.current?.hide(), []);
 
   const zoomTo = useCallback((zoomLevel = 1) =>
     viewerRef.current?.zoomTo(zoomLevel), []);
@@ -52,7 +60,10 @@ export default function useImageZoomControls({
     cancelThemeReset();
   }, [cancelThemeReset]);
 
-  useEffect(() => destroyViewer, [destroyViewer, isEnabled]);
+  useEffect(() => () => {
+    pendingOpen.current = null;
+    destroyViewer();
+  }, [destroyViewer, isEnabled]);
 
   const getImage = useCallback(() => {
     const container = refImageContainer.current;
@@ -61,11 +72,11 @@ export default function useImageZoomControls({
       : container?.querySelector('img');
   }, [refImageContainer, selectImageElement]);
 
-  const showImage = useCallback((image: HTMLImageElement) => {
+  const showImage = useCallback((image: HTMLImageElement, ViewerClass: typeof Viewer) => {
     if (viewerImageRef.current !== image) {
       destroyViewer();
       viewerImageRef.current = image;
-      viewerRef.current = new Viewer(image, {
+      viewerRef.current = new ViewerClass(image, {
         navbar: false,
         title: false,
         toolbar: {
@@ -105,23 +116,39 @@ export default function useImageZoomControls({
     viewerRef.current?.show();
   }, [cancelThemeReset, destroyViewer, onKeyboardCommandsChange]);
 
+  const requestOpen = useCallback((image: HTMLImageElement) => {
+    if (viewerConstructor) {
+      showImage(image, viewerConstructor);
+      return;
+    }
+    if (pendingOpen.current === image) { return; }
+    pendingOpen.current = image;
+    void loadViewer().then(Viewer => {
+      if (pendingOpen.current !== image) { return; }
+      pendingOpen.current = null;
+      if (image.isConnected && image === getImage()) { showImage(image, Viewer); }
+    }, () => {
+      if (pendingOpen.current === image) { pendingOpen.current = null; }
+    });
+  }, [getImage, showImage]);
+
   const open = useCallback(() => {
     if (!isEnabled) { return; }
     const image = getImage();
-    if (image) { showImage(image); }
-  }, [getImage, isEnabled, showImage]);
+    if (image) { requestOpen(image); }
+  }, [getImage, isEnabled, requestOpen]);
 
   const openFromImage = useCallback((target: EventTarget) => {
     // Viewer handles clicks on the image after the first open.
     if (target instanceof HTMLImageElement && target !== viewerImageRef.current) {
-      if (isEnabled && target === getImage()) { showImage(target); }
+      if (isEnabled && target === getImage()) { requestOpen(target); }
     }
-  }, [getImage, isEnabled, showImage]);
+  }, [getImage, isEnabled, requestOpen]);
 
   return {
     open,
     openFromImage,
-    close,
+    warmViewer: () => { void loadViewer().catch(() => undefined); },
     reset,
     zoomTo,
     zoomLevel,
