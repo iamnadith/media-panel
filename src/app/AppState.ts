@@ -7,7 +7,8 @@ import {
   use,
   RefObject,
 } from 'react';
-import { AnimationConfig } from '@/components/AnimateItems';
+import type { AnimationConfig } from '@/components/AnimateItems';
+import type { createMediaNavigationAnimation } from './media-navigation-animation';
 import { ShareModalProps } from '@/share';
 import { InsightsIndicatorStatus } from '@/admin/insights';
 import { INITIAL_UPLOAD_STATE, UploadState } from '@/admin/upload';
@@ -30,10 +31,8 @@ export type AppStateContextType = {
   // CORE
   hasLoadedWithAnimations?: boolean
   invalidateSwr?: (key?: SWRKey, revalidate?: boolean) => void
-  nextMediaAnimation?: AnimationConfig
+  mediaNavigationAnimation?: ReturnType<typeof createMediaNavigationAnimation>
   setNextMediaAnimation?: (animationConfig?: AnimationConfig) => void
-  getNextMediaAnimationId?: () => string
-  clearNextMediaAnimation?: (id?: string) => void
   shouldRespondToKeyboardCommands?: boolean
   setShouldRespondToKeyboardCommands?: Dispatch<SetStateAction<boolean>>
   categoriesWithCounts?: Awaited<ReturnType<

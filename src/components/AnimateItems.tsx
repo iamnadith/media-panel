@@ -1,11 +1,13 @@
 'use client';
 
-import { PointerEventHandler, ReactNode, useRef } from 'react';
+import { PointerEventHandler, ReactNode, useState, useSyncExternalStore } from 'react';
 import { Variant, motion, stagger } from 'framer-motion';
 import { useAppState } from '@/app/AppState';
 import usePrefersReducedMotion from '@/utility/usePrefersReducedMotion';
 
 const IGNORE_CAN_START = true;
+const emptyAnimationSnapshot = () => undefined;
+const subscribeWithoutAnimation = () => () => undefined;
 
 export type AnimationType = 'none' | 'scale' | 'left' | 'right' | 'bottom';
 
@@ -70,15 +72,17 @@ function AnimateItems({
 }: Props) {
   const {
     hasLoadedWithAnimations,
-    nextMediaAnimation,
-    getNextMediaAnimationId,
-    clearNextMediaAnimation,
+    mediaNavigationAnimation,
   } = useAppState();
 
-  const nextMediaAnimationId = useRef<string>(undefined);
   const prefersReducedMotion = usePrefersReducedMotion();
-  
-  const nextMediaAnimationInitial = useRef(nextMediaAnimation);
+  const animationStore = animateFromAppState ? mediaNavigationAnimation : undefined;
+  const nextMediaAnimation = useSyncExternalStore(
+    animationStore?.subscribe ?? subscribeWithoutAnimation,
+    animationStore?.getSnapshot ?? emptyAnimationSnapshot,
+    emptyAnimationSnapshot,
+  );
+  const [initialAnimation] = useState(nextMediaAnimation);
 
   const shouldAnimate = type !== 'none' &&
     !prefersReducedMotion &&
@@ -87,11 +91,11 @@ function AnimateItems({
     !(staggerOnFirstLoadOnly && hasLoadedWithAnimations);
 
   const typeResolved = animateFromAppState
-    ? (nextMediaAnimationInitial.current?.type ?? type)
+    ? (initialAnimation?.type ?? type)
     : type;
 
   const durationResolved = animateFromAppState
-    ? (nextMediaAnimationInitial.current?.duration ?? duration)
+    ? (initialAnimation?.duration ?? duration)
     : duration;
 
   const hidden: Variant =
@@ -140,13 +144,8 @@ function AnimateItems({
             },
           },
         } : undefined}
-      onAnimationStart={() => {
-        nextMediaAnimationId.current = getNextMediaAnimationId?.();
-      }}
       onAnimationComplete={() => {
-        if (animateFromAppState) {
-          clearNextMediaAnimation?.(nextMediaAnimationId.current);
-        }
+        if (initialAnimation) { animationStore?.clear(initialAnimation); }
         onAnimationComplete?.();
       }}
     >

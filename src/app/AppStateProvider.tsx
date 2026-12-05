@@ -8,7 +8,7 @@ import {
   useRef,
 } from 'react';
 import { AppStateContext } from '../app/AppState';
-import { AnimationConfig } from '@/components/AnimateItems';
+import { createMediaNavigationAnimation } from './media-navigation-animation';
 import useMediaDisplayPreferences from '@/media/useMediaDisplayPreferences';
 import { hasCapability, isUserRole } from '@/auth/permissions';
 import type { Session } from 'next-auth';
@@ -35,7 +35,6 @@ import {
   UploadState,
 } from '@/admin/upload';
 import { RecipeProps } from '@/recipe';
-import { nanoid } from 'nanoid';
 import { toastSuccess } from '@/toast';
 import { getCountsForCategoriesCachedAction } from '@/category/actions';
 import {
@@ -73,25 +72,7 @@ export default function AppStateProvider({
   // CORE
   const [hasLoadedWithAnimations, setHasLoadedWithAnimations] =
     useState(false);
-  const [nextMediaAnimation, _setNextMediaAnimation] =
-    useState<AnimationConfig>();
-  const [nextMediaAnimationId, setNextMediaAnimationId] =
-    useState<string>();
-  const setNextMediaAnimation = useCallback((animation?: AnimationConfig) => {
-    _setNextMediaAnimation(animation);
-    setNextMediaAnimationId(undefined);
-  }, []);
-  const getNextMediaAnimationId = useCallback(() => {
-    const id = nanoid();
-    setNextMediaAnimationId(id);
-    return id;
-  }, []);
-  const clearNextMediaAnimation = useCallback((id?: string) => {
-    if (id === nextMediaAnimationId) {
-      setNextMediaAnimation(undefined);
-      setNextMediaAnimationId(undefined);
-    }
-  }, [nextMediaAnimationId, setNextMediaAnimation]);
+  const [mediaNavigationAnimation] = useState(createMediaNavigationAnimation);
   const [shouldRespondToKeyboardCommands, setShouldRespondToKeyboardCommands] =
     useState(true);
   // ENVIRONMENT
@@ -371,10 +352,8 @@ export default function AppStateProvider({
         // CORE
         hasLoadedWithAnimations,
         invalidateSwr,
-        nextMediaAnimation,
-        setNextMediaAnimation,
-        getNextMediaAnimationId,
-        clearNextMediaAnimation,
+        mediaNavigationAnimation,
+        setNextMediaAnimation: mediaNavigationAnimation.set,
         shouldRespondToKeyboardCommands,
         setShouldRespondToKeyboardCommands,
         categoriesWithCounts,
