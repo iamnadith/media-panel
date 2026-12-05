@@ -260,7 +260,7 @@ export default function MediaDetailPage({
       {photo.mediaType === 'video' &&
         (photo.transcodeStatus === 'pending' ||
           photo.transcodeStatus === 'processing') &&
-        <MediaDetailStatusRefresh />}
+        <MediaDetailStatusRefresh key={photo.id} />}
       <MediaDetailScrollReset />
       <AppGrid
         className="mt-1.5 mb-6"

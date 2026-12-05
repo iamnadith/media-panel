@@ -6,9 +6,10 @@ import type { Media } from '.';
 import MediaGrid from './MediaGrid';
 import { MediaSetCategory } from '../category';
 import type { SortBy } from './sort';
-import { announceDetailNavigationStart, DETAIL_NAVIGATION_START_EVENT } from './detail-navigation-status';
+import {
+  announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
+} from './detail-navigation-status';
 
-const PREVIEW_NAVIGATION_PAUSE_MS = 4_000;
 const EAGER_RELATED_POSTERS = 4;
 const onRelatedMediaNavigate = () => announceDetailNavigationStart();
 
@@ -35,7 +36,7 @@ export default function MediaDetailRelated({
       setLeavingMediaId(mainPlaybackMediaId);
       window.clearTimeout(resumeTimer);
       // If the navigation never commits, the same page can play previews again.
-      resumeTimer = window.setTimeout(() => setLeavingMediaId(undefined), PREVIEW_NAVIGATION_PAUSE_MS);
+      resumeTimer = window.setTimeout(() => setLeavingMediaId(undefined), DETAIL_NAVIGATION_GRACE_MS);
     };
     window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     return () => {

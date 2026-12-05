@@ -1,6 +1,7 @@
 export type DetailNavigationDirection = 'previous' | 'next';
 
 export const DETAIL_NAVIGATION_START_EVENT = 'media-detail-navigation-start';
+export const DETAIL_NAVIGATION_GRACE_MS = 4_000;
 
 let lastDetailNavigationDirection: DetailNavigationDirection = 'next';
 
