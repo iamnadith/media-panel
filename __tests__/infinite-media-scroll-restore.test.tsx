@@ -160,16 +160,24 @@ describe('infinite media scroll restoration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
 
-    for (let index = 0; index < 8; index++) {
-      const key = `newer-feed-${outcome}-${index}`;
+    const newerPrefix = `newer-feed-${outcome}-`;
+    for (let index = 0; index < 10; index++) {
+      const key = `${newerPrefix}${index}`;
       load.mockResolvedValueOnce(page([key]));
       view.rerender(renderFeed(key));
       await screen.findByText(key);
     }
+    await waitFor(() => {
+      const keys = [...cache.keys()];
+      expect(keys.some(key => key.includes(oldKey))).toBe(true);
+      expect(keys.some(key => key.includes(`${newerPrefix}0`))).toBe(false);
+      expect(keys.some(key => key.includes(`${newerPrefix}1`))).toBe(false);
+      expect(keys.some(key => key.includes(`${newerPrefix}2`))).toBe(true);
+    });
     await act(async () => finishPage());
 
     await waitFor(() => expect([...cache.keys()].filter(key => key.includes(oldKey))).toEqual([]));
-    expect(screen.getByText(`newer-feed-${outcome}-7`)).toBeTruthy();
+    expect(screen.getByText(`${newerPrefix}9`)).toBeTruthy();
   });
 
   it('captures a dormant grid link by its outer tile position', () => {

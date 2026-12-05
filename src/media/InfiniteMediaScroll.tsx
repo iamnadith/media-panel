@@ -159,19 +159,22 @@ const recordRememberedFeed = (key: string, pages: MediaPage[], cache: Cache, gri
 
 const pruneRememberedFeeds = () => {
   let total = 0;
+  let countToKeep = rememberedFeeds.size;
   rememberedFeeds.forEach(feed => { total += feed.count; });
   for (const [key, { count, pages, cache }] of rememberedFeeds) {
-    if (rememberedFeeds.size <= MAX_REMEMBERED_FEEDS &&
+    if (countToKeep <= MAX_REMEMBERED_FEEDS &&
       total <= MAX_REMEMBERED_MEDIA) { break; }
     // Allow the deepest recently visited feed to restore in full.
     if (activeFeeds.has(key) || rememberedFeeds.size === 1) { continue; }
     const cacheKey = unstable_serialize(index => getFeedPageKey(key, index));
-    // SWR can write both the page and its aggregate entry when an in-flight
-    // request settles. Deleting them first leaves orphan cache entries behind.
-    if (cache.get(cacheKey)?.isValidating) { break; }
+    countToKeep--;
+    total -= count;
+    // Pending evictions get temporary space until SWR writes its final page
+    // and aggregate entries. Continue pruning other feeds if the remaining
+    // cache is still over budget.
+    if (cache.get(cacheKey)?.isValidating) { continue; }
     const lastPageIndex = Math.max(pages.length, cache.get(cacheKey)?.data?.length ?? 0);
     rememberedFeeds.delete(key);
-    total -= count;
     cache.delete(cacheKey);
     for (let index = 0; index <= lastPageIndex; index++) {
       cache.delete(getFeedPageKey(key, index));
