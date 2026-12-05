@@ -29,9 +29,11 @@ export const useFullVideoPlaybackWatchdog = ({
       video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
     let waitingAt: number | undefined;
     let usedStartupGrace = false;
+    let playbackRequested = true;
+    let retryOnReconnect = false;
     const clear = () => window.clearTimeout(timer);
     const checkTimeout = () => {
-      if (document.hidden || video.ended) { return; }
+      if (document.hidden || !navigator.onLine || video.ended) { return; }
       if (!started && !usedStartupGrace && !video.error &&
         video.networkState === HTMLMediaElement.NETWORK_LOADING &&
         video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
@@ -49,7 +51,7 @@ export const useFullVideoPlaybackWatchdog = ({
     };
     const arm = () => {
       clear();
-      if (document.hidden || (started && waitingAt === undefined)) { return; }
+      if (document.hidden || !navigator.onLine || (started && waitingAt === undefined)) { return; }
       timer = window.setTimeout(checkTimeout, FULL_VIDEO_STALL_MS);
     };
     const stopWaiting = () => {
@@ -61,6 +63,8 @@ export const useFullVideoPlaybackWatchdog = ({
     };
     const onPlaying = () => {
       started = true;
+      playbackRequested = true;
+      retryOnReconnect = false;
       stopWaiting();
     };
     const onLoadStart = () => {
@@ -69,6 +73,7 @@ export const useFullVideoPlaybackWatchdog = ({
       arm();
     };
     const onProgress = () => { if (!started) { arm(); } };
+    const onPlay = () => { playbackRequested = true; onProgress(); };
     const onWaiting = () => {
       if (!started || video.paused || video.ended || waitingAt !== undefined) {
         return;
@@ -86,24 +91,53 @@ export const useFullVideoPlaybackWatchdog = ({
       }
     };
     const onPause = () => {
+      if (!navigator.onLine && video.error?.code === MEDIA_ERR_NETWORK) { return; }
       const hasPausedOnFrame = video.paused &&
         video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
       if (started || (hasPausedOnFrame && onDecodedPause)) { stopWaiting(); }
+      if (hasPausedOnFrame && !video.error) {
+        playbackRequested = false;
+        retryOnReconnect = false;
+      }
       if (hasPausedOnFrame) { onDecodedPause?.(); }
     };
+    const onError = () => {
+      if (!navigator.onLine && video.error?.code === MEDIA_ERR_NETWORK && playbackRequested) {
+        retryOnReconnect = true;
+        clear();
+        if (started && waitingAt === undefined) {
+          waitingAt = video.currentTime;
+          onBufferingChange?.(true);
+        }
+      }
+    };
+    const resume = () => {
+      if (!document.hidden && navigator.onLine && retryOnReconnect && !video.ended) {
+        retryOnReconnect = false;
+        if (video.error?.code === MEDIA_ERR_NETWORK) {
+          onTimeout(video, MEDIA_ERR_NETWORK);
+          return;
+        }
+      }
+      arm();
+    };
     const events: Array<[string, EventListener]> = [
-      ['loadstart', onLoadStart], ['progress', onProgress], ['play', onProgress],
+      ['loadstart', onLoadStart], ['progress', onProgress], ['play', onPlay], ['error', onError],
       ['playing', onPlaying],
       ['waiting', onWaiting], ['stalled', onStalled], ['timeupdate', onTimeUpdate],
       ['pause', onPause], ['ended', stopWaiting],
     ];
     events.forEach(([name, handler]) => video.addEventListener(name, handler));
-    document.addEventListener('visibilitychange', arm);
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('offline', clear);
+    window.addEventListener('online', resume);
     arm();
     return () => {
       stopWaiting();
       events.forEach(([name, handler]) => video.removeEventListener(name, handler));
-      document.removeEventListener('visibilitychange', arm);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('offline', clear);
+      window.removeEventListener('online', resume);
     };
   }, [active, attempt, onBufferingChange, onDecodedPause, onTimeout, videoRef]);
 };

@@ -708,7 +708,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   ) => {
     // load() and route changes can abort an obsolete media request.
     if (video !== fullVideoRef.current || !errorCode || errorCode === 1 ||
-      video.dataset.fullVideoHlsInitializing === 'true') { return; }
+      (errorCode === 2 && !navigator.onLine) || video.dataset.fullVideoHlsInitializing === 'true') { return; }
     const usedUrls = retriedPlaybackUrls.current;
     const currentUrl = video.getAttribute('src');
     const original = getFullVideoBridgeUrl(photo.url);

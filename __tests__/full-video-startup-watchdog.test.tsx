@@ -63,6 +63,36 @@ it('gives an active startup request one bounded grace period', () => {
   expect(onTimeout).toHaveBeenCalledWith(video, 2);
 });
 
+it('keeps the retry available while offline and uses it once when the visible player reconnects', () => {
+  const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const onTimeout = jest.fn();
+  const { container } = render(<Player onTimeout={onTimeout} />);
+  const video = container.querySelector('video')!;
+  try {
+    advance(14_000);
+    online.mockReturnValue(false);
+    fireEvent(window, new Event('offline'));
+    Object.defineProperty(video, 'error', { value: { code: 2 } });
+    fireEvent.error(video);
+    advance(30_000);
+    expect(onTimeout).not.toHaveBeenCalled();
+
+    hidden.mockReturnValue(true);
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    expect(onTimeout).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(window, new Event('online'));
+    expect(onTimeout).toHaveBeenCalledTimes(1);
+    expect(onTimeout).toHaveBeenCalledWith(video, 2);
+  } finally {
+    online.mockRestore();
+    hidden.mockRestore();
+  }
+});
+
 it('recovers a sustained stall after playback has started', () => {
   const onTimeout = jest.fn();
   const onBufferingChange = jest.fn();

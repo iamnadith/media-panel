@@ -70,7 +70,7 @@ export default function VideoZoomOverlay({
     ? progressiveUrlRef.current.url
     : undefined;
   const recoverPlayback = useCallback((video: HTMLVideoElement, code: number) => {
-    if (video !== videoRef.current || code === 1 ||
+    if (video !== videoRef.current || code === 1 || (code === 2 && !navigator.onLine) ||
       video.dataset.fullVideoHlsInitializing === 'true') { return; }
     const next = selectRetryVideoPlaybackUrl({
       sourceUrl: getFullVideoBridgeUrl(videoUrl),
