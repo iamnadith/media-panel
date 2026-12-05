@@ -27,7 +27,9 @@ import type { SortBy } from './sort';
 import { MEDIA_ENTRANCE_STAGGER_DELAY } from './media-entrance-animation';
 import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
 import { getFeedSortByFromPath } from './sort/path';
-import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
+import {
+  MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition,
+} from './useMediaScrollRestoration';
 import { getUntransformedLayoutTop } from './grid-mode-transition';
 import { getGridLayoutGroups, GRID_LAYOUT_GROUP_SIZE } from './grid-layout-groups';
 
@@ -319,10 +321,19 @@ function useNearbyGridBatches(
       bounds.clear();
       schedule();
     };
+    const onRestoredScroll = (event: Event) => {
+      if (!(event.target instanceof Element) || !event.target.contains(grid)) { return; }
+      if (frame !== undefined) { window.cancelAnimationFrame(frame); }
+      // Back restores the saved tile from a layout effect when it already
+      // exists. Bring its posters into the same commit instead of showing a
+      // dormant row until the next scroll measurement.
+      update();
+    };
     scheduleMeasurement.current = schedule;
     schedule();
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
     resize?.observe(grid);
     return () => {
@@ -330,6 +341,7 @@ function useNearbyGridBatches(
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);
       resize?.disconnect();
     };
   }, [aspectRatio, columnsClass, groupFixedTiles, windowMedia]);

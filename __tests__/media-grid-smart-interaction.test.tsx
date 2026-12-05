@@ -4,7 +4,7 @@ import MediaDetailRelated from '@/media/MediaDetailRelated';
 import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
 import type { Media } from '@/media';
 import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
-import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
+import { MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
 const mockCreateGridBatch = jest.fn();
@@ -43,7 +43,10 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/grid',
   useRouter: () => ({ push: mockPush }),
 }));
-jest.mock('../src/media/useMediaScrollRestoration', () => ({ rememberMediaScrollPosition: jest.fn() }));
+jest.mock('../src/media/useMediaScrollRestoration', () => ({
+  MEDIA_FEED_SCROLL_RESTORED_EVENT: 'media-feed-scroll-restored',
+  rememberMediaScrollPosition: jest.fn(),
+}));
 jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
@@ -223,6 +226,37 @@ it('appends batches without rebuilding unchanged dormant grid groups', () => {
   view.rerender(<MediaGrid photos={replacement} />);
   expect(view.container.querySelector('a[data-media-id="1200"]')).toBeNull();
   expect(view.container.querySelector('a[data-media-id="replaced"]')).not.toBeNull();
+});
+
+it('activates the restored grid neighborhood without waiting for a scroll frame', () => {
+  jest.useFakeTimers();
+  const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<>
+    <div data-testid="other-feed" />
+    <div data-testid="restored-feed"><MediaGrid photos={photos} /></div>
+  </>);
+  try {
+    const feed = view.getByTestId('restored-feed');
+    const grid = feed.querySelector('[data-media-grid-layout-group]')!.parentElement!;
+    grid.getBoundingClientRect = () => new DOMRect(0, -18_000, 600, 24_000);
+    photos.forEach(({ id }, index) => {
+      const tile = feed.querySelector(`[data-preview-id="${id}"]`)!.parentElement!;
+      Object.defineProperties(tile, {
+        offsetTop: { value: index * 100 },
+        offsetHeight: { value: 100 },
+      });
+    });
+    const anchor = () => feed.querySelector('[data-media-id="180"]');
+    expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(true);
+    fireEvent(view.getByTestId('other-feed'), new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
+    expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(true);
+    fireEvent(feed, new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
+    expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(false);
+    expect((anchor() as HTMLElement).dataset.observeMedia).toBe('true');
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
 });
 
 describe('grid Smart preview input', () => {

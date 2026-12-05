@@ -16,6 +16,7 @@ const useMediaLayoutEffect = typeof window === 'undefined'
 
 const STORAGE_PREFIX = 'media-panel:scroll:';
 const ANCHOR_REQUEST_EVENT = 'media-feed-restore-anchor';
+export const MEDIA_FEED_SCROLL_RESTORED_EVENT = 'media-feed-scroll-restored';
 
 type AnchorRequest = {
   routeKey: string
@@ -285,6 +286,8 @@ export default function useMediaScrollRestoration(
     let wasPageHidden = false;
     const root = document.documentElement;
     const feed = feedRef?.current ?? undefined;
+    const notifyScrollRestored = () =>
+      feed?.dispatchEvent(new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
     if (restoring) {
       // Keep the restoration state observable without hiding the document.
       // Hiding the root caused a several-second white flash while an infinite
@@ -329,6 +332,7 @@ export default function useMediaScrollRestoration(
         // rather than repeatedly trying to find an old card on later visits.
         writePosition(key, { top: target });
         stopRestoring();
+        notifyScrollRestored();
         return;
       }
 
@@ -345,6 +349,7 @@ export default function useMediaScrollRestoration(
       const target = Math.min(saved.top, maxScroll);
       if (Math.abs(window.scrollY - target) > 2) {
         window.scrollTo({ top: target, behavior: 'auto' });
+        notifyScrollRestored();
       }
       if (!saved.anchorId && maxScroll >= saved.top - 2) {
         stopRestoring();
@@ -374,6 +379,7 @@ export default function useMediaScrollRestoration(
       }
       writePosition(key, { top: target });
       stopRestoring();
+      notifyScrollRestored();
     };
 
     const onFeedExhausted = (event: Event) => {
@@ -474,6 +480,7 @@ export default function useMediaScrollRestoration(
       // Reapply the already-saved position once; do not refresh or remount
       // the route and do not alter the detail-page back-navigation flow.
       window.scrollTo({ top: target, behavior: 'auto' });
+      notifyScrollRestored();
     };
 
     const onVisibilityChange = () => {
