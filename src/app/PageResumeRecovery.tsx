@@ -2,7 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
-import { reloadPreservingShuffle, shouldRotateShuffleAfterNavigation } from '@/media/sort/reload';
+import {
+  reloadPreservingShuffle, SHUFFLE_RELOAD_PENDING, shouldRotateShuffleAfterNavigation,
+} from '@/media/sort/reload';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
 
 // Mobile Safari/Chrome can restore the document from a frozen compositor
@@ -19,9 +21,31 @@ export default function PageResumeRecovery() {
     checkedShuffleNavigation.current = true;
     // A proxy can strip browser cache directives. The browser can still
     // identify its own reload and ask for a fresh order once.
-    if (shouldRotateShuffleAfterNavigation()) {
-      void rotateShuffleSeedAction().catch(error => console.error('Failed to reshuffle', error));
-    }
+    const root = document.documentElement;
+    const finish = () => root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    if (!shouldRotateShuffleAfterNavigation()) { finish(); return; }
+    void rotateShuffleSeedAction()
+      .then(seed => {
+        if (!root.hasAttribute(SHUFFLE_RELOAD_PENDING)) { return; }
+        const revealOnNewOrder = () => {
+          const feed = document.querySelector('[data-shuffle-feed]');
+          if (root.hasAttribute(SHUFFLE_RELOAD_PENDING) &&
+              feed?.getAttribute('data-shuffle-feed') !== seed) { return; }
+          observer.disconnect();
+          finish();
+        };
+        const observer = new MutationObserver(revealOnNewOrder);
+        // Watch only the pending reload, including a possible route change
+        // that replaces the feed element instead of updating it in place.
+        observer.observe(root, {
+          childList: true, subtree: true, attributes: true,
+          attributeFilter: ['data-shuffle-feed', SHUFFLE_RELOAD_PENDING],
+        });
+        revealOnNewOrder();
+      }, error => {
+        console.error('Failed to reshuffle', error);
+        finish();
+      });
   }, []);
 
   useEffect(() => {

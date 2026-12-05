@@ -44,7 +44,7 @@ export default function MediaFullPage({
   const initialOffset = INFINITE_SCROLL_FULL_INITIAL;
 
   return (
-    <div ref={feedRef} className="space-y-1">
+    <div ref={feedRef} className="space-y-1" data-shuffle-feed={shuffleSeed}>
       <MediaListLarge
         photos={photos}
         sortBy={sortBy}

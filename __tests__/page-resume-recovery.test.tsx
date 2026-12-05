@@ -2,11 +2,14 @@ import { act, fireEvent, render } from '@testing-library/react';
 import PageResumeRecovery from '@/app/PageResumeRecovery';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
 import { PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE } from '@/media/sort';
+import { SHUFFLE_RELOAD_BEFORE_PAINT, SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
 
 const mockRefresh = jest.fn();
 const mockRouter = { refresh: mockRefresh };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
-jest.mock('../src/media/sort/shuffle-actions', () => ({ rotateShuffleSeedAction: jest.fn(async () => {}) }));
+jest.mock('../src/media/sort/shuffle-actions', () => ({ rotateShuffleSeedAction: jest.fn(async () => 'fresh-seed') }));
+
+const runBeforePaint = (pathname: string) => new Function('location', SHUFFLE_RELOAD_BEFORE_PAINT)({ pathname });
 
 it.each([
   ['reload', undefined, true],
@@ -21,14 +24,50 @@ it.each([
   });
   jest.mocked(rotateShuffleSeedAction).mockClear();
   if (marker) { document.cookie = `${marker}=1;Path=/`; }
+  jest.useFakeTimers({ doNotFake: ['performance'] });
   try {
+    runBeforePaint('/grid/shuffle/descending');
+    expect(document.documentElement.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(shouldRotate);
     const view = render(<PageResumeRecovery />, { reactStrictMode: true });
     expect(rotateShuffleSeedAction).toHaveBeenCalledTimes(shouldRotate ? 1 : 0);
     if (marker) { expect(document.cookie).not.toContain(marker); }
     view.unmount();
   } finally {
+    document.documentElement.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    jest.useRealTimers();
     if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
     else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
+  }
+});
+
+it.each(['/grid/shuffle/descending', '/full/shuffle/descending'])('reveals %s only after the new order commits', async pathname => {
+  const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+  Object.defineProperty(performance, 'getEntriesByType', {
+    configurable: true, value: () => [{ type: 'reload' }],
+  });
+  jest.useFakeTimers({ doNotFake: ['performance'] });
+  const root = document.documentElement;
+  let resolveRotation!: (seed: string) => void;
+  const rotation = new Promise<string>(resolve => { resolveRotation = resolve; });
+  jest.mocked(rotateShuffleSeedAction).mockReturnValueOnce(rotation);
+  const page = (seed: string) => <>
+    <PageResumeRecovery />
+    <main data-page-content><div data-shuffle-feed={seed} /></main>
+  </>;
+  try {
+    runBeforePaint(pathname);
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(true);
+    const view = render(page('old-seed'));
+    await act(async () => { resolveRotation('fresh-seed'); });
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(true);
+    await act(async () => { view.rerender(page('fresh-seed')); });
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(false);
+    view.unmount();
+  } finally {
+    root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
+    else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
+    jest.useRealTimers();
   }
 });
 

@@ -69,7 +69,7 @@ export default function MediaGridContainer({
             items={[<Fragment key="header">{header}</Fragment>]}
             animateOnFirstLoadOnly
           />}
-        <div ref={feedRef} className={GRID_SPACE_CLASSNAME}>
+        <div ref={feedRef} className={GRID_SPACE_CLASSNAME} data-shuffle-feed={shuffleSeed}>
           {hasMore
             ?
             <MediaGridInfinite key={shuffleSeed ? `${cacheKey}:${shuffleSeed}` : cacheKey} {...{

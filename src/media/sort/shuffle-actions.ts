@@ -8,7 +8,9 @@ import { getPathForSortBy } from './path';
 export async function rotateShuffleSeedAction() {
   const [store, requestHeaders] = await Promise.all([cookies(), headers()]);
   const secure = requestHeaders.get('origin')?.startsWith('https://') ?? false;
-  store.set(SHUFFLE_SEED_COOKIE, createShuffleSeed(), shuffleCookieOptions(secure));
+  const seed = createShuffleSeed();
+  store.set(SHUFFLE_SEED_COOKIE, seed, shuffleCookieOptions(secure));
+  return seed;
 }
 
 export async function selectShuffleAction(path: string) {

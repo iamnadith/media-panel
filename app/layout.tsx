@@ -30,6 +30,7 @@ import DeferredGlobalFeatures from '@/app/DeferredGlobalFeatures';
 import IdleSessionLogout from '@/auth/IdleSessionLogout';
 import PageResumeRecovery from '@/app/PageResumeRecovery';
 import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPanel';
+import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
 
 import '../tailwind.css';
 import { Geist } from "next/font/google";
@@ -102,6 +103,7 @@ export default async function RootLayout({
         // Center on large screens
         '3xl:flex flex-col items-center',
       )}>
+        <script dangerouslySetInnerHTML={{ __html: SHUFFLE_RELOAD_BEFORE_PAINT }} />
         <AppStateProvider
           areAdminDebugToolsEnabled={ADMIN_DEBUG_TOOLS_ENABLED}
         >
