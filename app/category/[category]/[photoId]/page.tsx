@@ -1,18 +1,8 @@
-import {
-  RELATED_GRID_MEDIA_TO_SHOW,
-  descriptionForMedia,
-  titleForMedia,
-} from '@/media';
+import { descriptionForMedia, titleForMedia } from '@/media';
 import { Metadata } from 'next/types';
 import { absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
-import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
-import { getMediaMetaCached } from '@/media/cache';
-import { MediaStringEntityHeader } from '@/media/MediaStringEntity';
-import {
-  getStringEntityMediaNearIdCached,
-  getStringEntityPath,
-} from '@/media/stringEntityPage';
+import MediaStringEntityDetailPage from '@/media/MediaStringEntityDetailPage';
+import { getStringEntityDetailPrimary } from '@/media/stringEntityPage';
 
 interface MediaCategoryProps {
   params: Promise<{ photoId: string, category: string }>
@@ -23,7 +13,7 @@ export async function generateMetadata({
 }: MediaCategoryProps): Promise<Metadata> {
   const { photoId, category: categoryParam } = await params;
   const category = decodeURIComponent(categoryParam);
-  const { photo } = await getStringEntityMediaNearIdCached(photoId, 'category', category);
+  const photo = await getStringEntityDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -42,36 +32,6 @@ export async function generateMetadata({
 }
 
 export default async function MediaCategoryPage({ params }: MediaCategoryProps) {
-  const { photoId, category: categoryParam } = await params;
-  const category = decodeURIComponent(categoryParam);
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
-    await resolveCollectionMediaDetail(
-      getStringEntityMediaNearIdCached(photoId, 'category', category),
-      getMediaMetaCached({ category }),
-    );
-
-  return (
-    <MediaDetailPage
-      photo={photo}
-      photos={photos}
-      photosGrid={photosGrid}
-      category={category}
-      indexNumber={indexNumber}
-      collectionMetadata={collectionMetadata}
-      headerOverride={({ count, dateRange }) =>
-        <MediaStringEntityHeader
-          kind="category"
-          value={category}
-          path={getStringEntityPath('category', category)}
-          photos={photos}
-          selectedMedia={photo}
-          indexNumber={indexNumber}
-          count={count}
-          dateRange={dateRange}
-          includeShareButton
-          categoryProps={{ category }}
-        />
-      }
-    />
-  );
+  const { photoId, category } = await params;
+  return MediaStringEntityDetailPage({ photoId, entity: 'category', value: decodeURIComponent(category) });
 }

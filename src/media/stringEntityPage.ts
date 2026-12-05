@@ -13,7 +13,7 @@ import {
   pathForPerformer,
   pathForStudio,
 } from '@/app/path';
-import { getMediaCached, getMediaMetaCached, getMediaNearIdCached } from './cache';
+import { getMediaCached, getMediaDetailPrimary, getMediaMetaCached, getMediaNearIdCached } from './cache';
 import { cache } from 'react';
 import { RELATED_GRID_MEDIA_TO_SHOW } from './index';
 import { MediaStringEntityKind, descriptionForMediaStringEntity, formatMediaStringEntity, titleForMediaStringEntity } from './MediaStringEntity';
@@ -85,6 +85,8 @@ export const getStringEntityOverviewDataCached = cache((
   getMediaMetaCached(getStringEntityOptions(key, value)),
 ]));
 
+export const getStringEntityDetailPrimary = cache((photoId: string) => getMediaDetailPrimary(photoId));
+
 export const getStringEntityMediaNearIdCached = cache((
   photoId: string,
   key: StringEntityRouteKey,
@@ -92,6 +94,8 @@ export const getStringEntityMediaNearIdCached = cache((
 ) => getMediaNearIdCached(
   photoId,
   { ...getStringEntityOptions(key, value), limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
+  () => getStringEntityDetailPrimary(photoId),
+  'cards',
 ));
 
 export const generateMetadataForStringEntity = async (

@@ -144,6 +144,27 @@ it('renders the collection hero and related cards while the collection count is 
   expect(screen.getByRole('link', { name: 'next' })).toBe(related);
 });
 
+it('adds the original collection position and related cards without remounting the hero', async () => {
+  type Navigation = { photos: Media[], photosGrid: Media[], indexNumber: number };
+  let finishNavigation!: (value: Navigation) => void;
+  const detailNavigation = new Promise<Navigation>(resolve => { finishNavigation = resolve; });
+  await act(async () => {
+    render(<MediaDetailPage photo={selected} photos={[selected]} category="music"
+      collectionMetadata={Promise.resolve({ count: 80 })}
+      detailNavigation={detailNavigation}
+      headerOverride={({ count }, { indexNumber }) => <span>{indexNumber} of {count}</span>} />);
+  });
+  const hero = screen.getByTestId('detail-hero');
+  expect(screen.queryByText('7 of 80')).toBeNull();
+  await act(async () => {
+    finishNavigation({ photos: [previous, selected, next], photosGrid: [next], indexNumber: 7 });
+  });
+  expect(screen.getByText('7 of 80')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'next' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Swipe next' }).getAttribute('href')).toBe('/category/music/next');
+  expect(screen.getByTestId('detail-hero')).toBe(hero);
+});
+
 const expectSearchLink = (label: string, id: string) => {
   const href = screen.getByRole('link', { name: label }).getAttribute('href');
   const url = new URL(href ?? '', 'https://media.example');

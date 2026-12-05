@@ -2,7 +2,7 @@ import MediaCategoryPage from '../app/category/[category]/[photoId]/page';
 import MediaCameraPage from '../app/shot-on/[make]/[model]/[photoId]/page';
 import MediaLensPage from '../app/lens/[make]/[model]/[photoId]/page';
 import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
-import { getStringEntityMediaNearIdCached } from '@/media/stringEntityPage';
+import { getStringEntityDetailPrimary, getStringEntityMediaNearIdCached } from '@/media/stringEntityPage';
 import type { Media } from '@/media';
 
 jest.mock('next/navigation', () => ({
@@ -14,13 +14,16 @@ jest.mock('../src/media/cache', () => ({
   getMediaMetaCached: jest.fn(), getMediaNearIdCached: jest.fn(),
 }));
 jest.mock('../src/media/stringEntityPage', () => ({
+  getStringEntityDetailPrimary: jest.fn(),
   getStringEntityMediaNearIdCached: jest.fn(),
+  getStringEntityOptions: (key: string, value: string) => ({ [key]: value }),
   getStringEntityPath: jest.fn(),
 }));
 jest.mock('../src/media/MediaDetailPage', () => () => null);
 jest.mock('../src/media/MediaStringEntity', () => ({ MediaStringEntityHeader: () => null }));
 
 const loadNearby = jest.mocked(getStringEntityMediaNearIdCached);
+const loadPrimary = jest.mocked(getStringEntityDetailPrimary);
 const loadMetadata = jest.mocked(getMediaMetaCached);
 const openCategory = () => MediaCategoryPage({
   params: Promise.resolve({ photoId: 'selected', category: 'rock%20music' }),
@@ -31,7 +34,8 @@ const validMedia = { ...unknownMedia, photo, photos: [photo], indexNumber: 2 };
 
 beforeEach(() => jest.resetAllMocks());
 
-it('starts the collection metadata read before the related media finishes', async () => {
+it('renders a category detail while the neighbours and collection count are both pending', async () => {
+  loadPrimary.mockResolvedValueOnce(photo);
   let finishNearby!: (value: typeof validMedia) => void;
   loadNearby.mockReturnValueOnce(new Promise(resolve => { finishNearby = resolve; }));
   let finishMetadata!: (value: Awaited<ReturnType<typeof loadMetadata>>) => void;
@@ -41,15 +45,17 @@ it('starts the collection metadata read before the related media finishes', asyn
   await Promise.resolve();
   expect(loadNearby).toHaveBeenCalledWith('selected', 'category', 'rock music');
   expect(loadMetadata).toHaveBeenCalledWith({ category: 'rock music' });
-  finishNearby(validMedia);
 
   const view = await page;
-  expect(view.props).toMatchObject({ photo, indexNumber: 2 });
+  expect(view.props).toMatchObject({ photo, photos: [photo] });
+  finishNearby(validMedia);
+  await expect(view.props.detailNavigation).resolves.toMatchObject({ photos: [photo], indexNumber: 2 });
   finishMetadata({ count: 80, dateRange: undefined });
   await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 80 });
 });
 
 it('redirects missing media even when the overlapping metadata read fails', async () => {
+  loadPrimary.mockResolvedValueOnce(undefined);
   loadNearby.mockResolvedValueOnce(unknownMedia);
   loadMetadata.mockRejectedValueOnce(new Error('Metadata unavailable'));
 
@@ -57,6 +63,7 @@ it('redirects missing media even when the overlapping metadata read fails', asyn
 });
 
 it('reports the metadata error when the requested media exists', async () => {
+  loadPrimary.mockResolvedValueOnce(photo);
   loadNearby.mockResolvedValueOnce(validMedia);
   loadMetadata.mockRejectedValueOnce(new Error('Metadata unavailable'));
 

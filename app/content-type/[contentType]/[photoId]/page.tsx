@@ -1,14 +1,8 @@
-import {
-  descriptionForMedia,
-  titleForMedia,
-} from '@/media';
+import { descriptionForMedia, titleForMedia } from '@/media';
 import { Metadata } from 'next/types';
 import { absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
-import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
-import { getMediaMetaCached } from '@/media/cache';
-import { MediaStringEntityHeader } from '@/media/MediaStringEntity';
-import { getStringEntityMediaNearIdCached, getStringEntityPath } from '@/media/stringEntityPage';
+import MediaStringEntityDetailPage from '@/media/MediaStringEntityDetailPage';
+import { getStringEntityDetailPrimary } from '@/media/stringEntityPage';
 
 interface MediaContentTypeProps {
   params: Promise<{ photoId: string, contentType: string }>
@@ -19,7 +13,7 @@ export async function generateMetadata({
 }: MediaContentTypeProps): Promise<Metadata> {
   const { photoId, contentType: contentTypeParam } = await params;
   const contentType = decodeURIComponent(contentTypeParam);
-  const { photo } = await getStringEntityMediaNearIdCached(photoId, 'contentType', contentType);
+  const photo = await getStringEntityDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -38,36 +32,6 @@ export async function generateMetadata({
 }
 
 export default async function MediaContentTypePage({ params }: MediaContentTypeProps) {
-  const { photoId, contentType: contentTypeParam } = await params;
-  const contentType = decodeURIComponent(contentTypeParam);
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
-    await resolveCollectionMediaDetail(
-      getStringEntityMediaNearIdCached(photoId, 'contentType', contentType),
-      getMediaMetaCached({ contentType }),
-    );
-
-  return (
-    <MediaDetailPage
-      photo={photo}
-      photos={photos}
-      photosGrid={photosGrid}
-      contentType={contentType}
-      indexNumber={indexNumber}
-      collectionMetadata={collectionMetadata}
-      headerOverride={({ count, dateRange }) =>
-        <MediaStringEntityHeader
-          kind="content type"
-          value={contentType}
-          path={getStringEntityPath('contentType', contentType)}
-          photos={photos}
-          selectedMedia={photo}
-          indexNumber={indexNumber}
-          count={count}
-          dateRange={dateRange}
-          includeShareButton
-          categoryProps={{ contentType }}
-        />
-      }
-    />
-  );
+  const { photoId, contentType } = await params;
+  return MediaStringEntityDetailPage({ photoId, entity: 'contentType', value: decodeURIComponent(contentType) });
 }

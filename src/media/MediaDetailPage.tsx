@@ -31,6 +31,7 @@ import MediaDetailHero from './MediaDetailHero';
 type DetailNavigation = {
   photos: Media[]
   photosGrid?: Media[]
+  indexNumber?: number
   sortBy?: SortBy
   shuffleSeed?: string
   query?: string
@@ -48,11 +49,13 @@ type CollectionMetadata = {
   dateRange?: MediaDateRangePostgres
 };
 
-function DeferredCollectionHeader({ metadata, render }: {
+function DeferredCollectionHeader({ metadata, navigation, initialNavigation, render }: {
   metadata: Promise<CollectionMetadata>
-  render: (metadata: CollectionMetadata) => ReactNode
+  navigation?: Promise<DetailNavigation>
+  initialNavigation: DetailNavigation
+  render: (metadata: CollectionMetadata, navigation: DetailNavigation) => ReactNode
 }) {
-  return render(use(metadata));
+  return render(use(metadata), navigation ? use(navigation) : initialNavigation);
 }
 
 export default function MediaDetailPage({
@@ -93,10 +96,14 @@ export default function MediaDetailPage({
   collectionMetadata?: Promise<CollectionMetadata>
   shouldShare?: boolean
   includeFavoriteInAdminMenu?: boolean
-  headerOverride?: (metadata: CollectionMetadata) => ReactNode
+  headerOverride?: (metadata: CollectionMetadata, navigation: DetailNavigation) => ReactNode
 } & MediaSetCategory) {
-  const renderCollectionHeader = ({ count, dateRange }: CollectionMetadata) => {
-    if (headerOverride) { return headerOverride({ count, dateRange }); }
+  const renderCollectionHeader = (
+    { count, dateRange }: CollectionMetadata,
+    navigation: DetailNavigation,
+  ) => {
+    if (headerOverride) { return headerOverride({ count, dateRange }, navigation); }
+    const { photos, indexNumber } = navigation;
     if (year) {
       return <YearHeader
         year={year}
@@ -247,13 +254,18 @@ export default function MediaDetailPage({
       query={query}
       {...categoryPathParams}
     />;
-  const initialNavigation = { photos, photosGrid, sortBy, shuffleSeed, query };
+  const initialNavigation = { photos, photosGrid, indexNumber, sortBy, shuffleSeed, query };
   const heroProps = detailNavigation
     ? { deferredSwipePaths: detailNavigation.then(getSwipePaths) }
     : getSwipePaths(initialNavigation);
   const initialHeader = renderTitleHeader(initialNavigation);
   const deferredHeader = collectionMetadata
-    ? <DeferredCollectionHeader metadata={collectionMetadata} render={renderCollectionHeader} />
+    ? <DeferredCollectionHeader
+      metadata={collectionMetadata}
+      navigation={detailNavigation}
+      initialNavigation={initialNavigation}
+      render={renderCollectionHeader}
+    />
     : detailNavigation && <DeferredNavigationSection
       navigation={detailNavigation}
       render={renderTitleHeader}

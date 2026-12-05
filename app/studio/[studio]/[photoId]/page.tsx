@@ -1,14 +1,8 @@
-import {
-  descriptionForMedia,
-  titleForMedia,
-} from '@/media';
+import { descriptionForMedia, titleForMedia } from '@/media';
 import { Metadata } from 'next/types';
 import { absolutePathForMedia, absolutePathForMediaImage } from '@/app/path';
-import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
-import { getMediaMetaCached } from '@/media/cache';
-import { MediaStringEntityHeader } from '@/media/MediaStringEntity';
-import { getStringEntityMediaNearIdCached, getStringEntityPath } from '@/media/stringEntityPage';
+import MediaStringEntityDetailPage from '@/media/MediaStringEntityDetailPage';
+import { getStringEntityDetailPrimary } from '@/media/stringEntityPage';
 
 interface MediaStudioProps {
   params: Promise<{ photoId: string, studio: string }>
@@ -19,7 +13,7 @@ export async function generateMetadata({
 }: MediaStudioProps): Promise<Metadata> {
   const { photoId, studio: studioParam } = await params;
   const studio = decodeURIComponent(studioParam);
-  const { photo } = await getStringEntityMediaNearIdCached(photoId, 'studio', studio);
+  const photo = await getStringEntityDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -38,36 +32,6 @@ export async function generateMetadata({
 }
 
 export default async function MediaStudioPage({ params }: MediaStudioProps) {
-  const { photoId, studio: studioParam } = await params;
-  const studio = decodeURIComponent(studioParam);
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
-    await resolveCollectionMediaDetail(
-      getStringEntityMediaNearIdCached(photoId, 'studio', studio),
-      getMediaMetaCached({ studio }),
-    );
-
-  return (
-    <MediaDetailPage
-      photo={photo}
-      photos={photos}
-      photosGrid={photosGrid}
-      studio={studio}
-      indexNumber={indexNumber}
-      collectionMetadata={collectionMetadata}
-      headerOverride={({ count, dateRange }) =>
-        <MediaStringEntityHeader
-          kind="studio"
-          value={studio}
-          path={getStringEntityPath('studio', studio)}
-          photos={photos}
-          selectedMedia={photo}
-          indexNumber={indexNumber}
-          count={count}
-          dateRange={dateRange}
-          includeShareButton
-          categoryProps={{ studio }}
-        />
-      }
-    />
-  );
+  const { photoId, studio } = await params;
+  return MediaStringEntityDetailPage({ photoId, entity: 'studio', value: decodeURIComponent(studio) });
 }
