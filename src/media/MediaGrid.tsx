@@ -112,6 +112,11 @@ const sameCategories = (previous: MediaSetCategory, next: MediaSetCategory) => {
     keys.every(key => previous[key] === next[key]);
 };
 
+const sliceTileBatches = (photos: Media[]) => Array.from(
+  { length: Math.ceil(photos.length / GRID_RENDER_BATCH_SIZE) },
+  (_, index) => photos.slice(index * GRID_RENDER_BATCH_SIZE, (index + 1) * GRID_RENDER_BATCH_SIZE),
+);
+
 const GridTileBatch = memo(function GridTileBatch({
   photos,
   offset,
@@ -155,13 +160,13 @@ const GridTileBatch = memo(function GridTileBatch({
 });
 
 const GridLayoutGroup = memo(function GridLayoutGroup({
-  batches,
+  photos,
   start,
   dormant,
   className,
   renderBatch,
 }: {
-  batches: Media[][]
+  photos: Media[]
   start: number
   dormant: boolean
   className: string
@@ -169,18 +174,22 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   renderTile: GridTileRenderer
   categories: MediaSetCategory
 }) {
+  const batches = useMemo(() => sliceTileBatches(photos), [photos]);
   return <div data-media-grid-layout-group=""
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
     {batches.map((batch, index) => renderBatch(batch, start + index, dormant))}
   </div>;
-}, (previous, next) => (
-  // Dormant batches render with fixed preview inputs. Changes to the scroll
-  // band and preview selection only need to reconcile nearby groups.
-  previous.dormant && next.dormant &&
-  previous.batches === next.batches && previous.start === next.start &&
-  previous.className === next.className && previous.renderTile === next.renderTile &&
-  sameCategories(previous.categories, next.categories)
-));
+}, (previous, next) => {
+  if (!previous.dormant || !next.dormant || previous.start !== next.start ||
+      previous.className !== next.className || previous.renderTile !== next.renderTile ||
+      !sameCategories(previous.categories, next.categories)) { return false; }
+  if (previous.photos === next.photos) { return true; }
+
+  // Pagination creates a new feed array. A dormant group can keep its old
+  // tiles as long as the cards in its own range still match.
+  return previous.photos.length === next.photos.length &&
+    previous.photos.every((photo, index) => photo === next.photos[index]);
+});
 
 // The fixed-size outer tiles keep their DOM geometry and links. Only the
 // batches near the viewport need to observe individual posters/decoders.
@@ -467,19 +476,12 @@ const MediaGridContent = memo(function MediaGridContent({
   ), [eagerImageCount, photos]);
   if (drivePosterOrigin && hasEagerDrivePoster) { preconnect(drivePosterOrigin); }
   const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
-  const tileBatches = useMemo(() => Array.from(
-    { length: Math.ceil(photos.length / GRID_RENDER_BATCH_SIZE) },
-    (_, index) => photos.slice(
-      index * GRID_RENDER_BATCH_SIZE, (index + 1) * GRID_RENDER_BATCH_SIZE,
-    ),
-  ), [photos]);
+  const tileBatches = useMemo(() => groupFixedTiles ? undefined : sliceTileBatches(photos),
+    [groupFixedTiles, photos]);
   const layoutGroups = useMemo(() => groupFixedTiles ? Array.from(
-    { length: Math.ceil(tileBatches.length / GRID_BATCHES_PER_LAYOUT_GROUP) },
-    (_, group) => tileBatches.slice(
-      group * GRID_BATCHES_PER_LAYOUT_GROUP,
-      (group + 1) * GRID_BATCHES_PER_LAYOUT_GROUP,
-    ),
-  ) : undefined, [groupFixedTiles, tileBatches]);
+    { length: Math.ceil(photos.length / GRID_LAYOUT_GROUP_SIZE) },
+    (_, group) => photos.slice(group * GRID_LAYOUT_GROUP_SIZE, (group + 1) * GRID_LAYOUT_GROUP_SIZE),
+  ) : undefined, [groupFixedTiles, photos]);
   const [smartSelection, setSmartSelection] = useState({
     ids: new Set<string>(),
     isTouchSelection: false,
@@ -834,15 +836,16 @@ const MediaGridContent = memo(function MediaGridContent({
           ? clsx('flex flex-col', GRID_GAP_CLASSNAME)
           : clsx(tileGridClassName, windowMedia ? 'grid-flow-row' : 'grid-flow-row-dense')}
       >
-        {layoutGroups ? layoutGroups.map((batches, group) => {
+        {layoutGroups ? layoutGroups.map((groupPhotos, group) => {
           const start = group * GRID_BATCHES_PER_LAYOUT_GROUP;
           const end = start + GRID_BATCHES_PER_LAYOUT_GROUP;
           const dormant = windowMedia && (start > nearbyBatches.last || end <= nearbyBatches.first);
           return <GridLayoutGroup key={group}
-            {...{ batches, start, dormant, categories, renderTile, renderBatch }}
+            photos={groupPhotos}
+            {...{ start, dormant, categories, renderTile, renderBatch }}
             className={tileGridClassName}
           />;
-        }) : tileBatches.map((batch, index) => renderBatch(batch, index))}
+        }) : tileBatches?.map((batch, index) => renderBatch(batch, index))}
         {additionalTile && <div key="more">{additionalTile}</div>}
       </div>
     </div>

@@ -5,6 +5,17 @@ import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
 import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
+const mockCreateGridBatch = jest.fn();
+jest.mock('react/jsx-runtime', () => {
+  const runtime = jest.requireActual('react/jsx-runtime');
+  return {
+    ...runtime,
+    jsx: (type: { type?: { name?: string } }, ...args: unknown[]) => {
+      if (type.type?.name === 'GridTileBatch') { mockCreateGridBatch(); }
+      return runtime.jsx(type, ...args);
+    },
+  };
+});
 const mockAppState = jest.fn(() => ({
   videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false,
   isGridHighDensity: false,
@@ -139,6 +150,23 @@ it('keeps the lightbox overflow link in the same grid as its media tiles', () =>
   const firstTile = view.getByTestId('a').parentElement!.parentElement!;
   const overflowTile = view.getByRole('link', { name: '+8' }).parentElement!;
   expect(overflowTile.parentElement).toBe(firstTile.parentElement);
+});
+
+it('appends batches without rebuilding unchanged dormant grid groups', () => {
+  const photos = Array.from({ length: 2400 }, (_, i) => ({ id: String(i) }) as Media);
+  const view = render(<MediaGrid photos={photos} />);
+  expect(mockCreateGridBatch.mock.calls.length).toBeGreaterThanOrEqual(100);
+  mockCreateGridBatch.mockClear();
+
+  view.rerender(<MediaGrid photos={[...photos, { id: 'new' } as Media]} />);
+  expect(view.container.querySelector('a[data-media-id="new"]')).not.toBeNull();
+  expect(mockCreateGridBatch).toHaveBeenCalledTimes(6);
+
+  const replacement = [...photos];
+  replacement[1200] = { id: 'replaced' } as Media;
+  view.rerender(<MediaGrid photos={replacement} />);
+  expect(view.container.querySelector('a[data-media-id="1200"]')).toBeNull();
+  expect(view.container.querySelector('a[data-media-id="replaced"]')).not.toBeNull();
 });
 
 describe('grid Smart preview input', () => {
