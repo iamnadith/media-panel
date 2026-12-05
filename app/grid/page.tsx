@@ -4,6 +4,7 @@ import { Metadata } from 'next/types';
 import { cache } from 'react';
 import MediaGridPage from '@/media/MediaGridPage';
 import { getDataForCategoriesCached } from '@/category/cache';
+import { NULL_CATEGORY_DATA } from '@/category/data';
 import { getGridMediaPageCached, getMediaMetaCached } from '@/media/cache';
 import { getFeedQueryOptions } from '@/feed';
 import { getEffectiveMediaSortOptions } from '@/media/sort/preference';
@@ -37,10 +38,8 @@ export default async function GridPage({ searchParams }: PageProps<'/grid'>) {
   const feedPage = getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority);
   const photosCountWithExcludes = getMediaMetaCached()
     .then(({ count }) => count, () => 0);
-  const [{ photos, hasMore }, categories] = await Promise.all([
-    feedPage,
-    getDataForCategoriesCached(),
-  ]);
+  const categoryData = getDataForCategoriesCached().catch(() => NULL_CATEGORY_DATA);
+  const { photos, hasMore } = await feedPage;
 
   return (
     photos.length > 0
@@ -51,7 +50,7 @@ export default async function GridPage({ searchParams }: PageProps<'/grid'>) {
           photosCountWithExcludes,
           initialHasMore: hasMore,
           ...sortOptions,
-          ...categories,
+          categoryData,
         }}
       />
       : <MediaEmptyState />

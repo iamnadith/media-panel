@@ -37,6 +37,7 @@ jest.mock('../src/media/cache', () => ({
 jest.mock('../src/category/cache', () => ({
   getDataForCategoriesCached: async () => ({}),
 }));
+jest.mock('../src/category/data', () => ({ NULL_CATEGORY_DATA: {} }));
 jest.mock('../src/media/MediaFullPage', () => () => null);
 jest.mock('../src/media/MediaGridPage', () => () => null);
 jest.mock('../src/media/MediaEmptyState', () => () => null);

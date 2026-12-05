@@ -48,11 +48,10 @@ export default async function HomePage({ searchParams }: PageProps<'/'>) {
   const photosCountWithExcludes = GRID_HOMEPAGE_ENABLED
     ? getMediaMetaCached().then(({ count }) => count, () => 0)
     : 0;
-  const [{ photos, hasMore }, categories] =
-    await Promise.all([
-      feedPage,
-      GRID_HOMEPAGE_ENABLED ? getDataForCategoriesCached() : NULL_CATEGORY_DATA,
-    ]);
+  const categoryData = GRID_HOMEPAGE_ENABLED
+    ? getDataForCategoriesCached().catch(() => NULL_CATEGORY_DATA)
+    : Promise.resolve(NULL_CATEGORY_DATA);
+  const { photos, hasMore } = await feedPage;
   const photosCount = hasMore ? photos.length + 1 : photos.length;
 
   return (
@@ -65,7 +64,7 @@ export default async function HomePage({ searchParams }: PageProps<'/'>) {
             photosCountWithExcludes,
             initialHasMore: hasMore,
             ...sortOptions,
-            ...categories,
+            categoryData,
           }}
         />
         : <MediaFullPage {...{

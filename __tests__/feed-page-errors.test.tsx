@@ -17,6 +17,8 @@ import {
 import { getMedia } from '../src/media/query';
 import type { Media } from '../src/media';
 import MediaEmptyState from '../src/media/MediaEmptyState';
+import { getDataForCategoriesCached } from '../src/category/cache';
+import { NULL_CATEGORY_DATA } from '../src/category/data';
 
 jest.mock('next/server', () => ({ connection: async () => {} }));
 jest.mock('../src/app/config', () => ({
@@ -30,7 +32,7 @@ jest.mock('../src/media', () => ({
 }));
 jest.mock('../src/feed/programmatic', () => ({ FEED_MEDIA_REQUEST_LIMIT: 40 }));
 jest.mock('../src/category/cache', () => ({
-  getDataForCategoriesCached: async () => ({}),
+  getDataForCategoriesCached: jest.fn(async () => ({})),
 }));
 jest.mock('../src/category/data', () => ({ NULL_CATEGORY_DATA: {} }));
 jest.mock('../src/media/cache', () => ({
@@ -93,6 +95,32 @@ it.each(variants)('shows the %s empty state for an empty result', async (
   _name, page,
 ) => {
   expect((await page(serverProps)).type).toBe(MediaEmptyState);
+});
+
+it.each([HomePage, GridPage, SortedGridPage])('returns the first grid cards while categories are still loading', async route => {
+  const readCategories = jest.mocked(getDataForCategoriesCached);
+  let finishCategories!: (result: Awaited<ReturnType<typeof readCategories>>) => void;
+  readCategories.mockReturnValueOnce(new Promise(resolve => { finishCategories = resolve; }));
+  const photos = [{ id: 'first-visible-card' } as Media];
+  jest.mocked(getGridMediaPageCached).mockResolvedValueOnce({ photos, hasMore: false });
+  const result = route(serverProps);
+  try {
+    const ready = await Promise.race([result, new Promise<undefined>(resolve => setTimeout(resolve, 0))]);
+    expect(ready?.props).toMatchObject({ photos, initialHasMore: false, categoryData: expect.any(Promise) });
+  } finally {
+    finishCategories({} as Awaited<ReturnType<typeof readCategories>>);
+    await result;
+  }
+});
+
+it('keeps the grid available when category aggregates fail', async () => {
+  jest.mocked(getDataForCategoriesCached).mockRejectedValueOnce(new Error('Sidebar unavailable'));
+  const photos = [{ id: 'visible-card' } as Media];
+  jest.mocked(getGridMediaPageCached).mockResolvedValueOnce({ photos, hasMore: false });
+
+  const { props } = await GridPage(serverProps);
+  expect(props.photos).toBe(photos);
+  await expect(props.categoryData).resolves.toBe(NULL_CATEGORY_DATA);
 });
 
 it('uses the full-feed lookahead instead of waiting for an exact count', async () => {
