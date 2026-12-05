@@ -16,8 +16,7 @@ import ImageMedium from '@/components/image/ImageMedium';
 import { isImageLoaded } from '@/components/image/image-loading';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
-import { usePathname, useRouter } from 'next/navigation';
-import { getFeedSortByFromPath } from './sort/path';
+import { useRouter } from 'next/navigation';
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
@@ -254,7 +253,7 @@ function VideoCard({
 function MediaMedium({
   photo,
   imageSizes,
-  sortBy: sortByProp,
+  sortBy,
   shuffleSeed,
   query,
   selected,
@@ -303,8 +302,6 @@ function MediaMedium({
 } & VideoCardOptions & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
   const router = useRouter();
-  const pathname = usePathname();
-  const sortBy = sortByProp ?? getFeedSortByFromPath(pathname);
   const href = pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories });
   const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);

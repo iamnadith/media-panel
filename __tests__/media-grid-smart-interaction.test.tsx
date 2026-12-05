@@ -3,6 +3,7 @@ import MediaGrid from '@/media/MediaGrid';
 import MediaDetailRelated from '@/media/MediaDetailRelated';
 import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
 import type { Media } from '@/media';
+import type { SortBy } from '@/media/sort';
 import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
 import { MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
@@ -37,7 +38,8 @@ const mockFavoriteIds = jest.fn<{ data?: string[], isUserSignedIn?: boolean }, [
 jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => mockFavoriteIds() }));
 jest.mock('../src/media', () => ({ altTextForMedia: (photo: Media) => photo.id }));
 jest.mock('../src/app/path', () => ({ pathForMedia: ({ photo }: { photo: Media }) => `/${photo.id}` }));
-jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: () => undefined }));
+const mockPathSort = jest.fn<SortBy | undefined, [string]>(() => undefined);
+jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: (path: string) => mockPathSort(path) }));
 const mockPush = jest.fn();
 jest.mock('next/navigation', () => ({
   usePathname: () => '/grid',
@@ -52,7 +54,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
     deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch, onNavigateStart,
-    initiallyLoadPreviewImage, pacePosterRequests,
+    initiallyLoadPreviewImage, pacePosterRequests, sortBy,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -66,6 +68,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     onNavigateStart?: () => void
     initiallyLoadPreviewImage?: boolean
     pacePosterRequests?: boolean
+    sortBy?: SortBy
   }) => <a
     href={`/${photo.id}`}
     onClick={onNavigateStart && (event => { event.preventDefault(); onNavigateStart(); })}
@@ -81,10 +84,26 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-prefetch={prefetch === null ? 'auto' : prefetch}
     data-eager-poster={initiallyLoadPreviewImage}
     data-paced-poster={pacePosterRequests}
+    data-sort={sortBy}
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
+
+it('resolves sort once for the grid and passes explicit sort through to every card', () => {
+  mockPathSort.mockClear().mockReturnValue('shuffle');
+  const view = render(<MediaGrid photos={media} />);
+  try {
+    expect(mockPathSort).toHaveBeenCalledTimes(1);
+    expect(media.map(photo => view.getByTestId(photo.id).dataset.sort)).toEqual(Array(5).fill('shuffle'));
+    view.rerender(<MediaGrid photos={media} sortBy="createdAt" />);
+    expect(mockPathSort).toHaveBeenCalledTimes(1);
+    expect(media.map(photo => view.getByTestId(photo.id).dataset.sort)).toEqual(Array(5).fill('createdAt'));
+  } finally {
+    view.unmount();
+    mockPathSort.mockClear().mockReturnValue(undefined);
+  }
+});
 
 it('renders four eager related posters and queues the rest without using the hero priority', () => {
   const view = render(<MediaDetailRelated photos={media} mainPlaybackMediaId="main" />);

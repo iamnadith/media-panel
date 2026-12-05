@@ -9,8 +9,20 @@ import Spinner from '../Spinner';
 import clsx from 'clsx/lite';
 import { useAppText } from '@/i18n/state/client';
 import { SWR_KEYS } from '@/swr';
+import { usePathname } from 'next/navigation';
+import { getFeedSortByFromPath } from '@/media/sort/path';
 
 const { width, height } = getDimensionsFromSize(300, 16 / 9);
+
+function EntityHoverMedia({ photos, hasSplitLayout }: { photos: Media[], hasSplitLayout: boolean }) {
+  const sortBy = getFeedSortByFromPath(usePathname());
+  return photos.map((photo, index) => <MediaMedium
+    key={photo.id}
+    photo={photo}
+    sortBy={sortBy}
+    className={clsx(hasSplitLayout && index === 0 && 'row-span-2')}
+  />);
+}
 
 export default function EntityHover({
   hoverKey,
@@ -72,13 +84,8 @@ export default function EntityHover({
     <div className="relative w-full h-full">
       {/* Media grid */}
       <div className={clsx('absolute inset-0 grid', gridClass)}>
-        {Array.from({ length: photosToShow }).map((_, index) =>
-          photos?.[index] &&
-            <MediaMedium
-              key={photos[index].id}
-              photo={photos[index]}
-              className={clsx(hasSplitLayout && index === 0 && 'row-span-2')}
-            />)}
+        {photos && photos.length > 0 &&
+          <EntityHoverMedia photos={photos.slice(0, photosToShow)} hasSplitLayout={hasSplitLayout} />}
       </div>
       {/* Placeholder grid */}
       <div className={clsx(

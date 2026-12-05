@@ -737,7 +737,7 @@ const MediaGridContent = memo(function MediaGridContent({
             {...{
               photo,
               imageSizes,
-              sortBy,
+              sortBy: linkSortBy,
               shuffleSeed,
               query,
               ...categories,
@@ -800,7 +800,7 @@ const MediaGridContent = memo(function MediaGridContent({
     eagerImageCount, imageSizes, linkSortBy, pacePosterRequests, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
-    shouldAnimate, sortBy, shuffleSeed, tileAspectRatio, videoPreviewMode, windowMedia,
+    shouldAnimate, shuffleSeed, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);
   const renderBatch = (batch: Media[], index: number, dormant = false) => (
     <GridTileBatch
