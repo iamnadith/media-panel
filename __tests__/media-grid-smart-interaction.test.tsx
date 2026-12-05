@@ -54,7 +54,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
     deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch, onNavigateStart,
-    initiallyLoadPreviewImage, pacePosterRequests, sortBy,
+    initiallyLoadPreviewImage, pacePosterRequests, pauseBackgroundPosters, sortBy,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -68,6 +68,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     onNavigateStart?: () => void
     initiallyLoadPreviewImage?: boolean
     pacePosterRequests?: boolean
+    pauseBackgroundPosters?: boolean
     sortBy?: SortBy
   }) => <a
     href={`/${photo.id}`}
@@ -84,6 +85,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-prefetch={prefetch === null ? 'auto' : prefetch}
     data-eager-poster={initiallyLoadPreviewImage}
     data-paced-poster={pacePosterRequests}
+    data-paused-poster={pauseBackgroundPosters}
     data-sort={sortBy}
   />,
 }));
@@ -121,18 +123,22 @@ it('releases the outgoing related previews immediately and keeps the poster link
   try {
     const posterLink = view.getByTestId('a');
     expect(posterLink.dataset.playing).toBe('true');
+    expect(posterLink.dataset.pausedPoster).toBe('false');
     act(() => announceDetailNavigationStart('next'));
     expect(posterLink.dataset.playing).toBe('false');
     expect(posterLink.dataset.preload).toBe('false');
+    expect(posterLink.dataset.pausedPoster).toBe('true');
     expect(view.getByTestId('a')).toBe(posterLink);
     expect(posterLink.getAttribute('href')).toBe('/a');
 
     view.rerender(related('second'));
     expect(view.getByTestId('a').dataset.playing).toBe('true');
+    expect(view.getByTestId('a').dataset.pausedPoster).toBe('false');
     fireEvent.click(view.getByTestId('a'));
     expect(view.getByTestId('a').dataset.playing).toBe('false');
     act(() => jest.advanceTimersByTime(4_000));
     expect(view.getByTestId('a').dataset.playing).toBe('true');
+    expect(view.getByTestId('a').dataset.pausedPoster).toBe('false');
   } finally {
     view.unmount();
     jest.useRealTimers();

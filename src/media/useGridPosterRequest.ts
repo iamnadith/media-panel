@@ -197,12 +197,14 @@ export default function useGridPosterRequest({
   limited,
   nearby,
   immediate,
+  pauseBackground = false,
 }: {
   source?: string
   tileRef: RefObject<HTMLAnchorElement | null>
   limited: boolean
   nearby: boolean
   immediate: boolean
+  pauseBackground?: boolean
 }) {
   const requestRef = useRef<PosterRequest | undefined>(undefined);
   const [startedPoster, setStartedPoster] = useState<{ source: string, visible: boolean }>();
@@ -238,6 +240,12 @@ export default function useGridPosterRequest({
       if (!request.started) { request.start(); }
       remove(request);
       releaseBackground(request);
+    } else if (pauseBackground) {
+      remove(request);
+      if (activeBackground.has(request)) {
+        request.cancel();
+        releaseBackground(request);
+      }
     } else if (!request.started && nearby) {
       if (queued.size === 0 && activeBackground.size === 0) {
         addQueueListeners();
@@ -247,7 +255,7 @@ export default function useGridPosterRequest({
     } else if (!request.started) {
       remove(request);
     }
-  }, [immediate, limited, nearby, source]);
+  }, [immediate, limited, nearby, pauseBackground, source]);
 
   const onPosterSettled = useCallback(() => {
     const request = requestRef.current;

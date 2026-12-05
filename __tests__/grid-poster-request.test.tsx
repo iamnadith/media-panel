@@ -2,14 +2,44 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { useRef } from 'react';
 import useGridPosterRequest from '@/media/useGridPosterRequest';
 
-function Card({ id, top, immediate = false }: { id: string, top: number, immediate?: boolean }) {
+function Card({ id, top, immediate = false, pauseBackground = false }: {
+  id: string, top: number, immediate?: boolean, pauseBackground?: boolean
+}) {
   const tileRef = useRef<HTMLAnchorElement>(null);
   const { canRequestPoster, prioritizePoster, onPosterSettled } = useGridPosterRequest({
-    source: `/${id}`, tileRef, limited: true, nearby: true, immediate,
+    source: `/${id}`, tileRef, limited: true, nearby: true, immediate, pauseBackground,
   });
   return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster}
     data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled} />;
 }
+
+it('releases speculative posters while a detail navigation is pending', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const cards = (paused: boolean) => <>
+    <Card id="visible" top={10} immediate pauseBackground={paused} />
+    <Card id="nearby" top={window.innerHeight + 80} pauseBackground={paused} />
+  </>;
+  const view = render(cards(false));
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('nearby').dataset.requested).toBe('true');
+    view.rerender(cards(true));
+    act(() => jest.advanceTimersByTime(300));
+    expect(view.getByTestId('visible').dataset.requested).toBe('true');
+    expect(view.getByTestId('nearby').dataset.requested).toBe('false');
+    view.rerender(cards(false));
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('nearby').dataset.requested).toBe('true');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
 
 it('starts all newly visible posters on a scroll jump while the background slots are full', () => {
   jest.useFakeTimers();

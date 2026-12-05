@@ -412,6 +412,7 @@ type MediaGridProps = {
   prioritizeInitialPosters?: boolean
   initialPosterCount?: number
   pacePosterRequests?: boolean
+  pauseBackgroundPosters?: boolean
   className?: string
   classNameMedia?: string
   animate?: boolean
@@ -462,6 +463,7 @@ const MediaGridContent = memo(function MediaGridContent({
   prioritizeInitialPosters = false,
   initialPosterCount,
   pacePosterRequests = prioritizeInitialPosters,
+  pauseBackgroundPosters,
   className,
   classNameMedia,
   additionalTile,
@@ -764,6 +766,7 @@ const MediaGridContent = memo(function MediaGridContent({
         // leave the early high-priority requests to the hero.
         prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
         pacePosterRequests,
+        pauseBackgroundPosters,
         // Keep the first rows in the initial HTML. Once the user scrolls
         // far enough, release their media like any other offscreen batch.
         deferOffscreenMedia: Boolean(tileAspectRatio) &&
@@ -795,7 +798,7 @@ const MediaGridContent = memo(function MediaGridContent({
     allowIdlePreviewWarmup, areSmartPreviewsSuspended, autoplaySmartPreviews,
     eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes,
     linkSortBy, manualSmartPreviews, mountPreviewsOnlyWhenVisible, onMediaNavigate,
-    pacePosterRequests, prefetchInitialMediaLinks, preloadVideoAfterPoster,
+    pacePosterRequests, pauseBackgroundPosters, prefetchInitialMediaLinks, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, prioritizeInitialPosters, query,
     sequenceVideoPreviewStartup, shuffleSeed, tileAspectRatio, videoPreviewMode,
   ]);

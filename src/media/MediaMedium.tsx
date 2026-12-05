@@ -275,6 +275,7 @@ function MediaMedium({
   deferOffscreenMedia = false,
   observeMediaPreload = true,
   pacePosterRequests = false,
+  pauseBackgroundPosters = false,
   preloadVideoPreview,
   preloadVideoAfterPoster,
   previewPreloadAheadPx,
@@ -304,6 +305,7 @@ function MediaMedium({
   deferOffscreenMedia?: boolean
   observeMediaPreload?: boolean
   pacePosterRequests?: boolean
+  pauseBackgroundPosters?: boolean
   hoverPreviewEnabled?: boolean
 } & VideoCardOptions & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
@@ -339,7 +341,7 @@ function MediaMedium({
     : initiallyLoadPreviewImage ? 'auto' : 'low';
   const isVideo = isVideoMedia(photo);
   const posterSource = isVideo ? getMediaPosterUrl(photo) : photo.url;
-  const isWarmPoster = Boolean(isVideo && isInRange && posterSource &&
+  const isWarmPoster = Boolean(!pauseBackgroundPosters && isVideo && isInRange && posterSource &&
     wasGridPosterRecentlyLoaded(posterSource));
   const shouldLoadPosterImmediately = requestedPriority === 'high' || smartPreviewSelected || isHovered;
   // A warm hint can miss the browser cache. Keep native lazy loading for
@@ -354,6 +356,7 @@ function MediaMedium({
     limited: (pacePosterRequests || deferOffscreenMedia) && !initiallyLoadPreviewImage,
     nearby: isInRange,
     immediate: shouldLoadPosterImmediately || isWarmPoster,
+    pauseBackground: pauseBackgroundPosters,
   });
   const fetchPriority = visibleInQueue ? 'high' : requestedPriority;
 

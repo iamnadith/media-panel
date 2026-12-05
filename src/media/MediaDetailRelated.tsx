@@ -56,6 +56,7 @@ export default function MediaDetailRelated({
     // queue as the grid and can overtake offscreen work during a scroll.
     initialPosterCount={EAGER_RELATED_POSTERS}
     pacePosterRequests
+    pauseBackgroundPosters={leavingMediaId === mainPlaybackMediaId}
     autoplaySmartPreviews
     mainPlaybackMediaId={mainPlaybackMediaId}
     enableVideoPreviews={leavingMediaId !== mainPlaybackMediaId}
