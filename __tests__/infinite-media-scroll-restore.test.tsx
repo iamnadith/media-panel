@@ -579,6 +579,45 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('wakes a failed grid batch once when the user reaches it during recovery backoff', async () => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const fetchGrid = jest.fn()
+      .mockResolvedValue({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: async () => page(['kept-visible-card'], true) });
+    globalThis.fetch = fetchGrid;
+    const advanceTime = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="urgent-grid-recovery" initialOffset={0} itemsPerPage={2}
+        startImmediately autoLoadRemaining readPublicGridPage>
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await screen.findByText('kept-visible-card');
+      await advanceTime(180);
+      await advanceTime(500);
+      expect(fetchGrid).toHaveBeenCalledTimes(4);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+
+      act(() => { mockVisibility.mock.lastCall![0].onVisible?.(); });
+      await advanceTime(1);
+      expect(fetchGrid).toHaveBeenCalledTimes(6);
+      expect(fetchGrid.mock.calls.slice(-2).map(([, options]) => options.priority)).toEqual(['auto', 'auto']);
+
+      await advanceTime(1_500);
+      expect(fetchGrid).toHaveBeenCalledTimes(6);
+      fetchGrid.mockResolvedValueOnce({ ok: true, json: async () => page(['last-visible-card']) });
+      await advanceTime(500);
+      expect(screen.getByText('last-visible-card')).toBeTruthy();
+      expect(fetchGrid.mock.calls.slice(1).every(([url]) => url === fetchGrid.mock.calls[1][0])).toBe(true);
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('resumes a prolonged outage at a capped rate and pauses retries while hidden', async () => {
     jest.useFakeTimers();
     const originalFetch = globalThis.fetch;

@@ -524,7 +524,12 @@ export default function InfiniteMediaScroll({
   const loadingPageRef = useRef(false);
   const queuedAdvanceRef = useRef(false);
   const failedPageKeysRef = useRef(new Set<string>());
-  const pageRecoveryRef = useRef<{ feedKey: string, pageCount: number, attempts: number } | undefined>(undefined);
+  const pageRecoveryRef = useRef<{
+    feedKey: string
+    pageCount: number
+    attempts: number
+    usedUrgentRetry: boolean
+  } | undefined>(undefined);
   const [isMoreButtonVisible, setIsMoreButtonVisible] = useState(false);
   const [isRequestPending, setIsRequestPending] = useState(false);
   const restorationAnchor = useMediaFeedRestorationAnchor(cacheKey);
@@ -696,13 +701,16 @@ export default function InfiniteMediaScroll({
         error?.name === 'AbortError')) { return; }
     if (pageRecoveryRef.current?.feedKey !== feedKey ||
       pageRecoveryRef.current.pageCount !== pages.length) {
-      pageRecoveryRef.current = { feedKey, pageCount: pages.length, attempts: 0 };
+      pageRecoveryRef.current = {
+        feedKey, pageCount: pages.length, attempts: 0, usedUrgentRetry: false,
+      };
     }
     const recovery = pageRecoveryRef.current;
     // Keep an active feed moving after a longer outage while capping the
     // frequency of requests once the short recovery attempts are exhausted.
-    const delay = GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts] ??
-      GRID_PAGE_RECOVERY_MAX_DELAY_MS;
+    const isUrgent = !recovery.usedUrgentRetry && (isMoreButtonVisible || Boolean(restorationAnchor));
+    const delay = isUrgent ? 0 : (GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts] ??
+      GRID_PAGE_RECOVERY_MAX_DELAY_MS);
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
@@ -711,7 +719,8 @@ export default function InfiniteMediaScroll({
       }
       timer = window.setTimeout(() => {
         if (document.hidden || !navigator.onLine || loadingPageRef.current) { return; }
-        recovery.attempts++;
+        if (isUrgent) { recovery.usedUrgentRetry = true; }
+        else { recovery.attempts++; }
         retryFailedPage();
       }, delay);
     };
