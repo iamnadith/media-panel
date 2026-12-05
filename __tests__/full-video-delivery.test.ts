@@ -53,6 +53,41 @@ it('re-signs a failed delivery immediately when playback requests a refresh', as
   expect(sign).toHaveBeenCalledTimes(2);
 });
 
+it('shares simultaneous refreshes and re-signs on the next retry after they finish', async () => {
+  let complete!: (value: { url: string }) => void;
+  sign.mockResolvedValueOnce({ url: 'https://delivery.test/initial' })
+    .mockReturnValueOnce(new Promise(resolve => { complete = resolve; }))
+    .mockResolvedValueOnce({ url: 'https://delivery.test/new-attempt' });
+  await GET(request('concurrent-retry.mp4'));
+  const retry = () => {
+    const req = request('concurrent-retry.mp4');
+    req.nextUrl.searchParams.set('refresh', '1');
+    return GET(req);
+  };
+  const first = retry();
+  const second = retry();
+  await Promise.resolve();
+  expect(sign).toHaveBeenCalledTimes(2);
+  complete({ url: 'https://delivery.test/fresh' });
+  const results = await Promise.all([first, second]);
+  expect(results.map(result => result.headers.get('location')))
+    .toEqual(['https://delivery.test/fresh', 'https://delivery.test/fresh']);
+  expect((await retry()).headers.get('location')).toBe('https://delivery.test/new-attempt');
+  expect(sign).toHaveBeenCalledTimes(3);
+});
+
+it('keeps a recently reused signing result when the cache reaches capacity', async () => {
+  sign.mockImplementation(async key => ({ url: `https://delivery.test/${key}` }));
+  const frequentlyPlayed = 'frequently-played.mp4';
+  await GET(request(frequentlyPlayed));
+  for (let index = 0; index < 512; index++) {
+    if (index === 256) { await GET(request(frequentlyPlayed)); }
+    await GET(request(`cache-capacity-${index}.mp4`));
+  }
+  await GET(request(frequentlyPlayed));
+  expect(sign.mock.calls.filter(([key]) => key === frequentlyPlayed)).toHaveLength(1);
+});
+
 it('reuses the playback signature after warmup verifies the file', async () => {
   let finish!: (response: Response) => void;
   let started!: () => void;

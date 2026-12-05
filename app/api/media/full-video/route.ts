@@ -27,6 +27,7 @@ const PLAYBACK_RANGE_REUSE_MS = 30_000;
 type SignedDownload = {
   expiresAt: number
   value: Promise<{ url: string }>
+  refreshing: boolean
   verifiedUntil?: number
   checkingRange?: Promise<number>
 };
@@ -35,20 +36,30 @@ const signedDownloads = new Map<string, SignedDownload>();
 const getSignedDownload = (key: string, downloadName?: string, refresh = false) => {
   const cacheKey = downloadName ? `${key}\u0000${downloadName}` : key;
   const cached = signedDownloads.get(cacheKey);
-  if (!refresh && cached && cached.expiresAt > Date.now() + SIGNED_URL_REUSE_MARGIN_MS) {
+  if (cached && (refresh ? cached.refreshing :
+    cached.expiresAt > Date.now() + SIGNED_URL_REUSE_MARGIN_MS)) {
+    // Keep recently played files in the bounded cache during long sessions.
+    signedDownloads.delete(cacheKey);
+    signedDownloads.set(cacheKey, cached);
     return cached;
   }
   const value = driveCreatePresignedDownload(key, { downloadName });
   const signedDownload: SignedDownload = {
     value,
     expiresAt: Date.now() + SIGNED_URL_TTL_MS,
+    refreshing: refresh,
   };
+  signedDownloads.delete(cacheKey);
   signedDownloads.set(cacheKey, signedDownload);
   if (signedDownloads.size > MAX_SIGNED_DOWNLOADS) {
     const oldest = signedDownloads.keys().next();
     if (!oldest.done) { signedDownloads.delete(oldest.value); }
   }
-  void value.catch(() => {
+  // Concurrent retry requests can share one new signature. A later retry
+  // still starts a new signing request even if the previous URL is cached.
+  void value.then(() => {
+    signedDownload.refreshing = false;
+  }, () => {
     if (signedDownloads.get(cacheKey)?.value === value) {
       signedDownloads.delete(cacheKey);
     }
