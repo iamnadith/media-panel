@@ -3,7 +3,7 @@ import {
   getGridMediaPageCached, getGridMetadataPageCached, getMediaDetailPrimary, getMediaNearIdCached, getMediaPageCached,
   KEY_MEDIA, revalidateMediaKey,
 } from '@/media/cache';
-import type { Media } from '@/media';
+import { parseCachedMediaItemsDates, type Media } from '@/media';
 import { getGridMetadataPage, getMedia, getMediaNearId, getMediaPage, type MediaPage } from '@/media/query';
 
 jest.mock('next/cache', () => ({
@@ -18,7 +18,7 @@ jest.mock('../src/media/query', () => ({
 }));
 jest.mock('../src/media', () => ({
   parseCachedMediaDates: (item: unknown) => item,
-  parseCachedMediaItemsDates: (items: unknown[]) => items,
+  parseCachedMediaItemsDates: jest.fn((items: unknown[]) => items),
   RELATED_GRID_MEDIA_TO_SHOW: 12,
 }));
 jest.mock('../src/camera', () => ({}));
@@ -170,6 +170,19 @@ it('shares only identical in-flight grid reads and starts fresh after invalidati
   await expect(Promise.all([fresh, alsoFresh])).resolves.toEqual([page, page]);
   await expect(getGridMetadataPageCached(options)).resolves.toEqual(page);
   expect(query).toHaveBeenCalledTimes(4);
+});
+
+it('keeps cached Grid dates ready for JSON without restoring Date objects on the server', async () => {
+  const date = '2026-12-01T10:00:00.000Z';
+  const cached = { photos: [{ id: 'cached-card', takenAt: date }], hasMore: false };
+  const parseDates = jest.mocked(parseCachedMediaItemsDates);
+  parseDates.mockClear();
+  jest.mocked(unstable_cache).mockImplementationOnce((() => async () => cached) as
+    typeof unstable_cache);
+
+  const page = await getGridMetadataPageCached({ limit: 24, sortBy: 'createdAt' });
+  expect(JSON.stringify(page)).toBe(JSON.stringify(cached));
+  expect(parseDates).not.toHaveBeenCalled();
 });
 
 it('shares cold grid reads and keeps the first-page projection separate', async () => {

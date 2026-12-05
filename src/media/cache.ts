@@ -341,12 +341,15 @@ export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[
 export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) => {
   const pageKey = JSON.stringify(options);
   const readPage = () => sharePendingMediaRead(pendingGridPageReads, pageKey, () => getGridMetadataPage(options));
+  // Shuffle reads go straight to the grid render with the database dates.
   if (options.sortBy === 'shuffle') { return readPage(); }
+  // Other reads are JSON responses. Cached ISO strings can pass through
+  // directly because the browser already restores dates after decoding.
   return unstable_cache(
     readPage,
     [KEY_MEDIA, 'grid-card-metadata-page', pageKey],
     getCacheOptions(getMediaCacheTags(options)),
-  )().then(parseCachedMediaPage);
+  )();
 };
 
 // Share only overlapping reads. Status refreshes and repeat visits still see
