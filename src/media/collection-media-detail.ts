@@ -28,16 +28,16 @@ export const getCollectionDetailNavigation = (
 export async function resolveCollectionMediaDetail(
   primary: Promise<Media | undefined>,
   nearby: ReturnType<typeof getMediaNearIdCached>,
-  metadata: ReturnType<typeof getMediaMetaCached>,
-  getCanonicalMetadata?: (photo: Media) => ReturnType<typeof getMediaMetaCached> | undefined,
+  getMetadata: (photo: Media) => ReturnType<typeof getMediaMetaCached>,
 ) {
-  // Secondary failures should still reach the route's error boundary for a
-  // real item. Observe it early so a missing item can redirect safely.
+  // Keep related cards loading alongside the primary read. A missing item can
+  // redirect safely even if the secondary query has already failed.
   void nearby.catch(() => undefined);
-  void metadata.catch(() => undefined);
   const photo = await primary;
   if (!photo) { redirect(PATH_ROOT); }
-  const collectionMetadata = getCanonicalMetadata?.(photo) ?? metadata;
-  if (collectionMetadata !== metadata) { void collectionMetadata.catch(() => undefined); }
+  // The collection label depends on the media for camera and lens routes.
+  // Start only the count that the header will use after the primary read.
+  const collectionMetadata = getMetadata(photo);
+  void collectionMetadata.catch(() => undefined);
   return { photo, photos: [photo], detailNavigation: nearby, collectionMetadata };
 }

@@ -66,7 +66,7 @@ export default async function MediaYearPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { year }),
-      getMediaMetaCached({ year: year }),
+      () => getMediaMetaCached({ year }),
     );
 
   return (

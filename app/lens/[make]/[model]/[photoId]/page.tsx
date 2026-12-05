@@ -68,13 +68,11 @@ export default async function MediaLensPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { lens: routeLens }, 'full'),
-      getMediaMetaCached({ lens: routeLens }),
       photo => {
         const lens = lensFromMedia(photo, { make, model });
         const canonical = formatLensParams(lens);
-        if (canonical.make !== routeLens.make || canonical.model !== routeLens.model) {
-          return getMediaMetaCached({ lens });
-        }
+        const matchesRoute = canonical.make === routeLens.make && canonical.model === routeLens.model;
+        return getMediaMetaCached({ lens: matchesRoute ? routeLens : lens });
       },
     );
 

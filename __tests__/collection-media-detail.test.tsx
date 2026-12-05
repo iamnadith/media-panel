@@ -38,7 +38,8 @@ const validMedia = { ...unknownMedia, photo, photos: [photo], indexNumber: 2 };
 beforeEach(() => jest.resetAllMocks());
 
 it('renders a category detail while the neighbours and collection count are both pending', async () => {
-  loadPrimary.mockResolvedValueOnce(photo);
+  let finishPrimary!: (value: Media) => void;
+  loadPrimary.mockReturnValueOnce(new Promise(resolve => { finishPrimary = resolve; }));
   let finishNearby!: (value: typeof validMedia) => void;
   loadNearby.mockReturnValueOnce(new Promise(resolve => { finishNearby = resolve; }));
   let finishMetadata!: (value: Awaited<ReturnType<typeof loadMetadata>>) => void;
@@ -47,9 +48,11 @@ it('renders a category detail while the neighbours and collection count are both
   const page = openCategory();
   await Promise.resolve();
   expect(loadNearby).toHaveBeenCalledWith('selected', 'category', 'rock music');
-  expect(loadMetadata).toHaveBeenCalledWith({ category: 'rock music' });
+  expect(loadMetadata).not.toHaveBeenCalled();
 
+  finishPrimary(photo);
   const view = await page;
+  expect(loadMetadata).toHaveBeenCalledWith({ category: 'rock music' });
   expect(view.props).toMatchObject({ photo, photos: [photo] });
   finishNearby(validMedia);
   await expect(view.props.detailNavigation).resolves.toMatchObject({ photos: [photo], indexNumber: 2 });
@@ -57,12 +60,12 @@ it('renders a category detail while the neighbours and collection count are both
   await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 80 });
 });
 
-it('redirects missing media even when the overlapping metadata read fails', async () => {
+it('redirects missing media without a count even when the related read fails', async () => {
   loadPrimary.mockResolvedValueOnce(undefined);
-  loadNearby.mockResolvedValueOnce(unknownMedia);
-  loadMetadata.mockRejectedValueOnce(new Error('Metadata unavailable'));
+  loadNearby.mockRejectedValueOnce(new Error('Related media unavailable'));
 
   await expect(openCategory()).rejects.toThrow('Redirected to /');
+  expect(loadMetadata).not.toHaveBeenCalled();
 });
 
 it('reports the metadata error when the requested media exists', async () => {
@@ -86,11 +89,10 @@ it('loads camera counts in parallel and keeps the original camera label', async 
   const page = MediaCameraPage({ params: Promise.resolve({
     photoId: 'selected', make: 'sony-corporation', model: 'alpha-7',
   }) });
-  await Promise.resolve();
+  const view = await page;
   expect(loadMetadata).toHaveBeenCalledWith({
     camera: { make: 'sony-corporation', model: 'alpha-7' },
   });
-  const view = await page;
   expect(view.props.camera).toEqual(camera);
   resolveNearby({ ...validMedia, photo: { ...photo, ...camera } });
   await expect(view.props.detailNavigation).resolves.toMatchObject({ indexNumber: 2 });
@@ -106,17 +108,14 @@ it('uses canonical lens counts when a stale route omits the actual lens make', a
   jest.mocked(getMediaNearIdCached).mockResolvedValueOnce({
     ...validMedia, photo: { ...photo, lensMake: lens.make, lensModel: lens.model },
   });
-  loadMetadata.mockRejectedValueOnce(new Error('Old collection unavailable'))
-    .mockResolvedValueOnce({ count: 17, dateRange: undefined });
+  loadMetadata.mockResolvedValueOnce({ count: 17, dateRange: undefined });
 
   const view = await MediaLensPage({ params: Promise.resolve({
     photoId: 'selected', make: '-', model: '30mm-f1.4',
   }) });
   expect(view.props.lens).toEqual(lens);
   await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 17 });
-  expect(loadMetadata.mock.calls).toEqual([
-    [{ lens: { make: undefined, model: '30mm-f1.4' } }], [{ lens }],
-  ]);
+  expect(loadMetadata.mock.calls).toEqual([[{ lens }]]);
 });
 
 it('keeps public media out of the private detail and hidden media out of public details', async () => {

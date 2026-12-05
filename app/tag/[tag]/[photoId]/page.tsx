@@ -65,7 +65,7 @@ export default async function MediaTagPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { tag }),
-      getMediaMetaCached({ tag }),
+      () => getMediaMetaCached({ tag }),
     );
 
   return (

@@ -56,7 +56,7 @@ export default async function MediaTagPrivatePage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId, 'only'),
       getCollectionDetailNavigation(photoId, { hidden: 'only' }),
-      getMediaMetaCached({ hidden: 'only' }),
+      () => getMediaMetaCached({ hidden: 'only' }),
     );
 
   return (

@@ -61,7 +61,7 @@ export default async function MediaFilmPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { film }, 'full'),
-      getMediaMetaCached({ film: film }),
+      () => getMediaMetaCached({ film }),
     );
 
   return (

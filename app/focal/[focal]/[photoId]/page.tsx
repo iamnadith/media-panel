@@ -67,7 +67,7 @@ export default async function MediaFocalLengthPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { focal }),
-      getMediaMetaCached({ focal }),
+      () => getMediaMetaCached({ focal }),
     );
 
   return (

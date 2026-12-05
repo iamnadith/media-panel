@@ -65,7 +65,7 @@ export default async function MediaRecipePage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { recipe }, 'full'),
-      getMediaMetaCached({ recipe }),
+      () => getMediaMetaCached({ recipe }),
     );
 
   return (

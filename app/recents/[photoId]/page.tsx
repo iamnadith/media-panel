@@ -61,7 +61,7 @@ export default async function MediaRecentsPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { recent: true }),
-      getMediaMetaCached({ recent: true }),
+      () => getMediaMetaCached({ recent: true }),
     );
 
   return (

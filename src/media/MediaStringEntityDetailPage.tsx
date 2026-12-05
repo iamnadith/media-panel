@@ -20,7 +20,7 @@ export default async function MediaStringEntityDetailPage({ photoId, entity, val
   const detail = await resolveCollectionMediaDetail(
     getStringEntityDetailPrimary(photoId),
     getStringEntityMediaNearIdCached(photoId, entity, value),
-    getMediaMetaCached(category),
+    () => getMediaMetaCached(category),
   );
 
   return <MediaDetailPage

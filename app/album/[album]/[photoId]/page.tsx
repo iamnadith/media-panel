@@ -79,7 +79,7 @@ export default async function MediaAlbumPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { album }),
-      getMediaMetaCached({ album }),
+      () => getMediaMetaCached({ album }),
     );
 
   return (

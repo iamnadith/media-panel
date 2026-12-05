@@ -66,13 +66,11 @@ export default async function MediaCameraPage({
     await resolveCollectionMediaDetail(
       getCollectionDetailPrimary(photoId),
       getCollectionDetailNavigation(photoId, { camera: routeCamera }, 'full'),
-      getMediaMetaCached({ camera: routeCamera }),
       photo => {
         const camera = cameraFromMedia(photo, { make, model });
         const canonical = formatCameraParams(camera);
-        if (canonical.make !== routeCamera.make || canonical.model !== routeCamera.model) {
-          return getMediaMetaCached({ camera });
-        }
+        const matchesRoute = canonical.make === routeCamera.make && canonical.model === routeCamera.model;
+        return getMediaMetaCached({ camera: matchesRoute ? routeCamera : camera });
       },
     );
 
