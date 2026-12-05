@@ -694,9 +694,10 @@ const MediaGridContent = memo(function MediaGridContent({
               query,
               ...categories,
               enableVideoPreview: enableVideoPreviews,
-              // Limit route prefetching to the first viewport. Prefetching
-              // every detail route in a large grid saturates the connection.
-              prefetch: prefetchInitialMediaLinks && index < 6,
+              // Let Next warm the first viewport using its route-aware mode.
+              // A forced dynamic prefetch competes with posters and grid pages
+              // by fetching each detail's primary record and related set.
+              prefetch: prefetchInitialMediaLinks && index < 6 ? null : false,
               selected: isSelectedCard,
               initiallyLoadPreviewImage: index < eagerImageCount,
               // Reserve the initial boost for the browsing grid. Detail cards

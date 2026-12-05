@@ -280,7 +280,7 @@ function MediaMedium({
   selected?: boolean
   priority?: boolean
   prioritizePoster?: boolean
-  prefetch?: boolean
+  prefetch?: boolean | null
   className?: string
   onVisible?: () => void
   debugColor?: boolean

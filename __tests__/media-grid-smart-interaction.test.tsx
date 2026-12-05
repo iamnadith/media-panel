@@ -44,7 +44,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
-    deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes,
+    deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -54,6 +54,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     observeMediaPreload: boolean
     prioritizePoster: boolean
     imageSizes?: string
+    prefetch?: boolean | null
   }) => <a
     href={`/${photo.id}`}
     data-media-id={photo.id}
@@ -65,6 +66,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-observe-media={observeMediaPreload}
     data-prioritize-poster={prioritizePoster}
     data-image-sizes={imageSizes}
+    data-prefetch={prefetch === null ? 'auto' : prefetch}
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
@@ -143,6 +145,15 @@ it('boosts only the first four posters when the browsing grid opts in', () => {
   expect(priorities()).toEqual(['false', 'false', 'false', 'false', 'false']);
   view.rerender(<MediaGrid photos={media} prioritizeInitialPosters />);
   expect(priorities()).toEqual(['true', 'true', 'true', 'true', 'false']);
+});
+
+it('uses automatic route prefetch for the first six grid cards and leaves related cards out', () => {
+  const photos = Array.from({ length: 8 }, (_, i) => ({ id: String(i) }) as Media);
+  const view = render(<MediaGrid photos={photos} />);
+  const prefetchModes = () => photos.map(({ id }) => view.getByTestId(id).dataset.prefetch);
+  expect(prefetchModes()).toEqual([...Array(6).fill('auto'), 'false', 'false']);
+  view.rerender(<MediaGrid photos={photos} prefetchInitialMediaLinks={false} />);
+  expect(prefetchModes()).toEqual(Array(8).fill('false'));
 });
 
 it('keeps the lightbox overflow link in the same grid as its media tiles', () => {
