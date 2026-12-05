@@ -20,6 +20,7 @@ import { SWR_KEYS } from '@/swr';
 import { useAppText } from '@/i18n/state/client';
 import {
   hasMediaScrollAnchor,
+  MEDIA_FEED_PAGE_COMMITTED_EVENT,
   useMediaFeedRestorationAnchor,
 } from './useMediaScrollRestoration';
 
@@ -601,6 +602,12 @@ export default function InfiniteMediaScroll({
   const displayPages = continuousGridPhotos ? [continuousGridPhotos] : pagedMedia ?? [];
 
   const isFinished = pages.at(-1)?.hasMore === false;
+  useEffect(() => {
+    if (!visiblePages.length) { return; }
+    window.dispatchEvent(new CustomEvent(MEDIA_FEED_PAGE_COMMITTED_EVENT, {
+      detail: { cacheKey, href: window.location.href },
+    }));
+  }, [cacheKey, feedKey, visiblePages.length]);
   useEffect(() => {
     if (!isFinished || error || isLoadingOrValidating) { return; }
     window.dispatchEvent(new CustomEvent('media-feed-exhausted', {

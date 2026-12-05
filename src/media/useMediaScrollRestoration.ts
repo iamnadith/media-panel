@@ -16,7 +16,9 @@ const useMediaLayoutEffect = typeof window === 'undefined'
 
 const STORAGE_PREFIX = 'media-panel:scroll:';
 const ANCHOR_REQUEST_EVENT = 'media-feed-restore-anchor';
+const RESTORE_INACTIVITY_MS = 15_000;
 export const MEDIA_FEED_SCROLL_RESTORED_EVENT = 'media-feed-scroll-restored';
+export const MEDIA_FEED_PAGE_COMMITTED_EVENT = 'media-feed-page-committed';
 
 type AnchorRequest = {
   routeKey: string
@@ -382,14 +384,33 @@ export default function useMediaScrollRestoration(
       notifyScrollRestored();
     };
 
-    const onFeedExhausted = (event: Event) => {
-      if (!isCurrentEntry()) { return; }
+    const isCurrentFeedEvent = (event: Event) => {
+      if (!restoring || !isCurrentEntry()) { return false; }
       const detail = (event as CustomEvent<{
         cacheKey?: string
         href?: string
       }>).detail;
-      if (detail?.href !== window.location.href) { return; }
-      if (routeKey && detail.cacheKey !== routeKey) { return; }
+      return detail?.href === window.location.href && (!routeKey || detail.cacheKey === routeKey);
+    };
+
+    const scheduleRestoreTimeout = () => {
+      clearTimeout(restoreTimeout);
+      restoreTimeout = setTimeout(() => {
+        restore();
+        settleAtReachablePosition();
+      }, RESTORE_INACTIVITY_MS);
+    };
+
+    const onFeedPageCommitted = (event: Event) => {
+      if (!isCurrentFeedEvent(event)) { return; }
+      // A deep restore can outlast the timeout while pages keep arriving.
+      // Count committed pages even when deduplication leaves no new tiles.
+      scheduleRestoreTimeout();
+      scheduleRestore();
+    };
+
+    const onFeedExhausted = (event: Event) => {
+      if (!isCurrentFeedEvent(event)) { return; }
       restore();
       settleAtReachablePosition();
     };
@@ -502,6 +523,7 @@ export default function useMediaScrollRestoration(
     window.addEventListener('pagehide', onPageHide, { passive: true });
     window.addEventListener('pageshow', restoreAfterPageShow);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener(MEDIA_FEED_PAGE_COMMITTED_EVENT, onFeedPageCommitted);
     window.addEventListener('media-feed-exhausted', onFeedExhausted);
     const unsubscribe = subscribeToHistoryEntryChanges(() => {
       if (key !== getStorageKey()) {
@@ -554,7 +576,7 @@ export default function useMediaScrollRestoration(
         scheduleRestore();
         // A request can fail permanently or a feed can be interrupted before
         // its terminal event. Never leave restored cards frozen indefinitely.
-        restoreTimeout = setTimeout(settleAtReachablePosition, 15_000);
+        scheduleRestoreTimeout();
       }
     }
 
@@ -572,6 +594,7 @@ export default function useMediaScrollRestoration(
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', restoreAfterPageShow);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener(MEDIA_FEED_PAGE_COMMITTED_EVENT, onFeedPageCommitted);
       window.removeEventListener('media-feed-exhausted', onFeedExhausted);
       unsubscribe();
       stopRestoring();

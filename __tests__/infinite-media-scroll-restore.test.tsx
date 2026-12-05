@@ -6,6 +6,7 @@ import MediaGridContainer from '@/media/MediaGridContainer';
 import useMediaScrollRestoration, {
   captureMediaViewportAnchor,
   hasMediaScrollAnchor,
+  MEDIA_FEED_PAGE_COMMITTED_EVENT,
   rememberMediaScrollPosition,
 } from '@/media/useMediaScrollRestoration';
 import type { Media } from '@/media';
@@ -1427,6 +1428,39 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it.each([true, false])('keeps Back restoration alive only for matching committed pages (%s)', async matchingFeed => {
+    jest.useFakeTimers();
+    const scroll = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const key = scrollStorageKey();
+    window.sessionStorage.setItem(key, JSON.stringify({
+      top: 900, anchorId: 'late-card', anchorOffset: 24,
+    }));
+    const view = render(<KeyedScrollRestorationProbe />);
+    try {
+      act(() => jest.advanceTimersByTime(12_000));
+      act(() => window.dispatchEvent(new CustomEvent(MEDIA_FEED_PAGE_COMMITTED_EVENT, {
+        detail: { cacheKey: matchingFeed ? 'feed' : 'other-feed', href: location.href },
+      })));
+      act(() => jest.advanceTimersByTime(12_000));
+      expect(document.documentElement.dataset.mediaScrollRestoring)
+        .toBe(matchingFeed ? 'true' : undefined);
+
+      const card = document.createElement('a');
+      card.dataset.mediaId = 'late-card';
+      Object.defineProperty(card, 'offsetTop', { value: 924 });
+      await act(async () => { view.container.append(card); });
+      act(() => jest.advanceTimersByTime(50));
+      expect(scroll.mock.calls.some(([options]) => (options as ScrollToOptions).top === 900))
+        .toBe(matchingFeed);
+      expect(document.documentElement.dataset.mediaScrollRestoring).toBeUndefined();
+    } finally {
+      view.unmount();
+      window.sessionStorage.removeItem(key);
+      scroll.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps distinct visits to the same search results independent', () => {
     const originalUrl = window.location.href;
     const navigation = Object.getOwnPropertyDescriptor(window, 'navigation');
@@ -1666,6 +1700,8 @@ describe('infinite media scroll restoration', () => {
     window.sessionStorage.setItem(key, JSON.stringify({
       top: 300, anchorId: 'saved-card', anchorOffset: 40,
     }));
+    const onPageCommitted = jest.fn();
+    window.addEventListener(MEDIA_FEED_PAGE_COMMITTED_EVENT, onPageCommitted);
     try {
       render(<SWRConfig value={{ provider: () => new Map() }}>
         <RestoringFeed />
@@ -1677,7 +1713,9 @@ describe('infinite media scroll restoration', () => {
       });
       expect(fetchMedia.mock.calls.map(([options]) => options.offset))
         .toEqual([0, 2, 4]);
+      expect(onPageCommitted).toHaveBeenCalledTimes(3);
     } finally {
+      window.removeEventListener(MEDIA_FEED_PAGE_COMMITTED_EVENT, onPageCommitted);
       layout.mockRestore();
       height.mockRestore();
       scroll.mockRestore();
