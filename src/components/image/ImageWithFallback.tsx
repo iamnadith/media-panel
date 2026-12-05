@@ -17,6 +17,7 @@ import {
 import Spinner from '../Spinner';
 import { ImageFallbackDebugContext } from './ImageFallbackDebugContext';
 import { isImageLoaded } from './image-loading';
+import { subscribeToImageRecovery } from './image-recovery-events';
 import { queueVisibleImageProbe } from './visible-image-probe';
 
 // Briefly remember failed transforms across card remounts. Retry the optimizer
@@ -277,19 +278,15 @@ export default function ImageWithFallback({
         });
       }, delay);
     };
-    const onVisibilityChange = () => schedule(isDirect
-      ? FAILED_DIRECT_IMAGE_RETRY_MS
-      : VISIBLE_IMAGE_FALLBACK_MS);
-    const onOnline = () => schedule(isDirect ? 0 : VISIBLE_IMAGE_FALLBACK_MS);
-    onVisibilityChange();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', cancel);
+    const recoveryDelay = isDirect ? FAILED_DIRECT_IMAGE_RETRY_MS : VISIBLE_IMAGE_FALLBACK_MS;
+    schedule(recoveryDelay);
+    const unsubscribe = subscribeToImageRecovery(event => {
+      if (event === 'offline') { cancel(); }
+      else { schedule(event === 'online' && isDirect ? 0 : recoveryDelay); }
+    });
     return () => {
       cancel();
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', cancel);
+      unsubscribe();
     };
   }, [didError, directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, props.src,
     recoverVisibleImage, refProp, unoptimized]);

@@ -266,6 +266,28 @@ describe('optimized image fallback', () => {
     }
   });
 
+  it('shares browser recovery listeners across unresolved posters and releases them', () => {
+    const add = jest.spyOn(window, 'addEventListener');
+    const remove = jest.spyOn(window, 'removeEventListener');
+    const view = render(<>{[1, 2, 3].map(id => <ImageWithFallback key={id}
+      src={`https://storage.example/shared-listener-${id}.jpg`}
+      width={300} height={200} alt={`Poster ${id}`}
+      fallbackToUnoptimized recoverVisibleImage
+    />)}</>);
+    try {
+      const online = add.mock.calls.filter(([event]) => event === 'online');
+      expect(online).toHaveLength(1);
+      const [event, listener] = online[0];
+      fireEvent.load(view.getByAltText('Poster 1'));
+      expect(remove).not.toHaveBeenCalledWith(event, listener);
+      fireEvent.load(view.getByAltText('Poster 2'));
+      fireEvent.load(view.getByAltText('Poster 3'));
+      expect(remove).toHaveBeenCalledWith(event, listener);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it('lets the optimized image finish when the direct recovery request fails', () => {
     jest.useFakeTimers();
     const direct = document.createElement('img');

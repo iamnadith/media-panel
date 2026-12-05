@@ -14,6 +14,7 @@ import {
 import { MediaSetCategory } from '../category';
 import ImageMedium from '@/components/image/ImageMedium';
 import { isImageLoaded } from '@/components/image/image-loading';
+import { subscribeToImageRecovery } from '@/components/image/image-recovery-events';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
@@ -150,16 +151,17 @@ function VideoCard({
           delayedRetries: delayedRetries + 1 });
       }, Math.max(0, retryAfter - Date.now()));
     };
+    const unsubscribe = subscribeToImageRecovery(event => {
+      if (event === 'offline') { window.clearTimeout(timer); }
+      else { schedule(); }
+    });
     const stop = () => {
       if (stopPosterRecovery.current !== stop) { return; }
       stopPosterRecovery.current = undefined;
       window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', schedule);
-      window.removeEventListener('online', schedule);
+      unsubscribe();
     };
     stopPosterRecovery.current = stop;
-    document.addEventListener('visibilitychange', schedule);
-    window.addEventListener('online', schedule);
     schedule();
     return stop;
   }, [generatedDrivePoster, posterSrc, recovery, retryPoster, visible]);
