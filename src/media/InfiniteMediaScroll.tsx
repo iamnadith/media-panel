@@ -137,6 +137,7 @@ const rememberedFeeds = new Map<string, {
   pages: MediaPage[]
   count: number
   cache: Cache
+  grid?: ContinuousGrid
 }>();
 const activeFeeds = new Map<string, number>();
 const activeGridRequests = new Map<string, Set<GridPageRequest>>();
@@ -144,11 +145,12 @@ const activeGridRequests = new Map<string, Set<GridPageRequest>>();
 const getFeedPageKey = (key: string, index: number) =>
   `${SWR_KEYS.INFINITE_MEDIA_SCROLL}-${key}${SIZE_KEY_SEPARATOR}${index}`;
 
-const recordRememberedFeed = (key: string, pages: MediaPage[], cache: Cache) => {
+const recordRememberedFeed = (key: string, pages: MediaPage[], cache: Cache, grid?: ContinuousGrid) => {
   rememberedFeeds.set(key, {
     pages,
     count: pages.reduce((total, page) => total + page.photos.length, 0),
     cache,
+    grid: grid && matchesPagePrefix(grid.pages, pages) ? grid : undefined,
   });
 };
 
@@ -194,13 +196,29 @@ type ContinuousGrid = {
   storageUrls: Set<string>
 };
 
+const matchesPagePrefix = (prefix: MediaPage[], pages: MediaPage[]) =>
+  prefix.length <= pages.length && prefix.every((page, index) => page === pages[index]);
+
 const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: ContinuousGrid): ContinuousGrid => {
   // Revalidation can replace an earlier page. Rebuild deduplication in that
   // case, since a card dropped from that page can make a later card visible.
-  const prefix = previous?.initial === initial && previous.pages.length <= pages.length &&
-    previous.pages.every((page, index) => page === pages[index]) ? previous : undefined;
-  if (prefix?.pages.length === pages.length) { return { ...prefix, pages }; }
+  const prefix = previous && matchesPagePrefix(previous.pages, pages) && (
+    previous.initial === initial || (previous.initial.length === initial.length &&
+      previous.initial.every((photo, index) => photo.id === initial[index].id))
+  ) ? previous : undefined;
+  if (prefix?.initial === initial && prefix.pages.length === pages.length) { return { ...prefix, pages }; }
   const photos = prefix ? prefix.photos.slice() : [];
+  if (prefix && prefix.initial !== initial) {
+    // Next can deliver new objects for the initial cards on Back. Refresh
+    // those cards while keeping the fetched suffix and its deduplicated keys.
+    const initialIds = new Set<string>();
+    for (const photo of initial) {
+      if (initialIds.has(photo.id)) { continue; }
+      photos[initialIds.size] = photo;
+      initialIds.add(photo.id);
+    }
+    if (prefix.pages.length === pages.length) { return { ...prefix, initial, pages, photos }; }
+  }
   const ids = new Set(prefix?.ids);
   const storageUrls = new Set(prefix?.storageUrls);
   const append = (photo: Media) => {
@@ -219,19 +237,19 @@ const mergeContinuousGrid = (initial: Media[], pages: MediaPage[], previous?: Co
   return { initial, pages, photos, ids, storageUrls };
 };
 
-const useContinuousGridPhotos = (initial: Media[] | undefined, pages: MediaPage[]) => {
-  const [grid, setGrid] = useState(() => initial && mergeContinuousGrid(initial, pages));
+const useContinuousGrid = (initial: Media[] | undefined, pages: MediaPage[], remembered?: ContinuousGrid) => {
+  const [grid, setGrid] = useState(() => initial && mergeContinuousGrid(initial, pages, remembered));
   if (!initial) {
     if (grid) { setGrid(undefined); }
     return undefined;
   }
-  if (grid?.initial === initial && grid.pages === pages) { return grid.photos; }
+  if (grid?.initial === initial && grid.pages === pages) { return grid; }
   // Derive before rendering children, including on Back when cached pages
   // are already present. Deferred or interrupted renders can reuse the
   // previous snapshot because the append path leaves its sets untouched.
   const next = mergeContinuousGrid(initial, pages, grid);
   setGrid(next);
-  return next.photos;
+  return next;
 };
 
 export default function InfiniteMediaScroll({
@@ -308,9 +326,10 @@ export default function InfiniteMediaScroll({
     includeHiddenMedia, includeMissingStorageStatus, readPublicGridPage, useCachedMedia,
   });
   const feedKey = `${snapshotKey}-exclude-${excludedIdsKey}`;
-  const rememberedPages = restoreCachedPagesOnRemount
-    ? rememberedFeeds.get(feedKey)?.pages
+  const rememberedFeed = restoreCachedPagesOnRemount
+    ? rememberedFeeds.get(feedKey)
     : undefined;
+  const rememberedPages = rememberedFeed?.pages;
   const { cache } = useSWRConfig();
   const initialPageCountRef = useRef(Math.max(1, rememberedPages?.length ?? 0));
   const [hasStartedLoading, setHasStartedLoading] = useState(
@@ -438,7 +457,10 @@ export default function InfiniteMediaScroll({
       if (didLoadPages && !activeFeeds.has(feedKey)) {
         const key = unstable_serialize(index => getFeedPageKey(feedKey, index));
         const loadedPages = cache.get(key)?.data as MediaPage[] | undefined;
-        if (loadedPages?.length) { recordRememberedFeed(feedKey, loadedPages, cache); }
+        if (loadedPages?.length) {
+          const previous = rememberedFeeds.get(feedKey);
+          recordRememberedFeed(feedKey, loadedPages, cache, previous?.cache === cache ? previous.grid : undefined);
+        }
       }
       pruneRememberedFeeds();
     }, 0);
@@ -512,15 +534,16 @@ export default function InfiniteMediaScroll({
     };
   }, [feedKey, restoreCachedPagesOnRemount, usesPublicGridPages]);
 
+  const continuousGrid = useContinuousGrid(initialGridPhotos, visiblePages, rememberedFeed?.grid);
   useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {
       rememberedFeeds.delete(feedKey);
-      recordRememberedFeed(feedKey, pages, cache);
+      recordRememberedFeed(feedKey, pages, cache, continuousGrid);
       pruneRememberedFeeds();
     }
-  }, [cache, pages, restoreCachedPagesOnRemount, feedKey]);
+  }, [cache, continuousGrid, pages, restoreCachedPagesOnRemount, feedKey]);
 
-  const continuousGridPhotos = useContinuousGridPhotos(initialGridPhotos, visiblePages);
+  const continuousGridPhotos = continuousGrid?.photos;
   const displayPages = useMemo(() => {
     if (continuousGridPhotos) { return [continuousGridPhotos]; }
     const seenStorageUrls = new Set<string>();

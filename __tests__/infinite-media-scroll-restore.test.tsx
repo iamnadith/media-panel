@@ -1367,6 +1367,41 @@ describe('infinite media scroll restoration', () => {
     expect(screen.getByText('deep-card')).toBeTruthy();
   });
 
+  it('reuses the cached grid merge on Back and renders the latest initial card data', async () => {
+    const fetchMedia = jest.mocked(getMediaPageAction);
+    const deep = media('remembered-result');
+    const readDeepUrl = jest.fn(() => '/remembered-result');
+    Object.defineProperty(deep, 'url', { get: readDeepUrl, enumerable: false });
+    fetchMedia.mockReset().mockResolvedValueOnce({ photos: [deep], hasMore: false });
+
+    const grid = (initial: Media[]) => <SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll
+        cacheKey="resume-merged-grid"
+        initialOffset={0}
+        itemsPerPage={2}
+        initialGridPhotos={initial}
+        startImmediately
+        restoreCachedPagesOnRemount
+        useCachedMedia={false}
+      >
+        {({ photos }) => photos.map(photo => <span key={photo.id}>
+          {photo.id === 'initial-card' ? photo.url : photo.id}
+        </span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>;
+
+    const first = render(grid([media('initial-card', '/original-poster')]));
+    await screen.findByText('remembered-result');
+    expect(readDeepUrl).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    fetchMedia.mockImplementation(() => new Promise<MediaPage>(() => undefined));
+    render(grid([media('initial-card', '/updated-poster')]));
+    expect(screen.getByText('/updated-poster')).toBeTruthy();
+    expect(screen.getByText('remembered-result')).toBeTruthy();
+    expect(readDeepUrl).toHaveBeenCalledTimes(1);
+  });
+
   it('restores a deep card before waiting for a new page response', async () => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockImplementation(async options => options.offset === 0
