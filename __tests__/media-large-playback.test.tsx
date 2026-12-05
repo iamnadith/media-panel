@@ -149,6 +149,36 @@ it('offers Document PiP and requests its window on the original click', async ()
   }
 });
 
+it('keeps the loaded captions when a closed language menu receives a late refresh', async () => {
+  let finishRefresh!: (value: unknown) => void;
+  const refreshBody = new Promise(resolve => { finishRefresh = resolve; });
+  const english = { src: '/english.vtt', lang: 'en', label: 'English' };
+  const fetchManifest = jest.spyOn(global, 'fetch')
+    .mockResolvedValueOnce(new Response(JSON.stringify({ tracks: [english] })))
+    .mockResolvedValueOnce({ ok: true, json: () => refreshBody } as Response);
+  try {
+    const view = render(<MediaLarge
+      photo={photo}
+      preloadSubtitleManifest
+      preloadFullVideoDownload={false}
+      showTitle={false}
+    />);
+    const language = await screen.findByRole('button', { name: 'Subtitle language' });
+    expect(language.textContent).toBe('English');
+    fireEvent.click(language);
+    expect(fetchManifest).toHaveBeenCalledTimes(2);
+    const signal = fetchManifest.mock.calls[1]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    fireEvent.click(language);
+    expect(signal?.aborted).toBe(true);
+    await act(async () => { finishRefresh({ tracks: [{ src: '/late.vtt', label: 'Late' }] }); });
+    expect(language.textContent).toBe('English');
+    view.unmount();
+  } finally {
+    fetchManifest.mockRestore();
+  }
+});
+
 const renderWithDecodedPreview = () => {
   const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
     .mockReturnValue(new DOMRect(10, 10, 320, 180));

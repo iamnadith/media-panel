@@ -1171,15 +1171,16 @@ export default function MediaLarge({
     } catch { /* ignore */ }
   }, []);
 
-  const fetchSubtitleManifest = async (signal?: AbortSignal) => {
-    if (!isVideo) { setSubtitleTracks(null); return; }
+  const fetchSubtitleManifest = useCallback(async (signal: AbortSignal) => {
     // Add a cache-busting param to avoid stale JSON from proxies
     const manifestUrl =
       `${getSubtitleProxyManifestUrl(photo.id)}?t=${Date.now()}`;
     try {
       const res = await fetch(manifestUrl, { cache: 'no-store', signal });
+      if (signal.aborted) { return; }
       if (!res.ok) { setSubtitleTracks(null); return; }
       const tracks = parseSubtitleManifest(await res.json().catch(() => null));
+      if (signal.aborted) { return; }
       setSubtitleTracks(tracks.length > 0 ? tracks : null);
       // Adjust active index if needed
       setActiveCaptionIndex((idx) => {
@@ -1187,23 +1188,22 @@ export default function MediaLarge({
         return Math.min(idx, Math.max(0, max));
       });
     } catch {
-      if (!signal?.aborted) { setSubtitleTracks(null); }
+      if (!signal.aborted) { setSubtitleTracks(null); }
     }
-  };
+  }, [photo.id]);
 
-  // Detail pages discover captions before playback so track elements are
-  // present on the first full-player mount. List cards still wait for explicit
-  // playback to avoid fetching a manifest for every item.
+  // Discover tracks when the full player opens, or earlier when explicitly
+  // requested by the caller.
   useEffect(() => {
     if (!isVideo || (!isFullVideoPlaying && !isVideoZoomOpen && !preloadSubtitleManifest)) {
       return;
     }
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchSubtitleManifest(controller.signal);
+    void fetchSubtitleManifest(controller.signal);
     return () => controller.abort();
   }, [
-    photo.id,
+    fetchSubtitleManifest,
     isVideo,
     isFullVideoPlaying,
     isVideoZoomOpen,
@@ -1213,10 +1213,12 @@ export default function MediaLarge({
 
   // Refresh manifest each time the language menu opens
   useEffect(() => {
+    if (!isVideo || !isLangMenuOpen) { return; }
+    const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (isLangMenuOpen) { fetchSubtitleManifest(); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isLangMenuOpen]);
+    void fetchSubtitleManifest(controller.signal);
+    return () => controller.abort();
+  }, [fetchSubtitleManifest, isLangMenuOpen, isVideo, photo.url]);
   // Detect in-band text tracks and keep them hidden by default
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1335,31 +1337,6 @@ export default function MediaLarge({
   const toggleCaptions = () => applyCaptionState(!captionsOn, activeCaptionIndex);
 
   const changeCaptionLanguage = (index: number) => applyCaptionState(true, index);
-
-  // Keep UI in sync if the user changes captions via native controls
-  useEffect(() => {
-    if (!isVideo) { return; }
-    const v = videoRef.current;
-    if (!v || !v.textTracks) { return; }
-    const tracks: any = v.textTracks as any;
-    const syncFromTracks = () => {
-      if (isProgrammaticCaptionChange.current) { return; }
-      try {
-        const count = tracks?.length ?? 0;
-        if (count === 0) { return; }
-        let showing = -1;
-        for (let i = 0; i < count; i++) {
-          if (tracks[i] && tracks[i].mode === 'showing') { showing = i; break; }
-        }
-        setCaptionsOn(showing >= 0);
-        if (showing >= 0) { setActiveCaptionIndex(showing); }
-      } catch { /* ignore */ }
-    };
-    try { tracks.addEventListener('change', syncFromTracks); } catch {}
-    return () => {
-      try { tracks.removeEventListener('change', syncFromTracks); } catch {}
-    };
-  }, [isVideo, isFullVideoPlaying, subtitleTracks]);
 
   // Restore last selected language for this video when tracks are available
   useEffect(() => {
