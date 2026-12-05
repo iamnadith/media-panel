@@ -316,3 +316,34 @@ it('pauses queued poster downloads while the tab is hidden', () => {
     jest.useRealTimers();
   }
 });
+
+it.each(['visibilitychange', 'pagehide'])('resumes an interrupted poster after %s and a long pause', transition => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(() => new DOMRect(0, window.innerHeight + 100, 100, 100));
+  const view = render(<Card id="background" top={window.innerHeight + 100} />);
+  const poster = view.getByTestId('background');
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(poster.dataset.requested).toBe('true');
+    const changeVisibility = transition === 'visibilitychange';
+    if (changeVisibility) { hidden.mockReturnValue(true); }
+    act(() => { (changeVisibility ? document : window).dispatchEvent(new Event(transition)); });
+    expect(poster.dataset.requested).toBe('false');
+    act(() => jest.advanceTimersByTime(10_000));
+
+    hidden.mockReturnValue(false);
+    act(() => {
+      const target = changeVisibility ? document : window;
+      target.dispatchEvent(new Event(changeVisibility ? 'visibilitychange' : 'pageshow'));
+    });
+    act(() => jest.advanceTimersByTime(20));
+    expect(poster.dataset.requested).toBe('true');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    hidden.mockRestore();
+    jest.useRealTimers();
+  }
+});

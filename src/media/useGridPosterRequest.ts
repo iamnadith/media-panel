@@ -173,8 +173,19 @@ const cancelScheduledBatch = () => {
   }
 };
 
+const parkBackgroundRequests = () => {
+  cancelScheduledBatch();
+  // Only speculative downloads use these slots. Park them while the tab is
+  // hidden so neither the request nor its retry budget expires offscreen.
+  for (const request of activeBackground.keys()) {
+    removeBackgroundSlot(request);
+    request.cancel();
+    queued.add(request);
+  }
+};
+
 const onVisibilityChange = () => {
-  if (document.hidden) { cancelScheduledBatch(); }
+  if (document.hidden) { parkBackgroundRequests(); }
   else { schedule(true); }
 };
 
@@ -190,12 +201,16 @@ const onResize = () => schedule(true);
 
 const addQueueListeners = () => {
   document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('pagehide', parkBackgroundRequests);
+  window.addEventListener('pageshow', onVisibilityChange);
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('resize', onResize, { passive: true });
 };
 
 const removeQueueListeners = () => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
+  window.removeEventListener('pagehide', parkBackgroundRequests);
+  window.removeEventListener('pageshow', onVisibilityChange);
   window.removeEventListener('scroll', onScroll, true);
   window.removeEventListener('resize', onResize);
 };
