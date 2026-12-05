@@ -560,6 +560,32 @@ describe('video preview lifecycle policy', () => {
     }
   });
 
+  it('lets the viewport observer handle resize without remeasuring offscreen cards', () => {
+    jest.useFakeTimers();
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(() => new DOMRect(10, window.innerHeight + 4000, 160, 90));
+    const view = render(createElement('section', {},
+      ...Array.from({ length: 30 }, (_, index) => createElement(PreviewProbe, {
+        id: `far-${index}`, key: index, sequenceStartup: true, activeGroupId: 'grid',
+      })),
+    ));
+    try {
+      act(() => jest.advanceTimersToNextFrame());
+      bounds.mockClear();
+      fireEvent(window, new Event('resize'));
+      act(() => jest.advanceTimersToNextFrame());
+      expect(bounds).not.toHaveBeenCalled();
+      expect(screen.queryAllByTestId(/^far-\d+-preview$/)).toHaveLength(0);
+
+      act(() => MockIntersectionObserver.instance?.trigger(screen.getByTestId('far-29'), 0.8));
+      expect(screen.getByTestId('far-29-preview')).toBeTruthy();
+    } finally {
+      view.unmount();
+      bounds.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('mounts every visible capable-device fallback without a numeric cap', () => {
     const { unmount } = render(createElement(
       'section',

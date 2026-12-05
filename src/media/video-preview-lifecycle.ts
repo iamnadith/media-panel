@@ -445,6 +445,12 @@ const refreshViewportIntersections = () => {
 };
 
 const scheduleViewportRefresh = () => {
+  if (observer) {
+    // The browser recomputes both intersection windows after resize. Only
+    // rerank current candidates for the new screen size in the meantime.
+    scheduleActivePreviewUpdate();
+    return;
+  }
   if (visibilityRefreshFrame !== undefined) { return; }
   visibilityRefreshFrame = window.requestAnimationFrame(() => {
     visibilityRefreshFrame = undefined;
