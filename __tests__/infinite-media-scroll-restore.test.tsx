@@ -218,6 +218,7 @@ describe('infinite media scroll restoration', () => {
   });
 
   it('loads every remaining batch sequentially without input', async () => {
+    jest.useFakeTimers();
     const initialGridPhotos = [media('server-first'), media('server-first')];
     const load = jest.mocked(getMediaPageAction);
     load.mockReset()
@@ -230,7 +231,7 @@ describe('infinite media scroll restoration', () => {
         hasMore: true,
       })
       .mockResolvedValueOnce(page(['automatic-end']));
-    render(<SWRConfig value={{ provider: () => new Map() }}>
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       <InfiniteMediaScroll
         cacheKey="automatic-grid-through-the-end"
         initialOffset={0}
@@ -259,6 +260,9 @@ describe('infinite media scroll restoration', () => {
       expect(onExhausted).not.toHaveReturnedWith(false);
     } finally {
       window.removeEventListener('media-feed-exhausted', onExhausted);
+      view.unmount();
+      load.mockReset();
+      jest.useRealTimers();
     }
   });
 

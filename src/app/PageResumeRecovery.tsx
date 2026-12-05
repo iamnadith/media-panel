@@ -13,6 +13,7 @@ export default function PageResumeRecovery() {
 
   useEffect(() => {
     let recoveryTimer: number | undefined;
+    let recoveryFrame: number | undefined;
     let fallbackTimer: number | undefined;
     let resetTimer: number | undefined;
 
@@ -20,6 +21,10 @@ export default function PageResumeRecovery() {
       if (recoveryTimer !== undefined) {
         window.clearTimeout(recoveryTimer);
         recoveryTimer = undefined;
+      }
+      if (recoveryFrame !== undefined) {
+        window.cancelAnimationFrame(recoveryFrame);
+        recoveryFrame = undefined;
       }
       if (fallbackTimer !== undefined) {
         window.clearTimeout(fallbackTimer);
@@ -31,9 +36,15 @@ export default function PageResumeRecovery() {
       }
     };
 
+    const onPageHide = () => {
+      hiddenAtRef.current = Date.now();
+      recoveringRef.current = false;
+      clearTimers();
+    };
+
     const recover = (force = false) => {
       if (document.visibilityState === 'hidden') {
-        hiddenAtRef.current = Date.now();
+        onPageHide();
         return;
       }
       const hiddenFor = hiddenAtRef.current
@@ -56,8 +67,9 @@ export default function PageResumeRecovery() {
       // frame seen immediately after an iOS lock/unlock transition.
       recoveryTimer = window.setTimeout(() => {
         recoveryTimer = undefined;
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
+        recoveryFrame = window.requestAnimationFrame(() => {
+          recoveryFrame = window.requestAnimationFrame(() => {
+            recoveryFrame = undefined;
             if (document.visibilityState === 'hidden') {
               recoveringRef.current = false;
               return;
@@ -138,11 +150,6 @@ export default function PageResumeRecovery() {
     };
 
     const onVisibilityChange = () => recover();
-    const onPageHide = () => {
-      hiddenAtRef.current = Date.now();
-      recoveringRef.current = false;
-      clearTimers();
-    };
     const onPageShow = (event: PageTransitionEvent) =>
       recover(event.persisted || hiddenAtRef.current !== undefined);
     const onFreeze = () => onPageHide();
@@ -159,6 +166,7 @@ export default function PageResumeRecovery() {
     window.addEventListener('focus', onFocus);
     return () => {
       clearTimers();
+      recoveringRef.current = false;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('freeze', onFreeze);
       document.removeEventListener('resume', onResume);
