@@ -338,6 +338,7 @@ type MediaGridProps = {
   mainPlaybackMediaId?: string
   mountPreviewsOnlyWhenVisible?: boolean
   previewPreloadAheadPx?: number
+  preloadVideoAfterPoster?: boolean
   prefetchInitialMediaLinks?: boolean
   sequenceVideoPreviewStartup?: boolean
   enableVideoPreviews?: boolean
@@ -381,6 +382,7 @@ const MediaGridContent = memo(function MediaGridContent({
   mainPlaybackMediaId,
   mountPreviewsOnlyWhenVisible = false,
   previewPreloadAheadPx,
+  preloadVideoAfterPoster,
   prefetchInitialMediaLinks = true,
   sequenceVideoPreviewStartup = true,
   enableVideoPreviews = true,
@@ -713,6 +715,7 @@ const MediaGridContent = memo(function MediaGridContent({
                 !mountPreviewsOnlyWhenVisible &&
                 !(followsSmartInput && isTouchSelected) &&
                 shouldPreloadGridPreview(videoPreviewMode),
+              preloadVideoAfterPoster,
               autoPreviewEnabled: !areSmartPreviewsSuspended &&
                 shouldAutoplayGridPreview(
                   videoPreviewMode,
@@ -747,7 +750,8 @@ const MediaGridContent = memo(function MediaGridContent({
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
     mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
-    eagerImageCount, imageSizes, linkSortBy, previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
+    eagerImageCount, imageSizes, linkSortBy, preloadVideoAfterPoster,
+    previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, shuffleSeed, tileAspectRatio, videoPreviewMode, windowMedia,
   ]);

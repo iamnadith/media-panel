@@ -150,6 +150,34 @@ it.each([false, true])('raises the priority of a pending poster after fast scrol
   }
 });
 
+it.each([false, true])('only waits for a poster for offscreen preview warm-up (visible: %s)', visible => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, visible ? 10 : window.innerHeight + 40, 160, 90));
+  const view = render(<MediaMedium
+    photo={{ id: 'related', posterUrl: '/related-poster.jpg' } as Media}
+    initiallyLoadPreviewImage
+    preloadVideoPreview
+    preloadVideoAfterPoster
+    previewPreloadAheadPx={320}
+    sequencePreviewStartup
+    previewGroupId="related-preview"
+  />);
+  try {
+    act(() => { jest.advanceTimersToNextFrame(); });
+    const poster = view.container.querySelector('img')!;
+    expect(poster.getAttribute('loading')).toBe('eager');
+    expect(Boolean(view.container.querySelector('video'))).toBe(visible);
+    fireEvent.load(poster);
+    act(() => { jest.advanceTimersToNextFrame(); });
+    expect(view.container.querySelector('video')).not.toBeNull();
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('allows the next visible card to start when all five startup slots stall', () => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')

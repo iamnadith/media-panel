@@ -44,6 +44,7 @@ const getGridMediaObservationTarget = (link: HTMLElement) =>
 type VideoCardOptions = {
   enableVideoPreview?: boolean
   preloadVideoPreview?: boolean
+  preloadVideoAfterPoster?: boolean
   previewPreloadAheadPx?: number
   autoPreviewEnabled?: boolean
   smartPreviewSelected?: boolean
@@ -58,6 +59,7 @@ function VideoCard({
   imageSizes,
   enableVideoPreview = true,
   preloadVideoPreview = false,
+  preloadVideoAfterPoster = false,
   previewPreloadAheadPx,
   autoPreviewEnabled = true,
   smartPreviewSelected = false,
@@ -87,6 +89,7 @@ function VideoCard({
     delayedRetries?: number
   }>();
   const posterSrc = getMediaPosterUrl(photo);
+  const [loadedPosterSource, setLoadedPosterSource] = useState<string>();
   const recovery = posterRecovery?.source === posterSrc ? posterRecovery : undefined;
   const generatedDrivePoster = isGeneratedDrivePoster(posterSrc);
   const preferDirectPoster = generatedDrivePoster && (!recovery || recovery.attempt === 'fresh');
@@ -162,8 +165,9 @@ function VideoCard({
   }, [generatedDrivePoster, posterSrc, recovery, retryPoster, visible]);
   const onPosterLoad = useCallback(() => {
     stopPosterRecovery.current?.();
+    if (preloadVideoAfterPoster) { setLoadedPosterSource(posterSrc); }
     onPosterSettled();
-  }, [onPosterSettled]);
+  }, [onPosterSettled, posterSrc, preloadVideoAfterPoster, setLoadedPosterSource]);
   const previewSrc = getMediaPreviewUrl(photo);
   const wantsVideoPreview = autoPreviewEnabled || hovered;
   const previewSource = usePreviewSourceRecovery(previewSrc, enableVideoPreview && wantsVideoPreview);
@@ -177,7 +181,10 @@ function VideoCard({
     ref: cardRef,
     getObservationTarget: getGridMediaObservationTarget,
     enabled: shouldRequestPreview,
+    // The related strip can keep its short warm-up window once the poster
+    // is ready. Visible and explicitly selected playback use their own path.
     preloadEnabled: Boolean(enableVideoPreview && preloadVideoPreview &&
+      (!preloadVideoAfterPoster || !posterSrc || loadedPosterSource === posterSrc) &&
       !mountPreviewOnlyWhenVisible && previewSrc && !hasVideoFailed),
     preloadAheadPx: previewPreloadAheadPx,
     mountOnlyWhenVisible: mountPreviewOnlyWhenVisible,
@@ -263,6 +270,7 @@ function MediaMedium({
   observeMediaPreload = true,
   pacePosterRequests = false,
   preloadVideoPreview,
+  preloadVideoAfterPoster,
   previewPreloadAheadPx,
   autoPreviewEnabled,
   smartPreviewSelected,
@@ -425,6 +433,7 @@ function MediaMedium({
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
+                preloadVideoAfterPoster,
                 previewPreloadAheadPx,
                 smartPreviewSelected, mountPreviewOnlyWhenVisible, previewGroupId,
                 sequencePreviewStartup, previewStartupPriority,

@@ -37,6 +37,7 @@ export default function MediaDetailRelated({
     // Give the nearest row a short head start. The shared queue limits
     // offscreen preparation and keeps those previews paused.
     previewPreloadAheadPx={320}
+    preloadVideoAfterPoster
     prefetchInitialMediaLinks={false}
     sequenceVideoPreviewStartup
     animateOnFirstLoadOnly
