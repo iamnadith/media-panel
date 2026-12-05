@@ -399,6 +399,62 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('loads a deep shuffled feed through a duplicate-only batch and a gateway outage', async () => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const shuffleSeed = '0123456789abcdef'.repeat(2);
+    const batchCount = 24;
+    const duplicateBatch = 8;
+    const failingBatch = 16;
+    const batchSize = 864;
+    const verifyGrid = jest.fn<void, [Media[]]>();
+    let failures = 0;
+    const fetchGrid = jest.fn(async (url: string) => {
+      const options = JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!);
+      const batch = Number(options.shuffleAfterId.slice('boundary-'.length));
+      if (batch === failingBatch && failures++ < 3) { return { ok: false, status: 503 }; }
+      const photoBatch = batch === duplicateBatch ? batch - 1 : batch;
+      return { ok: true, json: async () => ({
+        photos: Array.from({ length: batchSize }, (_, index) => media(`${photoBatch}-${index}`)),
+        hasMore: batch < batchCount - 1,
+        shuffleAfterId: `boundary-${batch + 1}`,
+      }) };
+    });
+    globalThis.fetch = fetchGrid as unknown as typeof fetch;
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="deep-shuffle-through-the-end" initialOffset={48}
+        initialGridPhotos={[media('initial-grid-card')]} initialShuffleAfterId="boundary-0"
+        itemsPerPage={batchSize} sortBy="shuffle" shuffleSeed={shuffleSeed}
+        startImmediately readPublicGridPage autoLoadRemaining>
+        {({ photos }) => {
+          verifyGrid(photos);
+          return <output>{photos.at(-1)?.id}</output>;
+        }}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      for (let step = 0; step < 36; step++) {
+        await act(async () => { await jest.advanceTimersByTimeAsync(200); });
+      }
+      expect(screen.getByText(`${batchCount - 1}-${batchSize - 1}`)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      const ids = verifyGrid.mock.lastCall![0].map(photo => photo.id);
+      expect(ids).toEqual(['initial-grid-card', ...Array.from({ length: batchCount }, (_, batch) => (
+        batch === duplicateBatch ? [] : Array.from({ length: batchSize }, (_, index) => `${batch}-${index}`)
+      )).flat()]);
+      const requests = fetchGrid.mock.calls.map(([url]) =>
+        JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!));
+      expect(requests.map(request => request.shuffleAfterId)).toEqual(Array.from({ length: batchCount }, (_, batch) => (
+        Array(batch === failingBatch ? 4 : 1).fill(`boundary-${batch}`)
+      )).flat());
+      expect(requests.every(request => request.shuffleSeed === shuffleSeed && request.offset === 0)).toBe(true);
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('does not retry a grid response redirected to sign-in', async () => {
     const originalFetch = globalThis.fetch;
     const json = jest.fn();
