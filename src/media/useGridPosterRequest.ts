@@ -12,6 +12,7 @@ export const GRID_POSTER_PRELOAD_AHEAD_PX = 1600;
 export const GRID_POSTER_RELEASE_BEHIND_PX = 850;
 
 type PosterRequest = {
+  source: string
   tile: HTMLElement
   start: (visible?: boolean) => void
   cancel: () => void
@@ -230,6 +231,7 @@ export default function useGridPosterRequest({
   pauseBackground?: boolean
 }) {
   const requestRef = useRef<PosterRequest | undefined>(undefined);
+  const settledSourceRef = useRef<string | undefined>(undefined);
   const [startedPoster, setStartedPoster] = useState<{ source: string, visible: boolean }>();
 
   useEffect(() => {
@@ -237,6 +239,7 @@ export default function useGridPosterRequest({
     if (!limited || !source || !anchor) { return; }
     const tile = anchor.closest<HTMLElement>('[data-media-smart-preview-card]')?.parentElement ?? anchor;
     const request: PosterRequest = {
+      source,
       tile,
       started: false,
       start: (visible = false) => {
@@ -263,31 +266,35 @@ export default function useGridPosterRequest({
       if (!request.started) { request.start(); }
       remove(request);
       releaseBackground(request);
-    } else if (pauseBackground) {
+    } else if (!nearby || pauseBackground) {
       remove(request);
       request.retryDistance = undefined;
-      if (activeBackground.has(request)) {
+      // A poster promoted while visible no longer occupies a background slot,
+      // but it can still be downloading when a fling takes it out of range.
+      if (request.started && settledSourceRef.current !== request.source &&
+          (!nearby || activeBackground.has(request))) {
         request.cancel();
         releaseBackground(request);
       }
-    } else if (!request.started && nearby) {
+    } else if (!request.started) {
       if (queued.size === 0 && activeBackground.size === 0) {
         addQueueListeners();
       }
       queued.add(request);
       schedule();
-    } else if (!request.started) {
-      remove(request);
-      request.retryDistance = undefined;
     }
   }, [immediate, limited, nearby, pauseBackground, source]);
 
   const onPosterSettled = useCallback(() => {
     const request = requestRef.current;
+    if (!source || (request && request.source !== source)) { return; }
+    // A cached image can report readiness before the queue effect registers.
+    settledSourceRef.current = source;
     if (!request) { return; }
     releaseBackground(request);
-    setStartedPoster(poster => poster?.visible ? { ...poster, visible: false } : poster);
-  }, []);
+    setStartedPoster(poster => poster?.source === source && poster.visible
+      ? { ...poster, visible: false } : poster);
+  }, [source]);
   const hasStarted = startedPoster?.source === source;
   return {
     canRequestPoster: !limited || immediate || hasStarted,

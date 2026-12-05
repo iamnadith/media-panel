@@ -2,16 +2,36 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { useRef } from 'react';
 import useGridPosterRequest from '@/media/useGridPosterRequest';
 
-function Card({ id, top, immediate = false, pauseBackground = false }: {
-  id: string, top: number, immediate?: boolean, pauseBackground?: boolean
+function Card({ id, top, immediate = false, nearby = true, pauseBackground = false }: {
+  id: string, top: number, immediate?: boolean, nearby?: boolean, pauseBackground?: boolean
 }) {
   const tileRef = useRef<HTMLAnchorElement>(null);
   const { canRequestPoster, prioritizePoster, onPosterSettled } = useGridPosterRequest({
-    source: `/${id}`, tileRef, limited: true, nearby: true, immediate, pauseBackground,
+    source: `/${id}`, tileRef, limited: true, nearby, immediate, pauseBackground,
   });
   return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster}
     data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled} />;
 }
+
+it('releases an unfinished visible request after leaving the preload area and keeps settled posters', () => {
+  const cards = (immediate: boolean, nearby: boolean) => <>
+    <Card id="unfinished" top={10} {...{ immediate, nearby }} />
+    <Card id="settled" top={20} {...{ immediate, nearby }} />
+  </>;
+  const view = render(cards(true, true));
+  const unfinished = view.getByTestId('unfinished');
+  const settled = view.getByTestId('settled');
+  fireEvent.click(settled);
+
+  view.rerender(cards(false, true));
+  expect(unfinished.dataset.requested).toBe('true');
+  view.rerender(cards(false, false));
+  expect(unfinished.dataset.requested).toBe('false');
+  expect(settled.dataset.requested).toBe('true');
+
+  view.rerender(cards(true, true));
+  expect(unfinished.dataset.requested).toBe('true');
+});
 
 it('releases speculative posters while a detail navigation is pending', () => {
   jest.useFakeTimers();
