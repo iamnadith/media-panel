@@ -5,7 +5,7 @@ import IconCheck from '@/components/icons/IconCheck';
 import { clsx } from 'clsx/lite';
 import { useAppText } from '@/i18n/state/client';
 import { COLOR_SORT_ENABLED } from '@/app/config';
-import { selectShuffleAction } from './shuffle-actions';
+import { selectOrderedSortAction, selectShuffleAction } from './shuffle-actions';
 import type { MoreMenuSection } from '@/components/more/MoreMenu';
 
 export default function SortMenu({
@@ -47,31 +47,31 @@ export default function SortMenu({
       !isShuffle && !isAscending,
     ),
     icon: renderIcon(!isShuffle && !isAscending),
-    href: pathDescending,
+    action: () => selectOrderedSortAction(pathDescending),
   }, {
     ...renderLabel(
       ascendingLabel,
       !isShuffle && isAscending,
     ),
     icon: renderIcon(!isShuffle && isAscending),
-    href: pathAscending,
+    action: () => selectOrderedSortAction(pathAscending),
   }];
 
   const itemsSortType: MoreMenuSection['items'] = [{
     ...renderLabel(appText.sort.takenAt, isTakenAt),
     icon: renderIcon(isTakenAt),
-    href: pathTakenAt,
+    action: () => selectOrderedSortAction(pathTakenAt),
   }, {
     ...renderLabel(appText.sort.uploadedAtShort, isUploadedAt),
     icon: renderIcon(isUploadedAt),
-    href: pathUploadedAt,
+    action: () => selectOrderedSortAction(pathUploadedAt),
   }];
 
   if (COLOR_SORT_ENABLED) {
     itemsSortType.push({
       ...renderLabel(appText.sort.color, isColor),
       icon: renderIcon(isColor),
-      href: pathColor,
+      action: () => selectOrderedSortAction(pathColor),
     });
   }
   itemsSortType.push({

@@ -38,6 +38,8 @@ export const SORT_BY_OPTIONS = [{
 
 export type SortBy = (typeof SORT_BY_OPTIONS)[number]['sortBy'];
 
+export const MEDIA_SORT_COOKIE = 'media-sort';
+
 export const PRESERVE_SHUFFLE_ON_RELOAD_COOKIE = 'media-preserve-shuffle';
 export const SHUFFLE_ROTATED_ON_RELOAD_COOKIE = 'media-shuffle-reloaded';
 export const SHUFFLE_RELOAD_REQUEST_COOKIE = 'media-shuffle-reload-request';

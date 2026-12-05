@@ -22,6 +22,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from 'react';
 import { flushSync } from 'react-dom';
 import useKeydownHandler from '@/utility/useKeydownHandler';
@@ -33,6 +34,8 @@ import { getSortStateFromPath } from '@/media/sort/path';
 import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import { AnimatePresence, motion } from 'framer-motion';
 import SortMenu from '@/media/sort/SortMenu';
+import Spinner from '@/components/Spinner';
+import { selectOrderedSortAction } from '@/media/sort/shuffle-actions';
 import {
   setMediaSortPreferenceAction,
 } from '@/auth/actions';
@@ -188,6 +191,7 @@ export default function AppViewSwitcher({
   const pathname = usePathname();
   const router = useRouter();
   const prefetchView = (href: string) => router.prefetch(href);
+  const [isSortPending, startSortTransition] = useTransition();
   const sortQuery = useMediaSortQuery();
   
   const appText = useAppText();
@@ -480,11 +484,13 @@ export default function AppViewSwitcher({
                 '*:w-full *:h-full *:flex *:items-center *:justify-center',
                 !isSortedByDefault && '*:bg-medium *:text-main!',
               )}
-              href={pathSortToggle}
+              onClick={() => {
+                if (!isSortPending) { startSortTransition(() => selectOrderedSortAction(pathSortToggle)); }
+              }}
               ariaLabel={isAscending
                 ? appText.sort.viewNewest
                 : appText.sort.viewOldest}
-              icon={<IconSort
+              icon={isSortPending ? <Spinner /> : <IconSort
                 sort={isAscending ? 'asc' : 'desc'}
                 className="translate-x-[0.5px] translate-y-px"
               />}

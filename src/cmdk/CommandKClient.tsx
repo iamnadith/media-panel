@@ -102,7 +102,7 @@ import { CgClose, CgFileDocument } from 'react-icons/cg';
 import { FaRegUserCircle } from 'react-icons/fa';
 import IconCheck from '@/components/icons/IconCheck';
 import { getSortStateFromPath } from '@/media/sort/path';
-import { selectShuffleAction } from '@/media/sort/shuffle-actions';
+import { selectOrderedSortAction, selectShuffleAction } from '@/media/sort/shuffle-actions';
 import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import IconSort from '@/components/icons/IconSort';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
@@ -884,28 +884,32 @@ export default function CommandKClient({
     });
   }
 
+  const selectOrderedSort = (path: string) => async () => {
+    await selectOrderedSortAction(path);
+    return true;
+  };
   const sortItems: CommandKItem[] = [...(isShuffle ? [] : [{
     label: descendingLabel,
-    path: pathDescending,
+    action: selectOrderedSort(pathDescending),
     annotation: renderCheck(!isAscending),
   }, {
     label: ascendingLabel,
-    path: pathAscending,
+    action: selectOrderedSort(pathAscending),
     annotation: renderCheck(isAscending),
   }]), {
     label: appText.sort.byTakenAt,
-    path: pathTakenAt,
+    action: selectOrderedSort(pathTakenAt),
     annotation: renderCheck(isTakenAt),
   }, {
     label: appText.sort.byUploadedAt,
-    path: pathUploadedAt,
+    action: selectOrderedSort(pathUploadedAt),
     annotation: renderCheck(isUploadedAt),
   }];
 
   if (COLOR_SORT_ENABLED) {
     sortItems.push({
       label: appText.sort.byColor,
-      path: pathColor,
+      action: selectOrderedSort(pathColor),
       annotation: renderCheck(isColor),
     });
   }
@@ -924,7 +928,7 @@ export default function CommandKClient({
   if (!isSortedByDefault) {
     sortItems.push({
       label: appText.sort.clearSort,
-      path: pathClearSort,
+      action: selectOrderedSort(pathClearSort),
       annotation: <CgClose />,
     });
   }

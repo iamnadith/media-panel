@@ -8,6 +8,7 @@ const mockPrefetch = jest.fn();
 const mockSetIsCommandKOpen = jest.fn();
 const mockSetIsWideGrid = jest.fn();
 const mockInvalidateSwr = jest.fn();
+const mockSelectOrderedSort = jest.fn(async (_path: string) => {});
 let mockPathname = '/search';
 let mockPending = false;
 
@@ -55,6 +56,9 @@ jest.mock('../src/app/config', () => ({
 }));
 jest.mock('../src/admin/AdminAppMenu', () => () => null);
 jest.mock('../src/media/sort/SortMenu', () => () => null);
+jest.mock('../src/media/sort/shuffle-actions', () => ({
+  selectOrderedSortAction: (path: string) => mockSelectOrderedSort(path),
+}));
 jest.mock('../src/auth/actions', () => ({
   setMediaSortPreferenceAction: jest.fn(),
 }));
@@ -204,17 +208,19 @@ it.each([false, true])('animates a visible card without rescanning the feed (car
   }
 });
 
-it('keeps unavailable sort controls inert on routes without sorting', () => {
+it('keeps unavailable sort controls inert and changes sort through the clean feed action', async () => {
   const { container, unmount } = renderSwitcher();
-  const hiddenSort = container.querySelector('a[aria-label^="View "]');
+  const hiddenSort = container.querySelector('button[aria-label^="View "]');
   expect(hiddenSort?.closest('[inert]')).toBeTruthy();
-  expect(screen.queryByRole('link', { name: /view (newest|oldest)/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: /view (newest|oldest)/i })).toBeNull();
 
   unmount();
   mockPathname = '/full';
   renderSwitcher('full');
-  const sort = screen.getByRole('link', { name: /view (newest|oldest)/i });
+  const sort = screen.getByRole('button', { name: /view (newest|oldest)/i });
   expect(sort.closest('[inert]')).toBeNull();
+  await act(async () => { fireEvent.click(sort); });
+  expect(mockSelectOrderedSort).toHaveBeenCalledWith('/full/taken-at/ascending');
 });
 
 it.each([
