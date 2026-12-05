@@ -342,6 +342,7 @@ type MediaGridProps = {
   prefetchInitialMediaLinks?: boolean
   sequenceVideoPreviewStartup?: boolean
   enableVideoPreviews?: boolean
+  onMediaNavigate?: () => void
   animateOnFirstLoadOnly?: boolean
 } & MediaSetCategory;
 
@@ -386,6 +387,7 @@ const MediaGridContent = memo(function MediaGridContent({
   prefetchInitialMediaLinks = true,
   sequenceVideoPreviewStartup = true,
   enableVideoPreviews = true,
+  onMediaNavigate,
   shouldAnimate,
   isGridHighDensity,
   isWideGrid,
@@ -520,7 +522,7 @@ const MediaGridContent = memo(function MediaGridContent({
     id: string
     includeAdjacentRows: boolean
   } | undefined>(undefined);
-  const areSmartPreviewsSuspended = shouldSuspendDetailSmartPreviews(
+  const areSmartPreviewsSuspended = !enableVideoPreviews || shouldSuspendDetailSmartPreviews(
     videoPreviewMode,
     mainPlaybackMediaId !== undefined,
     isMainVideoPlaying,
@@ -696,6 +698,7 @@ const MediaGridContent = memo(function MediaGridContent({
               query,
               ...categories,
               enableVideoPreview: enableVideoPreviews,
+              onNavigateStart: onMediaNavigate,
               // Let Next warm the first viewport using its route-aware mode.
               // A forced dynamic prefetch competes with posters and grid pages
               // by fetching each detail's primary record and related set.
@@ -749,7 +752,7 @@ const MediaGridContent = memo(function MediaGridContent({
     areSmartPreviewsSuspended, autoplaySmartPreviews,
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
-    mountPreviewsOnlyWhenVisible, observeEntrance, prefetchInitialMediaLinks, prioritizeInitialPosters,
+    mountPreviewsOnlyWhenVisible, observeEntrance, onMediaNavigate, prefetchInitialMediaLinks, prioritizeInitialPosters,
     eagerImageCount, imageSizes, linkSortBy, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
@@ -800,6 +803,7 @@ const MediaGridContent = memo(function MediaGridContent({
           if (!link || !event.currentTarget.contains(link) || !href?.startsWith('/') ||
               href.startsWith('//')) { return; }
           event.preventDefault();
+          onMediaNavigate?.();
           rememberMediaScrollPosition(link.dataset.mediaId, link);
           router.push(href, { scroll: false });
         }}

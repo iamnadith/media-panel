@@ -7,10 +7,10 @@ let lastDetailNavigationDirection: DetailNavigationDirection = 'next';
 export const getLastDetailNavigationDirection = () => lastDetailNavigationDirection;
 
 export const announceDetailNavigationStart = (
-  direction: DetailNavigationDirection,
+  direction?: DetailNavigationDirection,
 ) => {
-  lastDetailNavigationDirection = direction;
-  window.dispatchEvent(new CustomEvent<DetailNavigationDirection>(
+  if (direction) { lastDetailNavigationDirection = direction; }
+  window.dispatchEvent(new CustomEvent<DetailNavigationDirection | null>(
     DETAIL_NAVIGATION_START_EVENT,
     { detail: direction },
   ));

@@ -1,5 +1,7 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import MediaGrid from '@/media/MediaGrid';
+import MediaDetailRelated from '@/media/MediaDetailRelated';
+import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
 import type { Media } from '@/media';
 import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
 import { rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
@@ -22,6 +24,8 @@ const mockAppState = jest.fn(() => ({
 }));
 jest.mock('../src/app/AppState', () => ({ useAppState: () => mockAppState() }));
 jest.mock('../src/components', () => ({ GRID_GAP_CLASSNAME: '' }));
+jest.mock('../src/components/AppGrid', () =>
+  ({ contentMain }: { contentMain: React.ReactNode }) => contentMain);
 jest.mock('../src/components/SelectTileOverlay', () => () => null);
 const mockSelectMedia = jest.fn(() => ({}));
 jest.mock('../src/admin/select/SelectMediaState', () => ({ useSelectMediaState: () => mockSelectMedia() }));
@@ -44,7 +48,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   __esModule: true,
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
-    deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch,
+    deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch, onNavigateStart,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -55,8 +59,10 @@ jest.mock('../src/media/MediaMedium', () => ({
     prioritizePoster: boolean
     imageSizes?: string
     prefetch?: boolean | null
+    onNavigateStart?: () => void
   }) => <a
     href={`/${photo.id}`}
+    onClick={onNavigateStart && (event => { event.preventDefault(); onNavigateStart(); })}
     data-media-id={photo.id}
     data-testid={photo.id}
     data-playing={autoPreviewEnabled}
@@ -71,6 +77,31 @@ jest.mock('../src/media/MediaMedium', () => ({
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
+
+it('releases the outgoing related previews immediately and keeps the poster links mounted', () => {
+  jest.useFakeTimers();
+  const related = (id: string) => <MediaDetailRelated photos={media} mainPlaybackMediaId={id} />;
+  const view = render(related('first'));
+  try {
+    const posterLink = view.getByTestId('a');
+    expect(posterLink.dataset.playing).toBe('true');
+    act(() => announceDetailNavigationStart('next'));
+    expect(posterLink.dataset.playing).toBe('false');
+    expect(posterLink.dataset.preload).toBe('false');
+    expect(view.getByTestId('a')).toBe(posterLink);
+    expect(posterLink.getAttribute('href')).toBe('/a');
+
+    view.rerender(related('second'));
+    expect(view.getByTestId('a').dataset.playing).toBe('true');
+    fireEvent.click(view.getByTestId('a'));
+    expect(view.getByTestId('a').dataset.playing).toBe('false');
+    act(() => jest.advanceTimersByTime(4_000));
+    expect(view.getByTestId('a').dataset.playing).toBe('true');
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
 
 it('pauses late-arriving related previews while their main video is buffering', () => {
   let stopMain = registerDetailMainVideoPlayback('main-video');

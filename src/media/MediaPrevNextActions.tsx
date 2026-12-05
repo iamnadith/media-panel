@@ -98,9 +98,11 @@ export default function MediaPrevNextActions({
 
   useEffect(() => {
     const onNavigationStart = (event: Event) => {
+      const direction = (event as CustomEvent<DetailNavigationDirection | null>).detail;
+      if (!direction) { return; }
       setLoadingNavigation({
         photoId: photo?.id,
-        direction: (event as CustomEvent<DetailNavigationDirection>).detail,
+        direction,
       });
     };
     window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);

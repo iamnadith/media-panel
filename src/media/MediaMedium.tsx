@@ -263,6 +263,7 @@ function MediaMedium({
   prefetch,
   className,
   onVisible,
+  onNavigateStart,
   debugColor,
   enableVideoPreview,
   initiallyLoadPreviewImage = false,
@@ -292,6 +293,7 @@ function MediaMedium({
   prefetch?: boolean | null
   className?: string
   onVisible?: () => void
+  onNavigateStart?: () => void
   debugColor?: boolean
   initiallyLoadPreviewImage?: boolean
   deferOffscreenMedia?: boolean
@@ -369,6 +371,7 @@ function MediaMedium({
       flickerThreshold={0}
       trackLoadingStatus={shouldRenderMedia || hasNavigationIntent}
       onNavigate={() => {
+        onNavigateStart?.();
         setHasNavigationIntent(true);
         rememberMediaScrollPosition(photo.id, ref.current ?? undefined);
       }}
