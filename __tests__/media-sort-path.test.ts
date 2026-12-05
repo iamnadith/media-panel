@@ -35,7 +35,12 @@ import type { NextRequest } from 'next/server';
 
 jest.mock('next/headers', () => ({ cookies: jest.fn(async () => ({ get: jest.fn() })) }));
 jest.mock('next/server', () => ({
-  NextResponse: { next: () => ({ cookies: { set: jest.fn(), delete: jest.fn() } }) },
+  NextResponse: {
+    next: () => ({ cookies: { set: jest.fn(), delete: jest.fn() } }),
+    redirect: (url: URL) => ({
+      headers: new Headers({ location: url.href }), cookies: { set: jest.fn() },
+    }),
+  },
 }));
 
 describe('media sort paths', () => {
@@ -85,8 +90,10 @@ describe('media sort paths', () => {
     const state = getSortStateFromPath('/grid/uploaded-at/ascending', {
       sort: { newestFirst: 'Newest', oldestFirst: 'Oldest' },
     } as any);
-    expect(state.pathFull).toBe('/full/uploaded-at/ascending');
-    expect(state.pathGrid).toBe('/grid/uploaded-at/ascending');
+    expect(state.pathFull).toBe('/full');
+    expect(state.pathGrid).toBe('/grid');
+    expect(getSortStateFromPath('/media-id', { sort: {} } as any, 'createdAtAsc').pathGrid)
+      .toBe('/grid/uploaded-at/ascending');
   });
 
   it('keeps Shuffle selected when switching views and gives date controls an exit', () => {
@@ -127,6 +134,18 @@ describe('shuffle session', () => {
       },
     },
   }) as unknown as NextRequest;
+
+  it('redirects an ordered bookmark and keeps the chosen order in the browser', () => {
+    const path = '/full/uploaded-at/ascending?query=sample';
+    const response = withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'document' }));
+    if (response === true) { throw new Error('Expected a clean feed redirect'); }
+    expect(response.headers.get('location')).toBe('https://media.example/full?query=sample');
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.cookies.set).toHaveBeenCalledWith('media-sort', 'createdAtAsc',
+      expect.objectContaining({ secure: true, httpOnly: true }));
+    expect(withShuffleSession(makeRequest(path, { 'next-router-prefetch': '1', rsc: '1' })))
+      .toBe(true);
+  });
 
   it('initializes a seed once and keeps it on route transitions and router refresh', async () => {
     const firstResponse = withShuffleSession(makeRequest('/grid/shuffle', {

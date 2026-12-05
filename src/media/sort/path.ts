@@ -211,9 +211,7 @@ export const getSortStateFromPath = (
 
   // Detail links carry their feed sort in the query. Other routes can let
   // the bare feeds resolve the account's saved sort.
-  const viewSort = doesPathOfferSort
-    ? hasExplicitSort || isShuffle ? sortBy : undefined
-    : committedSort;
+  const viewSort = doesPathOfferSort ? sortBy === 'shuffle' ? sortBy : undefined : committedSort;
   const pathGrid = viewSort ? getPathForSortBy('/grid', viewSort) : '/grid';
   const pathFull = viewSort ? getPathForSortBy('/full', viewSort) : '/full';
 

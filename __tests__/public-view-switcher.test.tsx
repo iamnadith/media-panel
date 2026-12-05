@@ -112,7 +112,7 @@ it('keeps cached feed pages when visiting a different sort', () => {
   mockPathname = '/grid/uploaded-at/ascending';
   view.rerender(<AppViewSwitcher {...props} currentSelection="grid" />);
   expect(screen.getByRole('link', { name: 'Full' }).getAttribute('href'))
-    .toBe('/full/uploaded-at/ascending');
+    .toBe('/full');
   expect(mockInvalidateSwr).not.toHaveBeenCalled();
 });
 

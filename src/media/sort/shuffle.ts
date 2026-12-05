@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cache } from 'react';
 import {
-  isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_RELOAD_REQUEST_COOKIE,
+  getOrderedSortSelection, isShuffleSeed, MEDIA_SORT_COOKIE, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE,
+  SHUFFLE_RELOAD_REQUEST_COOKIE,
   SHUFFLE_ROTATED_ON_RELOAD_COOKIE, type SortBy,
 } from '.';
 
@@ -29,12 +30,24 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   const unchanged = response ?? true;
   if (request.method !== 'GET' || request.nextUrl.pathname.startsWith('/api/')) { return unchanged; }
   const headers = request.headers;
+  const isPrefetch = headers.has('next-router-prefetch') || headers.has('next-router-segment-prefetch') ||
+    [headers.get('purpose'), headers.get('sec-purpose')].some(value => value?.includes('prefetch'));
+  if (isPrefetch) { return unchanged; }
+  const orderedSort = !response && getOrderedSortSelection(request.nextUrl.pathname);
+  if (orderedSort) {
+    const redirect = NextResponse.redirect(new URL(
+      orderedSort.destination + request.nextUrl.search, request.nextUrl.origin,
+    ));
+    redirect.headers.set('Cache-Control', 'private, no-store');
+    redirect.cookies.set(MEDIA_SORT_COOKIE, orderedSort.sortBy,
+      shuffleCookieOptions(request.nextUrl.protocol === 'https:'));
+    return redirect;
+  }
   const destination = headers.get('sec-fetch-dest');
   const mode = headers.get('sec-fetch-mode');
   const isDocument = (!mode || mode === 'navigate') && (destination === 'document' ||
     (!destination && Boolean(headers.get('accept')?.includes('text/html'))));
-  if (!isDocument || headers.get('rsc') === '1' || headers.has('next-router-prefetch') ||
-      [headers.get('purpose'), headers.get('sec-purpose')].some(value => value?.includes('prefetch'))) {
+  if (!isDocument || headers.get('rsc') === '1') {
     return unchanged;
   }
 

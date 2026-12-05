@@ -30,6 +30,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { KEY_COMMANDS } from '@/media/key-commands';
 import { useAppText } from '@/i18n/state/client';
 import IconSort from '@/components/icons/IconSort';
+import { getOrderedSortSelection } from '@/media/sort';
 import { getSortStateFromPath } from '@/media/sort/path';
 import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -190,7 +191,10 @@ export default function AppViewSwitcher({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const prefetchView = (href: string) => router.prefetch(href);
+  const prefetchView = (href: string) => {
+    // An ordered detail link changes the feed preference when followed.
+    if (!getOrderedSortSelection(href)) { router.prefetch(href); }
+  };
   const [isSortPending, startSortTransition] = useTransition();
   const sortQuery = useMediaSortQuery();
   

@@ -40,6 +40,21 @@ export type SortBy = (typeof SORT_BY_OPTIONS)[number]['sortBy'];
 
 export const MEDIA_SORT_COOKIE = 'media-sort';
 
+const orderedSortByType = {
+  'taken-at': ['takenAt', 'takenAtAsc'],
+  'uploaded-at': ['createdAt', 'createdAtAsc'],
+  chromatic: ['color', 'colorAsc'],
+} satisfies Record<string, [SortBy, SortBy]>;
+
+export const getOrderedSortSelection = (pathname: string) => {
+  const [, view, type, order, extra] = pathname.split('/');
+  if ((view !== 'grid' && view !== 'full') || extra !== undefined ||
+    (order !== 'ascending' && order !== 'descending') ||
+    !Object.hasOwn(orderedSortByType, type)) { return; }
+  const sorts = orderedSortByType[type as keyof typeof orderedSortByType];
+  return { destination: `/${view}`, sortBy: sorts[order === 'ascending' ? 1 : 0] };
+};
+
 export const PRESERVE_SHUFFLE_ON_RELOAD_COOKIE = 'media-preserve-shuffle';
 export const SHUFFLE_ROTATED_ON_RELOAD_COOKIE = 'media-shuffle-reloaded';
 export const SHUFFLE_RELOAD_REQUEST_COOKIE = 'media-shuffle-reload-request';

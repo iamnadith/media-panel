@@ -4,7 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createShuffleSeed, SHUFFLE_SEED_COOKIE, shuffleCookieOptions } from './shuffle';
 import { getPathForSortBy } from './path';
-import { MEDIA_SORT_COOKIE, SORT_BY_OPTIONS, type SortBy } from '.';
+import { getOrderedSortSelection, MEDIA_SORT_COOKIE, type SortBy } from '.';
 import { setMediaSortPreferenceAction } from '@/auth/actions';
 
 async function saveBrowserSort(sortBy: SortBy) {
@@ -31,10 +31,8 @@ export async function selectShuffleAction(path: string) {
 }
 
 export async function selectOrderedSortAction(path: string) {
-  const view = path.startsWith('/grid/') ? '/grid' : '/full';
-  const sort = SORT_BY_OPTIONS.find(({ sortBy }) =>
-    sortBy !== 'shuffle' && getPathForSortBy(view, sortBy) === path);
+  const sort = getOrderedSortSelection(path);
   if (!sort) { throw new Error('Invalid ordered sort route'); }
   await saveBrowserSort(sort.sortBy);
-  redirect(view);
+  redirect(sort.destination);
 }
