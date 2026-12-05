@@ -14,6 +14,7 @@ export const GRID_POSTER_RELEASE_BEHIND_PX = 850;
 type PosterRequest = {
   tile: HTMLElement
   start: (visible?: boolean) => void
+  cancel: () => void
   started: boolean
 };
 
@@ -58,6 +59,9 @@ const schedule = (checkViewport = false) => {
       }
       return bounds;
     };
+    const isWithinPreloadRange = (bounds: DOMRect) =>
+      bounds.bottom > -GRID_POSTER_RELEASE_BEHIND_PX &&
+      bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
     if (checkActive) {
       // A poster can already have a low-priority request when a fast scroll
       // exposes it. Promote the existing image before the observer catches up.
@@ -66,6 +70,12 @@ const schedule = (checkViewport = false) => {
         if (bounds && bounds.bottom > 0 && bounds.top < height) {
           request.start(true);
           removeBackgroundSlot(request);
+        } else if (!bounds || !isWithinPreloadRange(bounds)) {
+          // A fling can leave all slots occupied by posters a few screens
+          // away. Release their image elements and requeue them for later.
+          removeBackgroundSlot(request);
+          request.cancel();
+          queued.add(request);
         }
       }
     }
@@ -77,8 +87,7 @@ const schedule = (checkViewport = false) => {
       const bounds = getBounds(request);
       // A fling can move queued cards away before the observer reports
       // their exit. Save this batch for the rows that are still nearby.
-      if (!bounds || bounds.bottom <= -GRID_POSTER_RELEASE_BEHIND_PX ||
-          bounds.top >= height + GRID_POSTER_PRELOAD_AHEAD_PX) { continue; }
+      if (!bounds || !isWithinPreloadRange(bounds)) { continue; }
       const { top, bottom } = bounds;
       const side = top >= height ? 1 : bottom <= 0 ? -1 : 0;
       if (side === 0) {
@@ -208,6 +217,10 @@ export default function useGridPosterRequest({
       start: (visible = false) => {
         request.started = true;
         setStartedPoster({ source, visible });
+      },
+      cancel: () => {
+        request.started = false;
+        setStartedPoster(poster => poster?.source === source ? undefined : poster);
       },
     };
     requestRef.current = request;

@@ -47,6 +47,44 @@ it('starts all newly visible posters on a scroll jump while the background slots
   }
 });
 
+it('replaces distant unfinished requests with the next offscreen row after a fling', () => {
+  jest.useFakeTimers();
+  const scroll = jest.replaceProperty(window, 'scrollY', 0);
+  const height = window.innerHeight;
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top) - window.scrollY, 100, 80);
+    });
+  const oldCards = ['old-1', 'old-2', 'old-3', 'old-4'];
+  const view = render(<>
+    {oldCards.map(id => <Card key={id} id={id} top={height + 20} />)}
+    <Card id="next-row" top={height + 2_200} />
+  </>);
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    for (const id of oldCards) { expect(view.getByTestId(id).dataset.requested).toBe('true'); }
+    expect(view.getByTestId('next-row').dataset.requested).toBe('false');
+
+    scroll.replaceValue(height + 1_000);
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(20));
+    for (const id of oldCards) { expect(view.getByTestId(id).dataset.requested).toBe('false'); }
+    expect(view.getByTestId('next-row').dataset.requested).toBe('true');
+    expect(view.getByTestId('next-row').dataset.priority).toBe('low');
+
+    scroll.replaceValue(0);
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('next-row').dataset.requested).toBe('false');
+    for (const id of oldCards) { expect(view.getByTestId(id).dataset.requested).toBe('true'); }
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    scroll.restore();
+    jest.useRealTimers();
+  }
+});
+
 it('warms posters in the current scroll direction and lets visible images start immediately', () => {
   jest.useFakeTimers();
   const scrollTop = jest.replaceProperty(window, 'scrollY', 0);
