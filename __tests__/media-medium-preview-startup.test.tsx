@@ -87,6 +87,33 @@ it('abandons a related-card hover prefetch when detail navigation starts', () =>
   }
 });
 
+it('shows an inline video poster while queued and promotes its sharp source on visibility', () => {
+  jest.useFakeTimers();
+  const posterUrl = 'https://drive.example/storage/media/related-poster.jpg';
+  const blurData = 'data:image/webp;base64,cG9zdGVy';
+  const photo = { id: 'queued-related', posterUrl, blurData } as Media;
+  const tile = (selected = false) => <MediaMedium
+    photo={photo} pacePosterRequests selected={selected} enableVideoPreview={false}
+  />;
+  mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
+  const view = render(tile());
+  try {
+    expect(view.getByRole('img').getAttribute('src')).toBe(blurData);
+    expect(view.container.querySelector(`img[src="${posterUrl}"]`)).toBeNull();
+
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+    view.rerender(tile(true));
+    const poster = view.getByRole('img');
+    expect(poster.getAttribute('src')).toBe(posterUrl);
+    expect(poster.getAttribute('fetchpriority')).toBe('high');
+    expect(poster.getAttribute('loading')).toBe('eager');
+  } finally {
+    view.unmount();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    jest.useRealTimers();
+  }
+});
+
 it('shares the background budget across storage and optimized posters and prioritizes the viewport', () => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')

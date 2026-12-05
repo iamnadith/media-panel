@@ -194,16 +194,17 @@ function VideoCard({
     preloadUrl: playbackPreviewSrc,
   });
   const aspectRatio = getMediaAspectRatio(photo);
+  const showPosterPlaceholderOnly = !canRequestPoster || recovery?.attempt === 'failed';
 
   return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
-    {activePosterSrc && canRequestPoster && (recovery?.attempt !== 'failed' || photo.blurData)
+    {activePosterSrc && (!showPosterPlaceholderOnly || photo.blurData)
       ? <ImageMedium
         key={`${posterKey}:${activePosterSrc}`}
         ref={posterImage}
         src={activePosterSrc}
         sizes={imageSizes}
         unoptimized={preferDirectPoster}
-        placeholderOnly={recovery?.attempt === 'failed'}
+        placeholderOnly={showPosterPlaceholderOnly}
         fallbackToUnoptimized={!generatedDrivePoster}
         recoverVisibleImage={visible}
         revealBeforeHydration
