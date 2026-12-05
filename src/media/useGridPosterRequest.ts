@@ -30,6 +30,12 @@ let lastScrollTime = -Infinity;
 const hasBackgroundCapacity = () => nextBatchTimer === undefined &&
   activeBackground.size < MAX_BACKGROUND_POSTERS;
 
+const getPosterBounds = (request: PosterRequest, viewportWidth: number) => {
+  const bounds = request.tile.getBoundingClientRect();
+  if (bounds.width > 0 && bounds.height > 0 &&
+    bounds.left < viewportWidth && bounds.right > 0) { return bounds; }
+};
+
 const schedule = (checkViewport = false) => {
   const hasWork = queued.size > 0 || (checkViewport && activeBackground.size > 0);
   if (document.hidden || !hasWork ||
@@ -52,13 +58,6 @@ const schedule = (checkViewport = false) => {
     previousScrollSample = { top: scrollTop, time };
     const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
     const behindPenalty = Math.min(320, height / 2);
-    const getBounds = (request: PosterRequest) => {
-      const bounds = request.tile.getBoundingClientRect();
-      if (bounds.width <= 0 || bounds.height <= 0 || bounds.left >= viewportWidth || bounds.right <= 0) {
-        return undefined;
-      }
-      return bounds;
-    };
     const isWithinPreloadRange = (bounds: DOMRect) =>
       bounds.bottom > -GRID_POSTER_RELEASE_BEHIND_PX &&
       bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
@@ -66,7 +65,7 @@ const schedule = (checkViewport = false) => {
       // A poster can already have a low-priority request when a fast scroll
       // exposes it. Promote the existing image before the observer catches up.
       for (const request of activeBackground.keys()) {
-        const bounds = getBounds(request);
+        const bounds = getPosterBounds(request, viewportWidth);
         if (bounds && bounds.bottom > 0 && bounds.top < height) {
           request.start(true);
           removeBackgroundSlot(request);
@@ -84,7 +83,7 @@ const schedule = (checkViewport = false) => {
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
     for (const request of queued) {
-      const bounds = getBounds(request);
+      const bounds = getPosterBounds(request, viewportWidth);
       // A fling can move queued cards away before the observer reports
       // their exit. Save this batch for the rows that are still nearby.
       if (!bounds || !isWithinPreloadRange(bounds)) { continue; }
@@ -108,7 +107,17 @@ const schedule = (checkViewport = false) => {
     for (let index = 0; index < startCount; index++) {
       const { request } = candidates[index];
       queued.delete(request);
-      const timeout = window.setTimeout(() => releaseBackground(request), BACKGROUND_SLOT_TIMEOUT_MS);
+      const timeout = window.setTimeout(() => {
+        const bounds = document.hidden ? undefined : getPosterBounds(request, window.innerWidth);
+        if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
+          request.start(true);
+        } else {
+          // Keep the speculative budget bounded when storage stalls. An
+          // expired poster can still load on visibility or re-entering range.
+          request.cancel();
+        }
+        releaseBackground(request);
+      }, BACKGROUND_SLOT_TIMEOUT_MS);
       activeBackground.set(request, timeout);
       request.start();
     }

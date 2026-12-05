@@ -115,6 +115,39 @@ it('replaces distant unfinished requests with the next offscreen row after a fli
   }
 });
 
+it('expires stalled background images without discarding a card already visible', () => {
+  jest.useFakeTimers();
+  const height = window.innerHeight;
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const cards = (visible: boolean, promote = false) => <>
+    <Card id="first" top={height + 10} immediate={promote} />
+    <Card id="enters-view" top={visible ? 10 : height + 20} />
+    <Card id="third" top={height + 30} />
+    <Card id="fourth" top={height + 40} />
+    <Card id="later-row" top={height + 50} />
+  </>;
+  const view = render(cards(false));
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    view.rerender(cards(true));
+    expect(view.getByTestId('later-row').dataset.requested).toBe('false');
+    act(() => jest.advanceTimersByTime(4_020));
+
+    expect(view.getByTestId('first').dataset.requested).toBe('false');
+    expect(view.getByTestId('enters-view').dataset.priority).toBe('high');
+    expect(view.getByTestId('later-row').dataset.requested).toBe('true');
+    view.rerender(cards(true, true));
+    expect(view.getByTestId('first').dataset.requested).toBe('true');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('warms posters in the current scroll direction and lets visible images start immediately', () => {
   jest.useFakeTimers();
   const scrollTop = jest.replaceProperty(window, 'scrollY', 0);
@@ -178,9 +211,9 @@ it('skips stale work after a fling and starts cards near the new viewport', () =
 
     bounds.mockClear();
     act(() => jest.advanceTimersByTime(10_000));
-    // Finishing the only background slot can wake the queue once. It must
-    // stay idle after that when its remaining poster is out of range.
-    expect(bounds).toHaveBeenCalledTimes(1);
+    // Expiration checks the active poster, then wakes the queue once.
+    // It stays idle after finding the remaining poster is out of range.
+    expect(bounds).toHaveBeenCalledTimes(2);
 
     bounds.mockClear();
     for (const offset of [20, 50, 75, 100, 130, 150]) {
