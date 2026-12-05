@@ -57,6 +57,7 @@ import {
 import { createPortal, flushSync, preconnect } from 'react-dom';
 import useVisibility from '@/utility/useVisibility';
 import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
+import { forgetGridPoster, getRecentGridPoster, rememberGridPoster } from './recent-grid-posters';
 import Spinner from '@/components/Spinner';
 import MediaDate from './MediaDate';
 import { useAppState, type AppStateContextType } from '@/app/AppState';
@@ -443,7 +444,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [posterFailure, setPosterFailure] = useState<{
     source: string
-    stage: 'direct' | 'final'
+    stage: 'recent' | 'direct' | 'final'
   }>();
   const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
@@ -662,7 +663,10 @@ const MediaLargeContent = memo(function MediaLargeContent({
     : undefined;
   const hasPosterFailed = posterFailureStage === 'final';
   const preferDirectPoster = Boolean(priority && isGeneratedDrivePoster(posterSrc));
-  const useDirectPoster = preferDirectPoster && !posterFailureStage;
+  const recentPoster = useMemo(() => preferDirectPoster && posterSrc
+    ? getRecentGridPoster(posterSrc) : undefined, [posterSrc, preferDirectPoster]);
+  const useDirectPoster = preferDirectPoster && (!posterFailureStage || posterFailureStage === 'recent');
+  const activePosterSrc = useDirectPoster && !posterFailureStage ? recentPoster ?? posterSrc : posterSrc;
   if (useDirectPoster && drivePosterOrigin) { preconnect(drivePosterOrigin); }
   const displayTranscodeStatus = getDisplayTranscodeStatus(photo);
   const currentVideoUrl = isFullVideoPlaying
@@ -1751,7 +1755,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                       className={clsx('absolute inset-0', showDetailPoster ? 'z-10' : 'z-0')}
                     >
                       <ImageLarge
-                        key={useDirectPoster ? 'direct' : 'optimized'}
+                        key={useDirectPoster ? activePosterSrc : 'optimized'}
                         className="h-full w-full"
                         classNameFallback="bg-black"
                         classNameImage={clsx(
@@ -1759,7 +1763,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                           areMediaMatted ? 'object-contain' : 'object-cover',
                           'rounded-md',
                         )}
-                        src={posterSrc}
+                        src={activePosterSrc ?? posterSrc}
                         // Reuse the generated poster the grid already fetched.
                         unoptimized={useDirectPoster}
                         fallbackToUnoptimized={!preferDirectPoster}
@@ -1770,12 +1774,15 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         loading={eagerMediaImage ? 'eager' : 'lazy'}
                         observeImageResize={eagerMediaImage}
                         fetchPriority={priority ? 'high' : 'auto'}
-                        onLoad={preloadFullVideoDownload && (priority || isInPreloadRange)
-                          ? prewarmFullVideoDownload
-                          : undefined}
+                        onLoad={() => {
+                          if (useDirectPoster && activePosterSrc === posterSrc) { rememberGridPoster(posterSrc); }
+                          if (preloadFullVideoDownload && (priority || isInPreloadRange)) { prewarmFullVideoDownload(); }
+                        }}
                         onError={() => {
                           if (useDirectPoster) {
-                            setPosterFailure({ source: posterSrc, stage: 'direct' });
+                            const failedUrl = activePosterSrc ?? posterSrc;
+                            forgetGridPoster(posterSrc, failedUrl);
+                            setPosterFailure({ source: posterSrc, stage: failedUrl === posterSrc ? 'direct' : 'recent' });
                           } else if (!photo.blurData) {
                             setPosterFailure({ source: posterSrc, stage: 'final' });
                           }

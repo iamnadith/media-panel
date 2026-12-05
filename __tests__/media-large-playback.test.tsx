@@ -3,6 +3,7 @@ import type { Media } from '@/media';
 import MediaLarge from '@/media/MediaLarge';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
 import useRecipeOverlay from '@/recipe/useRecipeOverlay';
+import { getRecentGridPoster, rememberGridPoster } from '@/media/recent-grid-posters';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 let mockIsCommandKOpen = false;
@@ -120,6 +121,24 @@ it('reuses the grid poster in the detail player and falls back to Next image del
   const fallback = container.querySelector<HTMLImageElement>('img')!;
   expect(fallback).not.toBe(direct);
   const optimized = new URL(fallback.src);
+  expect(optimized.pathname).toBe('/_next/image');
+  expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
+});
+
+it('reuses a recently recovered Grid poster on the detail page and retries through the stable URL', () => {
+  const posterUrl = '/media/grid-recovery-poster.jpg';
+  const recoveredUrl = `${posterUrl}?posterRetry=1`;
+  rememberGridPoster(posterUrl, recoveredUrl);
+  const { container } = render(<MediaLarge photo={{ ...photo, posterUrl }} priority showTitle={false} />);
+  const image = () => container.querySelector<HTMLImageElement>('img')!;
+
+  expect(image().src).toBe(new URL(recoveredUrl, window.location.href).href);
+  fireEvent.error(image());
+  expect(image().src).toBe(new URL(posterUrl, window.location.href).href);
+  expect(getRecentGridPoster(posterUrl)).toBeUndefined();
+
+  fireEvent.error(image());
+  const optimized = new URL(image().src);
   expect(optimized.pathname).toBe('/_next/image');
   expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
 });
