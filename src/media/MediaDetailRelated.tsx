@@ -9,6 +9,7 @@ import type { SortBy } from './sort';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_START_EVENT } from './detail-navigation-status';
 
 const PREVIEW_NAVIGATION_PAUSE_MS = 4_000;
+const EAGER_RELATED_POSTERS = 4;
 const onRelatedMediaNavigate = () => announceDetailNavigationStart();
 
 export default function MediaDetailRelated({
@@ -50,9 +51,10 @@ export default function MediaDetailRelated({
     shuffleSeed={shuffleSeed}
     query={query}
     {...categories}
-    // Start the small, fixed related set as soon as its HTML streams.
-    // The hero retains the high-priority network slot.
-    prioritizeInitialMedia
+    // Seed the first posters in HTML. Later posters use the same viewport-first
+    // queue as the grid and can overtake offscreen work during a scroll.
+    initialPosterCount={EAGER_RELATED_POSTERS}
+    pacePosterRequests
     autoplaySmartPreviews
     mainPlaybackMediaId={mainPlaybackMediaId}
     enableVideoPreviews={leavingMediaId !== mainPlaybackMediaId}

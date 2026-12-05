@@ -328,6 +328,8 @@ type MediaGridProps = {
   query?: string
   prioritizeInitialMedia?: boolean
   prioritizeInitialPosters?: boolean
+  initialPosterCount?: number
+  pacePosterRequests?: boolean
   className?: string
   classNameMedia?: string
   animate?: boolean
@@ -374,6 +376,8 @@ const MediaGridContent = memo(function MediaGridContent({
   query,
   prioritizeInitialMedia,
   prioritizeInitialPosters = false,
+  initialPosterCount,
+  pacePosterRequests = prioritizeInitialPosters,
   className,
   classNameMedia,
   additionalTile,
@@ -474,7 +478,8 @@ const MediaGridContent = memo(function MediaGridContent({
     replacement.focus({ preventScroll: true });
   });
   // Only warm the configured Drive origin when the eager image set uses it.
-  const eagerImageCount = prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT;
+  const eagerImageCount = initialPosterCount ??
+    (prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT);
   const hasEagerDrivePoster = useMemo(() => photos.slice(0, eagerImageCount).some(photo =>
     photo.mediaType === 'video' && isGeneratedDrivePoster(photo.posterUrl),
   ), [eagerImageCount, photos]);
@@ -708,7 +713,7 @@ const MediaGridContent = memo(function MediaGridContent({
               // Reserve the initial boost for the browsing grid. Detail cards
               // leave the early high-priority requests to the hero.
               prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
-              pacePosterRequests: prioritizeInitialPosters,
+              pacePosterRequests,
               // Keep the first rows in the initial HTML. Once the user scrolls
               // far enough, release their media like any other offscreen batch.
               deferOffscreenMedia: Boolean(tileAspectRatio) &&
@@ -753,7 +758,7 @@ const MediaGridContent = memo(function MediaGridContent({
     classNameMedia, enableVideoPreviews, favorites,
     followsSmartInput, isSelectingMedia,
     mountPreviewsOnlyWhenVisible, observeEntrance, onMediaNavigate, prefetchInitialMediaLinks, prioritizeInitialPosters,
-    eagerImageCount, imageSizes, linkSortBy, preloadVideoAfterPoster,
+    eagerImageCount, imageSizes, linkSortBy, pacePosterRequests, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, query, selectedMedia?.id,
     selectedMediaIds, sequenceVideoPreviewStartup, setSelectedMediaIds,
     shouldAnimate, sortBy, shuffleSeed, tileAspectRatio, videoPreviewMode, windowMedia,

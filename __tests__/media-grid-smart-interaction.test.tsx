@@ -49,6 +49,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
     deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch, onNavigateStart,
+    initiallyLoadPreviewImage, pacePosterRequests,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -60,6 +61,8 @@ jest.mock('../src/media/MediaMedium', () => ({
     imageSizes?: string
     prefetch?: boolean | null
     onNavigateStart?: () => void
+    initiallyLoadPreviewImage?: boolean
+    pacePosterRequests?: boolean
   }) => <a
     href={`/${photo.id}`}
     onClick={onNavigateStart && (event => { event.preventDefault(); onNavigateStart(); })}
@@ -73,10 +76,21 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-prioritize-poster={prioritizePoster}
     data-image-sizes={imageSizes}
     data-prefetch={prefetch === null ? 'auto' : prefetch}
+    data-eager-poster={initiallyLoadPreviewImage}
+    data-paced-poster={pacePosterRequests}
   />,
 }));
 const media = ['a', 'b', 'c', 'd', 'e'].map(id => ({ id }) as Media);
 const nextFrame = () => act(() => { jest.advanceTimersByTime(20); });
+
+it('renders four eager related posters and queues the rest without using the hero priority', () => {
+  const view = render(<MediaDetailRelated photos={media} mainPlaybackMediaId="main" />);
+  expect(media.map(photo => view.getByTestId(photo.id).dataset.eagerPoster))
+    .toEqual(['true', 'true', 'true', 'true', 'false']);
+  const laterPoster = view.getByTestId('e');
+  expect(laterPoster.dataset.pacedPoster).toBe('true');
+  expect(laterPoster.dataset.prioritizePoster).toBe('false');
+});
 
 it('releases the outgoing related previews immediately and keeps the poster links mounted', () => {
   jest.useFakeTimers();
