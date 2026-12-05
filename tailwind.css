@@ -563,6 +563,10 @@ html {
   [data-media-grid-enter] {
     animation: media-grid-enter 700ms ease-out var(--media-grid-enter-delay) backwards;
   }
+
+  [data-media-full-enter] {
+    animation: media-grid-enter 700ms ease-out var(--media-full-enter-delay) backwards;
+  }
 }
 
 .media-grid-fixed-card > div {

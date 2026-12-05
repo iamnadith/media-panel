@@ -1,5 +1,4 @@
-import AnimateItems from '@/components/AnimateItems';
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import { Media } from '.';
 import MediaLarge from './MediaLarge';
 import { RevalidateMedia } from './InfiniteMediaScroll';
@@ -11,7 +10,6 @@ export default memo(function MediaListLarge({
   sortBy,
   shuffleSeed,
   animate = true,
-  staticLayout = false,
   prioritizeInitialMedia = true,
   prefetchFirstMediaLinks,
   onLastMediaVisible,
@@ -21,7 +19,6 @@ export default memo(function MediaListLarge({
   sortBy?: SortBy
   shuffleSeed?: string
   animate?: boolean
-  staticLayout?: boolean
   prioritizeInitialMedia?: boolean
   prefetchFirstMediaLinks?: boolean
   onLastMediaVisible?: () => void
@@ -49,26 +46,15 @@ export default memo(function MediaListLarge({
         : undefined}
     />);
 
-  // Appended batches have a stable static layout. Keep the initial batch's
-  // wrappers mounted when history restoration changes its animation mode.
-  if (staticLayout) {
-    return <div className="space-y-1">
-      {items.map(item => <div key={item.key}>{item}</div>)}
-    </div>;
-  }
-
-  return (
-    <AnimateItems
-      className="space-y-1"
-      type={animate ? 'scale' : 'none'}
-      fade={false}
-      duration={0.7}
-      staggerDelay={MEDIA_ENTRANCE_STAGGER_DELAY}
-      distanceOffset={0}
-      staggerOnFirstLoadOnly={false}
-      removeTransformAfterAnimation
-      items={items}
-      itemKeys={photos.map(photo => photo.id)}
-    />
-  );
+  // Start the same scale entrance from the initial HTML, while the player
+  // hydrates. Keep each wrapper mounted when Back settles the animation.
+  return <div className="space-y-1">
+    {items.map((item, index) => <div
+      key={item.key}
+      data-media-full-enter={animate ? '' : undefined}
+      style={animate ? {
+        '--media-full-enter-delay': `${index * MEDIA_ENTRANCE_STAGGER_DELAY}s`,
+      } as CSSProperties : undefined}
+    >{item}</div>)}
+  </div>;
 });

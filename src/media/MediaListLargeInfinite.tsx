@@ -43,7 +43,7 @@ export default function MediaListLargeInfinite({
           photos={photos}
           sortBy={sortBy}
           shuffleSeed={shuffleSeed}
-          staticLayout
+          animate={false}
           prioritizeInitialMedia={false}
           onLastMediaVisible={onLastMediaVisible}
           revalidateMedia={revalidateMedia}

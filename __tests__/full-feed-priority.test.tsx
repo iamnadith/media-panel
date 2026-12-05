@@ -9,10 +9,6 @@ jest.mock('../src/media/useMediaScrollRestoration', () => ({
   __esModule: true,
   default: jest.fn(),
 }));
-jest.mock('../src/components/AnimateItems', () => ({
-  __esModule: true,
-  default: ({ items }: { items: React.ReactNode[] }) => <div data-testid="full-feed-motion">{items}</div>,
-}));
 jest.mock('../src/media/MediaLarge', () => ({
   __esModule: true,
   default: ({ photo, priority, initiallyLoadPreviewImage, preloadFullVideoDownload, prefetch }: {
@@ -59,8 +55,12 @@ it('only gives the initial full-feed media eager startup priority', () => {
     .toEqual(['true', 'false', 'false', 'false']);
   expect(['first', 'second', 'third', 'subsequent'].map(id => screen.getByTestId(id).dataset.prefetch))
     .toEqual(['auto', 'auto', 'auto', 'false']);
-  expect(screen.getByTestId('full-feed-motion').contains(screen.getByTestId('first'))).toBe(true);
-  expect(screen.getByTestId('full-feed-motion').contains(screen.getByTestId('subsequent'))).toBe(false);
+  for (const [index, id] of ['first', 'second', 'third'].entries()) {
+    const wrapper = screen.getByTestId(id).parentElement!;
+    expect(wrapper.hasAttribute('data-media-full-enter')).toBe(true);
+    expect(wrapper.style.getPropertyValue('--media-full-enter-delay')).toBe(`${index * 0.04}s`);
+  }
+  expect(screen.getByTestId('subsequent').closest('[data-media-full-enter]')).toBeNull();
 });
 
 it('starts the next page after the raw batch when initial rows were filtered', () => {
@@ -87,7 +87,9 @@ it('keeps the first Full-view card mounted when Back restoration settles', () =>
   restore.mockReturnValueOnce(false);
   const view = render(<MediaFullPage {...props} />);
   const initial = screen.getByTestId('retained');
+  expect(initial.parentElement?.hasAttribute('data-media-full-enter')).toBe(true);
   restore.mockReturnValueOnce(true);
   view.rerender(<MediaFullPage {...props} />);
   expect(screen.getByTestId('retained')).toBe(initial);
+  expect(initial.parentElement?.hasAttribute('data-media-full-enter')).toBe(false);
 });
