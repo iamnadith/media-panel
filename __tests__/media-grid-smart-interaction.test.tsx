@@ -251,7 +251,7 @@ describe('grid Smart preview input', () => {
     });
     const playing = () => cards.filter(card => card.dataset.playing === 'true')
       .map(card => card.dataset.testid);
-    return { cards, playing };
+    return { cards, playing, view };
   };
 
   it('activates the hovered row without a scroll or pointer move', () => {
@@ -339,6 +339,20 @@ describe('grid Smart preview input', () => {
     expect(playing()).toEqual(photos.slice(boundary - 2, boundary + 4).map(photo => photo.id));
     expect(cards[boundary - 1].dataset.focused).toBe('false');
     expect(cards[boundary].dataset.focused).toBe('true');
+  });
+
+  it('retains selected cards when an updated feed moves them to a different batch', () => {
+    const { cards, view } = setup();
+    hitTest.mockReturnValue(cards[2]);
+    fireEvent.touchStart(cards[2], { touches: [{ clientX: 10, clientY: 200 }] });
+    nextFrame();
+    expect(cards[2].dataset.focused).toBe('true');
+
+    const inserted = Array.from({ length: 24 }, (_, index) => ({ id: `inserted-${index}` }) as Media);
+    view.rerender(<MediaGrid photos={[...inserted, ...media]} />);
+    expect(media.filter(({ id }) => view.getByTestId(id).dataset.playing === 'true').map(({ id }) => id))
+      .toEqual(['b', 'c', 'd']);
+    expect(view.getByTestId('c').dataset.focused).toBe('true');
   });
 });
 

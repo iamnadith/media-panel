@@ -51,6 +51,7 @@ const INITIAL_MEDIA_BAND = {
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
 const EMPTY_PREVIEW_IDS = new Set<string>();
 type PreviewPoint = { x: number, y: number };
+type PreviewPosition = { id: string, index: number };
 
 const findPreviewCardAtPoint = (x: number, y: number) => {
   const hit = (left: number, top: number) => document.elementFromPoint(left, top)
@@ -61,8 +62,25 @@ const findPreviewCardAtPoint = (x: number, y: number) => {
 
 type SmartPreviewActivationDetail = {
   activeIds: string[]
+  positions?: PreviewPosition[]
+  origin?: HTMLElement
   isTouchSelection?: boolean
 }
+
+const getPreviewPosition = (card: HTMLElement): PreviewPosition | undefined => {
+  const tile = card.parentElement;
+  const group = tile?.parentElement;
+  const id = card.dataset.previewId;
+  if (!tile || !group || !id) { return; }
+  const localIndex = Array.prototype.indexOf.call(group.children, tile) as number;
+  const groupOffset = Number(group.dataset.mediaGridLayoutGroup ?? 0) * GRID_LAYOUT_GROUP_SIZE;
+  return localIndex < 0 ? undefined : { id, index: groupOffset + localIndex };
+};
+
+const getCurrentPreviewIndex = (position: PreviewPosition, photos: Media[]) =>
+  photos[position.index]?.id === position.id
+    ? position.index
+    : photos.findLastIndex(photo => photo.id === position.id);
 
 const getDocumentLayoutTop = (card: HTMLElement) =>
   getUntransformedLayoutTop(card.parentElement);
@@ -174,7 +192,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   categories: MediaSetCategory
 }) {
   const batches = useMemo(() => sliceTileBatches(photos), [photos]);
-  return <div data-media-grid-layout-group=""
+  return <div data-media-grid-layout-group={start / GRID_BATCHES_PER_LAYOUT_GROUP}
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
     {batches.map((batch, index) => renderBatch(batch, start + index, dormant))}
   </div>;
@@ -492,32 +510,30 @@ const MediaGridContent = memo(function MediaGridContent({
     ? photoLayoutGroups ?? getGridLayoutGroups(photos)
     : undefined, [groupFixedTiles, photoLayoutGroups, photos]);
   const [smartSelection, setSmartSelection] = useState({
-    ids: new Set<string>(),
+    positions: [] as PreviewPosition[],
     isTouchSelection: false,
   });
-  const { ids: smartPreviewIds, isTouchSelection } = smartSelection;
+  const { positions: smartPreviewPositions, isTouchSelection } = smartSelection;
   const isMainVideoPlaying = useDetailMainVideoPlayback(mainPlaybackMediaId);
-  const [focusedPreviewId, setFocusedPreviewId] = useState<string>();
+  const [focusedPreview, setFocusedPreview] = useState<PreviewPosition>();
   const previewGroupId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
   const mousePreviewPointRef = useRef<PreviewPoint | undefined>(undefined);
-  const batchByMediaId = useMemo(() => new Map(photos.map((photo, index) => [
-    photo.id, Math.floor(index / GRID_RENDER_BATCH_SIZE),
-  ])), [photos]);
   const smartPreviewIdsByBatch = useMemo(() => {
     const selections = new Map<number, Set<string>>();
-    for (const id of smartPreviewIds) {
-      const batch = batchByMediaId.get(id);
-      if (batch === undefined) { continue; }
+    for (const position of smartPreviewPositions) {
+      const index = getCurrentPreviewIndex(position, photos);
+      if (index < 0) { continue; }
+      const batch = Math.floor(index / GRID_RENDER_BATCH_SIZE);
       const ids = selections.get(batch) ?? new Set<string>();
-      ids.add(id);
+      ids.add(position.id);
       selections.set(batch, ids);
     }
     return selections;
-  }, [batchByMediaId, smartPreviewIds]);
-  const focusedBatch = focusedPreviewId === undefined
+  }, [photos, smartPreviewPositions]);
+  const focusedBatch = focusedPreview === undefined
     ? undefined
-    : batchByMediaId.get(focusedPreviewId);
+    : Math.floor(getCurrentPreviewIndex(focusedPreview, photos) / GRID_RENDER_BATCH_SIZE);
   const smartActivationFrameRef = useRef<number | undefined>(undefined);
   const pendingSmartCardRef = useRef<{
     getCard: () => HTMLElement | null | undefined
@@ -534,23 +550,29 @@ const MediaGridContent = memo(function MediaGridContent({
   );
   useEffect(() => {
     const syncActivePreviews = (event: Event) => {
-      const { activeIds, isTouchSelection = false } = (
+      const { activeIds, origin, positions, isTouchSelection = false } = (
         event as CustomEvent<SmartPreviewActivationDetail>
       ).detail;
       if (isTouchSelection) { mousePreviewPointRef.current = undefined; }
-      const nextIds = new Set(activeIds.filter(id => batchByMediaId.has(id)));
+      const nextPositions = origin === gridRef.current && positions
+        ? positions
+        : activeIds.flatMap(id => {
+          const index = photos.findLastIndex(photo => photo.id === id);
+          return index < 0 ? [] : [{ id, index }];
+        });
       setSmartSelection(current => (
         current.isTouchSelection === isTouchSelection &&
-        current.ids.size === nextIds.size &&
-        [...current.ids].every(id => nextIds.has(id))
-      ) ? current : { ids: nextIds, isTouchSelection });
+        current.positions.length === nextPositions.length &&
+        current.positions.every(({ id, index }, offset) =>
+          nextPositions[offset].id === id && nextPositions[offset].index === index)
+      ) ? current : { positions: nextPositions, isTouchSelection });
     };
     window.addEventListener(SMART_PREVIEW_ACTIVATION_EVENT, syncActivePreviews);
     return () => window.removeEventListener(
       SMART_PREVIEW_ACTIVATION_EVENT,
       syncActivePreviews,
     );
-  }, [batchByMediaId]);
+  }, [photos]);
   const queueSmartRows = useCallback((
     getCard: () => HTMLElement | null | undefined,
     includeAdjacentRows: boolean,
@@ -572,7 +594,7 @@ const MediaGridContent = memo(function MediaGridContent({
         return;
       }
       activeSmartCardRef.current = { id: activeId, includeAdjacentRows };
-      setFocusedPreviewId(activeId);
+      setFocusedPreview(getPreviewPosition(activeCard));
       // Fixed aspect ratio tiles fill the grid in DOM order. Measure the
       // target row and its neighbors without walking the accumulated feed.
       const cards = isWideGrid || GRID_ASPECT_RATIO !== 0
@@ -585,13 +607,18 @@ const MediaGridContent = memo(function MediaGridContent({
       // on the direct grid child is stable because transforms do not affect
       // layout. Scope the scan to this grid to avoid remeasuring every loaded
       // infinite-scroll page on each touch move.
-      const activeIds = [...getSmartPreviewIds(cards.flatMap(item => {
+      const activeIds = getSmartPreviewIds(cards.flatMap(item => {
         const id = item.dataset.previewId;
         return id ? [{ id, layoutTop: getDocumentLayoutTop(item) }] : [];
-      }), activeId, includeAdjacentRows)];
+      }), activeId, includeAdjacentRows);
+      const positions = cards.flatMap(card => {
+        if (!activeIds.has(card.dataset.previewId ?? '')) { return []; }
+        const position = getPreviewPosition(card);
+        return position ? [position] : [];
+      });
       window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
         SMART_PREVIEW_ACTIVATION_EVENT,
-        { detail: { activeIds, isTouchSelection: includeAdjacentRows } },
+        { detail: { activeIds: [...activeIds], positions, origin: grid, isTouchSelection: includeAdjacentRows } },
       ));
     });
   }, [isWideGrid]);
@@ -772,7 +799,7 @@ const MediaGridContent = memo(function MediaGridContent({
       renderTile={renderTile}
       smartPreviewIds={(!dormant && smartPreviewIdsByBatch.get(index)) || EMPTY_PREVIEW_IDS}
       isTouchSelection={!dormant && isTouchSelection}
-      focusedPreviewId={!dormant && focusedBatch === index ? focusedPreviewId : undefined}
+      focusedPreviewId={!dormant && focusedBatch === index ? focusedPreview?.id : undefined}
       observeMedia={!dormant &&
         (!windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last))}
     />
@@ -830,7 +857,7 @@ const MediaGridContent = memo(function MediaGridContent({
           const card = (event.target as HTMLElement | null)
             ?.closest<HTMLElement>('[data-preview-id]');
           if (card?.dataset.previewId) {
-            setFocusedPreviewId(card.dataset.previewId);
+            setFocusedPreview(getPreviewPosition(card));
           }
           trackMouse(event);
         }}
@@ -838,7 +865,7 @@ const MediaGridContent = memo(function MediaGridContent({
         onPointerOver={trackMouse}
         onPointerLeave={event => {
           if (event.pointerType === 'mouse') {
-            setFocusedPreviewId(undefined);
+            setFocusedPreview(undefined);
             cancelQueuedSmartRows();
             window.dispatchEvent(new CustomEvent<SmartPreviewActivationDetail>(
               SMART_PREVIEW_ACTIVATION_EVENT,
