@@ -29,7 +29,7 @@ import {
   getMediaInNeedOfUpdateCount,
 } from '@/media/query';
 import { resolveDetailPrimary } from './detail-primary';
-import { MediaQueryOptions } from '@/db';
+import { areOptionsSensitive, type MediaQueryOptions } from '@/db';
 import {
   parseCachedMediaDates,
   parseCachedMediaItemsDates,
@@ -85,8 +85,15 @@ const KEY_YEARS             = 'years';
 const KEY_COUNT             = 'count';
 const KEY_DATE_RANGE        = 'date-range';
 const MAX_CACHE_TAG_LENGTH = 256;
+const MAX_RECENT_SHUFFLE_GRID_PAGES = 4;
+const RECENT_SHUFFLE_GRID_PAGE_MS = 30_000;
 const pendingFullPageReads = new Map<string, Promise<MediaPage>>();
 const pendingGridPageReads = new Map<string, Promise<MediaPage>>();
+type ShuffleGridCache = { pages: Map<string, { page: MediaPage, expiresAt: number }>, revision: number };
+// Next can load the grid page, API, and edit actions in separate bundles.
+const shuffleGridCache = (globalThis as typeof globalThis & {
+  mediaPanelShuffleGridCache?: ShuffleGridCache;
+}).mediaPanelShuffleGridCache ??= { pages: new Map(), revision: 0 };
 const pendingNearbyReads = new Map<string, ReturnType<typeof getMediaNearId>>();
 const pendingDetailPrimaryReads = new Map<string, Promise<Media | undefined>>();
 
@@ -170,6 +177,8 @@ const getCacheOptions = (
 export const revalidateMediaKey = (immediate = false) => {
   pendingFullPageReads.clear();
   pendingGridPageReads.clear();
+  shuffleGridCache.pages.clear();
+  shuffleGridCache.revision++;
   pendingNearbyReads.clear();
   pendingDetailPrimaryReads.clear();
   return revalidateTag(KEY_MEDIA, immediate ? { expire: 0 } : 'max');
@@ -341,8 +350,34 @@ export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[
 export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) => {
   const pageKey = JSON.stringify(options);
   const readPage = () => sharePendingMediaRead(pendingGridPageReads, pageKey, () => getGridMetadataPage(options));
-  // Shuffle reads go straight to the grid render with the database dates.
-  if (options.sortBy === 'shuffle') { return readPage(); }
+  if (options.sortBy === 'shuffle') {
+    if (!options.shuffleSeed || areOptionsSensitive(options) || options.includeMissingStorageStatus) {
+      return readPage();
+    }
+    const { pages } = shuffleGridCache;
+    const cached = pages.get(pageKey);
+    if (cached) {
+      pages.delete(pageKey);
+      if (cached.expiresAt > Date.now()) {
+        pages.set(pageKey, cached);
+        return Promise.resolve(cached.page);
+      }
+    }
+    const revision = shuffleGridCache.revision;
+    return sharePendingMediaRead(pendingGridPageReads, `${revision}:${pageKey}`, async () => {
+      const page = await getGridMetadataPage(options);
+      // Back can replay the same seed and cursor. A new seed reads current
+      // rows and never adds an entry to Next's persistent Data Cache.
+      if (revision === shuffleGridCache.revision) {
+        pages.set(pageKey, { page, expiresAt: Date.now() + RECENT_SHUFFLE_GRID_PAGE_MS });
+        if (pages.size > MAX_RECENT_SHUFFLE_GRID_PAGES) {
+          const oldest = pages.keys().next();
+          if (!oldest.done) { pages.delete(oldest.value); }
+        }
+      }
+      return page;
+    });
+  }
   // Other reads are JSON responses. Cached ISO strings can pass through
   // directly because the browser already restores dates after decoding.
   return unstable_cache(

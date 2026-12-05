@@ -235,3 +235,48 @@ it('returns the first Shuffle page through the bounded card read without encodin
   expect(query.mock.calls).toEqual([[options]]);
   expect(mockLoadPlaceholderEncoder).not.toHaveBeenCalled();
 });
+
+it('reuses a recently fetched Shuffle page only for the same seed and cursor', async () => {
+  const load = jest.mocked(getGridMetadataPage);
+  const options = { limit: 864, sortBy: 'shuffle' as const, shuffleSeed: 'c'.repeat(32), shuffleAfterId: 'anchor' };
+  const page = { photos: [{ id: 'recent-shuffle' } as Media], hasMore: false };
+  const time = jest.spyOn(Date, 'now').mockReturnValue(0);
+  revalidateMediaKey(true);
+  load.mockReset().mockResolvedValue(page);
+  try {
+    await getGridMetadataPageCached(options);
+    await expect(getGridMetadataPageCached({ ...options })).resolves.toBe(page);
+    expect(load).toHaveBeenCalledTimes(1);
+
+    await getGridMetadataPageCached({ ...options, shuffleSeed: 'd'.repeat(32) });
+    await getGridMetadataPageCached({ ...options, shuffleAfterId: 'another-anchor' });
+    expect(load).toHaveBeenCalledTimes(3);
+
+    time.mockReturnValue(30_000);
+    await getGridMetadataPageCached(options);
+    expect(load).toHaveBeenCalledTimes(4);
+  } finally {
+    time.mockRestore();
+    revalidateMediaKey(true);
+  }
+});
+
+it('keeps a Shuffle read started before catalog invalidation from replacing a fresh page', async () => {
+  const load = jest.mocked(getGridMetadataPage);
+  const options = { limit: 48, sortBy: 'shuffle' as const, shuffleSeed: 'e'.repeat(32) };
+  const fresh = { photos: [{ id: 'fresh-shuffle' } as Media], hasMore: false };
+  let finishOld!: (value: MediaPage) => void;
+  load.mockReset()
+    .mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
+    .mockResolvedValueOnce(fresh);
+  revalidateMediaKey(true);
+
+  const pending = getGridMetadataPageCached(options);
+  revalidateMediaKey(true);
+  await expect(getGridMetadataPageCached(options)).resolves.toBe(fresh);
+  finishOld({ photos: [], hasMore: false });
+  await pending;
+  await expect(getGridMetadataPageCached(options)).resolves.toBe(fresh);
+  expect(load).toHaveBeenCalledTimes(2);
+  revalidateMediaKey(true);
+});
