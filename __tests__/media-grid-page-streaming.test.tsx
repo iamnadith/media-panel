@@ -95,3 +95,56 @@ it('updates the sidebar for viewport height changes without rerendering the medi
     else { Reflect.deleteProperty(window, 'visualViewport'); }
   }
 });
+
+it('releases desktop sidebar work on mobile while keeping the Grid and mobile categories mounted', async () => {
+  const previousMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const previousViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  const breakpoint = Object.assign(new EventTarget(), { matches: false });
+  const viewport = Object.assign(new EventTarget(), { height: 800 });
+  const addViewportListener = jest.spyOn(viewport, 'addEventListener');
+  const removeViewportListener = jest.spyOn(viewport, 'removeEventListener');
+  const matchMedia = jest.fn(() => breakpoint);
+  Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia });
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+  const categoryData = Promise.resolve({ tags: [{ tag: 'landscape' }] } as MediaSetCategories);
+  const view = await act(async () => render(<MediaGridPageClient
+    photos={[{ id: 'first-card' } as Media]}
+    photosCount={1}
+    photosCountWithExcludes={1}
+    sortBy="takenAt"
+    sortWithPriority={false}
+    categoryData={categoryData}
+  />));
+  try {
+    const grid = screen.getByText('first-card');
+    const mobileCategories = await screen.findByRole('navigation');
+    expect(matchMedia).toHaveBeenCalledWith('(min-width: 48rem)');
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(addViewportListener).not.toHaveBeenCalled();
+    mockGridRender.mockClear();
+
+    await act(async () => {
+      breakpoint.matches = true;
+      breakpoint.dispatchEvent(new Event('change'));
+    });
+    await waitFor(() => expect(screen.getByRole('complementary').dataset.height).toBe('800'));
+    const resizeListener = addViewportListener.mock.calls.find(([event]) => event === 'resize')?.[1];
+    expect(resizeListener).toBeDefined();
+
+    act(() => {
+      breakpoint.matches = false;
+      breakpoint.dispatchEvent(new Event('change'));
+    });
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(removeViewportListener).toHaveBeenCalledWith('resize', resizeListener);
+    expect(screen.getByText('first-card')).toBe(grid);
+    expect(screen.getByRole('navigation')).toBe(mobileCategories);
+    expect(mockGridRender).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    if (previousMatchMedia) { Object.defineProperty(window, 'matchMedia', previousMatchMedia); }
+    else { Reflect.deleteProperty(window, 'matchMedia'); }
+    if (previousViewport) { Object.defineProperty(window, 'visualViewport', previousViewport); }
+    else { Reflect.deleteProperty(window, 'visualViewport'); }
+  }
+});

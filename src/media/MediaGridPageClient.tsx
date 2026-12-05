@@ -4,7 +4,7 @@ import { Media } from '.';
 import { PATH_GRID_INFERRED } from '@/app/path';
 import MediaGridSidebar from './MediaGridSidebar';
 import MediaGridContainer from './MediaGridContainer';
-import { ComponentProps, Suspense, use, useMemo, useRef } from 'react';
+import { ComponentProps, Suspense, use, useMemo, useRef, useSyncExternalStore } from 'react';
 import clsx from 'clsx/lite';
 import MaskedScroll from '@/components/MaskedScroll';
 import { IS_RECENTS_FIRST, SHOW_CATEGORIES_ON_MOBILE } from '@/app/config';
@@ -18,6 +18,24 @@ import type { MediaSetCategories } from '@/category';
 type GridCategoryData = Promise<MediaSetCategories>;
 type SidebarProps = Omit<ComponentProps<typeof MediaGridSidebar>, keyof MediaSetCategories>;
 type GridSidebarProps = Omit<SidebarProps, 'containerHeight'> & { categoryData: GridCategoryData };
+
+// Match the md breakpoint used by AppGrid's desktop sidebar column.
+const desktopSidebarQuery = () => window.matchMedia?.('(min-width: 48rem)');
+
+const subscribeToDesktopSidebar = (onChange: () => void) => {
+  const query = desktopSidebarQuery();
+  if (query?.addEventListener) {
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }
+  query?.addListener?.(onChange);
+  return () => query?.removeListener?.(onChange);
+};
+
+const shouldMountDesktopSidebar = () => desktopSidebarQuery()?.matches ?? true;
+// The server has no viewport. Preserve desktop HTML and let CSS hide it on
+// phones until hydration can release the sidebar and its observers.
+const shouldRenderDesktopSidebarOnServer = () => true;
 
 function MobileGridCategories({ categoryData }: { categoryData: GridCategoryData }) {
   const categories = use(categoryData);
@@ -39,6 +57,13 @@ function DesktopGridCategories({ categoryData, ...props }: GridSidebarProps & { 
 }
 
 function DesktopGridSidebar(props: GridSidebarProps) {
+  const isDesktop = useSyncExternalStore(
+    subscribeToDesktopSidebar, shouldMountDesktopSidebar, shouldRenderDesktopSidebarOnServer,
+  );
+  return isDesktop ? <DesktopGridSidebarContent {...props} /> : null;
+}
+
+function DesktopGridSidebarContent(props: GridSidebarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const viewportHeight = useViewportHeight();
   const containerHeight = useMemo(() =>
