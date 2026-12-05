@@ -44,35 +44,21 @@ export default async function HomePage({ searchParams }: PageProps<'/'>) {
   if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
     redirect(getPathForSortBy('/', sortOptions.sortBy, await searchParams));
   }
-  const feedPage = getFeedPageCached(sortOptions.sortBy, sortOptions.sortWithPriority);
-  const photosCountWithExcludes = GRID_HOMEPAGE_ENABLED
-    ? getMediaMetaCached().then(({ count }) => count, () => 0)
-    : 0;
-  const categoryData = GRID_HOMEPAGE_ENABLED
-    ? getDataForCategoriesCached().catch(() => NULL_CATEGORY_DATA)
-    : Promise.resolve(NULL_CATEGORY_DATA);
-  const { photos, hasMore } = await feedPage;
-  const photosCount = hasMore ? photos.length + 1 : photos.length;
-
-  return (
-    photos.length > 0
-      ? GRID_HOMEPAGE_ENABLED
-        ? <MediaGridPage
-          {...{
-            photos,
-            photosCount,
-            photosCountWithExcludes,
-            initialHasMore: hasMore,
-            ...sortOptions,
-            categoryData,
-          }}
-        />
-        : <MediaFullPage {...{
-          photos,
-          photosCount,
-          initialHasMore: hasMore,
-          ...sortOptions,
-        }} />
-      : <MediaEmptyState />
+  const { photos, hasMore } = await getFeedPageCached(
+    sortOptions.sortBy, sortOptions.sortWithPriority,
   );
+  if (!photos.length) { return <MediaEmptyState />; }
+  const photosCount = hasMore ? photos.length + 1 : photos.length;
+  const feedProps = { photos, photosCount, initialHasMore: hasMore, ...sortOptions };
+
+  if (!GRID_HOMEPAGE_ENABLED) { return <MediaFullPage {...feedProps} />; }
+
+  // Let the first cards read before sidebar aggregates enter the pool.
+  const photosCountWithExcludes = getMediaMetaCached().then(({ count }) => count, () => 0);
+  const categoryData = getDataForCategoriesCached().catch(() => NULL_CATEGORY_DATA);
+  return <MediaGridPage
+    {...feedProps}
+    photosCountWithExcludes={photosCountWithExcludes}
+    categoryData={categoryData}
+  />;
 }

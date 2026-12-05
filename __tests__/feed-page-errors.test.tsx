@@ -123,7 +123,7 @@ it('keeps the grid available when category aggregates fail', async () => {
   await expect(props.categoryData).resolves.toBe(NULL_CATEGORY_DATA);
 });
 
-it.each([GridPage, SortedGridPage])('lets the first grid query finish before requesting the sidebar', async route => {
+it.each([HomePage, GridPage, SortedGridPage])('lets the first grid query finish before requesting the sidebar', async route => {
   const readCategories = jest.mocked(getDataForCategoriesCached);
   const readCount = jest.mocked(getMediaMetaCached);
   readCategories.mockClear();
@@ -141,6 +141,17 @@ it.each([GridPage, SortedGridPage])('lets the first grid query finish before req
   }
   expect(readCategories).toHaveBeenCalledTimes(1);
   expect(readCount).toHaveBeenCalledTimes(1);
+});
+
+it.each([HomePage, GridPage, SortedGridPage])('skips sidebar reads for empty grids', async route => {
+  const readCategories = jest.mocked(getDataForCategoriesCached);
+  const readCount = jest.mocked(getMediaMetaCached);
+  readCategories.mockClear();
+  readCount.mockClear();
+
+  expect((await route(serverProps)).type).toBe(MediaEmptyState);
+  expect(readCategories).not.toHaveBeenCalled();
+  expect(readCount).not.toHaveBeenCalled();
 });
 
 it('uses the full-feed lookahead instead of waiting for an exact count', async () => {
