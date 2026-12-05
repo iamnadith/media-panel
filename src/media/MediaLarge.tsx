@@ -431,7 +431,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   }>());
   const pendingFullVideoWarmups = useRef(new Map<string, AbortController>());
   const alternateWarmupTimer = useRef<number | undefined>(undefined);
-  const isLeavingDetail = useRef(false);
+  const deferDetailWarmupsUntil = useRef(0);
   const unavailableFullVideoWarmups = useRef(new Map<string, number>());
   const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
     useState(false);
@@ -890,9 +890,9 @@ const MediaLargeContent = memo(function MediaLargeContent({
       pending.forEach(controller => controller.abort());
       pending.clear();
     };
-    isLeavingDetail.current = false;
+    deferDetailWarmupsUntil.current = 0;
     const onNavigationStart = () => {
-      isLeavingDetail.current = true;
+      deferDetailWarmupsUntil.current = Date.now() + DETAIL_NAVIGATION_GRACE_MS;
       cancelWarmups();
     };
     if (broadcastDetailVideoPlayback) {
@@ -995,6 +995,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
       }
       : getPlaybackSource();
     if (broadcastDetailVideoPlayback) {
+      // A play action belongs to the still-mounted player even after a stalled route change.
+      deferDetailWarmupsUntil.current = 0;
       window.clearTimeout(alternateWarmupTimer.current);
       alternateWarmupTimer.current = undefined;
       const alternate = source.useCompatibility ? photo.url : compatibilityPlaybackUrl;
@@ -1028,30 +1030,47 @@ const MediaLargeContent = memo(function MediaLargeContent({
     if (fullVideoRef.current === video) { setNeedsManualPiP(!succeeded); }
   };
   const warmPreferredFullVideoDownload = useCallback(() => {
+    if (broadcastDetailVideoPlayback) {
+      const preferred = getPreferredFullVideoUrl();
+      warmFullVideoDownload(preferred, preferred === compatibilityPlaybackUrl);
+      return;
+    }
     warmFullVideoDownload(photo.url);
     if (compatibilityPlaybackUrl) {
       warmFullVideoDownload(compatibilityPlaybackUrl, true);
     }
   }, [
+    broadcastDetailVideoPlayback,
     compatibilityPlaybackUrl,
+    getPreferredFullVideoUrl,
     photo.url,
     warmFullVideoDownload,
   ]);
   const prewarmFullVideoDownload = useCallback(() => {
-    if (isLeavingDetail.current || (broadcastDetailVideoPlayback && fullVideoRef.current)) { return; }
+    if (Date.now() < deferDetailWarmupsUntil.current ||
+      (broadcastDetailVideoPlayback && fullVideoRef.current)) { return; }
     const preferred = priority ? getPreferredFullVideoUrl() : undefined;
-    warmFullVideoDownload(photo.url, false, preferred === photo.url ? 'auto' : 'low');
-    if (!priority || !compatibilityPlaybackUrl) { return; }
-    if (preferred === compatibilityPlaybackUrl || !broadcastDetailVideoPlayback) {
-      warmFullVideoDownload(compatibilityPlaybackUrl, true, preferred === compatibilityPlaybackUrl ? 'auto' : 'low');
+    if (broadcastDetailVideoPlayback && preferred && compatibilityPlaybackUrl) {
+      const prefersCompatibility = preferred === compatibilityPlaybackUrl;
+      warmFullVideoDownload(preferred, prefersCompatibility);
+      // Give the chosen file a head start before preparing its alternate.
+      alternateWarmupTimer.current ??= window.setTimeout(() => {
+        alternateWarmupTimer.current = undefined;
+        if (Date.now() >= deferDetailWarmupsUntil.current) {
+          warmFullVideoDownload(
+            prefersCompatibility ? photo.url : compatibilityPlaybackUrl,
+            !prefersCompatibility,
+            'low',
+          );
+        }
+      }, 400);
       return;
     }
-    // A detail viewed briefly doesn't need a second signing request. Keep
-    // the preferred source ready, and let playback intent warm either file.
-    alternateWarmupTimer.current ??= window.setTimeout(() => {
-      alternateWarmupTimer.current = undefined;
-      if (!isLeavingDetail.current) { warmFullVideoDownload(compatibilityPlaybackUrl, true, 'low'); }
-    }, 400);
+    warmFullVideoDownload(photo.url, false, preferred === photo.url ? 'auto' : 'low');
+    if (!priority || !compatibilityPlaybackUrl) { return; }
+    warmFullVideoDownload(
+      compatibilityPlaybackUrl, true, preferred === compatibilityPlaybackUrl ? 'auto' : 'low',
+    );
   }, [
     broadcastDetailVideoPlayback, compatibilityPlaybackUrl, getPreferredFullVideoUrl,
     photo.url, priority, warmFullVideoDownload,
@@ -1881,7 +1900,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                     onPlaying={() => {
                       if (isFullVideoElement) {
                         if (broadcastDetailVideoPlayback && !hasStartedMainVideoPlayback &&
-                          !isLeavingDetail.current && compatibilityPlaybackUrl) {
+                          Date.now() >= deferDetailWarmupsUntil.current && compatibilityPlaybackUrl) {
                           warmFullVideoDownload(
                             shouldUseCompatibilityPlayback ? photo.url : compatibilityPlaybackUrl,
                             !shouldUseCompatibilityPlayback,

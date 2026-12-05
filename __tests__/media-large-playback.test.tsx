@@ -871,25 +871,68 @@ it.each([false, true])('restores a renewed video position and preserves paused s
   }
 });
 
-it('gives the compatibility warmup normal priority when the browser cannot play Matroska', () => {
+it('warms the compatibility file first when the browser cannot play Matroska', () => {
+  jest.useFakeTimers();
   const capability = jest.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
   const fetchDownload = jest.spyOn(global, 'fetch').mockResolvedValue({
     ok: false, status: 404, headers: new Headers(),
   } as Response);
+  const view = render(<MediaLarge
+    photo={{ ...photo, url: 'https://drive.example/storage/library/video.mkv' }}
+    priority
+    broadcastDetailVideoPlayback
+    showTitle={false}
+  />);
   try {
-    render(<MediaLarge
-      photo={{ ...photo, url: 'https://drive.example/storage/library/video.mkv' }}
-      priority
-      broadcastDetailVideoPlayback
-      showTitle={false}
-    />);
-    expect(fetchDownload.mock.calls.map(([url, options]) => ({
+    const warmups = () => fetchDownload.mock.calls.map(([url, options]) => ({
       verifies: String(url).includes('verify=1'),
       priority: options?.priority,
-    }))).toEqual([{ verifies: false, priority: 'low' }, { verifies: true, priority: 'auto' }]);
+    }));
+    expect(warmups()).toEqual([{ verifies: true, priority: 'auto' }]);
+    fireEvent(screen.getByRole('button', { name: 'Play video' }), Object.assign(
+      new Event('pointerdown', { bubbles: true }), { pointerType: 'mouse' },
+    ));
+    act(() => { jest.advanceTimersByTime(399); });
+    expect(warmups()).toHaveLength(1);
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(warmups()).toEqual([
+      { verifies: true, priority: 'auto' }, { verifies: false, priority: 'low' },
+    ]);
   } finally {
+    view.unmount();
     capability.mockRestore();
     fetchDownload.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
+it('allows a late detail poster to warm playback after a stalled navigation', async () => {
+  jest.useFakeTimers();
+  const fetchDownload = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+  const view = render(<MediaLarge
+    photo={{
+      ...photo,
+      url: 'https://drive.example/storage/library/stalled-nav.mp4',
+      posterUrl: '/media/stalled-nav-poster.jpg',
+    }}
+    priority
+    broadcastDetailVideoPlayback
+    showTitle={false}
+  />);
+  try {
+    expect(fetchDownload).toHaveBeenCalledTimes(1);
+    act(() => announceDetailNavigationStart('next'));
+    expect(fetchDownload.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    act(() => { jest.advanceTimersByTime(DETAIL_NAVIGATION_GRACE_MS - 1); });
+    expect(fetchDownload).toHaveBeenCalledTimes(1);
+    act(() => { jest.advanceTimersByTime(1); });
+    await act(async () => { fireEvent.load(view.container.querySelector('img')!); });
+    expect(fetchDownload).toHaveBeenCalledTimes(2);
+    expect(fetchDownload.mock.calls[1][1]).toMatchObject({ method: 'HEAD', priority: 'auto' });
+  } finally {
+    view.unmount();
+    fetchDownload.mockRestore();
+    jest.useRealTimers();
   }
 });
 
