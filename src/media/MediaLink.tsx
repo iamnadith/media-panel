@@ -5,7 +5,6 @@ import { Media, titleForMedia } from '@/media';
 import { MediaSetCategory } from '@/category';
 import { AnimationConfig } from '../components/AnimateItems';
 import { useAppState } from '@/app/AppState';
-import { useRouter } from 'next/navigation';
 import { pathForMedia } from '@/app/path';
 import type { SortBy } from './sort';
 import { clsx } from 'clsx/lite';
@@ -14,6 +13,7 @@ import Spinner from '@/components/Spinner';
 import LinkWithLoaderBackground from '@/components/LinkWithLoaderBackground';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
 import type { MediaDestination } from './detail-navigation';
+import useMediaRoutePrefetch from './useMediaRoutePrefetch';
 
 export default function MediaLink({
   ref,
@@ -50,7 +50,6 @@ export default function MediaLink({
   query?: string
 } & MediaSetCategory) {
   const { setNextMediaAnimation } = useAppState();
-  const router = useRouter();
   const localRef = useRef<HTMLAnchorElement>(null);
   const anchorRef = ref ?? localRef;
 
@@ -58,6 +57,9 @@ export default function MediaLink({
     id: photo.id,
     href: pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories }),
   });
+  const intentPrefetch = useMediaRoutePrefetch(
+    prefetchOnIntent ? target?.href : undefined,
+  );
   const linkProps:
     Omit<ComponentProps<typeof LinkWithStatus>, 'children'> |
     undefined = target
@@ -69,6 +71,7 @@ export default function MediaLink({
           href,
           'data-media-id': id,
           onNavigate: () => {
+            intentPrefetch.cancel();
             onNavigateStart?.();
             if (rememberAnchor) {
               rememberMediaScrollPosition(id, anchorRef.current ?? undefined);
@@ -78,16 +81,12 @@ export default function MediaLink({
             }
           },
           onPointerEnter: (event: React.PointerEvent<HTMLAnchorElement>) => {
-            // Next's viewport prefetch is not reliable for controls that are
-            // below the fold. Keep hover warming without treating the
-            // implicit pointer enter at the start of a touch scroll as intent.
-            if (prefetchOnIntent && event.pointerType !== 'touch') {
-              router.prefetch(href);
-            }
+            if (event.pointerType !== 'touch') { intentPrefetch.onHover(); }
           },
-          onFocus: () => {
-            if (prefetchOnIntent) {
-              router.prefetch(href);
+          onPointerLeave: intentPrefetch.cancel,
+          onFocus: (event: React.FocusEvent<HTMLAnchorElement>) => {
+            if (event.currentTarget.matches(':focus-visible')) {
+              intentPrefetch.onFocusVisible();
             }
           },
           scroll,

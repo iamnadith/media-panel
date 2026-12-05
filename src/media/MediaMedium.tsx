@@ -16,7 +16,6 @@ import ImageMedium from '@/components/image/ImageMedium';
 import { isImageLoaded } from '@/components/image/image-loading';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
-import { useRouter } from 'next/navigation';
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import useVisibility from '@/utility/useVisibility';
 import LinkWithStatus from '@/components/LinkWithStatus';
@@ -26,13 +25,12 @@ import useVideoPreviewLifecycle from './video-preview-lifecycle';
 import useMediaPreload from './useMediaPreload';
 import InlineVideoPreview from './InlineVideoPreview';
 import { rememberMediaScrollPosition } from './useMediaScrollRestoration';
-import { getDetailNavigationVersion } from './detail-navigation-status';
+import useMediaRoutePrefetch from './useMediaRoutePrefetch';
 import { isGeneratedDrivePoster } from './media-poster-delivery';
 import useGridPosterRequest, {
   GRID_POSTER_PRELOAD_AHEAD_PX, GRID_POSTER_RELEASE_BEHIND_PX,
 } from './useGridPosterRequest';
 
-const HOVER_PREFETCH_DELAY_MS = 120;
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
 const POSTER_RECOVERY_DELAYS_MS = [5_000, 15_000];
 
@@ -303,10 +301,8 @@ function MediaMedium({
   hoverPreviewEnabled?: boolean
 } & VideoCardOptions & MediaSetCategory) {
   const ref = useRef<HTMLAnchorElement>(null);
-  const router = useRouter();
   const href = pathForMedia({ photo, sortBy, shuffleSeed, query, ...categories });
-  const hoverPrefetchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(hoverPrefetchTimer.current), [href]);
+  const intentPrefetch = useMediaRoutePrefetch(href);
   const [isHovered, setIsHovered] = useState(false);
   const [hasNavigationIntent, setHasNavigationIntent] = useState(false);
   const { shouldLoad: shouldLoadMediaImage, isInRange, isVisible } = useMediaPreload({
@@ -370,7 +366,7 @@ function MediaMedium({
       flickerThreshold={0}
       trackLoadingStatus={shouldRenderMedia || hasNavigationIntent}
       onNavigate={() => {
-        clearTimeout(hoverPrefetchTimer.current);
+        intentPrefetch.cancel();
         onNavigateStart?.();
         setHasNavigationIntent(true);
         rememberMediaScrollPosition(photo.id, ref.current ?? undefined);
@@ -378,15 +374,7 @@ function MediaMedium({
       onPointerEnter={event => {
         if (event.pointerType === 'mouse') {
           if (hoverPreviewEnabled) { setIsHovered(true); }
-          // A scroll can move many cards under a stationary pointer. Reserve
-          // speculative route requests for cards the pointer pauses over.
-          clearTimeout(hoverPrefetchTimer.current);
-          const navigationVersion = getDetailNavigationVersion();
-          hoverPrefetchTimer.current = setTimeout(() => {
-            // A detail route can remain mounted while the next one loads.
-            // Skip outdated hover intent once a real navigation starts.
-            if (navigationVersion === getDetailNavigationVersion()) { router.prefetch(href); }
-          }, HOVER_PREFETCH_DELAY_MS);
+          intentPrefetch.onHover();
         }
       }}
       onPointerDown={() => {
@@ -395,11 +383,11 @@ function MediaMedium({
       onFocus={event => {
         if (event.currentTarget.matches(':focus-visible')) {
           if (!shouldRenderMedia) { setHasNavigationIntent(true); }
-          router.prefetch(href);
+          intentPrefetch.onFocusVisible();
         }
       }}
       onPointerLeave={() => {
-        clearTimeout(hoverPrefetchTimer.current);
+        intentPrefetch.cancel();
         if (isHovered) { setIsHovered(false); }
       }}
     >

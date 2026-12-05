@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import MediaLink from '@/media/MediaLink';
 import type { Media } from '@/media';
@@ -38,19 +38,51 @@ it('forwards a link pointer press without starting a second route prefetch', () 
   expect(mockPrefetch).not.toHaveBeenCalled();
 });
 
-it('keeps hover and focus prefetching without fetching during touch scroll', () => {
-  render(<MediaLink photo={{ id: 'next' } as Media} prefetch={false} prefetchOnIntent>Next media</MediaLink>);
+it('prefetches for sustained hover or keyboard focus without warming taps', () => {
+  jest.useFakeTimers();
+  const view = render(
+    <MediaLink photo={{ id: 'next' } as Media} prefetch={false} prefetchOnIntent>
+      Next media
+    </MediaLink>,
+  );
   const link = screen.getByRole('link');
-  pointer(link, 'pointerover', 'touch');
-  pointer(link, 'pointerdown', 'touch');
-  pointer(link, 'pointercancel', 'touch');
-  expect(mockPrefetch).not.toHaveBeenCalled();
+  const matches = jest.spyOn(link, 'matches');
+  const settleHover = () => act(() => { jest.advanceTimersByTime(120); });
+  try {
+    pointer(link, 'pointerover', 'touch');
+    pointer(link, 'pointerdown', 'touch');
+    pointer(link, 'pointercancel', 'touch');
+    matches.mockReturnValueOnce(false);
+    fireEvent.focus(link);
+    settleHover();
+    expect(mockPrefetch).not.toHaveBeenCalled();
 
-  pointer(link, 'pointerover', 'mouse');
-  expect(mockPrefetch).toHaveBeenCalledWith('/media/next');
-  mockPrefetch.mockClear();
-  fireEvent.focus(link);
-  expect(mockPrefetch).toHaveBeenCalledWith('/media/next');
-  fireEvent.click(link);
-  expect(mockRememberMediaScrollPosition).toHaveBeenCalledWith('next', link);
+    pointer(link, 'pointerover', 'mouse');
+    pointer(link, 'pointerout', 'mouse');
+    settleHover();
+    expect(mockPrefetch).not.toHaveBeenCalled();
+
+    pointer(link, 'pointerover', 'mouse');
+    fireEvent.click(link);
+    settleHover();
+    expect(mockPrefetch).not.toHaveBeenCalled();
+    expect(mockRememberMediaScrollPosition).toHaveBeenCalledWith('next', link);
+
+    pointer(link, 'pointerout', 'mouse');
+    pointer(link, 'pointerover', 'mouse');
+    settleHover();
+    expect(mockPrefetch.mock.calls).toEqual([['/media/next']]);
+    mockPrefetch.mockClear();
+
+    pointer(link, 'pointerout', 'mouse');
+    pointer(link, 'pointerover', 'mouse');
+    matches.mockReturnValueOnce(true);
+    fireEvent.focus(link);
+    settleHover();
+    expect(mockPrefetch.mock.calls).toEqual([['/media/next']]);
+  } finally {
+    matches.mockRestore();
+    view.unmount();
+    jest.useRealTimers();
+  }
 });
