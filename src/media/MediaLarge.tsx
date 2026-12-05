@@ -383,6 +383,7 @@ export default function MediaLarge({
     expiresAt: number
   }>());
   const pendingFullVideoWarmups = useRef(new Map<string, AbortController>());
+  const alternateWarmupTimer = useRef<number | undefined>(undefined);
   const isLeavingDetail = useRef(false);
   const unavailableFullVideoWarmups = useRef(new Map<string, number>());
   const [isMainVideoActuallyPlaying, setIsMainVideoActuallyPlaying] =
@@ -825,6 +826,8 @@ export default function MediaLarge({
     const pending = pendingFullVideoWarmups.current;
     const prepared = preparedFullVideoDownloads.current;
     const cancelWarmups = () => {
+      window.clearTimeout(alternateWarmupTimer.current);
+      alternateWarmupTimer.current = undefined;
       pending.forEach(controller => controller.abort());
       pending.clear();
     };
@@ -968,16 +971,21 @@ export default function MediaLarge({
     if (isLeavingDetail.current) { return; }
     const preferred = priority ? getPreferredFullVideoUrl() : undefined;
     warmFullVideoDownload(photo.url, false, preferred === photo.url ? 'auto' : 'low');
-    // Keep the alternate warmup behind visible detail images. Explicit play
-    // still starts the preferred video without waiting on these requests.
-    if (priority && compatibilityPlaybackUrl) {
-      warmFullVideoDownload(
-        compatibilityPlaybackUrl,
-        true,
-        preferred === compatibilityPlaybackUrl ? 'auto' : 'low',
-      );
+    if (!priority || !compatibilityPlaybackUrl) { return; }
+    if (preferred === compatibilityPlaybackUrl || !broadcastDetailVideoPlayback) {
+      warmFullVideoDownload(compatibilityPlaybackUrl, true, preferred === compatibilityPlaybackUrl ? 'auto' : 'low');
+      return;
     }
-  }, [compatibilityPlaybackUrl, getPreferredFullVideoUrl, photo.url, priority, warmFullVideoDownload]);
+    // A detail viewed briefly doesn't need a second signing request. Keep
+    // the preferred source ready, and let playback intent warm either file.
+    alternateWarmupTimer.current ??= window.setTimeout(() => {
+      alternateWarmupTimer.current = undefined;
+      if (!isLeavingDetail.current) { warmFullVideoDownload(compatibilityPlaybackUrl, true, 'low'); }
+    }, 400);
+  }, [
+    broadcastDetailVideoPlayback, compatibilityPlaybackUrl, getPreferredFullVideoUrl,
+    photo.url, priority, warmFullVideoDownload,
+  ]);
   useAdaptiveFullVideoPlayback({
     // Zoom owns the active full-video session while open; keeping the inline
     // controller detached prevents two HLS pipelines from downloading at once.

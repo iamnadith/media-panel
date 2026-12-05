@@ -471,6 +471,7 @@ it('skips video warmups during a touch scroll and starts playback on a confirmed
 });
 
 it('cancels outgoing signing and compatibility warmups when detail navigation starts', () => {
+  jest.useFakeTimers();
   const signals: AbortSignal[] = [];
   const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation((_url, init) => {
     const signal = init?.signal;
@@ -487,16 +488,24 @@ it('cancels outgoing signing and compatibility warmups when detail navigation st
   />;
   const view = render(renderVideo('first'));
   try {
-    expect(signals.map(signal => signal.aborted)).toEqual([false, false]);
-    expect(fetchDownload.mock.calls.map(([, options]) => options?.priority)).toEqual(['auto', 'low']);
+    expect(signals.map(signal => signal.aborted)).toEqual([false]);
+    expect(fetchDownload.mock.calls.map(([, options]) => options?.priority)).toEqual(['auto']);
     act(() => announceDetailNavigationStart('next'));
-    expect(signals.map(signal => signal.aborted)).toEqual([true, true]);
+    act(() => { jest.advanceTimersByTime(400); });
+    expect(signals.map(signal => signal.aborted)).toEqual([true]);
     view.rerender(renderVideo('second'));
-    expect(signals.map(signal => signal.aborted)).toEqual([true, true, false, false]);
+    expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
+    act(() => { jest.advanceTimersByTime(399); });
+    expect(signals.map(signal => signal.aborted)).toEqual([true, false]);
+    act(() => { jest.advanceTimersByTime(1); });
+    expect(signals.map(signal => signal.aborted)).toEqual([true, false, false]);
+    expect(fetchDownload.mock.calls.map(([, options]) => options?.priority)).toEqual(['auto', 'auto', 'low']);
     view.unmount();
-    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true, true]);
+    expect(signals.map(signal => signal.aborted)).toEqual([true, true, true]);
   } finally {
+    view.unmount();
     fetchDownload.mockRestore();
+    jest.useRealTimers();
   }
 });
 
@@ -556,6 +565,7 @@ it('gives the compatibility warmup normal priority when the browser cannot play 
     render(<MediaLarge
       photo={{ ...photo, url: 'https://drive.example/storage/library/video.mkv' }}
       priority
+      broadcastDetailVideoPlayback
       showTitle={false}
     />);
     expect(fetchDownload.mock.calls.map(([url, options]) => ({
