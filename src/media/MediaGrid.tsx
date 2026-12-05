@@ -397,15 +397,18 @@ const MediaGridContent = memo(function MediaGridContent({
       typeof IntersectionObserver === 'undefined') { return; }
     const targets = entranceTargetsRef.current;
     const observer = entranceObserverRef.current ??= new IntersectionObserver((entries, observer) => {
+      // After a scroll jump, the observer can deliver both entry and exit for
+      // the same tile. Only its latest visibility should spend animation work.
+      const visibility = new Map<Element, boolean>();
+      for (const { target, isIntersecting } of entries) { visibility.set(target, isIntersecting); }
       let staggerIndex = 0;
-      for (const entry of entries) {
-        if (!entry.isIntersecting || !(entry.target instanceof HTMLElement) ||
-          !targets.delete(entry.target)) { continue; }
+      for (const [target, isIntersecting] of visibility) {
+        if (!isIntersecting || !(target instanceof HTMLElement) || !targets.delete(target)) { continue; }
         const delay = Math.min(staggerIndex++, INITIAL_FEED_IMAGE_COUNT - 1) *
           MEDIA_ENTRANCE_STAGGER_DELAY;
-        entry.target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
-        entry.target.setAttribute('data-media-grid-enter', '');
-        observer.unobserve(entry.target);
+        target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
+        target.setAttribute('data-media-grid-enter', '');
+        observer.unobserve(target);
       }
     });
     targets.add(element);

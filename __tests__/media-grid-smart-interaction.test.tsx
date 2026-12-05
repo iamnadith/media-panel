@@ -405,11 +405,16 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
     expect(document.activeElement).toBe(view.getByTestId('500'));
     expect(measurements[0].readTop).toHaveBeenCalledTimes(1);
-    act(() => notify([tiles[13], tiles[500]].map(target => {
+    // A scroll jump can queue both visibility changes before the observer
+    // callback runs. The card that already left must wait for its next entry.
+    const visibilityChanges = [
+      [tiles[13], true], [tiles[510], true], [tiles[500], true], [tiles[510], false],
+    ] as const;
+    act(() => notify(visibilityChanges.map(([target, isIntersecting]) => {
       const bounds = target.getBoundingClientRect();
       return {
         target,
-        isIntersecting: true,
+        isIntersecting,
         boundingClientRect: bounds,
         intersectionRatio: 1,
         intersectionRect: bounds,
@@ -418,7 +423,10 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
       };
     }), observer));
     expect(tiles[13].hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(tiles[510].hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(observed.has(tiles[510])).toBe(true);
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(true);
+    expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('0s');
     expect(observed.has(tiles[500])).toBe(false);
     fireEvent(tiles[500], Object.assign(new Event('animationend', { bubbles: true }), {
       animationName: 'media-grid-enter',
