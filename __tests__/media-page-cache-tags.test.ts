@@ -1,6 +1,6 @@
 import { unstable_cache } from 'next/cache';
 import {
-  getGridMetadataPageCached, getMediaDetailPrimary, getMediaNearIdCached, getMediaPageCached,
+  getGridMediaPageCached, getGridMetadataPageCached, getMediaDetailPrimary, getMediaNearIdCached, getMediaPageCached,
   KEY_MEDIA, revalidateMediaKey,
 } from '@/media/cache';
 import type { Media } from '@/media';
@@ -155,3 +155,36 @@ it('shares only identical in-flight grid reads and starts fresh after invalidati
   await expect(getGridMetadataPageCached(options)).resolves.toEqual(page);
   expect(query).toHaveBeenCalledTimes(4);
 });
+
+it.each([undefined, '1234567890abcdef'.repeat(2)] as const)(
+  'shares cold grid reads and keeps the first-page projection separate (seed: %s)',
+  async shuffleSeed => {
+    const query = jest.mocked(getGridMetadataPage);
+    const options = { limit: 24, ...(shuffleSeed && { sortBy: 'shuffle' as const, shuffleSeed }) };
+    const initial = { photos: [{ id: 'initial' } as Media], hasMore: true };
+    const background = { photos: [{ id: 'background' } as Media], hasMore: false };
+    let finishInitial!: (page: MediaPage) => void;
+    let finishBackground!: (page: MediaPage) => void;
+    query.mockReset()
+      .mockReturnValueOnce(new Promise(resolve => { finishInitial = resolve; }))
+      .mockReturnValueOnce(new Promise(resolve => { finishBackground = resolve; }))
+      .mockResolvedValue(initial);
+
+    const first = getGridMediaPageCached(options);
+    const concurrentFirst = getGridMediaPageCached({ ...options });
+    const append = getGridMetadataPageCached(options);
+    const concurrentAppend = getGridMetadataPageCached({ ...options });
+    try {
+      expect(query.mock.calls).toEqual([[options, 'initial'], [options]]);
+
+      revalidateMediaKey(true);
+      await expect(getGridMediaPageCached(options)).resolves.toEqual(initial);
+      expect(query).toHaveBeenCalledTimes(3);
+    } finally {
+      finishInitial(initial);
+      finishBackground(background);
+    }
+    await expect(Promise.all([first, concurrentFirst, append, concurrentAppend]))
+      .resolves.toEqual([initial, initial, background, background]);
+  },
+);

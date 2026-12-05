@@ -316,10 +316,11 @@ const compactGridPlaceholders = (photos: Media[]) =>
     : Promise.resolve(photos);
 
 export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) => {
-  const readPage = async () => {
+  const pageKey = `initial:${JSON.stringify(options)}`;
+  const readPage = () => sharePendingMediaRead(pendingGridPageReads, pageKey, async () => {
     const page = await getGridMetadataPage(options, 'initial');
     return { ...page, photos: await compactGridPlaceholders(page.photos) };
-  };
+  });
   if (options.sortBy === 'shuffle') { return readPage(); }
   return unstable_cache(
     readPage,
@@ -329,10 +330,11 @@ export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[
 };
 
 export const getGridMetadataPageCached = (options: Parameters<typeof getGridMetadataPage>[0]) => {
-  if (options.sortBy === 'shuffle') { return getGridMetadataPage(options); }
   const pageKey = JSON.stringify(options);
+  const readPage = () => sharePendingMediaRead(pendingGridPageReads, pageKey, () => getGridMetadataPage(options));
+  if (options.sortBy === 'shuffle') { return readPage(); }
   return unstable_cache(
-    () => sharePendingMediaRead(pendingGridPageReads, pageKey, () => getGridMetadataPage(options)),
+    readPage,
     [KEY_MEDIA, 'grid-card-metadata-page', pageKey],
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
