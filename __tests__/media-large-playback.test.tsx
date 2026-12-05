@@ -3,10 +3,11 @@ import type { Media } from '@/media';
 import MediaLarge from '@/media/MediaLarge';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
+const mockRouter = { prefetch: jest.fn() };
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/full',
-  useRouter: () => ({}),
+  useRouter: () => mockRouter,
 }));
 jest.mock('camelcase-keys', () => ({
   __esModule: true,
@@ -57,6 +58,48 @@ it('reuses the grid poster in the detail player and falls back to Next image del
   const optimized = new URL(fallback.src);
   expect(optimized.pathname).toBe('/_next/image');
   expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
+});
+
+it('warms only the current detail routes after a quick navigation and tab return', () => {
+  jest.useFakeTimers();
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  mockRouter.prefetch.mockClear();
+  const detail = (id: string, next: string) => <MediaLarge
+    photo={{ ...photo, id }}
+    swipeNextPath={next}
+    swipePreviousPath={next}
+    preloadFullVideoDownload={false}
+    showTitle={false}
+  />;
+  const view = render(detail('first', '/abandoned-next'));
+  try {
+    expect(mockRouter.prefetch).not.toHaveBeenCalled();
+    view.rerender(detail('second', '/current-next'));
+    hidden.mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(mockRouter.prefetch).not.toHaveBeenCalled();
+
+    hidden.mockReturnValue(false);
+    online.mockReturnValue(false);
+    fireEvent(document, new Event('visibilitychange'));
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(mockRouter.prefetch).not.toHaveBeenCalled();
+
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(mockRouter.prefetch.mock.calls).toEqual([['/current-next']]);
+    fireEvent(document, new Event('visibilitychange'));
+    act(() => { jest.advanceTimersByTime(500); });
+    expect(mockRouter.prefetch).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    hidden.mockRestore();
+    online.mockRestore();
+    jest.useRealTimers();
+  }
 });
 
 it('offers Document PiP and requests its window on the original click', async () => {

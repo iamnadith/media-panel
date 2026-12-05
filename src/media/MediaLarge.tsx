@@ -466,13 +466,47 @@ export default function MediaLarge({
     setShouldUseCompatibilityPlayback(false);
   }, [photo.id]);
 
-  // Warm the adjacent route payloads while the current media is visible. The
-  // browser can then apply the directional transition immediately instead of
-  // waiting for the next server component response after a click or swipe.
+  // Give current media and related posters the first chance to load before
+  // warming swipe destinations. Rapid navigation can discard this work.
   useEffect(() => {
-    [swipePreviousPath, swipeNextPath].forEach(path => {
-      if (path) { router.prefetch(path); }
-    });
+    const paths = new Set([swipePreviousPath, swipeNextPath].filter((path): path is string => Boolean(path)));
+    if (!paths.size) { return; }
+    let pendingIdle: number | undefined;
+    let pendingTimer: number | undefined;
+    let warmed = false;
+    const cancel = () => {
+      if (pendingIdle !== undefined) { window.cancelIdleCallback?.(pendingIdle); }
+      if (pendingTimer !== undefined) { window.clearTimeout(pendingTimer); }
+      pendingIdle = pendingTimer = undefined;
+    };
+    const isAvailable = () => !document.hidden && navigator.onLine;
+    const prefetch = () => {
+      pendingIdle = pendingTimer = undefined;
+      if (!isAvailable()) { return; }
+      warmed = true;
+      for (const path of paths) { router.prefetch(path); }
+    };
+    const schedule = () => {
+      if (!isAvailable()) { cancel(); return; }
+      if (warmed || pendingIdle !== undefined || pendingTimer !== undefined) { return; }
+      if (typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function') {
+        pendingIdle = window.requestIdleCallback(prefetch, { timeout: 500 });
+      } else {
+        pendingTimer = window.setTimeout(prefetch, 180);
+      }
+    };
+    schedule();
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('pageshow', schedule);
+    window.addEventListener('online', schedule);
+    window.addEventListener('offline', schedule);
+    return () => {
+      cancel();
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('pageshow', schedule);
+      window.removeEventListener('online', schedule);
+      window.removeEventListener('offline', schedule);
+    };
   }, [router, swipeNextPath, swipePreviousPath]);
 
   useEffect(() => {
