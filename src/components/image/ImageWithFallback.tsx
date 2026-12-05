@@ -141,6 +141,7 @@ export default function ImageWithFallback({
   unoptimized = false,
   fallbackToUnoptimized = false,
   recoverVisibleImage = false,
+  observeImageResize = true,
   revealBeforeHydration = false,
   onImageReady,
   onLoad: onImageLoad,
@@ -155,6 +156,7 @@ export default function ImageWithFallback({
   classNameFallback?: string
   fallbackToUnoptimized?: boolean
   recoverVisibleImage?: boolean
+  observeImageResize?: boolean
   revealBeforeHydration?: boolean
   showLoadingIndicator?: boolean
   placeholderOnly?: boolean
@@ -342,8 +344,8 @@ export default function ImageWithFallback({
     // compositors decode those images during the geometry change without
     // delivering another React load event, leaving the opaque fallback over
     // a valid bitmap until refresh. Track size only until the image is ready.
-    return observeImageState(image, syncLoadedState);
-  }, [directRetry, isLoading, markImageReady, placeholderOnly, refProp]);
+    if (observeImageResize) { return observeImageState(image, syncLoadedState); }
+  }, [directRetry, isLoading, markImageReady, observeImageResize, placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {

@@ -1722,7 +1722,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
               priority={priority}
               loading={eagerMediaImage ? 'eager' : 'lazy'}
-                        fetchPriority={priority ? 'high' : 'auto'}
+              observeImageResize={eagerMediaImage}
+              fetchPriority={priority ? 'high' : 'auto'}
               showLoadingIndicator
             />
             : <div
@@ -1762,6 +1763,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         blurDataURL={photo.blurData}
                         priority={priority}
                         loading={eagerMediaImage ? 'eager' : 'lazy'}
+                        observeImageResize={eagerMediaImage}
                         fetchPriority={priority ? 'high' : 'auto'}
                         onLoad={preloadFullVideoDownload && (priority || isInPreloadRange)
                           ? prewarmFullVideoDownload
@@ -1966,6 +1968,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
               priority={priority}
               loading={eagerMediaImage ? 'eager' : 'lazy'}
+              observeImageResize={eagerMediaImage}
               fetchPriority={priority ? 'high' : 'auto'}
               showLoadingIndicator
             />

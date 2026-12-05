@@ -89,6 +89,63 @@ it('reuses the grid poster in the detail player and falls back to Next image del
   expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
 });
 
+it('observes Full posters for resize recovery only within the preload range', () => {
+  const intersection = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');
+  const resize = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
+  const resizeTargets = new Set<Element>();
+  const moveIntoRange = new Map<Element, (inRange: boolean) => void>();
+  class RangeObserver {
+    constructor(private notify: IntersectionObserverCallback, private options?: IntersectionObserverInit) {}
+
+    observe(target: Element) {
+      if (!this.options?.rootMargin?.startsWith('500px ')) { return; }
+      moveIntoRange.set(target, isIntersecting => this.notify(
+        [{ target, isIntersecting } as IntersectionObserverEntry],
+        this as unknown as IntersectionObserver,
+      ));
+    }
+
+    unobserve() {}
+    disconnect() {}
+  }
+  class ImageObserver {
+    observe(target: Element) { resizeTargets.add(target); }
+    unobserve(target: Element) { resizeTargets.delete(target); }
+    disconnect() {}
+  }
+  Object.defineProperty(window, 'IntersectionObserver', { configurable: true, value: RangeObserver });
+  Object.defineProperty(window, 'ResizeObserver', { configurable: true, value: ImageObserver });
+  const view = render(<>{Array.from({ length: 12 }, (_, index) => <MediaLarge
+    key={index}
+    photo={{ ...photo, id: `full-${index}`, posterUrl: `/media/${index}-poster.jpg` }}
+    showTitle={false}
+    preloadFullVideoDownload={false}
+  />)}</>);
+  try {
+    const posters = [...view.container.querySelectorAll('img')];
+    expect(posters).toHaveLength(12);
+    expect(posters.every(poster => poster.getAttribute('loading') === 'lazy')).toBe(true);
+    expect(posters.filter(poster => resizeTargets.has(poster))).toHaveLength(0);
+
+    const poster = posters[6];
+    const update = [...moveIntoRange].find(([target]) => target.contains(poster))?.[1];
+    expect(update).toBeDefined();
+    act(() => update!(true));
+    expect(poster.getAttribute('loading')).toBe('eager');
+    expect(posters.filter(image => resizeTargets.has(image))).toEqual([poster]);
+
+    act(() => update!(false));
+    expect(poster.getAttribute('loading')).toBe('lazy');
+    expect(posters.filter(image => resizeTargets.has(image))).toHaveLength(0);
+  } finally {
+    view.unmount();
+    if (intersection) { Object.defineProperty(window, 'IntersectionObserver', intersection); }
+    else { Reflect.deleteProperty(window, 'IntersectionObserver'); }
+    if (resize) { Object.defineProperty(window, 'ResizeObserver', resize); }
+    else { Reflect.deleteProperty(window, 'ResizeObserver'); }
+  }
+});
+
 it('warms only the current detail routes after a quick navigation and tab return', () => {
   jest.useFakeTimers();
   const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
