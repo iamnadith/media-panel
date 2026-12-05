@@ -150,6 +150,43 @@ it.each([false, true])('raises the priority of a pending poster after fast scrol
   }
 });
 
+it('allows the next visible card to start when all five startup slots stall', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 10, 160, 90));
+  const photos = Array.from({ length: 6 }, (_, index) => ({
+    id: `queued-preview-${index}`, posterUrl: `/queued-${index}.jpg`,
+  }) as Media);
+  const view = render(<>{photos.map(photo => <div key={photo.id} data-card-id={photo.id}>
+    <MediaMedium
+      photo={photo}
+      autoPreviewEnabled
+      sequencePreviewStartup
+      previewGroupId="stalled-startup-row"
+    />
+  </div>)}</>);
+  const lastCard = () => view.container.querySelector('[data-card-id="queued-preview-5"]')!;
+  try {
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(view.container.querySelectorAll('video')).toHaveLength(5);
+    expect(lastCard().querySelector('video')).toBeNull();
+    for (const interval of [5_000, 5_000, 5_000, 4_000]) {
+      view.container.querySelectorAll('video').forEach(video => fireEvent.progress(video));
+      act(() => { jest.advanceTimersByTime(interval); });
+    }
+    expect(view.container.querySelectorAll('video')).toHaveLength(5);
+    act(() => { jest.advanceTimersByTime(1_050); });
+    act(() => { jest.advanceTimersToNextFrame(); });
+    expect(lastCard().querySelector('video')).not.toBeNull();
+    expect(view.container.querySelectorAll('video')).toHaveLength(1);
+    expect(view.container.querySelector('[data-card-id="queued-preview-0"] img')).not.toBeNull();
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('shows row feedback and starts muted playback before the first frame', () => {
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockReturnValue({ top: 100, bottom: 200, left: 0, right: 100, width: 100, height: 100 } as DOMRect);

@@ -13,6 +13,7 @@ type VideoPreviewRecoveryOptions = {
   active: boolean
   recoverWhileInactive?: boolean
   suspendRecovery?: boolean
+  startupTimeoutMs?: number
   src?: string
   onFatalError?: () => void
 }
@@ -22,6 +23,7 @@ export default function useVideoPreviewRecovery({
   active,
   recoverWhileInactive = false,
   suspendRecovery = false,
+  startupTimeoutMs,
   src,
   onFatalError,
 }: VideoPreviewRecoveryOptions) {
@@ -29,6 +31,8 @@ export default function useVideoPreviewRecovery({
   const hasReportedFatalError = useRef(false);
   const retryTimerRef = useRef<number | undefined>(undefined);
   const decodeWatchdogRef = useRef<number | undefined>(undefined);
+  const startupTimerRef = useRef<number | undefined>(undefined);
+  const hasDecodedFrameRef = useRef(false);
   const sourceRef = useRef(src);
   const activeRef = useRef(active);
   const suspendRecoveryRef = useRef(suspendRecovery);
@@ -57,6 +61,16 @@ export default function useVideoPreviewRecovery({
     }
   }, []);
 
+  const clearStartupTimer = useCallback(() => {
+    window.clearTimeout(startupTimerRef.current);
+    startupTimerRef.current = undefined;
+  }, []);
+
+  const markDecoded = () => {
+    hasDecodedFrameRef.current = true;
+    clearStartupTimer();
+  };
+
   const canRecover = useCallback(() =>
     !suspendRecoveryRef.current && !hasReportedFatalError.current &&
     (activeRef.current || recoverWhileInactiveRef.current), []);
@@ -65,6 +79,29 @@ export default function useVideoPreviewRecovery({
     retryCountRef.current = 0;
     hasReportedFatalError.current = false;
   }, []);
+
+  const reportFatalError = useCallback(() => {
+    if (hasReportedFatalError.current) { return; }
+    hasReportedFatalError.current = true;
+    clearRetryTimer();
+    clearDecodeWatchdog();
+    clearStartupTimer();
+    onFatalErrorRef.current?.();
+  }, [clearDecodeWatchdog, clearRetryTimer, clearStartupTimer]);
+
+  const armStartupTimer = useCallback(() => {
+    if (!startupTimeoutMs || startupTimerRef.current !== undefined || hasDecodedFrameRef.current ||
+        !activeRef.current || !canRecover() || document.hidden) { return; }
+    // Media progress can keep resetting the inactivity watchdog before a
+    // frame decodes. Keep a separate limit for holding a shared startup slot.
+    startupTimerRef.current = window.setTimeout(() => {
+      startupTimerRef.current = undefined;
+      if (!document.hidden && activeRef.current && canRecover() && videoRef.current &&
+          videoRef.current.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        reportFatalError();
+      }
+    }, startupTimeoutMs);
+  }, [canRecover, reportFatalError, startupTimeoutMs, videoRef]);
 
   const playWithRetry = useCallback((
     reload = false,
@@ -92,9 +129,7 @@ export default function useVideoPreviewRecovery({
     const retryIndex = retryCountRef.current;
     if (retryIndex >= RETRY_DELAYS_MS.length) {
       // The same failed request can reject play() and dispatch a media error.
-      hasReportedFatalError.current = true;
-      clearDecodeWatchdog();
-      onFatalErrorRef.current?.();
+      reportFatalError();
       return;
     }
     retryTimerRef.current = window.setTimeout(() => {
@@ -111,7 +146,7 @@ export default function useVideoPreviewRecovery({
         video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
       playWithRetry(shouldReload);
     }, RETRY_DELAYS_MS[retryIndex]);
-  }, [canRecover, clearDecodeWatchdog, playWithRetry, videoRef]);
+  }, [canRecover, reportFatalError, playWithRetry, videoRef]);
 
   // Keep play's catch handler pointed at the current retry callback. This
   // small indirection avoids a circular callback dependency while preserving
@@ -136,10 +171,13 @@ export default function useVideoPreviewRecovery({
   useEffect(() => {
     if (sourceRef.current === src) { return; }
     sourceRef.current = src;
+    hasDecodedFrameRef.current = false;
     resetRetryBudget();
     clearRetryTimer();
+    clearStartupTimer();
     armDecodeWatchdog();
-  }, [armDecodeWatchdog, clearRetryTimer, resetRetryBudget, src]);
+    armStartupTimer();
+  }, [armDecodeWatchdog, armStartupTimer, clearRetryTimer, clearStartupTimer, resetRetryBudget, src]);
 
   useEffect(() => {
     if ((!active && !recoverWhileInactive) || !src) {
@@ -174,11 +212,15 @@ export default function useVideoPreviewRecovery({
     const retryIfVisible = () => {
       const video = videoRef.current;
       if (!video || document.hidden) { return; }
+      armStartupTimer();
       const shouldReload = Boolean(video.error) ||
         video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
       playWithRetry(shouldReload);
     };
-    const onVisibilityChange = () => retryIfVisible();
+    const onVisibilityChange = () => {
+      if (document.hidden) { clearStartupTimer(); }
+      else { retryIfVisible(); }
+    };
     // The video is already mounted by the time this effect runs. Start the
     // request in this task so cached previews do not spend an extra turn in
     // the event loop before playback begins. The normal retry path still
@@ -189,6 +231,7 @@ export default function useVideoPreviewRecovery({
     window.addEventListener('pageshow', retryIfVisible);
     window.addEventListener('focus', retryIfVisible);
     return () => {
+      clearStartupTimer();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('resume', retryIfVisible);
       window.removeEventListener('pageshow', retryIfVisible);
@@ -196,8 +239,10 @@ export default function useVideoPreviewRecovery({
     };
   }, [
     active,
+    armStartupTimer,
     clearDecodeWatchdog,
     clearRetryTimer,
+    clearStartupTimer,
     playWithRetry,
     recoverWhileInactive,
     resetRetryBudget,
@@ -220,16 +265,19 @@ export default function useVideoPreviewRecovery({
       }
     },
     onCanPlay: () => {
+      markDecoded();
       clearRetryTimer();
       clearDecodeWatchdog();
       playWithRetry();
     },
     onLoadedData: (forcePlay = false) => {
+      markDecoded();
       clearRetryTimer();
       clearDecodeWatchdog();
       playWithRetry(false, forcePlay);
     },
     onPlaying: () => {
+      markDecoded();
       resetRetryBudget();
       clearRetryTimer();
       clearDecodeWatchdog();

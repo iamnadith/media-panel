@@ -5,11 +5,14 @@ import { startTransition, useCallback, useEffect, useRef, useState } from 'react
 import useVideoPreviewRecovery from './useVideoPreviewRecovery';
 import { releaseVideoElement } from './release-video-element';
 
+const SHARED_PREVIEW_STARTUP_TIMEOUT_MS = 20_000;
+
 export default function InlineVideoPreview({
   src,
   active,
   play = active,
   priority = false,
+  sequenceStartup = false,
   onError,
   onPrepared,
   onPlaying,
@@ -18,6 +21,7 @@ export default function InlineVideoPreview({
   active: boolean
   play?: boolean
   priority?: boolean
+  sequenceStartup?: boolean
   onError: () => void
   onPrepared?: () => boolean
   onPlaying?: () => void
@@ -35,6 +39,7 @@ export default function InlineVideoPreview({
     videoRef: ref,
     active: play,
     recoverWhileInactive: true,
+    startupTimeoutMs: sequenceStartup ? SHARED_PREVIEW_STARTUP_TIMEOUT_MS : undefined,
     src,
     onFatalError: onError,
   });

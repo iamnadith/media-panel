@@ -225,6 +225,7 @@ function VideoCard({
         active={isActive}
         play={shouldPlay}
         priority={previewStartupPriority}
+        sequenceStartup={sequencePreviewStartup}
         onPrepared={markPrepared}
         onError={previewSource.onFatalError}
         onPlaying={previewSource.onPlaying}
