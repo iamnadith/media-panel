@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -9,16 +8,14 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
-import { getMediaNearIdCached, getMediaMetaCached } from '@/media/cache';
-import { cache } from 'react';
-import { getFocalLengthFromString } from '@/focal';
+import {
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 
-const getMediaNearIdCachedCached = cache((photoId: string, focal: number) =>
-  getMediaNearIdCached(
-    photoId,
-    { focal, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  ));
+import { getFocalLengthFromString } from '@/focal';
 
 interface MediaFocalLengthProps {
   params: Promise<{ photoId: string, focal: string }>
@@ -31,7 +28,7 @@ export async function generateMetadata({
 
   const focal = getFocalLengthFromString(focalString);
 
-  const { photo } = await getMediaNearIdCachedCached(photoId, focal);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -66,20 +63,17 @@ export default async function MediaFocalLengthPage({
 
   const focal = getFocalLengthFromString(focalString);
 
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId, focal),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { focal }),
       getMediaMetaCached({ focal }),
     );
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       focal,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
 }

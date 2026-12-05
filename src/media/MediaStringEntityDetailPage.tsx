@@ -1,6 +1,5 @@
-import { PATH_ROOT } from '@/app/path';
-import { redirect } from 'next/navigation';
 import { getMediaMetaCached } from './cache';
+import { resolveCollectionMediaDetail } from './collection-media-detail';
 import MediaDetailPage from './MediaDetailPage';
 import { MediaStringEntityHeader } from './MediaStringEntity';
 import {
@@ -18,20 +17,14 @@ export default async function MediaStringEntityDetailPage({ photoId, entity, val
   value: string
 }) {
   const category = getStringEntityOptions(entity, value);
-  const primary = getStringEntityDetailPrimary(photoId);
-  const detailNavigation = getStringEntityMediaNearIdCached(photoId, entity, value);
-  const collectionMetadata = getMediaMetaCached(category);
-  // If the primary is missing, neither of these promises will reach a boundary.
-  void detailNavigation.catch(() => undefined);
-  void collectionMetadata.catch(() => undefined);
-  const photo = await primary;
-  if (!photo) { redirect(PATH_ROOT); }
+  const detail = await resolveCollectionMediaDetail(
+    getStringEntityDetailPrimary(photoId),
+    getStringEntityMediaNearIdCached(photoId, entity, value),
+    getMediaMetaCached(category),
+  );
 
   return <MediaDetailPage
-    photo={photo}
-    photos={[photo]}
-    detailNavigation={detailNavigation}
-    collectionMetadata={collectionMetadata}
+    {...detail}
     {...category}
     headerOverride={({ count, dateRange }, { photos, indexNumber }) =>
       <MediaStringEntityHeader
@@ -39,7 +32,7 @@ export default async function MediaStringEntityDetailPage({ photoId, entity, val
         value={value}
         path={getStringEntityPath(entity, value)}
         photos={photos}
-        selectedMedia={photo}
+        selectedMedia={detail.photo}
         indexNumber={indexNumber}
         count={count}
         dateRange={dateRange}

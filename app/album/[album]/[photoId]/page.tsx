@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -11,17 +10,16 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
-import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
+import {
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 import { cache } from 'react';
 import { getAlbumFromSlug } from '@/album/query';
-import { Album } from '@/album';
 
-const getMediaNearIdCachedCached = cache((photoId: string, album: Album) =>
-  getMediaNearIdCached(
-    photoId,
-    { album, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  ));
+const getCollectionAlbum = cache(getAlbumFromSlug);
 
 interface MediaTagProps {
   params: Promise<{ photoId: string, album: string }>
@@ -34,11 +32,11 @@ export async function generateMetadata({
 
   const albumSlug = decodeURIComponent(albumFromParams);
 
-  const album = await getAlbumFromSlug(albumSlug);
+  const album = await getCollectionAlbum(albumSlug);
 
   if (!album) { return {}; }
 
-  const { photo } = await getMediaNearIdCachedCached(photoId, album);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -73,24 +71,21 @@ export default async function MediaAlbumPage({
 
   const albumSlug = decodeURIComponent(albumFromParams);
 
-  const album = await getAlbumFromSlug(albumSlug);
+  const album = await getCollectionAlbum(albumSlug);
 
   if (!album) { redirect(PATH_ROOT); }
 
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId, album),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { album }),
       getMediaMetaCached({ album }),
     );
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       album,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
 }

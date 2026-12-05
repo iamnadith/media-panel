@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -9,18 +8,12 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
-  getMediaMetaCached,
-  getMediaNearIdCached,
-} from '@/media/cache';
-import { cache } from 'react';
-
-const getMediaNearIdCachedCached = cache((photoId: string) =>
-  getMediaNearIdCached(
-    photoId,
-    { recent: true, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  ));
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 
 interface MediaRecentsProps {
   params: Promise<{ photoId: string }>
@@ -31,7 +24,7 @@ export async function generateMetadata({
 }: MediaRecentsProps): Promise<Metadata> {
   const { photoId } = await params;
 
-  const { photo } = await getMediaNearIdCachedCached(photoId);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -64,20 +57,17 @@ export default async function MediaRecentsPage({
 }: MediaRecentsProps) {
   const { photoId } = await params;
 
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { recent: true }),
       getMediaMetaCached({ recent: true }),
     );
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       recent: true,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
-} 
+}

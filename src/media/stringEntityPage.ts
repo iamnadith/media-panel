@@ -13,9 +13,9 @@ import {
   pathForPerformer,
   pathForStudio,
 } from '@/app/path';
-import { getMediaCached, getMediaDetailPrimary, getMediaMetaCached, getMediaNearIdCached } from './cache';
+import { getMediaCached, getMediaMetaCached } from './cache';
+import { getCollectionDetailNavigation, getCollectionDetailPrimary } from './collection-media-detail';
 import { cache } from 'react';
-import { RELATED_GRID_MEDIA_TO_SHOW } from './index';
 import { MediaStringEntityKind, descriptionForMediaStringEntity, formatMediaStringEntity, titleForMediaStringEntity } from './MediaStringEntity';
 
 export type StringEntityRouteKey =
@@ -85,18 +85,13 @@ export const getStringEntityOverviewDataCached = cache((
   getMediaMetaCached(getStringEntityOptions(key, value)),
 ]));
 
-export const getStringEntityDetailPrimary = cache((photoId: string) => getMediaDetailPrimary(photoId));
+export { getCollectionDetailPrimary as getStringEntityDetailPrimary };
 
 export const getStringEntityMediaNearIdCached = cache((
   photoId: string,
   key: StringEntityRouteKey,
   value: string,
-) => getMediaNearIdCached(
-  photoId,
-  { ...getStringEntityOptions(key, value), limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  () => getStringEntityDetailPrimary(photoId),
-  'cards',
-));
+) => getCollectionDetailNavigation(photoId, getStringEntityOptions(key, value)));
 
 export const generateMetadataForStringEntity = async (
   key: StringEntityRouteKey,

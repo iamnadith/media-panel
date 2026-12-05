@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -9,12 +8,13 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
-  getMediaMetaCached,
-  getMediaNearIdCached,
-} from '@/media/cache';
-import { cache } from 'react';
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
+
 import {
   formatLensParams,
   getLensMediaFromParams,
@@ -22,24 +22,12 @@ import {
   LensMediaProps,
 } from '@/lens';
 
-const getMediaNearIdCachedCached = cache((
-  photoId: string,
-  make: string | undefined,
-  model: string,
-) =>
-  getMediaNearIdCached(
-    photoId, {
-      lens: formatLensParams({ make, model }),
-      limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1,
-    },
-  ));
-
 export async function generateMetadata({
   params,
 }: LensMediaProps): Promise<Metadata> {
   const { photoId, make, model } = await getLensMediaFromParams(params);
 
-  const { photo } = await getMediaNearIdCachedCached(photoId, make, model);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -76,9 +64,10 @@ export default async function MediaLensPage({
   const { photoId, make, model } = await getLensMediaFromParams(params);
 
   const routeLens = formatLensParams({ make, model });
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId, make, model),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { lens: routeLens }, 'full'),
       getMediaMetaCached({ lens: routeLens }),
       photo => {
         const lens = lensFromMedia(photo, { make, model });
@@ -89,16 +78,12 @@ export default async function MediaLensPage({
       },
     );
 
-  const lens = lensFromMedia(photo, { make, model });
+  const lens = lensFromMedia(detail.photo, { make, model });
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       lens,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
 }

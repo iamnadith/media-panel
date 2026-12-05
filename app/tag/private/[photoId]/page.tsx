@@ -1,24 +1,17 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
-  getMediaMetaCached,
-  getMediaNearIdCached,
-} from '@/media/cache';
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 import { absolutePathForMedia } from '@/app/path';
 import { TAG_PRIVATE } from '@/tag';
 import { Metadata } from 'next';
-import { cache } from 'react';
-
-const getMediaNearIdCachedCached = cache((photoId: string) =>
-  getMediaNearIdCached(
-    photoId,
-    { hidden: 'only' , limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  ));
 
 interface MediaTagProps {
   params: Promise<{ photoId: string }>
@@ -29,7 +22,7 @@ export async function generateMetadata({
 }: MediaTagProps): Promise<Metadata> {
   const { photoId } = await params;
 
-  const { photo } = await getMediaNearIdCachedCached(photoId);
+  const photo = await getCollectionDetailPrimary(photoId, 'only');
 
   if (!photo) { return {}; }
 
@@ -59,19 +52,16 @@ export default async function MediaTagPrivatePage({
 }: MediaTagProps) {
   const { photoId } = await params;
 
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId),
+      getCollectionDetailPrimary(photoId, 'only'),
+      getCollectionDetailNavigation(photoId, { hidden: 'only' }),
       getMediaMetaCached({ hidden: 'only' }),
     );
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
-      indexNumber,
-      collectionMetadata,
+      ...detail,
       tag: TAG_PRIVATE,
       shouldShare: false,
       includeFavoriteInAdminMenu: false,

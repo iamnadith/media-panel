@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -9,18 +8,12 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
-import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
-import { cache } from 'react';
-
-const getMediaNearIdCachedCached = cache((
-  photoId: string,
-  recipe: string,
-) =>
-  getMediaNearIdCached(
-    photoId,
-    { recipe, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  ));
+import {
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 
 interface MediaRecipeProps {
   params: Promise<{ photoId: string, recipe: string }>
@@ -33,7 +26,7 @@ export async function generateMetadata({
 
   const recipe = decodeURIComponent(recipeFromParams);
 
-  const { photo } = await getMediaNearIdCachedCached(photoId, recipe);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -68,20 +61,17 @@ export default async function MediaRecipePage({
 
   const recipe = decodeURIComponent(recipeFromParams);
 
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId, recipe),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { recipe }, 'full'),
       getMediaMetaCached({ recipe }),
     );
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       recipe,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
 }

@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -12,18 +11,12 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
-  getMediaMetaCached,
-  getMediaNearIdCached,
-} from '@/media/cache';
-import { cache } from 'react';
-
-const getMediaNearIdCachedCached = cache((photoId: string, year: string) =>
-  getMediaNearIdCached(
-    photoId,
-    { year, limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1 },
-  ));
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 
 interface MediaYearProps {
   params: Promise<{ photoId: string, year: string }>
@@ -35,7 +28,7 @@ export async function generateMetadata({
   const { photoId, year } = await params;
   if (!isValidMediaYear(year)) { return {}; }
 
-  const { photo } = await getMediaNearIdCachedCached(photoId, year);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -69,20 +62,17 @@ export default async function MediaYearPage({
   const { photoId, year } = await params;
   if (!isValidMediaYear(year)) { redirect(PATH_ROOT); }
 
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId, year),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { year }),
       getMediaMetaCached({ year: year }),
     );
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       year,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
 }

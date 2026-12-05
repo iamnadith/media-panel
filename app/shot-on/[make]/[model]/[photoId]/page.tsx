@@ -1,5 +1,4 @@
 import {
-  RELATED_GRID_MEDIA_TO_SHOW,
   descriptionForMedia,
   titleForMedia,
 } from '@/media';
@@ -9,36 +8,24 @@ import {
   absolutePathForMediaImage,
 } from '@/app/path';
 import MediaDetailPage from '@/media/MediaDetailPage';
-import { resolveCollectionMediaDetail } from '@/media/collection-media-detail';
 import {
-  getMediaMetaCached,
-  getMediaNearIdCached,
-} from '@/media/cache';
+  getCollectionDetailNavigation,
+  getCollectionDetailPrimary,
+  resolveCollectionMediaDetail,
+} from '@/media/collection-media-detail';
+import { getMediaMetaCached } from '@/media/cache';
 import {
   MediaCameraProps,
   cameraFromMedia,
   formatCameraParams,
 } from '@/camera';
-import { cache } from 'react';
-
-const getMediaNearIdCachedCached = cache((
-  photoId: string,
-  make: string,
-  model: string,
-) =>
-  getMediaNearIdCached(
-    photoId, {
-      camera: formatCameraParams({ make, model }),
-      limit: (RELATED_GRID_MEDIA_TO_SHOW * 2) + 1,
-    },
-  ));
 
 export async function generateMetadata({
   params,
 }: MediaCameraProps): Promise<Metadata> {
   const { photoId, make, model } = await params;
 
-  const { photo } = await getMediaNearIdCachedCached(photoId, make, model);
+  const photo = await getCollectionDetailPrimary(photoId);
 
   if (!photo) { return {}; }
 
@@ -75,9 +62,10 @@ export default async function MediaCameraPage({
   const { photoId, make, model } = await params;
 
   const routeCamera = formatCameraParams({ make, model });
-  const { photo, photos, photosGrid, indexNumber, collectionMetadata } =
+  const detail =
     await resolveCollectionMediaDetail(
-      getMediaNearIdCachedCached(photoId, make, model),
+      getCollectionDetailPrimary(photoId),
+      getCollectionDetailNavigation(photoId, { camera: routeCamera }, 'full'),
       getMediaMetaCached({ camera: routeCamera }),
       photo => {
         const camera = cameraFromMedia(photo, { make, model });
@@ -88,16 +76,12 @@ export default async function MediaCameraPage({
       },
     );
 
-  const camera = cameraFromMedia(photo, { make, model });
+  const camera = cameraFromMedia(detail.photo, { make, model });
 
   return (
     <MediaDetailPage {...{
-      photo,
-      photos,
-      photosGrid,
+      ...detail,
       camera,
-      indexNumber,
-      collectionMetadata,
     }} />
   );
 }

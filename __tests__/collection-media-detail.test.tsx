@@ -1,7 +1,10 @@
 import MediaCategoryPage from '../app/category/[category]/[photoId]/page';
 import MediaCameraPage from '../app/shot-on/[make]/[model]/[photoId]/page';
 import MediaLensPage from '../app/lens/[make]/[model]/[photoId]/page';
-import { getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
+import MediaFilmPage from '../app/film/[film]/[photoId]/page';
+import MediaRecipePage from '../app/recipe/[recipe]/[photoId]/page';
+import { getMediaDetailPrimary, getMediaMetaCached, getMediaNearIdCached } from '@/media/cache';
+import { getCollectionDetailPrimary } from '@/media/collection-media-detail';
 import { getStringEntityDetailPrimary, getStringEntityMediaNearIdCached } from '@/media/stringEntityPage';
 import type { Media } from '@/media';
 
@@ -11,7 +14,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('../src/app/path', () => ({ PATH_ROOT: '/', MISSING_FIELD: '-' }));
 jest.mock('../src/media', () => ({ RELATED_GRID_MEDIA_TO_SHOW: 12 }));
 jest.mock('../src/media/cache', () => ({
-  getMediaMetaCached: jest.fn(), getMediaNearIdCached: jest.fn(),
+  getMediaDetailPrimary: jest.fn(), getMediaMetaCached: jest.fn(), getMediaNearIdCached: jest.fn(),
 }));
 jest.mock('../src/media/stringEntityPage', () => ({
   getStringEntityDetailPrimary: jest.fn(),
@@ -73,6 +76,7 @@ it('reports the metadata error when the requested media exists', async () => {
 
 it('loads camera counts in parallel and keeps the original camera label', async () => {
   const camera = { make: 'Sony Corporation', model: 'Alpha 7' };
+  jest.mocked(getMediaDetailPrimary).mockResolvedValueOnce({ ...photo, ...camera });
   let resolveNearby!: (value: typeof validMedia) => void;
   jest.mocked(getMediaNearIdCached).mockReturnValueOnce(new Promise(resolve => {
     resolveNearby = resolve;
@@ -86,16 +90,19 @@ it('loads camera counts in parallel and keeps the original camera label', async 
   expect(loadMetadata).toHaveBeenCalledWith({
     camera: { make: 'sony-corporation', model: 'alpha-7' },
   });
-  resolveNearby({ ...validMedia, photo: { ...photo, ...camera } });
-
   const view = await page;
   expect(view.props.camera).toEqual(camera);
+  resolveNearby({ ...validMedia, photo: { ...photo, ...camera } });
+  await expect(view.props.detailNavigation).resolves.toMatchObject({ indexNumber: 2 });
   await expect(view.props.collectionMetadata).resolves.toMatchObject({ count: 25 });
   expect(loadMetadata).toHaveBeenCalledTimes(1);
 });
 
 it('uses canonical lens counts when a stale route omits the actual lens make', async () => {
   const lens = { make: 'SIGMA', model: '30mm F1.4' };
+  jest.mocked(getMediaDetailPrimary).mockResolvedValueOnce({
+    ...photo, lensMake: lens.make, lensModel: lens.model,
+  });
   jest.mocked(getMediaNearIdCached).mockResolvedValueOnce({
     ...validMedia, photo: { ...photo, lensMake: lens.make, lensModel: lens.model },
   });
@@ -110,4 +117,28 @@ it('uses canonical lens counts when a stale route omits the actual lens make', a
   expect(loadMetadata.mock.calls).toEqual([
     [{ lens: { make: undefined, model: '30mm-f1.4' } }], [{ lens }],
   ]);
+});
+
+it('keeps public media out of the private detail and hidden media out of public details', async () => {
+  const primary = jest.mocked(getMediaDetailPrimary);
+  const hidden = { ...photo, hidden: true };
+  primary.mockResolvedValueOnce(photo).mockResolvedValueOnce(hidden).mockResolvedValueOnce(hidden);
+  await expect(getCollectionDetailPrimary(photo.id, 'only')).resolves.toBeUndefined();
+  await expect(getCollectionDetailPrimary(photo.id)).resolves.toBeUndefined();
+  await expect(getCollectionDetailPrimary(photo.id, 'only')).resolves.toBe(hidden);
+  expect(primary.mock.calls).toEqual([[photo.id, true], [photo.id, false], [photo.id, true]]);
+});
+
+it.each([
+  [{ film: 'sample' }, () => MediaFilmPage({ params: Promise.resolve({ photoId: 'selected', film: 'sample' }) })],
+  [{ recipe: 'sample' }, () => MediaRecipePage({ params: Promise.resolve({ photoId: 'selected', recipe: 'sample' }) })],
+] as const)('keeps the full neighboring records for the recipe overlay in %j', async (category, openPage) => {
+  jest.mocked(getMediaDetailPrimary).mockResolvedValueOnce(photo);
+  jest.mocked(getMediaNearIdCached).mockResolvedValueOnce(validMedia);
+  loadMetadata.mockResolvedValueOnce({ count: 25, dateRange: undefined });
+  const view = await openPage();
+  expect(view.props.photo).toBe(photo);
+  expect(getMediaNearIdCached).toHaveBeenCalledWith(
+    photo.id, expect.objectContaining(category), expect.any(Function), 'full',
+  );
 });
