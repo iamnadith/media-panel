@@ -270,10 +270,12 @@ export default function ImageWithFallback({
     schedule();
     document.addEventListener('visibilitychange', schedule);
     window.addEventListener('online', schedule);
+    window.addEventListener('offline', cancel);
     return () => {
       cancel();
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('online', schedule);
+      window.removeEventListener('offline', cancel);
     };
   }, [directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, recoverVisibleImage, refProp, unoptimized]);
 

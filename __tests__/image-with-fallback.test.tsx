@@ -322,6 +322,48 @@ describe('optimized image fallback', () => {
     }
   });
 
+  it('does not start queued recovery requests while clearing the old visible cards', async () => {
+    jest.useFakeTimers();
+    const requested: HTMLImageElement[] = [];
+    jest.spyOn(window, 'Image').mockImplementation(() => {
+      const image = document.createElement('img');
+      requested.push(image);
+      return image;
+    });
+    const cards = (visible: boolean) => Array.from({ length: 6 }, (_, id) => (
+      <ImageWithFallback key={id} src={`https://storage.example/old-detail-${id}.jpg`}
+        width={300} height={200} alt={`Poster ${id}`}
+        fallbackToUnoptimized recoverVisibleImage={visible} />
+    ));
+    const view = render(cards(true));
+    try {
+      act(() => jest.advanceTimersByTime(4_000));
+      expect(requested).toHaveLength(3);
+
+      view.rerender(cards(false));
+      act(() => jest.runAllTicks());
+      expect(requested).toHaveLength(3);
+      expect(requested.every(image => !image.hasAttribute('src'))).toBe(true);
+
+      view.rerender(cards(true));
+      act(() => jest.advanceTimersByTime(4_000));
+      expect(requested).toHaveLength(6);
+
+      const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      fireEvent(window, new Event('offline'));
+      act(() => jest.advanceTimersByTime(10_000));
+      expect(requested).toHaveLength(6);
+      expect(requested.every(image => !image.hasAttribute('src'))).toBe(true);
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      act(() => jest.advanceTimersByTime(4_000));
+      expect(requested).toHaveLength(9);
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
   it('tries the optimizer on remount if the direct fallback also failed', () => {
     const src = 'https://storage.example/recover-transform.jpg';
     const poster = <ImageWithFallback src={src} width={300} height={200}

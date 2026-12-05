@@ -2,6 +2,7 @@ const MAX_ACTIVE_PROBES = 3;
 const PROBE_TIMEOUT_MS = 5_000;
 const pendingProbes = new Set<() => void>();
 let activeProbes = 0;
+let refillScheduled = false;
 
 const startPendingProbes = () => {
   for (const start of pendingProbes) {
@@ -11,6 +12,15 @@ const startPendingProbes = () => {
   }
 };
 
+const scheduleProbeRefill = () => {
+  if (refillScheduled || pendingProbes.size === 0) { return; }
+  refillScheduled = true;
+  queueMicrotask(() => {
+    refillScheduled = false;
+    startPendingProbes();
+  });
+};
+
 export const queueVisibleImageProbe = (
   src: string,
   canStart: () => boolean,
@@ -18,7 +28,7 @@ export const queueVisibleImageProbe = (
 ) => {
   let image: HTMLImageElement | undefined;
   let timeout: number | undefined;
-  const clear = () => {
+  const clear = (cancelled = false) => {
     if (!image) { return; }
     window.clearTimeout(timeout);
     image.onload = null;
@@ -26,7 +36,10 @@ export const queueVisibleImageProbe = (
     if (!image.complete) { image.removeAttribute('src'); }
     image = undefined;
     activeProbes--;
-    startPendingProbes();
+    // A single React commit can cancel a whole group. Let its remaining
+    // cleanups remove queued probes before refilling slots.
+    if (cancelled) { scheduleProbeRefill(); }
+    else { startPendingProbes(); }
   };
   const start = () => {
     if (!canStart()) { return; }
@@ -37,7 +50,7 @@ export const queueVisibleImageProbe = (
       clear();
       onLoad();
     };
-    image.onerror = clear;
+    image.onerror = () => clear();
     timeout = window.setTimeout(clear, PROBE_TIMEOUT_MS);
     image.src = src;
   };
@@ -46,6 +59,6 @@ export const queueVisibleImageProbe = (
 
   return () => {
     pendingProbes.delete(start);
-    clear();
+    clear(true);
   };
 };
