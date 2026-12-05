@@ -163,13 +163,14 @@ export type MediaViewportAnchor = {
   viewportTop: number
 };
 
-export const captureMediaViewportAnchor = (): MediaViewportAnchor | undefined => {
+export const captureMediaViewportAnchor = (groupBounds?: Map<HTMLElement, DOMRect>): MediaViewportAnchor | undefined => {
   const headerBottom = document.querySelector<HTMLElement>('[data-site-header]')
     ?.getBoundingClientRect().bottom ?? 0;
   const candidates = getGridCardsNearViewport(
     '[data-media-smart-preview-card][data-media-id], [data-media-smart-preview-card] [data-media-id]',
     headerBottom,
     window.innerHeight,
+    groupBounds,
   );
   let anchor: HTMLElement | undefined;
   let nearest = Infinity;

@@ -103,6 +103,52 @@ it('gives the active grid control a focusable button role', () => {
   expect(mockSetIsWideGrid).not.toHaveBeenCalled();
 });
 
+it.each([false, true])('animates a visible card without rescanning the feed (card node replaced: %s)', replaceCard => {
+  const media = render(<div data-media-grid-layout-group="">
+    <div data-testid="motion-card" data-media-smart-preview-card="" data-preview-id="visible" />
+  </div>);
+  const card = media.getByTestId('motion-card');
+  const measureGroup = jest.fn(() => new DOMRect(0, 0, 400, 400));
+  card.parentElement!.getBoundingClientRect = measureGroup;
+  let switched = false;
+  card.getBoundingClientRect = () => new DOMRect(switched ? 100 : 0, 60, 100, 80);
+  const cancel = jest.fn();
+  const animate = jest.fn(() => ({ cancel, finished: Promise.resolve() }));
+  card.animate = animate as unknown as HTMLElement['animate'];
+  mockSetIsWideGrid.mockImplementationOnce(() => {
+    switched = true;
+    if (replaceCard) {
+      const replacement = card.cloneNode() as HTMLElement;
+      replacement.getBoundingClientRect = card.getBoundingClientRect;
+      replacement.animate = card.animate;
+      card.replaceWith(replacement);
+    }
+  });
+  const matchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: () => ({ matches: false, addEventListener: jest.fn(), removeEventListener: jest.fn() }),
+  });
+  const query = jest.spyOn(document, 'querySelectorAll');
+  const switcher = renderSwitcher('grid');
+  try {
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(animate.mock.calls[0]).toEqual([
+      expect.arrayContaining([expect.objectContaining({ transform: expect.stringContaining('-100px') })]),
+      expect.objectContaining({ duration: 360 }),
+    ]);
+    expect(measureGroup).toHaveBeenCalledTimes(1);
+    expect(query).not.toHaveBeenCalledWith('[data-media-smart-preview-card][data-preview-id]');
+  } finally {
+    query.mockRestore();
+    switcher.unmount();
+    media.unmount();
+    if (matchMedia) { Object.defineProperty(window, 'matchMedia', matchMedia); }
+    else { Reflect.deleteProperty(window, 'matchMedia'); }
+  }
+});
+
 it('keeps unavailable sort controls inert on routes without sorting', () => {
   const { container, unmount } = renderSwitcher();
   const hiddenSort = container.querySelector('a[aria-label^="View "]');

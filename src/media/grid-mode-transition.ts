@@ -25,7 +25,12 @@ export const getUntransformedLayoutTop = (element: HTMLElement | null) => {
   return top;
 };
 
-export const getGridCardsNearViewport = (cardSelector: string, top: number, bottom: number) => {
+export const getGridCardsNearViewport = (
+  cardSelector: string,
+  top: number,
+  bottom: number,
+  groupBounds = new Map<HTMLElement, DOMRect>(),
+) => {
   const groups = document.querySelectorAll<HTMLElement>(LAYOUT_GROUP_SELECTOR);
   if (!groups.length) { return Array.from(document.querySelectorAll<HTMLElement>(cardSelector)); }
   // Group bounds can rule out hundreds of cards without reading their layout.
@@ -45,12 +50,12 @@ export const getGridCardsNearViewport = (cardSelector: string, top: number, bott
   for (const gridGroups of groupsByGrid.values()) {
     // MediaGrid stacks these sibling groups top to bottom. Locate the first
     // overlapping group without measuring the full catalog during navigation.
-    const groupRects = new Map<number, DOMRect>();
     const rectAt = (index: number) => {
-      const measured = groupRects.get(index);
+      const group = gridGroups[index];
+      const measured = groupBounds.get(group);
       if (measured) { return measured; }
-      const rect = gridGroups[index].getBoundingClientRect();
-      groupRects.set(index, rect);
+      const rect = group.getBoundingClientRect();
+      groupBounds.set(group, rect);
       return rect;
     };
     let start = 0;

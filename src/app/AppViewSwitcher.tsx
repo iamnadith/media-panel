@@ -54,24 +54,29 @@ const GAP_CLASS_LEFT  = 'ml-0.5 sm:ml-1';
 const GRID_MODE_SWITCH_DURATION_MS = 360;
 const GRID_MODE_SWITCH_FEEDBACK_MS = GRID_MODE_SWITCH_DURATION_MS + 20;
 const GRID_MODE_CAPTURE_BUFFER_PX = 96;
+const GRID_CARD_SELECTOR = '[data-media-smart-preview-card][data-preview-id]';
 const activeGridModeAnimations = new Map<HTMLElement, Animation>();
 
-// Animate the plain card element, not its Framer Motion wrapper. Framer owns
-// the wrapper transform and can overwrite a simultaneous WAAPI FLIP.
-const getGridAnimationSurface = (card: HTMLElement) => card;
+type CapturedGridCard = {
+  id: string
+  surface: HTMLElement
+  tile: HTMLElement | null
+  rect: GridModeCardRect
+};
 
-const captureVisibleGridCards = () => {
-  const cards = new Map<string, GridModeCardRect>();
+const captureVisibleGridCards = (groupBounds: Map<HTMLElement, DOMRect>) => {
+  const cards: CapturedGridCard[] = [];
   const cardsNearViewport = getGridCardsNearViewport(
-    '[data-media-smart-preview-card][data-preview-id]',
+    GRID_CARD_SELECTOR,
     -GRID_MODE_CAPTURE_BUFFER_PX,
     window.innerHeight + GRID_MODE_CAPTURE_BUFFER_PX,
+    groupBounds,
   );
   // A transform from the previous switch can bring a card on screen even
   // when its layout group is outside the viewport.
-  new Set([...cardsNearViewport, ...activeGridModeAnimations.keys()]).forEach(element => {
-    const surface = getGridAnimationSurface(element);
-    if (!surface.isConnected) { return; }
+  new Set([...cardsNearViewport, ...activeGridModeAnimations.keys()]).forEach(surface => {
+    const id = surface.dataset.previewId;
+    if (!surface.isConnected || !id) { return; }
     const rect = surface.getBoundingClientRect();
     if (
       rect.bottom <= -GRID_MODE_CAPTURE_BUFFER_PX ||
@@ -79,15 +84,18 @@ const captureVisibleGridCards = () => {
     ) {
       return;
     }
-    const id = element.dataset.previewId;
-    if (id) {
-      cards.set(id, {
+    // Animate the plain card; its outer wrapper can have its own transform.
+    cards.push({
+      id,
+      surface,
+      tile: surface.parentElement,
+      rect: {
         left: rect.left,
         top: rect.top,
         width: rect.width,
         height: rect.height,
-      });
-    }
+      },
+    });
   });
   // Read every visual rectangle before cancelling an interrupted transition.
   // Cancelling in the same task cannot paint a jump, and the captured visual
@@ -97,30 +105,43 @@ const captureVisibleGridCards = () => {
   return cards;
 };
 
+const findCommittedGridCard = ({ id, surface, tile }: CapturedGridCard) => {
+  if (surface.isConnected && surface.dataset.previewId === id) { return surface; }
+  // Activating a grid group can replace a dormant link inside the same tile.
+  const replacement = tile?.firstElementChild;
+  if (replacement instanceof HTMLElement && replacement.isConnected &&
+      replacement.matches(GRID_CARD_SELECTOR) && replacement.dataset.previewId === id) {
+    return replacement;
+  }
+  if (typeof globalThis.CSS?.escape === 'function') {
+    return document.querySelector<HTMLElement>(`${GRID_CARD_SELECTOR}[data-preview-id="${CSS.escape(id)}"]`);
+  }
+  return Array.from(document.querySelectorAll<HTMLElement>(GRID_CARD_SELECTOR))
+    .find(card => card.dataset.previewId === id);
+};
+
 const animateVisibleGridCards = (
-  previous: Map<string, GridModeCardRect>,
+  previous: CapturedGridCard[],
 ) => {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { return; }
   const pending: Array<{
     surface: HTMLElement
     transition: NonNullable<ReturnType<typeof getGridModeCardTransition>>
   }> = [];
-  document.querySelectorAll<HTMLElement>(
-    '[data-media-smart-preview-card][data-preview-id]',
-  ).forEach(element => {
-    const id = element.dataset.previewId;
-    const from = id ? previous.get(id) : undefined;
-    if (!from) { return; }
-    const surface = getGridAnimationSurface(element);
+  const measuredSurfaces = new Set<HTMLElement>();
+  for (const card of previous) {
+    const surface = findCommittedGridCard(card);
+    if (!surface || measuredSurfaces.has(surface)) { continue; }
+    measuredSurfaces.add(surface);
     const rect = surface.getBoundingClientRect();
-    const transition = getGridModeCardTransition(from, {
+    const transition = getGridModeCardTransition(card.rect, {
       left: rect.left,
       top: rect.top,
       width: rect.width,
       height: rect.height,
     });
     if (transition) { pending.push({ surface, transition }); }
-  });
+  }
   // All final rectangles were read above. Starting each animation now keeps
   // the browser from painting the committed grid before its inverse transform
   // is active, eliminating the old "new layout, then animation" flash.
@@ -252,8 +273,9 @@ export default function AppViewSwitcher({
   const searchFeedbackTimeoutRef =
     useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const toggleGridMode = useCallback(() => {
-    const viewportAnchor = captureMediaViewportAnchor();
-    const visibleCards = captureVisibleGridCards();
+    const groupBounds = new Map<HTMLElement, DOMRect>();
+    const viewportAnchor = captureMediaViewportAnchor(groupBounds);
+    const visibleCards = captureVisibleGridCards(groupBounds);
     document.documentElement.dataset.gridModeSwitching = 'true';
     // Commit the new column layout before restoring the visible card. This
     // prevents the same scrollTop from pointing at unrelated media when the
