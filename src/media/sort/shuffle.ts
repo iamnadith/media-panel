@@ -21,9 +21,10 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   if (request.method !== 'GET' || request.nextUrl.pathname.startsWith('/api/')) { return unchanged; }
   const headers = request.headers;
   const destination = headers.get('sec-fetch-dest');
-  const isDocument = destination === 'document' || (!destination &&
-    Boolean(headers.get('accept')?.includes('text/html')));
-  if (!isDocument || headers.get('rsc') === '1' ||
+  const mode = headers.get('sec-fetch-mode');
+  const isDocument = (!mode || mode === 'navigate') && (destination === 'document' ||
+    (!destination && Boolean(headers.get('accept')?.includes('text/html'))));
+  if (!isDocument || headers.get('rsc') === '1' || headers.has('next-router-prefetch') ||
       [headers.get('purpose'), headers.get('sec-purpose')].some(value => value?.includes('prefetch'))) {
     return unchanged;
   }

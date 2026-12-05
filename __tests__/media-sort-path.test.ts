@@ -125,7 +125,8 @@ describe('shuffle session', () => {
       expect.objectContaining({ httpOnly: true, secure: true, path: '/' }),
     );
 
-    for (const path of ['/full/shuffle/descending', '/search?q=media', '/media-id', '/grid/shuffle/descending']) {
+    for (const path of ['/full/shuffle/descending', '/search?q=media', '/album/example',
+      '/media-id', '/grid/shuffle/descending']) {
       // Next strips the RSC headers in Proxy, but the request is still a fetch.
       expect(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'empty', 'cache-control': 'no-cache' }, seed)))
         .toBe(true);
@@ -140,8 +141,24 @@ describe('shuffle session', () => {
     await expect(getShuffleSeed('shuffle')).resolves.toBe(seed);
   });
 
+  it.each([
+    ['sec-fetch-mode', 'cors'],
+    ['next-router-prefetch', '1'],
+    ['rsc', '1'],
+  ])('ignores background revalidation with %s', (name, value) => {
+    expect(withShuffleSession(makeRequest('/full/shuffle/descending', {
+      [name]: value,
+      accept: 'text/html',
+      'cache-control': 'no-cache',
+    }, seed))).toBe(true);
+  });
+
   it.each(['max-age=0', 'no-cache'])('rotates the seed on a document reload with %s', directive => {
-    const headers = { 'sec-fetch-dest': 'document', 'cache-control': directive };
+    const headers = {
+      'sec-fetch-dest': 'document',
+      'sec-fetch-mode': 'navigate',
+      'cache-control': directive,
+    };
     const path = `/media-id?sort=shuffle&shuffle=${seed}`;
     const response = withShuffleSession(makeRequest(path, headers, seed));
     if (response === true) { throw new Error('Expected the reload to rotate the seed'); }
@@ -150,6 +167,10 @@ describe('shuffle session', () => {
     expect(newSeed).not.toBe(seed);
     expect(withShuffleSession(makeRequest(path, { ...headers, 'sec-purpose': 'prefetch' }, seed)))
       .toBe(true);
+    expect(withShuffleSession(makeRequest('/full/shuffle/descending', {
+      'sec-fetch-dest': 'document',
+      'sec-fetch-mode': 'navigate',
+    }, newSeed))).toBe(true);
   });
 
   it('consumes the automatic page recovery marker without reseeding', () => {

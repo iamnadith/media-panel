@@ -22,6 +22,7 @@ import AdminRegistrationRetryButton from '../AdminRegistrationRetryButton';
 import AdminRegistrationErrorButton from '../AdminRegistrationErrorButton';
 import { toastSuccess, toastWarning } from '@/toast';
 import LoaderButton from '@/components/primitives/LoaderButton';
+import { reloadPreservingShuffle } from '@/media/sort/reload';
 import {
   INITIAL_BACKEND_STATUS_STATE,
   getBackendStatusSnapshot,
@@ -265,7 +266,7 @@ export default function BackendStats({
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.error) throw new Error(data.error || 'Retry failed');
       toastSuccess(`Requeued ${data.requeued || 0} failed ${type} job${data.requeued === 1 ? '' : 's'}`);
-      window.setTimeout(() => window.location.reload(), 250);
+      window.setTimeout(reloadPreservingShuffle, 250);
     } catch (error) {
       toastWarning(error instanceof Error ? error.message : 'Unable to retry failed jobs');
     } finally {
