@@ -699,6 +699,38 @@ it('cancels outgoing signing and compatibility warmups when detail navigation st
   }
 });
 
+it('gives detail startup priority over signing the alternate encoding until playback starts', async () => {
+  jest.useFakeTimers();
+  const alternateSignals: AbortSignal[] = [];
+  const fetchDownload = jest.spyOn(global, 'fetch').mockImplementation((url, init) => {
+    const signal = init?.signal;
+    if (!String(url).includes('verify=1') || !signal) { return Promise.resolve(new Response(null, { status: 404 })); }
+    alternateSignals.push(signal);
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  const view = render(<MediaLarge
+    photo={{ ...photo, url: 'https://drive.example/storage/library/startup-priority.mp4' }}
+    priority broadcastDetailVideoPlayback showTitle={false}
+  />);
+  try {
+    await act(async () => { jest.advanceTimersByTime(400); });
+    expect(alternateSignals.map(signal => signal.aborted)).toEqual([false]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    expect(alternateSignals.map(signal => signal.aborted)).toEqual([true]);
+
+    const player = view.container.querySelector('video[controls]')!;
+    expect(player.getAttribute('src')).toContain('startup-priority.mp4');
+    fireEvent.playing(player);
+    expect(alternateSignals.map(signal => signal.aborted)).toEqual([true, false]);
+  } finally {
+    view.unmount();
+    fetchDownload.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it.each([false, true])('cancels in-flight playback URL renewal when leaving the video (detail: %s)', async detail => {
   jest.useFakeTimers();
   const preparedUrl = 'https://storage.example/signed-original';

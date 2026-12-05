@@ -101,6 +101,7 @@ import {
 } from './subtitle-manifest';
 import {
   getCompatibilityPlaybackUrl,
+  isMatroskaPlaybackUrl,
   selectInitialVideoPlaybackUrl,
   selectRetryVideoPlaybackUrl,
 } from './compatibility-playback';
@@ -959,6 +960,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       preparedCompatibility.expiresAt > Date.now() + 10_000) {
       return compatibilityPlaybackUrl;
     }
+    if (!compatibilityPlaybackUrl || !isMatroskaPlaybackUrl(photo.url)) { return photo.url; }
     const capabilityVideo = videoRef.current ?? document.createElement('video');
     return selectInitialVideoPlaybackUrl({
       sourceUrl: photo.url,
@@ -990,6 +992,15 @@ const MediaLargeContent = memo(function MediaLargeContent({
         useCompatibility: selected === compatibilityPlaybackUrl,
       }
       : getPlaybackSource();
+    if (broadcastDetailVideoPlayback) {
+      window.clearTimeout(alternateWarmupTimer.current);
+      alternateWarmupTimer.current = undefined;
+      const alternate = source.useCompatibility ? photo.url : compatibilityPlaybackUrl;
+      if (alternate) {
+        pendingFullVideoWarmups.current.get(alternate)?.abort();
+        pendingFullVideoWarmups.current.delete(alternate);
+      }
+    }
     retriedPlaybackUrls.current.clear();
     fullVideoResumeTime.current = 0;
     fullVideoAttemptRef.current += 1;
@@ -1025,7 +1036,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     warmFullVideoDownload,
   ]);
   const prewarmFullVideoDownload = useCallback(() => {
-    if (isLeavingDetail.current) { return; }
+    if (isLeavingDetail.current || (broadcastDetailVideoPlayback && fullVideoRef.current)) { return; }
     const preferred = priority ? getPreferredFullVideoUrl() : undefined;
     warmFullVideoDownload(photo.url, false, preferred === photo.url ? 'auto' : 'low');
     if (!priority || !compatibilityPlaybackUrl) { return; }
@@ -1881,6 +1892,14 @@ const MediaLargeContent = memo(function MediaLargeContent({
                     }}
                     onPlaying={() => {
                       if (isFullVideoElement) {
+                        if (broadcastDetailVideoPlayback && !hasStartedMainVideoPlayback &&
+                          !isLeavingDetail.current && compatibilityPlaybackUrl) {
+                          warmFullVideoDownload(
+                            shouldUseCompatibilityPlayback ? photo.url : compatibilityPlaybackUrl,
+                            !shouldUseCompatibilityPlayback,
+                            'low',
+                          );
+                        }
                         setIsFullVideoFrameReady(true);
                         setHasStartedMainVideoPlayback(true);
                         setIsMainVideoActuallyPlaying(true);
@@ -2060,7 +2079,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                   });
                   // The player is already requesting the chosen source. Warm
                   // only its fallback after play starts in the input event.
-                  if (compatibilityPlaybackUrl) {
+                  if (!broadcastDetailVideoPlayback && compatibilityPlaybackUrl) {
                     warmFullVideoDownload(
                       useCompatibility ? photo.url : compatibilityPlaybackUrl,
                       !useCompatibility,
