@@ -4,7 +4,7 @@ import {
   KEY_MEDIA, revalidateMediaKey,
 } from '@/media/cache';
 import type { Media } from '@/media';
-import { getGridMetadataPage, getMedia, getMediaNearId, type MediaPage } from '@/media/query';
+import { getGridMetadataPage, getMedia, getMediaNearId, getMediaPage, type MediaPage } from '@/media/query';
 
 jest.mock('next/cache', () => ({
   unstable_cache: jest.fn(read => read),
@@ -12,7 +12,7 @@ jest.mock('next/cache', () => ({
 }));
 jest.mock('../src/media/query', () => ({
   getMedia: jest.fn(),
-  getMediaPage: async () => ({ photos: [], hasMore: true }),
+  getMediaPage: jest.fn(async () => ({ photos: [], hasMore: true })),
   getGridMetadataPage: jest.fn(),
   getMediaNearId: jest.fn(),
 }));
@@ -124,6 +124,22 @@ it('keys pages by their exclusions without sending the ID list as a cache tag', 
   expect(options?.tags).toContain(KEY_MEDIA);
   expect(options?.tags?.some(tag => tag.startsWith('excludeIds-'))).toBe(false);
   expect(options?.tags?.every(tag => tag.length <= 256)).toBe(true);
+});
+
+it('shares overlapping Full reads for the same Shuffle order and retries failed reads', async () => {
+  const read = jest.mocked(getMediaPage);
+  const options = { limit: 24, sortBy: 'shuffle' as const, shuffleSeed: 'a'.repeat(32) };
+  const page = { photos: [], hasMore: true };
+  let reject!: (error: Error) => void;
+  read.mockClear().mockReturnValueOnce(new Promise((_resolve, fail) => { reject = fail; }));
+  const prefetched = getMediaPageCached(options);
+  expect(getMediaPageCached({ ...options })).toBe(prefetched);
+  await expect(getMediaPageCached({ ...options, shuffleSeed: 'b'.repeat(32) })).resolves.toEqual(page);
+  expect(read).toHaveBeenCalledTimes(2);
+  reject(new Error('Read interrupted'));
+  await expect(prefetched).rejects.toThrow('Read interrupted');
+  await expect(getMediaPageCached(options)).resolves.toEqual(page);
+  expect(read).toHaveBeenCalledTimes(3);
 });
 
 it('shares only identical in-flight grid reads and starts fresh after invalidation', async () => {

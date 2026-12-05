@@ -85,6 +85,7 @@ const KEY_YEARS             = 'years';
 const KEY_COUNT             = 'count';
 const KEY_DATE_RANGE        = 'date-range';
 const MAX_CACHE_TAG_LENGTH = 256;
+const pendingFullPageReads = new Map<string, Promise<MediaPage>>();
 const pendingGridPageReads = new Map<string, Promise<MediaPage>>();
 const pendingNearbyReads = new Map<string, ReturnType<typeof getMediaNearId>>();
 const pendingDetailPrimaryReads = new Map<string, Promise<Media | undefined>>();
@@ -167,6 +168,7 @@ const getCacheOptions = (
 });
 
 export const revalidateMediaKey = (immediate = false) => {
+  pendingFullPageReads.clear();
   pendingGridPageReads.clear();
   pendingNearbyReads.clear();
   pendingDetailPrimaryReads.clear();
@@ -301,12 +303,17 @@ const parseCachedMediaPage = ({ photos, ...page }: MediaPage): MediaPage => ({
   photos: parseCachedMediaItemsDates(photos),
 });
 
-export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) =>
-  options.sortBy === 'shuffle' ? getMediaPage(options) : unstable_cache(
-    () => getMediaPage(options),
+export const getMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) => {
+  const pageKey = JSON.stringify(options);
+  // Intent prefetch and a click can overlap on a cold Full feed.
+  const readPage = () => sharePendingMediaRead(pendingFullPageReads, pageKey, () => getMediaPage(options));
+  if (options.sortBy === 'shuffle') { return readPage(); }
+  return unstable_cache(
+    readPage,
     [KEY_MEDIA, 'page', ...getMediaCacheKeys(options)],
     getCacheOptions(getMediaCacheTags(options)),
   )().then(parseCachedMediaPage);
+};
 
 const compactGridPlaceholders = (photos: Media[]) =>
   BLUR_ENABLED && photos.some(getResizableGridPlaceholder)

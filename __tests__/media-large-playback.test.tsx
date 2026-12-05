@@ -4,6 +4,8 @@ import MediaLarge from '@/media/MediaLarge';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
+let mockIsCommandKOpen = false;
+let mockAreMediaMatted = false;
 const mockRouter = { prefetch: jest.fn() };
 
 jest.mock('next/navigation', () => ({
@@ -15,7 +17,11 @@ jest.mock('camelcase-keys', () => ({
   default: (value: unknown) => value,
 }));
 jest.mock('../src/app/AppState', () => ({
-  useAppState: () => ({ videoPreviewMode: mockVideoPreviewMode }),
+  useAppState: () => ({
+    videoPreviewMode: mockVideoPreviewMode,
+    isCommandKOpen: mockIsCommandKOpen,
+    areMediaMatted: mockAreMediaMatted,
+  }),
 }));
 jest.mock('../src/admin/AdminMediaMenu', () => () => null);
 jest.mock('../src/media/actions', () => ({}));
@@ -44,6 +50,28 @@ const photo = {
   contentType: [],
   performers: [],
 } as unknown as Media;
+
+it('keeps the full player subtree out of unrelated AppState renders', () => {
+  const readAspect = jest.fn(() => photo.aspectRatio);
+  const item = { ...photo, get aspectRatio() { return readAspect(); } };
+  const card = () => <MediaLarge photo={item} showTitle={false} />;
+  const view = render(card());
+  try {
+    expect(readAspect).toHaveBeenCalled();
+    readAspect.mockClear();
+    mockIsCommandKOpen = true;
+    view.rerender(card());
+    expect(readAspect).not.toHaveBeenCalled();
+
+    mockAreMediaMatted = true;
+    view.rerender(card());
+    expect(readAspect).toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    mockIsCommandKOpen = false;
+    mockAreMediaMatted = false;
+  }
+});
 
 it('reuses the grid poster in the detail player and falls back to Next image delivery', () => {
   const posterUrl = '/media/video-poster.jpg';

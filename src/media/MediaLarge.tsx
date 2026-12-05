@@ -44,12 +44,14 @@ import AdminMediaMenu from '@/admin/AdminMediaMenu';
 import { RevalidateMedia } from './InfiniteMediaScroll';
 import type { MediaSetCategory } from '../category';
 import {
+  memo,
   useCallback,
   useMemo,
   useRef,
   useState,
   useEffect,
   TouchEvent,
+  type ComponentProps,
   type ReactNode,
 } from 'react';
 import { createPortal, flushSync, preconnect } from 'react-dom';
@@ -57,7 +59,7 @@ import useVisibility from '@/utility/useVisibility';
 import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delivery';
 import Spinner from '@/components/Spinner';
 import MediaDate from './MediaDate';
-import { useAppState } from '@/app/AppState';
+import { useAppState, type AppStateContextType } from '@/app/AppState';
 import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
@@ -218,7 +220,35 @@ function FullVideoLoadingStatus({ buffering }: { buffering: boolean }) {
   );
 }
 
-export default function MediaLarge({
+type MediaLargeAppState = Pick<AppStateContextType,
+  'videoPreviewMode' | 'areZoomControlsShown' | 'areMediaMatted' |
+  'shouldDebugRecipeOverlays' | 'isUserSignedIn' | 'setNextMediaAnimation'>;
+
+export default function MediaLarge(
+  props: Omit<ComponentProps<typeof MediaLargeContent>, keyof MediaLargeAppState>,
+) {
+  const {
+    videoPreviewMode,
+    areZoomControlsShown,
+    areMediaMatted,
+    shouldDebugRecipeOverlays,
+    isUserSignedIn,
+    setNextMediaAnimation,
+  } = useAppState();
+
+  // Full pages can have dozens of players mounted. Keep global menu, timezone
+  // and upload updates out of the player subtree unless its inputs change.
+  return <MediaLargeContent {...props} {...{
+    videoPreviewMode,
+    areZoomControlsShown,
+    areMediaMatted,
+    shouldDebugRecipeOverlays,
+    isUserSignedIn,
+    setNextMediaAnimation,
+  }} />;
+}
+
+const MediaLargeContent = memo(function MediaLargeContent({
   photo,
   className,
   album,
@@ -270,6 +300,12 @@ export default function MediaLarge({
   preloadFullVideoDownload = true,
   sortBy,
   shuffleSeed,
+  videoPreviewMode = 'smart',
+  areZoomControlsShown,
+  areMediaMatted,
+  shouldDebugRecipeOverlays,
+  isUserSignedIn,
+  setNextMediaAnimation,
 }: {
   photo: Media
   className?: string
@@ -313,7 +349,7 @@ export default function MediaLarge({
   sortBy?: SortBy
   shuffleSeed?: string
 } & Pick<MediaSetCategory, 'camera' | 'lens' | 'tag' | 'category' |
-  'studio' | 'performer' | 'contentType' | 'film' | 'recipe' | 'focal'>) {
+  'studio' | 'performer' | 'contentType' | 'film' | 'recipe' | 'focal'> & MediaLargeAppState) {
   const router = useRouter();
   const pathname = usePathname();
   const feedSortBy = sortBy ?? getFeedSortByFromPath(pathname);
@@ -363,7 +399,6 @@ export default function MediaLarge({
     fullVideoRef.current = video;
     videoRef.current = video ?? previewVideoRef.current;
   }, []);
-  const { videoPreviewMode = 'smart' } = useAppState();
   const [isPageResuming, setIsPageResuming] = useState(false);
   const resumeImageTimer = useRef<number | undefined>(undefined);
   const [isFullVideoPlaying, setIsFullVideoPlaying] = useState(false);
@@ -587,14 +622,6 @@ export default function MediaLarge({
   }, [isVideo]);
 
   
-
-  const {
-    areZoomControlsShown,
-    areMediaMatted,
-    shouldDebugRecipeOverlays,
-    isUserSignedIn,
-    setNextMediaAnimation,
-  } = useAppState();
 
   const appText = useAppText();
 
@@ -2594,4 +2621,4 @@ export default function MediaLarge({
       />}
     </>
   );
-};
+});
