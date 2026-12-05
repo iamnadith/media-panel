@@ -1,10 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import Viewer from 'viewerjs';
 import ZoomControls, { type ZoomControlsRef } from '@/components/image/ZoomControls';
+import useMetaThemeColor from '@/utility/useMetaThemeColor';
 
 jest.mock('viewerjs', () => jest.fn());
-jest.mock('../src/app/AppState', () => ({ useAppState: () => ({}) }));
 jest.mock('../src/utility/useMetaThemeColor', () => jest.fn());
 
 const show = jest.fn();
@@ -16,12 +16,14 @@ beforeEach(() => {
 });
 
 it('mounts a lazy photo without initializing Viewer and opens it on the first click', () => {
-  const { unmount } = render(<ZoomControls isEnabled>
+  const onKeyboardCommandsChange = jest.fn();
+  const { unmount } = render(<ZoomControls isEnabled {...{ onKeyboardCommandsChange }}>
     <img alt="Photo" src="/photo.jpg" loading="lazy" />
   </ZoomControls>);
   const photo = screen.getByAltText('Photo');
 
   expect(Viewer).not.toHaveBeenCalled();
+  expect(useMetaThemeColor).not.toHaveBeenCalled();
   expect(photo.getAttribute('loading')).toBe('lazy');
 
   fireEvent.click(photo);
@@ -29,6 +31,13 @@ it('mounts a lazy photo without initializing Viewer and opens it on the first cl
   expect(Viewer).toHaveBeenCalledTimes(1);
   expect(Viewer).toHaveBeenCalledWith(photo, expect.any(Object));
   expect(show).toHaveBeenCalledTimes(1);
+
+  const options = jest.mocked(Viewer).mock.calls[0][1];
+  act(() => options?.show?.(new CustomEvent('show')));
+  expect(useMetaThemeColor).toHaveBeenCalledWith({ colorLight: '#000' });
+  expect(onKeyboardCommandsChange).toHaveBeenLastCalledWith(false);
+  act(() => options?.hidden?.(new CustomEvent('hidden')));
+  expect(onKeyboardCommandsChange).toHaveBeenLastCalledWith(true);
 
   unmount();
   expect(destroy).toHaveBeenCalledTimes(1);

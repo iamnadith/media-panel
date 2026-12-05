@@ -1,12 +1,18 @@
 import clsx from 'clsx/lite';
 import { ReactNode, RefObject, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import useMetaThemeColor from '@/utility/useMetaThemeColor';
 import useImageZoomControls from './useImageZoomControls';
 import { RiCollapseDiagonalLine, RiExpandDiagonalLine } from 'react-icons/ri';
 
 export type ZoomControlsRef = {
   open: () => void
   zoomTo: (zoomLevel?: number) => void
+}
+
+function ZoomThemeColor({ colorLight }: { colorLight: string }) {
+  useMetaThemeColor({ colorLight });
+  return null;
 }
 
 export default function ZoomControls({
@@ -19,6 +25,7 @@ export default function ZoomControls({
   selectImageElement?: (container: HTMLElement | null) =>
     HTMLImageElement | null
   isEnabled?: boolean
+  onKeyboardCommandsChange?: (enabled: boolean) => void
 }) {
   const refImageContainer = useRef<HTMLDivElement>(null);
 
@@ -29,6 +36,7 @@ export default function ZoomControls({
     zoomTo,
     zoomLevel,
     viewerContainer,
+    colorLight,
   } = useImageZoomControls({
     refImageContainer,
     ...props,
@@ -63,6 +71,7 @@ export default function ZoomControls({
       onClick={props.isEnabled ? event => openFromImage(event.target) : undefined}
     >
       {children}
+      {props.isEnabled && colorLight && <ZoomThemeColor colorLight={colorLight} />}
       {props.isEnabled && viewerContainer?.isConnected
         ? createPortal(button, viewerContainer)
         : null}

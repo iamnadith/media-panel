@@ -1,5 +1,3 @@
-import useMetaThemeColor from '@/utility/useMetaThemeColor';
-import { useAppState } from '@/app/AppState';
 import {
   ComponentProps,
   RefObject,
@@ -15,6 +13,7 @@ export default function useImageZoomControls({
   refImageContainer,
   selectImageElement,
   isEnabled,
+  onKeyboardCommandsChange,
 } : {
   refImageContainer: RefObject<HTMLElement | null>
 } & Omit<ComponentProps<typeof ZoomControls>, 'ref' | 'children'>) {
@@ -24,13 +23,9 @@ export default function useImageZoomControls({
 
   const [viewerContainer, setViewerContainer] = useState<HTMLDivElement | null>(null);
 
-  const { setShouldRespondToKeyboardCommands } = useAppState();
-
   const [zoomLevel, setZoomLevel] = useState(1);
 
   const [colorLight, setColorLight] = useState<string>();
-
-  useMetaThemeColor({ colorLight: isEnabled ? colorLight : undefined });
 
   const close = useCallback(() =>
     viewerRef.current?.hide(), []);
@@ -88,7 +83,7 @@ export default function useImageZoomControls({
         },
         show: () => {
           cancelThemeReset();
-          setShouldRespondToKeyboardCommands?.(false);
+          onKeyboardCommandsChange?.(false);
           setZoomLevel(1);
           setColorLight('#000');
         },
@@ -100,7 +95,7 @@ export default function useImageZoomControls({
           }, 300);
         },
         hidden: () => {
-          setShouldRespondToKeyboardCommands?.(true);
+          onKeyboardCommandsChange?.(true);
         },
         zoom: ({ detail: { ratio } }) => {
           setZoomLevel(ratio);
@@ -108,7 +103,7 @@ export default function useImageZoomControls({
       });
     }
     viewerRef.current?.show();
-  }, [cancelThemeReset, destroyViewer, setShouldRespondToKeyboardCommands]);
+  }, [cancelThemeReset, destroyViewer, onKeyboardCommandsChange]);
 
   const open = useCallback(() => {
     if (!isEnabled) { return; }
@@ -131,5 +126,6 @@ export default function useImageZoomControls({
     zoomTo,
     zoomLevel,
     viewerContainer,
+    colorLight,
   };
 }

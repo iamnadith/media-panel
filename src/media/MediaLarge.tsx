@@ -222,7 +222,8 @@ function FullVideoLoadingStatus({ buffering }: { buffering: boolean }) {
 
 type MediaLargeAppState = Pick<AppStateContextType,
   'videoPreviewMode' | 'areZoomControlsShown' | 'areMediaMatted' |
-  'shouldDebugRecipeOverlays' | 'isUserSignedIn' | 'setNextMediaAnimation'>;
+  'shouldDebugRecipeOverlays' | 'isUserSignedIn' | 'setNextMediaAnimation' |
+  'setShouldRespondToKeyboardCommands'>;
 
 export default function MediaLarge(
   props: Omit<ComponentProps<typeof MediaLargeContent>, keyof MediaLargeAppState>,
@@ -235,6 +236,7 @@ export default function MediaLarge(
     shouldDebugRecipeOverlays,
     isUserSignedIn,
     setNextMediaAnimation,
+    setShouldRespondToKeyboardCommands,
   } = useAppState();
 
   // Full pages can have dozens of players mounted. Keep global menu, timezone
@@ -246,6 +248,7 @@ export default function MediaLarge(
     shouldDebugRecipeOverlays,
     isUserSignedIn,
     setNextMediaAnimation,
+    setShouldRespondToKeyboardCommands,
   }} />;
 }
 
@@ -307,6 +310,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   shouldDebugRecipeOverlays,
   isUserSignedIn,
   setNextMediaAnimation,
+  setShouldRespondToKeyboardCommands,
 }: {
   photo: Media
   className?: string
@@ -1708,6 +1712,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
         ? <ZoomControls
           ref={refZoomControls}
           selectImageElement={selectZoomImageElement}
+          onKeyboardCommandsChange={setShouldRespondToKeyboardCommands}
           {...{ isEnabled: showZoomControls, shouldZoomOnFKeydown }}
         >
           {shouldLoadPreviewImage
