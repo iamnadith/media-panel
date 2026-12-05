@@ -396,6 +396,10 @@ export default function InfiniteMediaScroll({
     return index >= 0 ? index : undefined;
   });
   const { cache } = useSWRConfig();
+  const replay = useRef(
+    rememberedFeed && rememberedFeed.cache !== cache && getSavedMediaScrollAnchor(shuffleSeed)
+      ? { cache, feedKey, pages: rememberedFeed.pages } : undefined,
+  );
   const initialPageCountRef = useRef(Math.max(1, rememberedPages?.length ?? 0));
   const [hasStartedLoading, setHasStartedLoading] = useState(
     startImmediately || Boolean(rememberedPages?.length),
@@ -450,12 +454,19 @@ export default function InfiniteMediaScroll({
     }, [feedKey, hasStartedLoading, waitingForShuffleReload]);
 
   const fetcher = useCallback(async (keyWithSize: string) => {
+    const pageIndex = getSizeFromKey(keyWithSize);
+    // SWR's visual fallback lacks the individual page entries in a new
+    // provider. An anchored Back navigation can restore those locally too.
+    const snapshot = replay.current;
+    if (snapshot?.cache === cache && snapshot.feedKey === feedKey && !cache.get(keyWithSize)?.data) {
+      const saved = snapshot.pages[pageIndex];
+      if (saved) { return saved; }
+    }
     // Even a failed first request leaves SWR entries behind. Register it
     // before fetching so abandoned searches and feeds share the cache limit.
     if (restoreCachedPagesOnRemount && !rememberedFeeds.has(feedKey)) {
       recordRememberedFeed(feedKey, [], cache);
     }
-    const pageIndex = getSizeFromKey(keyWithSize);
     // SWR writes each page before fetching the next one. Use the raw SQL
     // boundary even if some rows did not survive parsing or deduplication.
     const shuffleAfterId = shuffleSeed && (pageIndex === 0
@@ -566,6 +577,7 @@ export default function InfiniteMediaScroll({
 
   const finishRememberedFeedRequest = (didLoadPages: boolean) => {
     if (!restoreCachedPagesOnRemount) { return; }
+    if (didLoadPages) { replay.current = undefined; }
     // SWR publishes the final request state and then clears mutation metadata
     // in its promise chain. Evict after both writes, even after unmount.
     window.setTimeout(() => {
@@ -843,6 +855,7 @@ export default function InfiniteMediaScroll({
     photoId: string,
     revalidateRemainingMedia?: boolean,
   ) => {
+    replay.current = undefined;
     const data = currentPages.current;
     const index = (data ?? []).findIndex(page => page?.photos.some(photo => photo.id === photoId));
     return mutate(data, {

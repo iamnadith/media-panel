@@ -1810,27 +1810,37 @@ describe('infinite media scroll restoration', () => {
     );
   });
 
-  it('renders already viewed deep cards immediately after a feed remount', async () => {
+  it('restores an anchored feed into a new cache and fetches only the next unseen page', async () => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockImplementation(async options => options.offset === 0
       ? page(['first-a', 'first-b'], true)
-      : page(['deep-card', 'second-b']));
+      : page(['deep-card', 'second-b'], true));
 
     const first = render(<SWRConfig value={{ provider: () => new Map() }}>
       {feed()}
     </SWRConfig>);
     await screen.findByText('first-a');
     fireEvent.click(screen.getByText('Next page'));
-    await screen.findByText('deep-card');
+    const anchor = await screen.findByText('deep-card');
+    rememberMediaScrollPosition('deep-card', anchor);
     first.unmount();
 
-    // Simulate the router losing its SWR provider while the tab's module
-    // state survives. No server response is available during the first paint.
-    fetchMedia.mockImplementation(() => new Promise<MediaPage>(() => undefined));
-    render(<SWRConfig value={{ provider: () => new Map() }}>
+    const savedKey = scrollStorageKey();
+    fetchMedia.mockClear().mockResolvedValue(page(['next-unseen-card']));
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
       {feed()}
     </SWRConfig>);
-    expect(screen.getByText('deep-card')).toBeTruthy();
+    try {
+      expect(screen.getByText('deep-card')).toBeTruthy();
+      const loadMore = await screen.findByRole('button', { name: 'Load more', busy: false });
+      expect(fetchMedia).not.toHaveBeenCalled();
+      fireEvent.click(loadMore);
+      expect(await screen.findByText('next-unseen-card')).toBeTruthy();
+      expect(fetchMedia.mock.calls.map(([options]) => options.offset)).toEqual([4]);
+    } finally {
+      view.unmount();
+      window.sessionStorage.removeItem(savedKey);
+    }
   });
 
   it('reuses the cached grid merge on Back and renders the latest initial card data', async () => {
