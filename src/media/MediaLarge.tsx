@@ -1235,12 +1235,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
     if (isVideo && preloadSubtitleManifest) { readCaptionPreference(); }
   }, [isVideo, preloadSubtitleManifest, readCaptionPreference]);
 
-  const fetchSubtitleManifest = useCallback(async (signal: AbortSignal) => {
+  const fetchSubtitleManifest = useCallback(async (signal: AbortSignal, priority: RequestPriority = 'auto') => {
     // Add a cache-busting param to avoid stale JSON from proxies
     const manifestUrl =
       `${getSubtitleProxyManifestUrl(photo.id)}?t=${Date.now()}`;
     try {
-      const res = await fetch(manifestUrl, { cache: 'no-store', signal });
+      const res = await fetch(manifestUrl, { cache: 'no-store', signal, priority });
       if (signal.aborted) { return; }
       if (!res.ok) { setSubtitleTracks(null); return; }
       const tracks = parseSubtitleManifest(await res.json().catch(() => null));
@@ -1257,22 +1257,19 @@ const MediaLargeContent = memo(function MediaLargeContent({
   }, [photo.id]);
 
   // Discover tracks when the full player opens, or earlier when explicitly
-  // requested by the caller.
+  // requested by the caller. Inline/zoom handoffs share the same tracks.
+  const shouldLoadSubtitles = isVideo && (isFullVideoPlaying || isVideoZoomOpen || preloadSubtitleManifest);
   useEffect(() => {
-    if (!isVideo || (!isFullVideoPlaying && !isVideoZoomOpen && !preloadSubtitleManifest)) {
-      return;
-    }
+    if (!shouldLoadSubtitles) { return; }
     const controller = new AbortController();
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchSubtitleManifest(controller.signal);
+    void fetchSubtitleManifest(controller.signal, preloadSubtitleManifest ? 'auto' : 'low');
     return () => controller.abort();
   }, [
     fetchSubtitleManifest,
-    isVideo,
-    isFullVideoPlaying,
-    isVideoZoomOpen,
     photo.url,
     preloadSubtitleManifest,
+    shouldLoadSubtitles,
   ]);
 
   // Refresh manifest each time the language menu opens

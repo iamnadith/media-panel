@@ -339,6 +339,29 @@ it('reads persisted captions only when a passive Full card starts playback', asy
   }
 });
 
+it('loads subtitles once at low priority while handing playback from inline to zoom', async () => {
+  const fetchManifest = jest.spyOn(global, 'fetch').mockImplementation(() => new Promise(() => {}));
+  const view = render(<MediaLarge photo={photo} preloadFullVideoDownload={false} showTitle={false} />);
+  try {
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    const manifestRequests = () => fetchManifest.mock.calls.filter(([url]) => String(url).startsWith('/api/subtitles/'));
+    expect(manifestRequests()).toHaveLength(1);
+    expect(manifestRequests()[0][1]).toMatchObject({ priority: 'low' });
+    const signal = manifestRequests()[0][1]?.signal;
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Expand video' })); });
+    expect(screen.getByRole('button', { name: 'Close expanded video' })).toBeTruthy();
+    expect(manifestRequests()).toHaveLength(1);
+    expect(signal?.aborted).toBe(false);
+
+    view.unmount();
+    expect(signal?.aborted).toBe(true);
+  } finally {
+    view.unmount();
+    fetchManifest.mockRestore();
+  }
+});
+
 const renderWithDecodedPreview = () => {
   const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
     .mockReturnValue(new DOMRect(10, 10, 320, 180));
