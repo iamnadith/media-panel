@@ -820,6 +820,50 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it.each([false, true])('preserves the pre-hide position through a browser scroll reset (user scrolls first: %s)', userScrolls => {
+    jest.useFakeTimers();
+    const initialUrl = location.href;
+    window.history.replaceState(null, '', '/grid');
+    const scrollY = jest.replaceProperty(window, 'scrollY', 640);
+    const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const raf = jest.spyOn(window, 'requestAnimationFrame');
+    const probe = render(<ScrollRestorationProbe />);
+    const key = scrollStorageKey();
+    try {
+      hidden.mockReturnValue(true);
+      fireEvent(document, new Event('visibilitychange'));
+      expect(window.sessionStorage.getItem(key)).toBe('{"top":640}');
+      scrollY.replaceValue(0);
+      fireEvent.scroll(window);
+      fireEvent(window, new Event('pagehide'));
+      expect(window.sessionStorage.getItem(key)).toBe('{"top":640}');
+
+      hidden.mockReturnValue(false);
+      raf.mockClear();
+      fireEvent(document, new Event('visibilitychange'));
+      fireEvent(document, new Event('visibilitychange'));
+      expect(raf).toHaveBeenCalledTimes(1);
+      if (userScrolls) { fireEvent.wheel(window); }
+      act(() => { jest.advanceTimersByTime(20); });
+      fireEvent(window, new Event('pageshow'));
+      if (userScrolls) { expect(scrollTo).not.toHaveBeenCalled(); }
+      else {
+        expect(scrollTo).toHaveBeenCalledTimes(1);
+        expect(scrollTo).toHaveBeenCalledWith({ top: 640, behavior: 'auto' });
+      }
+    } finally {
+      probe.unmount();
+      window.sessionStorage.removeItem(key);
+      window.history.replaceState(null, '', initialUrl);
+      raf.mockRestore();
+      scrollY.restore();
+      scrollTo.mockRestore();
+      hidden.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('saves and restores query-only visits without the Navigation API', async () => {
     const initialUrl = location.href;
     const firstUrl = '/search?query=first';

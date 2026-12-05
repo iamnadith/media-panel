@@ -271,6 +271,7 @@ export default function useMediaScrollRestoration(
     let mutationObserver: MutationObserver | undefined;
     let resizeObserver: ResizeObserver | undefined;
     let restoreFrame: number | undefined;
+    let resumeFrame: number | undefined;
     let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
     let requestedAnchor: AnchorRequest | undefined;
     let wasPageHidden = false;
@@ -402,7 +403,7 @@ export default function useMediaScrollRestoration(
       // Browser history and Next navigation can both dispatch scroll events.
       // Neither proves the user moved away from the saved card; keep waiting
       // for its grid row until a real input event cancels restoration.
-      if (restoring || !isCurrentEntry()) { return; }
+      if (restoring || wasPageHidden || document.hidden || !isCurrentEntry()) { return; }
       pendingScrollTop = Math.max(0, Math.round(window.scrollY));
       const delay = scrollSaveInterval - (performance.now() - lastScrollSave);
       if (delay <= 0) { flushScrollPosition(); }
@@ -410,8 +411,18 @@ export default function useMediaScrollRestoration(
         scrollSaveTimer = setTimeout(flushScrollPosition, delay);
       }
     };
+    const cancelResumeFrame = () => {
+      if (resumeFrame === undefined) { return; }
+      window.cancelAnimationFrame(resumeFrame);
+      resumeFrame = undefined;
+    };
     const cancelForUserInput = () => {
-      if (!isCurrentEntry() || !restoring) { return; }
+      if (!isCurrentEntry() || document.hidden) { return; }
+      if (wasPageHidden) {
+        wasPageHidden = false;
+        cancelResumeFrame();
+      }
+      if (!restoring) { return; }
       writePosition(key, { top: Math.max(0, Math.round(window.scrollY)) });
       stopRestoring();
     };
@@ -421,6 +432,10 @@ export default function useMediaScrollRestoration(
     };
     const onPageHide = () => {
       if (!isCurrentEntry()) { return; }
+      cancelResumeFrame();
+      // visibilitychange and pagehide can belong to the same freeze. Keep
+      // the first position if the browser resets scroll before the second.
+      if (wasPageHidden) { return; }
       wasPageHidden = true;
       flushScrollPosition();
       // A media click records the precise anchor immediately before the
@@ -436,6 +451,7 @@ export default function useMediaScrollRestoration(
 
     const restoreAfterPageShow = () => {
       if (!isCurrentEntry() || !wasPageHidden || document.hidden) { return; }
+      cancelResumeFrame();
       wasPageHidden = false;
       let latest: SavedScrollPosition | undefined;
       try {
@@ -457,7 +473,12 @@ export default function useMediaScrollRestoration(
     const onVisibilityChange = () => {
       if (!isCurrentEntry()) { return; }
       if (document.hidden) { onPageHide(); }
-      else { window.requestAnimationFrame(restoreAfterPageShow); }
+      else if (wasPageHidden && resumeFrame === undefined) {
+        resumeFrame = window.requestAnimationFrame(() => {
+          resumeFrame = undefined;
+          restoreAfterPageShow();
+        });
+      }
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
@@ -472,6 +493,7 @@ export default function useMediaScrollRestoration(
     const unsubscribe = subscribeToHistoryEntryChanges(() => {
       if (key !== getStorageKey()) {
         flushScrollPosition();
+        cancelResumeFrame();
         leftEntry = true;
         stopRestoring();
       }
@@ -525,6 +547,7 @@ export default function useMediaScrollRestoration(
 
     return () => {
       disposed = true;
+      cancelResumeFrame();
       flushScrollPosition();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('wheel', cancelForUserInput);
