@@ -22,8 +22,12 @@ export default function useVisibility({
 
   useEffect(() => {
     if (ref.current && (onVisible || onHidden)) {
-      const observer = new IntersectionObserver(e => {
-        if (e[0].isIntersecting) {
+      const observer = new IntersectionObserver(entries => {
+        // Rapid scrolling can queue an entry and exit in the same delivery.
+        // Only the latest observation describes the current visibility.
+        const latest = entries.at(-1);
+        if (!latest) { return; }
+        if (latest.isIntersecting) {
           onVisibleRef.current?.();
         } else {
           onHiddenRef.current?.();
