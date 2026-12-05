@@ -300,7 +300,8 @@ export default function MediaPrevNextActions({
             scroll={false}
             rememberAnchor={false}
             loaderType="badge"
-            prefetch
+            prefetch={false}
+            prefetchOnIntent
             onNavigateStart={() => announceDetailNavigationStart('previous')}
           >
             {loadingDirection === 'previous'
@@ -331,7 +332,8 @@ export default function MediaPrevNextActions({
             scroll={false}
             rememberAnchor={false}
             loaderType="badge"
-            prefetch
+            prefetch={false}
+            prefetchOnIntent
             onNavigateStart={() => announceDetailNavigationStart('next')}
           >
             {loadingDirection === 'next'

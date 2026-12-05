@@ -19,6 +19,7 @@ export default function MediaLink({
   photo,
   scroll,
   prefetch,
+  prefetchOnIntent = Boolean(prefetch),
   rememberAnchor = true,
   nextMediaAnimation,
   className,
@@ -34,6 +35,7 @@ export default function MediaLink({
   photo?: Media
   scroll?: boolean
   prefetch?: boolean | null
+  prefetchOnIntent?: boolean
   rememberAnchor?: boolean
   nextMediaAnimation?: AnimationConfig
   className?: string
@@ -72,12 +74,12 @@ export default function MediaLink({
             // Next's viewport prefetch is not reliable for controls that are
             // below the fold. Keep hover warming without treating the
             // implicit pointer enter at the start of a touch scroll as intent.
-            if (prefetch && event.pointerType !== 'touch') {
+            if (prefetchOnIntent && event.pointerType !== 'touch') {
               router.prefetch(href);
             }
           },
           onFocus: () => {
-            if (prefetch) {
+            if (prefetchOnIntent) {
               router.prefetch(href);
             }
           },

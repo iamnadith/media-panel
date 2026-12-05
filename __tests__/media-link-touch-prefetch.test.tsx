@@ -39,7 +39,7 @@ it('forwards a link pointer press without starting a second route prefetch', () 
 });
 
 it('keeps hover and focus prefetching without fetching during touch scroll', () => {
-  render(<MediaLink photo={{ id: 'next' } as Media} prefetch>Next media</MediaLink>);
+  render(<MediaLink photo={{ id: 'next' } as Media} prefetch={false} prefetchOnIntent>Next media</MediaLink>);
   const link = screen.getByRole('link');
   pointer(link, 'pointerover', 'touch');
   pointer(link, 'pointerdown', 'touch');

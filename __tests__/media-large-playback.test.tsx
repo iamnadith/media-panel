@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaLarge from '@/media/MediaLarge';
+import { announceDetailNavigationStart } from '@/media/detail-navigation-status';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 const mockRouter = { prefetch: jest.fn() };
@@ -98,6 +99,35 @@ it('warms only the current detail routes after a quick navigation and tab return
     view.unmount();
     hidden.mockRestore();
     online.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
+it('skips abandoned prefetches across repeated detail navigation and warms one destination after a pause', () => {
+  jest.useFakeTimers();
+  mockRouter.prefetch.mockClear();
+  const detail = (id: number) => <MediaLarge
+    photo={{ ...photo, id: `detail-${id}` }}
+    swipeNextPath={`/next-${id}`}
+    swipePreviousPath={`/previous-${id}`}
+    preloadFullVideoDownload={false}
+    showTitle={false}
+  />;
+  const view = render(detail(0));
+  try {
+    for (let index = 1; index <= 12; index++) {
+      act(() => { jest.advanceTimersByTime(100); });
+      act(() => announceDetailNavigationStart('previous'));
+      // Leave the old detail mounted long enough to catch a stale prefetch.
+      act(() => { jest.advanceTimersByTime(650); });
+      view.rerender(detail(index));
+    }
+    expect(mockRouter.prefetch).not.toHaveBeenCalled();
+    act(() => { jest.advanceTimersByTime(650); });
+    expect(mockRouter.prefetch.mock.calls).toEqual([['/previous-12']]);
+  } finally {
+    view.unmount();
+    announceDetailNavigationStart('next');
     jest.useRealTimers();
   }
 });

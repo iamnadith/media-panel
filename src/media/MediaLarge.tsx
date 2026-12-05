@@ -84,7 +84,9 @@ import useVideoPreviewLifecycle, {
 } from './video-preview-lifecycle';
 import useVideoPreviewRecovery from './useVideoPreviewRecovery';
 import usePreviewSourceRecovery from './usePreviewSourceRecovery';
-import { announceDetailNavigationStart } from './detail-navigation-status';
+import {
+  announceDetailNavigationStart, DETAIL_NAVIGATION_START_EVENT, getLastDetailNavigationDirection,
+} from './detail-navigation-status';
 import { releaseVideoElement } from './release-video-element';
 import useMediaPreload from './useMediaPreload';
 import { FULL_IMAGE_LOAD_AHEAD_VIEWPORTS } from './loading-policy';
@@ -469,43 +471,54 @@ export default function MediaLarge({
   // Give current media and related posters the first chance to load before
   // warming swipe destinations. Rapid navigation can discard this work.
   useEffect(() => {
-    const paths = new Set([swipePreviousPath, swipeNextPath].filter((path): path is string => Boolean(path)));
-    if (!paths.size) { return; }
+    const path = getLastDetailNavigationDirection() === 'previous'
+      ? swipePreviousPath ?? swipeNextPath
+      : swipeNextPath ?? swipePreviousPath;
+    if (!path) { return; }
+    let dwellTimer: number | undefined;
     let pendingIdle: number | undefined;
-    let pendingTimer: number | undefined;
-    let warmed = false;
+    let finished = false;
     const cancel = () => {
+      if (dwellTimer !== undefined) { window.clearTimeout(dwellTimer); }
       if (pendingIdle !== undefined) { window.cancelIdleCallback?.(pendingIdle); }
-      if (pendingTimer !== undefined) { window.clearTimeout(pendingTimer); }
-      pendingIdle = pendingTimer = undefined;
+      dwellTimer = pendingIdle = undefined;
     };
     const isAvailable = () => !document.hidden && navigator.onLine;
     const prefetch = () => {
-      pendingIdle = pendingTimer = undefined;
-      if (!isAvailable()) { return; }
-      warmed = true;
-      for (const path of paths) { router.prefetch(path); }
+      pendingIdle = undefined;
+      if (finished || !isAvailable()) { return; }
+      finished = true;
+      router.prefetch(path);
     };
     const schedule = () => {
       if (!isAvailable()) { cancel(); return; }
-      if (warmed || pendingIdle !== undefined || pendingTimer !== undefined) { return; }
-      if (typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function') {
-        pendingIdle = window.requestIdleCallback(prefetch, { timeout: 500 });
-      } else {
-        pendingTimer = window.setTimeout(prefetch, 180);
-      }
+      if (finished || pendingIdle !== undefined || dwellTimer !== undefined) { return; }
+      dwellTimer = window.setTimeout(() => {
+        dwellTimer = undefined;
+        if (typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function') {
+          pendingIdle = window.requestIdleCallback(prefetch, { timeout: 300 });
+        } else {
+          prefetch();
+        }
+      }, 250);
+    };
+    const onNavigationStart = () => {
+      finished = true;
+      cancel();
     };
     schedule();
     document.addEventListener('visibilitychange', schedule);
     window.addEventListener('pageshow', schedule);
     window.addEventListener('online', schedule);
     window.addEventListener('offline', schedule);
+    window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     return () => {
       cancel();
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('pageshow', schedule);
       window.removeEventListener('online', schedule);
       window.removeEventListener('offline', schedule);
+      window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     };
   }, [router, swipeNextPath, swipePreviousPath]);
 
