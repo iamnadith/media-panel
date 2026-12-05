@@ -258,7 +258,7 @@ export const normalizeStoredArray = (value?: unknown): string[] => {
     .filter((item): item is string => Boolean(item));
 };
 
-export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'grid' = 'full'): Media => {
+export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'card' = 'full'): Media => {
   const photoDb = camelcaseKeys(
     photoDbRaw as unknown as Record<string, unknown>,
   ) as unknown as MediaDb;
@@ -267,13 +267,18 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'grid
     mediaWidth: photoDb.mediaWidth != null ? Number(photoDb.mediaWidth) : undefined,
     mediaHeight: photoDb.mediaHeight != null ? Number(photoDb.mediaHeight) : undefined,
   };
-  if (projection === 'grid') {
-    // Grid rows deliberately omit admin and EXIF data. Their accessible
+  const transcodeStatus = photoDb.transcodeStatus &&
+    TRANSCODE_STATUSES.includes(photoDb.transcodeStatus)
+    ? photoDb.transcodeStatus
+    : undefined;
+  if (projection === 'card') {
+    // Thumbnail rows deliberately omit admin and EXIF data. Their accessible
     // card labels use the original title, description and timestamps.
     return {
       ...photoDb,
       ...dimensions,
       mediaType,
+      transcodeStatus,
       title: normalizeStoredText(photoDb.title),
       colorData: photoDb.colorData || undefined,
       categories: [],
@@ -288,10 +293,6 @@ export const parseMediaFromDb = (photoDbRaw: MediaDb, projection: 'full' | 'grid
     : undefined;
   const frameRate = photoDb.frameRate != null
     ? Number(photoDb.frameRate)
-    : undefined;
-  const transcodeStatus = photoDb.transcodeStatus &&
-    TRANSCODE_STATUSES.includes(photoDb.transcodeStatus as any)
-    ? photoDb.transcodeStatus as TranscodeStatus
     : undefined;
   return {
     ...photoDb,

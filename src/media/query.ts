@@ -56,7 +56,7 @@ import { mapWithConcurrency } from '@/utility/concurrency';
 const parseMediaRowsSafely = (
   rows: MediaDb[],
   source: string,
-  projection?: 'grid',
+  projection?: 'card',
 ) =>
   rows.flatMap(row => {
     try {
@@ -1222,7 +1222,7 @@ const getMediaListResult = (
     const hasRawLookahead = !shouldMergeVirtualVideos && pageLimit !== undefined;
     const pageRows = hasRawLookahead ? rows.slice(0, pageLimit) : rows;
     const dbMedia = dedupeMediaByStorageKey(
-      parseMediaRowsSafely(pageRows, 'getMedia', gridPage ? 'grid' : undefined),
+      parseMediaRowsSafely(pageRows, 'getMedia', gridPage ? 'card' : undefined),
     );
     const hydratedDbMedia = dbOptions.includeMissingStorageStatus
       ? await attachMissingStorageStatus(dbMedia)
@@ -1358,7 +1358,9 @@ export const getMediaNearId = async (
           const photo = rows.find(({ id }) => id === photoId);
           const indexNumber = photo ? parseInt(photo.row_number) : undefined;
           return {
-            photos: parseMediaRowsSafely(rows as MediaDb[], 'getMediaNearId'),
+            photos: parseMediaRowsSafely(
+              rows as MediaDb[], 'getMediaNearId', nearbyCards ? 'card' : undefined,
+            ),
             indexNumber,
           };
         });

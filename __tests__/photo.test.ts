@@ -16,21 +16,24 @@ import {
   type MediaDb,
 } from '@/media';
 
-it('parses the fields Grid uses without deriving its admin update status', () => {
+it('keeps thumbnail fields and processing status without deriving admin metadata', () => {
   const date = new Date('2025-01-01T12:00:00Z');
   const stored = {
     id: 'grid-video', url: '/video.mp4', extension: 'mp4', mediaType: 'video',
     title: '  Saved title  ', semanticDescription: 'Video description',
     posterUrl: '/video-poster.jpg', previewUrl: '/video-preview.mp4',
     mediaWidth: '1280', mediaHeight: '720', blurData: 'data:image/jpeg;base64,AA==',
+    transcodeStatus: 'processing',
     takenAt: date, updatedAt: date, createdAt: date, takenAtNaive: '2025-01-01 12:00:00',
   } as unknown as MediaDb;
-  const card = parseMediaFromDb(stored, 'grid');
+  const card = parseMediaFromDb(stored, 'card');
   expect(card).toMatchObject({
     ...stored, title: 'Saved title', mediaWidth: 1280, mediaHeight: 720,
   });
   expect(card).not.toHaveProperty('updateStatus');
   expect(card.takenAtNaiveFormatted).toBe('');
+  expect(parseMediaFromDb({ ...stored, transcodeStatus: 'unknown' } as unknown as MediaDb, 'card').transcodeStatus)
+    .toBeUndefined();
   expect(parseMediaFromDb(stored).updateStatus).toBeDefined();
 });
 

@@ -90,7 +90,7 @@ it('projects background thumbnail metadata without replacing the page window', a
   expect(sql).not.toContain('recipe_data');
   expect(sql).toContain('octet_length(p.blur_data) > 6000');
   expect(parameters).toEqual([2, 144]);
-  expect(parseMediaFromDb).toHaveBeenCalledWith(first, 'grid');
+  expect(parseMediaFromDb).toHaveBeenCalledWith(first, 'card');
 });
 
 it('projects the initial grid page with the original placeholders and sort', async () => {
@@ -134,6 +134,7 @@ it.each(['full', 'cards'] as const)('keeps the primary image placeholder in the 
   expect(sql).toContain('WHERE id = $1');
   expect(sql).toContain('ORDER BY nearby.row_number');
   expect(parameters).toEqual([primary.id, 12, 12]);
+  expect(parseMediaFromDb).toHaveBeenCalledWith(primary, projection === 'cards' ? 'card' : undefined);
   if (projection === 'cards') {
     expect(sql).toContain('m.poster_url, m.preview_url');
     expect(sql).toContain('m.transcode_status');
