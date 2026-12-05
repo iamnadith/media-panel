@@ -25,7 +25,10 @@ import {
   getSortStateFromPath,
   hasExplicitMediaSort,
 } from '../src/media/sort/path';
-import { isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE } from '../src/media/sort';
+import {
+  isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_RELOAD_REQUEST_COOKIE,
+  SHUFFLE_ROTATED_ON_RELOAD_COOKIE,
+} from '../src/media/sort';
 import { getShuffleSeed, withShuffleSession } from '../src/media/sort/shuffle';
 import { cookies } from 'next/headers';
 import type { NextRequest } from 'next/server';
@@ -102,13 +105,14 @@ describe('media sort paths', () => {
 
 describe('shuffle session', () => {
   const seed = '1234567890abcdef'.repeat(2);
-  const makeRequest = (path: string, headers: HeadersInit, sessionSeed?: string, recovery = false) => ({
+  const makeRequest = (path: string, headers: HeadersInit, sessionSeed?: string, recovery = false, ticket?: string) => ({
     nextUrl: new URL(path, 'https://media.example'),
     method: 'GET',
     headers: new Headers(headers),
     cookies: {
       get: (name: string) => {
         if (name === PRESERVE_SHUFFLE_ON_RELOAD_COOKIE) { return recovery ? { value: '1' } : undefined; }
+        if (name === SHUFFLE_RELOAD_REQUEST_COOKIE) { return ticket ? { value: ticket } : undefined; }
         return sessionSeed ? { value: sessionSeed } : undefined;
       },
     },
@@ -181,5 +185,20 @@ describe('shuffle session', () => {
       'sec-fetch-dest': 'document', 'cache-control': 'max-age=0',
     }, seed, true));
     expect(response).toBe(true);
+  });
+
+  it('serves a fresh order for the early reload request only on its matching document URL', () => {
+    const path = '/grid/shuffle/descending?query=a+b';
+    const headers = { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' };
+    const response = withShuffleSession(makeRequest(path, headers, seed, false, path));
+    if (response === true) { throw new Error('Expected a new seed for the matching document'); }
+    expect(response.cookies.set).toHaveBeenCalledWith(
+      'media-shuffle-seed', expect.not.stringMatching(seed), expect.objectContaining({ httpOnly: true }),
+    );
+    expect(response.cookies.set).toHaveBeenCalledWith(
+      SHUFFLE_RELOAD_REQUEST_COOKIE, '', expect.objectContaining({ maxAge: 0 }),
+    );
+    expect(withShuffleSession(makeRequest('/full/shuffle/descending', headers, seed, false, path))).toBe(true);
+    expect(withShuffleSession(makeRequest(path, { ...headers, rsc: '1' }, seed, false, path))).toBe(true);
   });
 });

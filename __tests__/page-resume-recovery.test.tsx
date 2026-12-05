@@ -1,15 +1,20 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import PageResumeRecovery from '@/app/PageResumeRecovery';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
-import { PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE } from '@/media/sort';
-import { SHUFFLE_RELOAD_BEFORE_PAINT, SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
+import {
+  PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_RELOAD_REQUEST_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE,
+} from '@/media/sort';
+import { SHUFFLE_RELOAD_BEFORE_PAINT, SHUFFLE_RELOAD_NAVIGATING, SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
 
 const mockRefresh = jest.fn();
 const mockRouter = { refresh: mockRefresh };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
 jest.mock('../src/media/sort/shuffle-actions', () => ({ rotateShuffleSeedAction: jest.fn(async () => 'fresh-seed') }));
 
-const runBeforePaint = (pathname: string) => new Function('location', SHUFFLE_RELOAD_BEFORE_PAINT)({ pathname });
+const runBeforePaint = (pathname: string, replace: (href: string) => void = () => {
+  throw new Error('Navigation unavailable');
+}) =>
+  new Function('location', SHUFFLE_RELOAD_BEFORE_PAINT)({ pathname, search: '', href: pathname, replace });
 
 it.each([
   ['reload', undefined, true],
@@ -65,6 +70,38 @@ it.each(['/grid/shuffle/descending', '/full/shuffle/descending'])('reveals %s on
     view.unmount();
   } finally {
     root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
+    else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
+    jest.useRealTimers();
+  }
+});
+
+it('requests the new server-rendered order before hydration without repeating the navigation', () => {
+  const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+  Object.defineProperty(performance, 'getEntriesByType', {
+    configurable: true, value: () => [{ type: 'reload' }],
+  });
+  jest.useFakeTimers({ doNotFake: ['performance'] });
+  const root = document.documentElement;
+  const replace = jest.fn();
+  const pathname = '/grid/shuffle/descending';
+  jest.mocked(rotateShuffleSeedAction).mockClear();
+  try {
+    runBeforePaint(pathname, replace);
+    expect(document.cookie).toContain(`${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent(pathname)}`);
+    expect(replace).toHaveBeenCalledWith(pathname);
+    expect(root.hasAttribute(SHUFFLE_RELOAD_NAVIGATING)).toBe(true);
+    const view = render(<PageResumeRecovery />);
+    expect(rotateShuffleSeedAction).not.toHaveBeenCalled();
+    view.unmount();
+
+    root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
+    runBeforePaint(pathname, replace);
+    expect(replace).toHaveBeenCalledTimes(1);
+  } finally {
+    root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
+    document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=;Path=/;Max-Age=0`;
     if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
     else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
     jest.useRealTimers();

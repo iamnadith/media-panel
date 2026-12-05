@@ -3,7 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import {
-  reloadPreservingShuffle, SHUFFLE_RELOAD_PENDING, shouldRotateShuffleAfterNavigation,
+  reloadPreservingShuffle, SHUFFLE_RELOAD_NAVIGATING, SHUFFLE_RELOAD_PENDING,
+  shouldRotateShuffleAfterNavigation,
 } from '@/media/sort/reload';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
 
@@ -22,6 +23,7 @@ export default function PageResumeRecovery() {
     // A proxy can strip browser cache directives. The browser can still
     // identify its own reload and ask for a fresh order once.
     const root = document.documentElement;
+    if (root.hasAttribute(SHUFFLE_RELOAD_NAVIGATING)) { return; }
     const finish = () => root.removeAttribute(SHUFFLE_RELOAD_PENDING);
     if (!shouldRotateShuffleAfterNavigation()) { finish(); return; }
     void rotateShuffleSeedAction()

@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
 import { cache } from 'react';
 import {
-  isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE, type SortBy,
+  isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_RELOAD_REQUEST_COOKIE,
+  SHUFFLE_ROTATED_ON_RELOAD_COOKIE, type SortBy,
 } from '.';
 
 export const SHUFFLE_SEED_COOKIE = 'media-shuffle-seed';
@@ -42,7 +43,9 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   // prefetch only request the server component payload.
   const cacheDirectives = `${headers.get('cache-control') ?? ''},${headers.get('pragma') ?? ''}`
     .split(',').map(directive => directive.trim().toLowerCase());
-  const isReload = cacheDirectives.includes('max-age=0') || cacheDirectives.includes('no-cache');
+  const explicitReload = request.cookies.get(SHUFFLE_RELOAD_REQUEST_COOKIE)?.value ===
+    request.nextUrl.pathname + request.nextUrl.search;
+  const isReload = explicitReload || cacheDirectives.includes('max-age=0') || cacheDirectives.includes('no-cache');
   const isRecovery = request.cookies.get(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE)?.value === '1';
   const shouldRotate = isReload && !isRecovery;
   const hasSeed = isShuffleSeed(currentSeed);
@@ -54,6 +57,11 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   const options = shuffleCookieOptions(request.nextUrl.protocol === 'https:');
   nextResponse.cookies.set(SHUFFLE_SEED_COOKIE, seed, options);
   if (shouldRotate) {
+    if (explicitReload) {
+      nextResponse.cookies.set(SHUFFLE_RELOAD_REQUEST_COOKIE, '', {
+        ...options, httpOnly: false, maxAge: 0,
+      });
+    }
     nextResponse.cookies.set(SHUFFLE_ROTATED_ON_RELOAD_COOKIE, '1', {
       ...options, httpOnly: false, maxAge: 60,
     });
