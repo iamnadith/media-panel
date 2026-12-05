@@ -13,6 +13,7 @@ import type { Media } from '@/media';
 import { getMediaPageAction } from '../src/media/actions';
 import type { MediaPage } from '@/media/query';
 import type useVisibility from '@/utility/useVisibility';
+import { SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -395,6 +396,43 @@ describe('infinite media scroll restoration', () => {
         offset: 0, sortBy: 'shuffle', shuffleSeed, shuffleAfterId,
       })));
     } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('starts pagination only for the new order after a pending shuffle reload', async () => {
+    const originalFetch = globalThis.fetch;
+    const fetchGrid = jest.fn().mockResolvedValue({ ok: true, json: async () => page(['new-order-card']) });
+    globalThis.fetch = fetchGrid;
+    const root = document.documentElement;
+    root.setAttribute(SHUFFLE_RELOAD_PENDING, '');
+    const oldSeed = 'a'.repeat(32);
+    const newSeed = 'b'.repeat(32);
+    const cache = new Map();
+    const feedForSeed = (seed: string) => <SWRConfig value={{ provider: () => cache }}>
+      <InfiniteMediaScroll key={seed} cacheKey="shuffle-pending-reload" initialOffset={48}
+        initialShuffleAfterId={`boundary-${seed[0]}`} itemsPerPage={2}
+        sortBy="shuffle" shuffleSeed={seed} startImmediately readPublicGridPage>
+        {({ photos }) => <div>{photos.map(photo => <span key={photo.id}>{photo.id}</span>)}</div>}
+      </InfiniteMediaScroll>
+    </SWRConfig>;
+    const view = render(feedForSeed(oldSeed));
+    try {
+      await act(async () => {});
+      expect(fetchGrid).not.toHaveBeenCalled();
+      view.rerender(feedForSeed(newSeed));
+      await act(async () => {});
+      expect(fetchGrid).not.toHaveBeenCalled();
+
+      await act(async () => { root.removeAttribute(SHUFFLE_RELOAD_PENDING); });
+      expect(await screen.findByText('new-order-card')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(1);
+      const [url] = fetchGrid.mock.calls[0];
+      expect(JSON.parse(new URL(url, 'https://media.example').searchParams.get('page')!))
+        .toMatchObject({ shuffleSeed: newSeed, shuffleAfterId: 'boundary-b', offset: 0 });
+    } finally {
+      view.unmount();
+      root.removeAttribute(SHUFFLE_RELOAD_PENDING);
       globalThis.fetch = originalFetch;
     }
   });

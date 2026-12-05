@@ -16,6 +16,7 @@ import type { MediaQueryOptions } from '@/db';
 import { clsx } from 'clsx/lite';
 import useVisibility from '@/utility/useVisibility';
 import { SortBy } from './sort';
+import { SHUFFLE_RELOAD_PENDING } from './sort/reload';
 import { SWR_KEYS } from '@/swr';
 import { useAppText } from '@/i18n/state/client';
 import {
@@ -377,17 +378,33 @@ export default function InfiniteMediaScroll({
   const [hasStartedLoading, setHasStartedLoading] = useState(
     startImmediately || Boolean(rememberedPages?.length),
   );
+  const [waitingForShuffleReload, setWaitingForShuffleReload] = useState(() =>
+    Boolean(shuffleSeed && typeof document !== 'undefined' &&
+      document.documentElement.hasAttribute(SHUFFLE_RELOAD_PENDING)),
+  );
   const backgroundPageKey = useRef<string | undefined>(undefined);
   const usesPublicGridPages = readPublicGridPage && useCachedMedia &&
     !includeHiddenMedia && !includeMissingStorageStatus;
   
   const { utility } = useAppText();
 
+  useEffect(() => {
+    if (!waitingForShuffleReload) { return; }
+    const root = document.documentElement;
+    const resume = () => {
+      if (!root.hasAttribute(SHUFFLE_RELOAD_PENDING)) { setWaitingForShuffleReload(false); }
+    };
+    const observer = new MutationObserver(resume);
+    observer.observe(root, { attributes: true, attributeFilter: [SHUFFLE_RELOAD_PENDING] });
+    resume();
+    return () => observer.disconnect();
+  }, [waitingForShuffleReload]);
+
   const keyGenerator = useCallback(
     (size: number, prev: MediaPage | null) => {
-      if (!hasStartedLoading || (prev && !prev.hasMore)) { return null; }
+      if (waitingForShuffleReload || !hasStartedLoading || (prev && !prev.hasMore)) { return null; }
       return getFeedPageKey(feedKey, size);
-    }, [feedKey, hasStartedLoading]);
+    }, [feedKey, hasStartedLoading, waitingForShuffleReload]);
 
   const fetcher = useCallback(async (keyWithSize: string) => {
     // Even a failed first request leaves SWR entries behind. Register it
@@ -577,7 +594,8 @@ export default function InfiniteMediaScroll({
   // Stop when two batches are waiting so a slow device can catch up.
   const isRenderBacklogged = gridCommitPending && pages.length - visiblePages.length !== 1;
   const isPageRequestBlocked = isPageRequestActive || isRenderBacklogged;
-  const isLoadingOrValidating = isPageRequestActive || gridCommitPending;
+  const isLoadingOrValidating = isPageRequestActive || gridCommitPending ||
+    (waitingForShuffleReload && hasStartedLoading);
 
   useEffect(() => {
     if (!restoreCachedPagesOnRemount && !usesPublicGridPages) { return; }
