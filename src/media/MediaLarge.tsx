@@ -227,6 +227,7 @@ type MediaLargeAppState = Pick<AppStateContextType,
 export default function MediaLarge(
   props: Omit<ComponentProps<typeof MediaLargeContent>, keyof MediaLargeAppState>,
 ) {
+  const pathname = usePathname();
   const {
     videoPreviewMode,
     areZoomControlsShown,
@@ -238,7 +239,7 @@ export default function MediaLarge(
 
   // Full pages can have dozens of players mounted. Keep global menu, timezone
   // and upload updates out of the player subtree unless its inputs change.
-  return <MediaLargeContent {...props} {...{
+  return <MediaLargeContent {...props} sortBy={props.sortBy ?? getFeedSortByFromPath(pathname)} {...{
     videoPreviewMode,
     areZoomControlsShown,
     areMediaMatted,
@@ -298,7 +299,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   broadcastDetailVideoPlayback = false,
   mountPreviewOnlyWhenVisible = false,
   preloadFullVideoDownload = true,
-  sortBy,
+  sortBy: feedSortBy,
   shuffleSeed,
   videoPreviewMode = 'smart',
   areZoomControlsShown,
@@ -351,8 +352,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
 } & Pick<MediaSetCategory, 'camera' | 'lens' | 'tag' | 'category' |
   'studio' | 'performer' | 'contentType' | 'film' | 'recipe' | 'focal'> & MediaLargeAppState) {
   const router = useRouter();
-  const pathname = usePathname();
-  const feedSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const isVideo = isVideoMedia(photo);
   const ref = useRef<HTMLDivElement>(null);
   const refZoomControls = useRef<ZoomControlsRef>(null);
@@ -447,6 +446,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
   const [hasTextTracks, setHasTextTracks] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
+  const readCaptionPreference = useCallback(() => {
+    try {
+      const saved = window.localStorage.getItem('videoCaptionsOn');
+      if (saved !== null) { setCaptionsOn(saved === '1'); }
+    } catch { /* Storage may be unavailable. */ }
+  }, []);
   const [activeCaptionIndex, setActiveCaptionIndex] = useState(0);
   const [shouldUseCompatibilityPlayback, setShouldUseCompatibilityPlayback] =
     useState(false);
@@ -982,6 +987,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     fullVideoAttemptRef.current += 1;
     pipRequested.current = false;
     flushSync(() => {
+      readCaptionPreference();
       setHasFullVideoPlaybackError(false);
       setNeedsManualFullVideoPlay(false);
       setNeedsManualPiP(false);
@@ -1201,18 +1207,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
     Boolean(posterSrc && !hasPosterFailed);
   const showZoomControls = _showZoomControls && areZoomControlsShown && !isVideo;
 
-  // Load persisted captions preference on mount
   useEffect(() => {
-    try {
-      const saved = typeof window !== 'undefined'
-        ? window.localStorage.getItem('videoCaptionsOn')
-        : null;
-      if (saved !== null) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setCaptionsOn(saved === '1');
-      }
-    } catch { /* ignore */ }
-  }, []);
+    // Passive Full-feed cards never need to read storage during hydration.
+    // Explicit subtitle preloading can expose its controls before playback.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (isVideo && preloadSubtitleManifest) { readCaptionPreference(); }
+  }, [isVideo, preloadSubtitleManifest, readCaptionPreference]);
 
   const fetchSubtitleManifest = useCallback(async (signal: AbortSignal) => {
     // Add a cache-busting param to avoid stale JSON from proxies
@@ -2433,6 +2433,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                             setZoomSource(isFullVideoPlaying
                               ? { url: fullVideoSourceUrl, useCompatibility: shouldUseCompatibilityPlayback }
                               : getPlaybackSource());
+                            if (!isFullVideoPlaying) { readCaptionPreference(); }
                             setIsVideoZoomOpen(true);
                           }}
                           styleAs="link"

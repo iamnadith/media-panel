@@ -207,6 +207,27 @@ it('keeps the loaded captions when a closed language menu receives a late refres
   }
 });
 
+it('reads persisted captions only when a passive Full card starts playback', async () => {
+  window.localStorage.setItem('videoCaptionsOn', '1');
+  const stored = jest.spyOn(Storage.prototype, 'getItem');
+  const manifest = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+    tracks: [{ src: '/english.vtt', lang: 'en', label: 'English' }],
+  })));
+  const view = render(<MediaLarge photo={photo} preloadFullVideoDownload={false} showTitle={false} />);
+  try {
+    expect(stored).not.toHaveBeenCalledWith('videoCaptionsOn');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    expect(stored).toHaveBeenCalledWith('videoCaptionsOn');
+    expect(view.container.querySelector('video[controls] track[default]')?.getAttribute('srclang'))
+      .toBe('en');
+  } finally {
+    view.unmount();
+    stored.mockRestore();
+    manifest.mockRestore();
+    window.localStorage.removeItem('videoCaptionsOn');
+  }
+});
+
 const renderWithDecodedPreview = () => {
   const bounds = jest.spyOn(Element.prototype, 'getBoundingClientRect')
     .mockReturnValue(new DOMRect(10, 10, 320, 180));
