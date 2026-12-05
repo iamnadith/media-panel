@@ -28,26 +28,22 @@ export async function generateMetadata({
 export default async function GridPage({ params }: SortProps) {
   const sortOptions = await getSortOptionsFromParams(params);
   const shuffleSeed = await getShuffleSeed(sortOptions.sortBy);
-  const feedPage = getMediaPage(sortOptions.sortBy, sortOptions.sortWithPriority, shuffleSeed);
+  const { photos, hasMore, shuffleAfterId } = await getMediaPage(
+    sortOptions.sortBy, sortOptions.sortWithPriority, shuffleSeed,
+  );
+  if (!photos.length) { return <MediaEmptyState />; }
   const photosCountWithExcludes = getMediaMetaCached()
     .then(({ count }) => count, () => 0);
   const categoryData = getDataForCategoriesCached().catch(() => NULL_CATEGORY_DATA);
-  const { photos, hasMore, shuffleAfterId } = await feedPage;
 
-  return (
-    photos.length > 0
-      ? <MediaGridPage
-        {...{
-          photos,
-          photosCount: hasMore ? photos.length + 1 : photos.length,
-          photosCountWithExcludes,
-          initialHasMore: hasMore,
-          initialShuffleAfterId: shuffleAfterId,
-          ...sortOptions,
-          shuffleSeed,
-          categoryData,
-        }}
-      />
-      : <MediaEmptyState />
-  );
+  return <MediaGridPage {...{
+    photos,
+    photosCount: hasMore ? photos.length + 1 : photos.length,
+    photosCountWithExcludes,
+    initialHasMore: hasMore,
+    initialShuffleAfterId: shuffleAfterId,
+    ...sortOptions,
+    shuffleSeed,
+    categoryData,
+  }} />;
 }

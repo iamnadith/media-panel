@@ -4,23 +4,27 @@ import AppViewSwitcher, { type SwitcherSelection } from '@/app/AppViewSwitcher';
 import useStickyNav from '@/app/useStickyNav';
 
 const mockNavigate = jest.fn();
+const mockPrefetch = jest.fn();
 const mockSetIsCommandKOpen = jest.fn();
 const mockSetIsWideGrid = jest.fn();
 let mockPathname = '/search';
+let mockPending = false;
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
-  useRouter: () => ({}),
+  useRouter: () => ({ prefetch: mockPrefetch }),
 }));
 jest.mock('next/link', () => ({
   __esModule: true,
   default: function Link({
-    children, href, ref, 'aria-label': label,
+    children, href, ref, onPointerEnter, onFocus, 'aria-label': label,
   }: ComponentProps<'a'>) {
     return <a
       href={href}
       ref={ref}
       aria-label={label}
+      onPointerEnter={onPointerEnter}
+      onFocus={onFocus}
       onClick={event => {
         event.preventDefault();
         mockNavigate(href);
@@ -29,7 +33,7 @@ jest.mock('next/link', () => ({
       {children}
     </a>;
   },
-  useLinkStatus: () => ({ pending: false }),
+  useLinkStatus: () => ({ pending: mockPending }),
 }));
 jest.mock('../src/tag', () => ({ TAG_PRIVATE: 'private' }));
 jest.mock('../src/app/AppState', () => ({
@@ -65,6 +69,7 @@ function renderSwitcher(currentSelection?: SwitcherSelection) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPathname = '/search';
+  mockPending = false;
   window.history.replaceState(null, '', '/');
 });
 
@@ -80,6 +85,41 @@ it('labels the gallery links and provides a focusable Search button', () => {
   expect(mockSetIsCommandKOpen).toHaveBeenCalledWith(true);
   expect(document.activeElement).toBe(search);
 });
+
+it('warms the matching Shuffle view on mouse intent without navigating', () => {
+  mockPathname = '/grid/shuffle/descending';
+  renderSwitcher('grid');
+  const full = screen.getByRole('link', { name: 'Full' });
+  expect(mockPrefetch).not.toHaveBeenCalled();
+  fireEvent(full, Object.assign(new Event('pointerover', { bubbles: true }), {
+    pointerType: 'mouse',
+  }));
+
+  expect(mockPrefetch).toHaveBeenCalledWith('/full/shuffle/descending');
+  expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+it.each([['full', 'Grid'], ['grid', 'Full']] as const)(
+  'shows the destination spinner only while switching from %s to %s', (view, destination) => {
+    jest.useFakeTimers();
+    mockPathname = `/${view}`;
+    mockPending = true;
+    const switcher = renderSwitcher(view);
+    try {
+      const link = screen.getByRole('link', { name: destination });
+      act(() => { jest.runOnlyPendingTimers(); });
+      expect(link.querySelector('.animate-rotate-pulse')).toBeTruthy();
+      mockPending = false;
+      switcher.rerender(<AppViewSwitcher currentSelection={view}
+        animate={false} isAdminMenuOpen={false} setIsAdminMenuOpen={jest.fn()} />);
+      act(() => { jest.runOnlyPendingTimers(); });
+      expect(link.querySelector('.animate-rotate-pulse')).toBeNull();
+    } finally {
+      switcher.unmount();
+      jest.useRealTimers();
+    }
+  },
+);
 
 it('keeps browser Find shortcuts available without switching views', () => {
   renderSwitcher();

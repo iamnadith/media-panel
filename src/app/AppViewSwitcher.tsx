@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import useKeydownHandler from '@/utility/useKeydownHandler';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { KEY_COMMANDS } from '@/media/key-commands';
 import { useAppText } from '@/i18n/state/client';
 import IconSort from '@/components/icons/IconSort';
@@ -187,6 +187,8 @@ export default function AppViewSwitcher({
   setIsAdminMenuOpen: (isOpen: boolean) => void
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const prefetchView = (href: string) => router.prefetch(href);
   const sortQuery = useMediaSortQuery();
   
   const appText = useAppText();
@@ -336,6 +338,9 @@ export default function AppViewSwitcher({
       href={pathname === pathFull ? undefined : pathFull}
       hrefRef={refHrefFull}
       active={currentSelection === 'full'}
+      prefetch={false}
+      onPrefetch={prefetchView}
+      loadingDelay={0}
       tooltip={{...SHOW_KEYBOARD_SHORTCUT_TOOLTIPS && {
         content: appText.nav.full,
         keyCommand: KEY_COMMANDS.full,
@@ -359,6 +364,9 @@ export default function AppViewSwitcher({
       href={currentSelection === 'grid' ? undefined : pathGrid}
       hrefRef={refHrefGrid}
       active={currentSelection === 'grid'}
+      prefetch={false}
+      onPrefetch={prefetchView}
+      loadingDelay={0}
       onClick={() => {
         if (currentSelection === 'grid') {
           toggleGridMode();

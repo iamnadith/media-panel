@@ -31,7 +31,6 @@ import IdleSessionLogout from '@/auth/IdleSessionLogout';
 import PageResumeRecovery from '@/app/PageResumeRecovery';
 import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPanel';
 import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
-import MediaFeedLoading from '@/media/MediaFeedLoading';
 
 import '../tailwind.css';
 import { Geist } from "next/font/google";
@@ -136,9 +135,6 @@ export default async function RootLayout({
                             'space-y-5',
                           )}
                         >
-                          <div data-shuffle-reload-placeholder>
-                            <MediaFeedLoading />
-                          </div>
                           {children}
                         </div>
                       </main>

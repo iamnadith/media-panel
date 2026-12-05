@@ -601,32 +601,6 @@ html {
   visibility: hidden;
 }
 
-[data-shuffle-reload-placeholder],
-[data-shuffle-reload-placeholder] [data-shuffle-reload-hero] {
-  display: none;
-}
-
-[data-shuffle-reload-pending='grid'] [data-shuffle-reload-placeholder],
-[data-shuffle-reload-pending='full'] [data-shuffle-reload-placeholder],
-[data-shuffle-reload-pending='search']:has([data-shuffle-feed]) [data-shuffle-reload-placeholder] {
-  display: block;
-  position: sticky;
-  top: 4rem;
-  height: 0;
-}
-
-[data-shuffle-reload-pending='full'] [data-shuffle-reload-tiles] {
-  display: none;
-}
-
-[data-shuffle-reload-pending='full'] [data-shuffle-reload-hero] {
-  display: block;
-}
-
-[data-shuffle-reload-pending] [data-sorted-feed-loading] {
-  visibility: hidden;
-}
-
 .media-card-inline-preview::-webkit-media-controls {
   display: none !important;
 }

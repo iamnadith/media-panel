@@ -35,24 +35,19 @@ export default async function GridPage({ searchParams }: PageProps<'/grid'>) {
   if (sortOptions.sortBy !== USER_DEFAULT_SORT_BY) {
     redirect(getPathForSortBy('/grid', sortOptions.sortBy, await searchParams));
   }
-  const feedPage = getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority);
+  const { photos, hasMore } = await getFeedMediaCached(sortOptions.sortBy, sortOptions.sortWithPriority);
+  if (!photos.length) { return <MediaEmptyState />; }
+  // Give the first cards the database connection before starting sidebar aggregates.
   const photosCountWithExcludes = getMediaMetaCached()
     .then(({ count }) => count, () => 0);
   const categoryData = getDataForCategoriesCached().catch(() => NULL_CATEGORY_DATA);
-  const { photos, hasMore } = await feedPage;
 
-  return (
-    photos.length > 0
-      ? <MediaGridPage
-        {...{
-          photos,
-          photosCount: hasMore ? photos.length + 1 : photos.length,
-          photosCountWithExcludes,
-          initialHasMore: hasMore,
-          ...sortOptions,
-          categoryData,
-        }}
-      />
-      : <MediaEmptyState />
-  );
+  return <MediaGridPage {...{
+    photos,
+    photosCount: hasMore ? photos.length + 1 : photos.length,
+    photosCountWithExcludes,
+    initialHasMore: hasMore,
+    ...sortOptions,
+    categoryData,
+  }} />;
 }

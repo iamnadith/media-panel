@@ -20,9 +20,11 @@ export default function SwitcherItem({
   isInteractive = true,
   noPadding,
   prefetch = SHOULD_PREFETCH_ALL_LINKS,
+  onPrefetch,
   tooltip,
   width = 'normal',
   showLoader = true,
+  loadingDelay,
 }: {
   icon: ReactNode
   title?: string
@@ -35,9 +37,11 @@ export default function SwitcherItem({
   isInteractive?: boolean
   noPadding?: boolean
   prefetch?: boolean
+  onPrefetch?: (href: string) => void
   tooltip?: ComponentProps<typeof Tooltip>
   width?: 'narrow' | 'normal'
   showLoader?: boolean
+  loadingDelay?: number
 }) {
   const widthClass = width === 'narrow' ? WIDTH_CLASS_NARROW : WIDTH_CLASS;
   const className = clsx(
@@ -78,6 +82,14 @@ export default function SwitcherItem({
       onClick,
       className,
       prefetch,
+      onPointerEnter: onPrefetch && (event => {
+        if (event.pointerType === 'mouse') { onPrefetch(href); }
+      }),
+      onFocus: onPrefetch && (event => {
+        if (event.currentTarget.matches(':focus-visible')) { onPrefetch(href); }
+      }),
+      trackLoadingStatus: showLoader,
+      flickerThreshold: loadingDelay,
       icon: renderIcon(),
       loader: showLoader ? <Spinner /> : undefined,
     }} />
