@@ -1804,7 +1804,8 @@ describe('infinite media scroll restoration', () => {
         restoreCachedPagesOnRemount
         useCachedMedia={false}
       >
-        {({ photos }) => photos.map(photo => <span key={photo.id}>
+        {({ photos, initialViewportCardIndex }) => photos.map((photo, index) => <span key={photo.id}
+          data-initial-viewport={index === initialViewportCardIndex ? 'true' : undefined}>
           {photo.id === 'initial-card' ? photo.url : photo.id}
         </span>)}
       </InfiniteMediaScroll>
@@ -1816,10 +1817,18 @@ describe('infinite media scroll restoration', () => {
     first.unmount();
 
     fetchMedia.mockImplementation(() => new Promise<MediaPage>(() => undefined));
-    render(grid([media('initial-card', '/updated-poster')]));
-    expect(screen.getByText('/updated-poster')).toBeTruthy();
-    expect(screen.getByText('remembered-result')).toBeTruthy();
-    expect(readDeepUrl).toHaveBeenCalledTimes(1);
+    const savedKey = scrollStorageKey();
+    window.sessionStorage.setItem(savedKey, JSON.stringify({
+      top: 5000, anchorId: deep.id,
+    }));
+    try {
+      render(grid([media('initial-card', '/updated-poster')]));
+      expect(screen.getByText('/updated-poster')).toBeTruthy();
+      expect(screen.getByText('remembered-result').dataset.initialViewport).toBe('true');
+      expect(readDeepUrl).toHaveBeenCalledTimes(1);
+    } finally {
+      window.sessionStorage.removeItem(savedKey);
+    }
   });
 
   it('restores a deep card before waiting for a new page response', async () => {

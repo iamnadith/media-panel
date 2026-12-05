@@ -78,13 +78,24 @@ const parseSavedPosition = (raw: string | null): SavedScrollPosition | undefined
   return undefined;
 };
 
+const readSavedPosition = (key: string) => {
+  try { return parseSavedPosition(window.sessionStorage.getItem(key)); } catch {
+    return undefined;
+  }
+};
+
+export const getSavedMediaScrollAnchor = (shuffleSeed?: string) => {
+  const key = getStorageKey();
+  if (!key) { return undefined; }
+  const saved = readSavedPosition(key);
+  if (shuffleSeed && saved?.shuffleSeed && shuffleSeed !== saved.shuffleSeed) { return undefined; }
+  return saved?.anchorId;
+};
+
 export const guardMediaHistoryScroll = () => {
   const key = getStorageKey();
   if (!key || window.location.hash || history.scrollRestoration !== 'auto') { return; }
-  let saved: SavedScrollPosition | undefined;
-  try { saved = parseSavedPosition(window.sessionStorage.getItem(key)); } catch {
-    return;
-  }
+  const saved = readSavedPosition(key);
   if (!saved || (!saved.anchorId && saved.top === 0)) { return; }
 
   // popstate runs before the browser reapplies its stored scroll offset.
@@ -267,10 +278,7 @@ export default function useMediaScrollRestoration(
     let leftEntry = false;
     const isCurrentEntry = () => !disposed && !leftEntry && key === getStorageKey();
 
-    let saved: SavedScrollPosition | undefined;
-    try {
-      saved = parseSavedPosition(window.sessionStorage.getItem(key));
-    } catch { /* Scroll still works when storage is disabled. */ }
+    let saved = readSavedPosition(key);
     const writeFeedPosition = (position: SavedScrollPosition) =>
       writePosition(key, shuffleSeed ? { ...position, shuffleSeed } : position);
     const changedShuffle = Boolean(shuffleSeed && saved?.shuffleSeed && saved.shuffleSeed !== shuffleSeed);

@@ -89,10 +89,11 @@ export default function MediaGridInfinite({
       restoreCachedPagesOnRemount
       {...categories}
     >
-      {({ key, photos, photoLayoutGroups }) => <InfiniteMediaGridResults
+      {({ key, photos, photoLayoutGroups, initialViewportCardIndex }) => <InfiniteMediaGridResults
         key={key}
         photos={photos}
         photoLayoutGroups={photoLayoutGroups}
+        initialViewportCardIndex={initialViewportCardIndex}
         {...categories}
         sortBy={sortBy}
         shuffleSeed={shuffleSeed}

@@ -20,6 +20,7 @@ import { SHUFFLE_RELOAD_PENDING } from './sort/reload';
 import { SWR_KEYS } from '@/swr';
 import { useAppText } from '@/i18n/state/client';
 import {
+  getSavedMediaScrollAnchor,
   hasMediaScrollAnchor,
   MEDIA_FEED_PAGE_COMMITTED_EVENT,
   useMediaFeedRestorationAnchor,
@@ -356,6 +357,7 @@ export default function InfiniteMediaScroll({
     key: string
     photos: Media[]
     photoLayoutGroups?: Media[][]
+    initialViewportCardIndex?: number
     onLastMediaVisible?: () => void
     revalidateMedia?: RevalidateMedia
   }) => ReactNode
@@ -373,6 +375,19 @@ export default function InfiniteMediaScroll({
     ? rememberedFeeds.get(feedKey)
     : undefined;
   const rememberedPages = rememberedFeed?.pages;
+  // Only a cached client remount can have a deep first render. Use the saved
+  // anchor to mount its batch first, before restoration measures exact rows.
+  const [initialViewportCardIndex] = useState(() => {
+    const grid = rememberedFeed?.grid;
+    if (!initialGridPhotos || !grid || initialGridPhotos.length !== grid.initial.length ||
+        initialGridPhotos.some((photo, index) => photo.id !== grid.initial[index].id)) {
+      return undefined;
+    }
+    const anchor = getSavedMediaScrollAnchor(shuffleSeed);
+    if (!anchor) { return undefined; }
+    const index = grid.photos.findIndex(photo => photo.id === anchor);
+    return index >= 0 ? index : undefined;
+  });
   const { cache } = useSWRConfig();
   const initialPageCountRef = useRef(Math.max(1, rememberedPages?.length ?? 0));
   const [hasStartedLoading, setHasStartedLoading] = useState(
@@ -897,6 +912,7 @@ export default function InfiniteMediaScroll({
           key: initialGridPhotos !== undefined ? `${cacheKey}-continuous` : `${cacheKey}-${index}`,
           photos, 
           photoLayoutGroups: continuousGrid?.layoutGroups,
+          initialViewportCardIndex,
           onLastMediaVisible: index === displayPages.length - 1
             ? advance
             : undefined,

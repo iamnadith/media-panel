@@ -247,6 +247,19 @@ it('appends batches without rebuilding unchanged dormant grid groups', () => {
   expect(view.container.querySelector('a[data-media-id="replaced"]')).not.toBeNull();
 });
 
+it('mounts the saved card batch before the first scroll frame on a cached Back navigation', () => {
+  const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<MediaGrid photos={photos} initialViewportCardIndex={180} />);
+
+  expect(view.container.querySelector('[data-media-id="0"]')
+    ?.hasAttribute('data-media-dormant-link')).toBe(true);
+  expect(view.container.querySelector('[data-media-id="180"]')
+    ?.getAttribute('data-observe-media')).toBe('true');
+  expect(view.container.querySelectorAll('[data-observe-media="true"]')).toHaveLength(24);
+  expect(view.container.querySelector('[data-media-id="239"]')
+    ?.hasAttribute('data-media-dormant-link')).toBe(true);
+});
+
 it('activates the restored grid neighborhood without waiting for a scroll frame', () => {
   jest.useFakeTimers();
   const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);

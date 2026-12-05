@@ -217,10 +217,14 @@ function useNearbyGridBatches(
   aspectRatio: number | undefined,
   columnsClass: string,
   groupFixedTiles: boolean,
+  initialViewportCardIndex?: number,
 ) {
   const ref = useRef<HTMLDivElement>(null);
-  const [range, setRange] = useState(INITIAL_MEDIA_BAND);
-  const lastMeasuredRange = useRef(INITIAL_MEDIA_BAND);
+  const [range, setRange] = useState(() => {
+    const batch = Math.floor((initialViewportCardIndex ?? 0) / GRID_RENDER_BATCH_SIZE);
+    return batch > INITIAL_MEDIA_BAND.last ? { first: batch, last: batch } : INITIAL_MEDIA_BAND;
+  });
+  const lastMeasuredRange = useRef(range);
   const committedTileCount = useRef(tileCount);
   const scheduleMeasurement = useRef<(() => void) | undefined>(undefined);
   const windowMedia = Boolean(aspectRatio) && tileCount > GRID_WINDOW_THRESHOLD;
@@ -352,6 +356,7 @@ function useNearbyGridBatches(
 type MediaGridProps = {
   photos: Media[]
   photoLayoutGroups?: Media[][]
+  initialViewportCardIndex?: number
   selectedMedia?: Media
   sortBy?: SortBy
   shuffleSeed?: string
@@ -401,6 +406,7 @@ export default function MediaGrid({ animate = true, animateOnFirstLoadOnly, ...p
 const MediaGridContent = memo(function MediaGridContent({
   photos,
   photoLayoutGroups,
+  initialViewportCardIndex,
   selectedMedia,
   sortBy,
   shuffleSeed,
@@ -491,7 +497,7 @@ const MediaGridContent = memo(function MediaGridContent({
   const router = useRouter();
   const linkSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
-    photos.length, tileAspectRatio, columnsClass, groupFixedTiles,
+    photos.length, tileAspectRatio, columnsClass, groupFixedTiles, initialViewportCardIndex,
   );
   const focusedLink = useRef<HTMLAnchorElement | null>(null);
   useLayoutEffect(() => {
