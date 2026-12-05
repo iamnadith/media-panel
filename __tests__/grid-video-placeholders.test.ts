@@ -61,9 +61,8 @@ it('keeps the original fallback when the poster is unavailable or invalid', asyn
   const invalid = { ...video, blurData };
   const noPoster = { ...invalid, posterUrl: undefined };
   const photo = { ...invalid, mediaType: 'photo' } satisfies Media;
-  const results = await compactGridVideoPlaceholders([invalid, noPoster, photo]);
+  const original = [invalid, noPoster, photo];
+  const results = await compactGridVideoPlaceholders(original);
 
-  expect(results[0]).toBe(invalid);
-  expect(results[1]).toBe(noPoster);
-  expect(results[2]).toBe(photo);
+  expect(results).toBe(original);
 });

@@ -46,11 +46,21 @@ const resizePlaceholder = (blurData: string) => {
   return work;
 };
 
-export const compactGridVideoPlaceholders = (photos: Media[], primaryId?: string) =>
-  mapWithConcurrency(photos, 4, async photo => {
-    const blurData = photo.id !== primaryId && getResizableGridPlaceholder(photo);
-    if (!blurData) { return photo; }
-
-    const compressed = await resizePlaceholder(blurData);
-    return compressed ? { ...photo, blurData: compressed } : photo;
+export const compactGridVideoPlaceholders = async (photos: Media[], primaryId?: string) => {
+  const candidates: { index: number, blurData: string }[] = [];
+  photos.forEach((photo, index) => {
+    if (photo.id === primaryId) { return; }
+    const blurData = getResizableGridPlaceholder(photo);
+    if (blurData) { candidates.push({ index, blurData }); }
   });
+  if (!candidates.length) { return photos; }
+
+  let compacted = photos;
+  await mapWithConcurrency(candidates, 4, async ({ index, blurData }) => {
+    const compressed = await resizePlaceholder(blurData);
+    if (!compressed) { return; }
+    if (compacted === photos) { compacted = photos.slice(); }
+    compacted[index] = { ...photos[index], blurData: compressed };
+  });
+  return compacted;
+};
