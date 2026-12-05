@@ -156,35 +156,53 @@ it('shares only identical in-flight grid reads and starts fresh after invalidati
   expect(query).toHaveBeenCalledTimes(4);
 });
 
-it.each([undefined, '1234567890abcdef'.repeat(2)] as const)(
-  'shares cold grid reads and keeps the first-page projection separate (seed: %s)',
-  async shuffleSeed => {
-    const query = jest.mocked(getGridMetadataPage);
-    const options = { limit: 24, ...(shuffleSeed && { sortBy: 'shuffle' as const, shuffleSeed }) };
-    const initial = { photos: [{ id: 'initial' } as Media], hasMore: true };
-    const background = { photos: [{ id: 'background' } as Media], hasMore: false };
-    let finishInitial!: (page: MediaPage) => void;
-    let finishBackground!: (page: MediaPage) => void;
-    query.mockReset()
-      .mockReturnValueOnce(new Promise(resolve => { finishInitial = resolve; }))
-      .mockReturnValueOnce(new Promise(resolve => { finishBackground = resolve; }))
-      .mockResolvedValue(initial);
+it('shares cold grid reads and keeps the first-page projection separate', async () => {
+  const query = jest.mocked(getGridMetadataPage);
+  const options = { limit: 24 };
+  const initial = { photos: [{ id: 'initial' } as Media], hasMore: true };
+  const background = { photos: [{ id: 'background' } as Media], hasMore: false };
+  let finishInitial!: (page: MediaPage) => void;
+  let finishBackground!: (page: MediaPage) => void;
+  query.mockReset()
+    .mockReturnValueOnce(new Promise(resolve => { finishInitial = resolve; }))
+    .mockReturnValueOnce(new Promise(resolve => { finishBackground = resolve; }))
+    .mockResolvedValue(initial);
 
-    const first = getGridMediaPageCached(options);
-    const concurrentFirst = getGridMediaPageCached({ ...options });
-    const append = getGridMetadataPageCached(options);
-    const concurrentAppend = getGridMetadataPageCached({ ...options });
-    try {
-      expect(query.mock.calls).toEqual([[options, 'initial'], [options]]);
+  const first = getGridMediaPageCached(options);
+  const concurrentFirst = getGridMediaPageCached({ ...options });
+  const append = getGridMetadataPageCached(options);
+  const concurrentAppend = getGridMetadataPageCached({ ...options });
+  try {
+    expect(query.mock.calls).toEqual([[options, 'initial'], [options]]);
 
-      revalidateMediaKey(true);
-      await expect(getGridMediaPageCached(options)).resolves.toEqual(initial);
-      expect(query).toHaveBeenCalledTimes(3);
-    } finally {
-      finishInitial(initial);
-      finishBackground(background);
-    }
-    await expect(Promise.all([first, concurrentFirst, append, concurrentAppend]))
-      .resolves.toEqual([initial, initial, background, background]);
-  },
-);
+    revalidateMediaKey(true);
+    await expect(getGridMediaPageCached(options)).resolves.toEqual(initial);
+    expect(query).toHaveBeenCalledTimes(3);
+  } finally {
+    finishInitial(initial);
+    finishBackground(background);
+  }
+  await expect(Promise.all([first, concurrentFirst, append, concurrentAppend]))
+    .resolves.toEqual([initial, initial, background, background]);
+});
+
+it('returns the first Shuffle page through the bounded card read without encoding placeholders', async () => {
+  const query = jest.mocked(getGridMetadataPage);
+  const options = { limit: 48, sortBy: 'shuffle' as const, shuffleSeed: '1234567890abcdef'.repeat(2) };
+  const page = {
+    photos: [{
+      id: 'shuffled-video', mediaType: 'video', posterUrl: '/poster.webp',
+      blurData: `data:image/webp;base64,${'A'.repeat(6000)}`,
+    } as Media],
+    hasMore: true,
+    shuffleAfterId: 'shuffled-video',
+  };
+  query.mockReset().mockResolvedValue(page);
+  mockLoadPlaceholderEncoder.mockClear();
+
+  const first = getGridMediaPageCached(options);
+  expect(getGridMediaPageCached({ ...options })).toBe(first);
+  await expect(first).resolves.toEqual(page);
+  expect(query.mock.calls).toEqual([[options]]);
+  expect(mockLoadPlaceholderEncoder).not.toHaveBeenCalled();
+});

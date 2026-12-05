@@ -316,12 +316,14 @@ const compactGridPlaceholders = (photos: Media[]) =>
     : Promise.resolve(photos);
 
 export const getGridMediaPageCached = (options: Parameters<typeof getMediaPage>[0]) => {
+  // A fresh Shuffle seed is a cold page read. Use the bounded card projection
+  // so the first render never waits for a batch of placeholder transcodes.
+  if (options.sortBy === 'shuffle') { return getGridMetadataPageCached(options); }
   const pageKey = `initial:${JSON.stringify(options)}`;
   const readPage = () => sharePendingMediaRead(pendingGridPageReads, pageKey, async () => {
     const page = await getGridMetadataPage(options, 'initial');
     return { ...page, photos: await compactGridPlaceholders(page.photos) };
   });
-  if (options.sortBy === 'shuffle') { return readPage(); }
   return unstable_cache(
     readPage,
     [KEY_MEDIA, 'grid-page', ...getMediaCacheKeys(options)],
