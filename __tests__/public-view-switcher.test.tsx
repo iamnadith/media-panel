@@ -7,6 +7,7 @@ const mockNavigate = jest.fn();
 const mockPrefetch = jest.fn();
 const mockSetIsCommandKOpen = jest.fn();
 const mockSetIsWideGrid = jest.fn();
+const mockInvalidateSwr = jest.fn();
 let mockPathname = '/search';
 let mockPending = false;
 
@@ -41,6 +42,7 @@ jest.mock('../src/app/AppState', () => ({
     shouldRespondToKeyboardCommands: true,
     setIsCommandKOpen: mockSetIsCommandKOpen,
     setIsWideGrid: mockSetIsWideGrid,
+    invalidateSwr: mockInvalidateSwr,
   }),
 }));
 jest.mock('../src/app/config', () => ({
@@ -97,6 +99,17 @@ it('warms the matching Shuffle view on mouse intent without navigating', () => {
 
   expect(mockPrefetch).toHaveBeenCalledWith('/full/shuffle/descending');
   expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+it('keeps cached feed pages when visiting a different sort', () => {
+  mockPathname = '/grid/taken-at/descending';
+  const props = { animate: false, isAdminMenuOpen: false, setIsAdminMenuOpen: jest.fn() };
+  const view = render(<AppViewSwitcher {...props} currentSelection="grid" />);
+  mockPathname = '/grid/uploaded-at/ascending';
+  view.rerender(<AppViewSwitcher {...props} currentSelection="grid" />);
+  expect(screen.getByRole('link', { name: 'Full' }).getAttribute('href'))
+    .toBe('/full/uploaded-at/ascending');
+  expect(mockInvalidateSwr).not.toHaveBeenCalled();
 });
 
 it.each([['full', 'Grid'], ['grid', 'Full']] as const)(

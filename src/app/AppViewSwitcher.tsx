@@ -33,7 +33,6 @@ import { getSortStateFromPath } from '@/media/sort/path';
 import useMediaSortQuery from '@/media/sort/useMediaSortQuery';
 import { AnimatePresence, motion } from 'framer-motion';
 import SortMenu from '@/media/sort/SortMenu';
-import { SWR_KEYS } from '@/swr';
 import {
   setMediaSortPreferenceAction,
 } from '@/auth/actions';
@@ -196,7 +195,6 @@ export default function AppViewSwitcher({
   const {
     canEdit,
     setIsCommandKOpen,
-    invalidateSwr,
     isWideGrid,
     setIsWideGrid,
     setShouldLoadAdminData,
@@ -225,16 +223,8 @@ export default function AppViewSwitcher({
     NAV_SORT_CONTROL !== 'none' &&
     doesPathOfferSort && (NAV_SORT_CONTROL === 'menu' || !isShuffle);
 
-  const hasLoadedRef = useRef(false);
   const sortPreferenceSaveRef = useRef<Promise<void>>(Promise.resolve());
   const lastQueuedSortPreferenceRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (hasLoadedRef.current) {
-      // After initial load, invalidate cache every time sort changes
-      invalidateSwr?.(SWR_KEYS.INFINITE_MEDIA_SCROLL);
-    }
-    hasLoadedRef.current = true;
-  }, [invalidateSwr, sortBy]);
 
   useEffect(() => {
     // Bare feed routes resolve the saved preference on the server before the
