@@ -2,6 +2,7 @@ import { auth } from './src/auth/server';
 import { withRequestPageAccess } from './src/auth/request-page-access';
 import { NextRequest, NextResponse } from 'next/server';
 import type { NextApiRequest, NextApiResponse } from 'next';
+import { withShuffleSession } from './src/media/sort/shuffle';
 import {
   isLocalAuditReadApiPath,
   isLocalAuthBypassRequested,
@@ -53,7 +54,7 @@ export function proxy(req: NextRequest, res:NextResponse) {
     (req.nextUrl.pathname === '/sign-in' || req.nextUrl.pathname === '/sign-up') &&
     !req.cookies.getAll().some(({ name }) => /^(?:__Secure-)?authjs\.session-token(?:\.|$)/.test(name))
   ) {
-    return NextResponse.next();
+    return withShuffleSession(req, NextResponse.next());
   }
   return withRequestPageAccess(() => auth(
     req as unknown as NextApiRequest,

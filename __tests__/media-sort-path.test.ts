@@ -25,10 +25,15 @@ import {
   getSortStateFromPath,
   hasExplicitMediaSort,
 } from '../src/media/sort/path';
-import { isShuffleSeed } from '../src/media/sort';
-import { getShuffleSeed } from '../src/media/sort/shuffle';
+import { isShuffleSeed, PRESERVE_SHUFFLE_ON_RELOAD_COOKIE } from '../src/media/sort';
+import { getShuffleSeed, withShuffleSession } from '../src/media/sort/shuffle';
+import { cookies } from 'next/headers';
+import type { NextRequest } from 'next/server';
 
-jest.mock('next/server', () => ({ connection: jest.fn(async () => undefined) }));
+jest.mock('next/headers', () => ({ cookies: jest.fn(async () => ({ get: jest.fn() })) }));
+jest.mock('next/server', () => ({
+  NextResponse: { next: () => ({ cookies: { set: jest.fn(), delete: jest.fn() } }) },
+}));
 
 describe('media sort paths', () => {
   it('distinguishes bare preference routes from explicit sort routes', () => {
@@ -92,5 +97,67 @@ describe('media sort paths', () => {
     await expect(getShuffleSeed('shuffle', seed)).resolves.toBe(seed);
     await expect(getShuffleSeed('createdAt', seed)).resolves.toBeUndefined();
     expect(isShuffleSeed(seed + '\n')).toBe(false);
+  });
+});
+
+describe('shuffle session', () => {
+  const seed = '1234567890abcdef'.repeat(2);
+  const makeRequest = (path: string, headers: HeadersInit, sessionSeed?: string, recovery = false) => ({
+    nextUrl: new URL(path, 'https://media.example'),
+    method: 'GET',
+    headers: new Headers(headers),
+    cookies: {
+      get: (name: string) => {
+        if (name === PRESERVE_SHUFFLE_ON_RELOAD_COOKIE) { return recovery ? { value: '1' } : undefined; }
+        return sessionSeed ? { value: sessionSeed } : undefined;
+      },
+    },
+  }) as unknown as NextRequest;
+
+  it('initializes a seed once and keeps it on route transitions and router refresh', async () => {
+    const firstResponse = withShuffleSession(makeRequest('/grid/shuffle/descending', {
+      'sec-fetch-dest': 'document',
+    }));
+    expect(firstResponse).not.toBe(true);
+    if (firstResponse === true) { throw new Error('Expected a session cookie'); }
+    expect(firstResponse.cookies.set).toHaveBeenCalledWith(
+      'media-shuffle-seed', expect.stringMatching(/^[a-f0-9]{32}$/),
+      expect.objectContaining({ httpOnly: true, secure: true, path: '/' }),
+    );
+
+    for (const path of ['/full/shuffle/descending', '/search?q=media', '/media-id', '/grid/shuffle/descending']) {
+      // Next strips the RSC headers in Proxy, but the request is still a fetch.
+      expect(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'empty', 'cache-control': 'no-cache' }, seed)))
+        .toBe(true);
+      expect(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'document' }, seed)))
+        .toBe(true);
+    }
+
+    const store = await cookies();
+    jest.mocked(store.get).mockReturnValue({ name: 'media-shuffle-seed', value: seed });
+    jest.mocked(cookies).mockResolvedValueOnce(store).mockResolvedValueOnce(store);
+    await expect(getShuffleSeed('shuffle', 'fedcba9876543210'.repeat(2))).resolves.toBe(seed);
+    await expect(getShuffleSeed('shuffle')).resolves.toBe(seed);
+  });
+
+  it.each(['max-age=0', 'no-cache'])('rotates the seed on a document reload with %s', directive => {
+    const headers = { 'sec-fetch-dest': 'document', 'cache-control': directive };
+    const path = `/media-id?sort=shuffle&shuffle=${seed}`;
+    const response = withShuffleSession(makeRequest(path, headers, seed));
+    if (response === true) { throw new Error('Expected the reload to rotate the seed'); }
+    const [, newSeed] = jest.mocked(response.cookies.set).mock.calls[0];
+    expect(isShuffleSeed(newSeed)).toBe(true);
+    expect(newSeed).not.toBe(seed);
+    expect(withShuffleSession(makeRequest(path, { ...headers, 'sec-purpose': 'prefetch' }, seed)))
+      .toBe(true);
+  });
+
+  it('consumes the automatic page recovery marker without reseeding', () => {
+    const response = withShuffleSession(makeRequest('/grid/shuffle/descending', {
+      'sec-fetch-dest': 'document', 'cache-control': 'max-age=0',
+    }, seed, true));
+    if (response === true) { throw new Error('Expected to clear the recovery marker'); }
+    expect(response.cookies.delete).toHaveBeenCalledWith(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE);
+    expect(response.cookies.set).not.toHaveBeenCalled();
   });
 });

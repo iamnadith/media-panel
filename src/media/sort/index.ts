@@ -38,6 +38,8 @@ export const SORT_BY_OPTIONS = [{
 
 export type SortBy = (typeof SORT_BY_OPTIONS)[number]['sortBy'];
 
+export const PRESERVE_SHUFFLE_ON_RELOAD_COOKIE = 'media-preserve-shuffle';
+
 export const isShuffleSeed = (value: unknown): value is string =>
   typeof value === 'string' && value.length === 32 && /^[a-f0-9]+$/.test(value);
 

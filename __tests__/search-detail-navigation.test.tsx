@@ -14,6 +14,7 @@ jest.mock('next/navigation', () => ({
   usePathname: () => '/search',
   useRouter: () => ({}),
 }));
+jest.mock('next/headers', () => ({ cookies: async () => ({ get: () => undefined }) }));
 jest.mock('../src/tag', () => ({ TAG_PRIVATE: 'private' }));
 jest.mock('../src/media', () => ({
   INFINITE_SCROLL_GRID_INITIAL: 2,

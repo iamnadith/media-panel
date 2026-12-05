@@ -14,6 +14,7 @@ import {
 } from '@/app/path';
 import NextAuth, { User } from 'next-auth';
 import { NextResponse } from 'next/server';
+import { withShuffleSession } from '@/media/sort/shuffle';
 import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import {
@@ -319,7 +320,7 @@ const nextAuth = NextAuth({
               { status: 403 },
             );
           }
-          return NextResponse.rewrite(aliasUrl(photoAliasDestination));
+          return withShuffleSession(request, NextResponse.rewrite(aliasUrl(photoAliasDestination)));
         }
         if (tagAliasDestination) {
           if (tagAliasDestination === `${PREFIX_TAG}/private` ||
@@ -329,9 +330,9 @@ const nextAuth = NextAuth({
               { status: 403 },
             );
           }
-          return NextResponse.rewrite(aliasUrl(tagAliasDestination));
+          return withShuffleSession(request, NextResponse.rewrite(aliasUrl(tagAliasDestination)));
         }
-        return true;
+        return withShuffleSession(request);
       }
 
       const pageAccess = pathname === PATH_SETUP
@@ -404,12 +405,12 @@ const nextAuth = NextAuth({
         return Response.redirect(aliasUrl(PATH_OG_SAMPLE));
       }
       if (photoAliasDestination) {
-        return NextResponse.rewrite(aliasUrl(photoAliasDestination));
+        return withShuffleSession(request, NextResponse.rewrite(aliasUrl(photoAliasDestination)));
       }
       if (tagAliasDestination) {
-        return NextResponse.rewrite(aliasUrl(tagAliasDestination));
+        return withShuffleSession(request, NextResponse.rewrite(aliasUrl(tagAliasDestination)));
       }
-      return true;
+      return withShuffleSession(request);
     },
   },
   pages: {

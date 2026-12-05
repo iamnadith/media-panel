@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
+import { PRESERVE_SHUFFLE_ON_RELOAD_COOKIE } from '@/media/sort';
+import { storeCookie } from '@/utility/cookie';
 
 // Mobile Safari/Chrome can restore the document from a frozen compositor
 // state while leaving the App Router tree mounted but visually blank. Keep
@@ -132,6 +134,7 @@ export default function PageResumeRecovery() {
                 !currentContent.firstElementChild ||
                 currentContent.getBoundingClientRect().height === 0
               ) {
+                storeCookie(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, '1', '/', 10);
                 window.location.reload();
               }
               recoveringRef.current = false;

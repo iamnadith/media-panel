@@ -25,7 +25,7 @@ afterEach(() => {
 const runProxy = (url: string, method = 'GET', cookieNames: string[] = []) => {
   const nextUrl = new URL(url);
   const cookies = { getAll: () => cookieNames.map(name => ({ name })) };
-  return proxy({ nextUrl, method, cookies } as unknown as NextRequest,
+  return proxy({ nextUrl, method, cookies, headers: new Headers() } as unknown as NextRequest,
     undefined as unknown as NextResponse) as unknown as { status: number };
 };
 
