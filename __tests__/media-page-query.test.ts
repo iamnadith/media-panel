@@ -104,6 +104,22 @@ it('projects the initial grid page with the original placeholders and sort', asy
   expect(parameters).toEqual([49, 0]);
 });
 
+it('deduplicates eligible shuffle rows before applying the cursor and reading card data', async () => {
+  const select = jest.mocked(query);
+  const card = mediaRow('next-row', 'https://example.test/next');
+  const lookahead = mediaRow('lookahead', 'https://example.test/lookahead');
+  const shuffleSeed = 'a'.repeat(32);
+  select.mockResolvedValueOnce(record([card, lookahead]));
+  await expect(getGridMetadataPage({
+    sortBy: 'shuffle', shuffleSeed, shuffleAfterId: 'prior-row', excludeFromFeeds: true, limit: 1,
+  })).resolves.toEqual({ photos: [card], hasMore: true, shuffleAfterId: card.id });
+  const [sql, parameters] = select.mock.lastCall!;
+  expect(sql).toMatch(/SELECT MIN\(p\.id\) AS id FROM media p\s+WHERE[^]*exclude_from_feeds IS NOT TRUE[^]*GROUP BY LOWER\(p\.url\)\s*\) p WHERE/);
+  expect(sql).toContain(`WHERE (md5('${shuffleSeed}' || p.id), p.id) > (md5('${shuffleSeed}' || $1::text), $1::text)`);
+  expect(sql).toContain('JOIN shuffle_page ON shuffle_page.id = p.id');
+  expect(parameters).toEqual(['prior-row', 2, 0]);
+});
+
 it.each(['full', 'cards'] as const)('keeps the primary image placeholder in the %s nearby projection', async projection => {
   const primary = { ...mediaRow('primary', 'https://example.test/primary'), row_number: '5' };
   const select = jest.mocked(query);

@@ -1196,13 +1196,14 @@ const getMediaListResult = (
       lastValuesIndex + (shuffleBoundary ? 1 : 0),
     );
     values.push(...limitAndOffsetValues);
-    // Select representatives across the whole filtered set, then sort only
-    // their IDs. Fetch the large media fields for the chosen page alone.
+    // Keep the lowest ID per case-insensitive URL, matching nearby navigation.
+    // Aggregation lets Postgres avoid sorting by URL before ranking the IDs.
+    // Fetch the large media fields for the chosen page alone.
     const pageQuery = shuffleOrder ? `
       WITH shuffle_page AS MATERIALIZED (
         SELECT p.id FROM (
-          SELECT DISTINCT ON (LOWER(p.url)) p.id FROM media p
-          ${joins ?? ''} ${wheres} ORDER BY LOWER(p.url), p.id
+          SELECT MIN(p.id) AS id FROM media p
+          ${joins ?? ''} ${wheres} GROUP BY LOWER(p.url)
         ) p ${shuffleBoundary} ${shuffleOrder} ${limitAndOffset}
       )
       ${sql[0]} JOIN shuffle_page ON shuffle_page.id = p.id ${shuffleOrder}
