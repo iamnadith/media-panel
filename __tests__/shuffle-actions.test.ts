@@ -19,14 +19,14 @@ it('replaces the seed before redirecting back into Shuffle', async () => {
   jest.mocked(cookies).mockResolvedValue({ set: cookiesSet } as unknown as Awaited<ReturnType<typeof cookies>>);
   jest.mocked(headers).mockResolvedValue(new Headers({ origin: 'https://media.example' }));
   await rotateShuffleSeedAction();
-  await selectShuffleAction('/full/shuffle/descending');
+  await selectShuffleAction('/full/shuffle');
 
   expect(cookiesSet).toHaveBeenCalledTimes(2);
   expect(cookiesSet).toHaveBeenLastCalledWith('media-shuffle-seed', expect.stringMatching(/^[0-9a-f]{32}$/),
     { httpOnly: true, secure: true, sameSite: 'lax', path: '/' });
   expect(cookiesSet.mock.calls[0][1]).not.toBe(cookiesSet.mock.calls[1][1]);
   expect(cookiesSet.mock.invocationCallOrder[1]).toBeLessThan(jest.mocked(redirect).mock.invocationCallOrder[0]);
-  expect(redirect).toHaveBeenCalledWith('/full/shuffle/descending');
+  expect(redirect).toHaveBeenCalledWith('/full/shuffle');
 
   await expect(selectShuffleAction('/other')).rejects.toThrow('Invalid Shuffle route');
   expect(cookiesSet).toHaveBeenCalledTimes(2);

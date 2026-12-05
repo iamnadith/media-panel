@@ -44,6 +44,8 @@ describe('media sort paths', () => {
     expect(hasExplicitMediaSort('/full')).toBe(false);
     expect(hasExplicitMediaSort('/grid/taken-at/descending')).toBe(true);
     expect(hasExplicitMediaSort('/full/uploaded-at/ascending')).toBe(true);
+    expect(hasExplicitMediaSort('/grid/shuffle')).toBe(true);
+    expect(hasExplicitMediaSort('/full/shuffle')).toBe(true);
     expect(hasExplicitMediaSort('/tag/example/media-id')).toBe(false);
   });
 
@@ -81,13 +83,13 @@ describe('media sort paths', () => {
 
   it('keeps Shuffle selected when switching views and gives date controls an exit', () => {
     const path = getPathForSortBy('/grid', 'shuffle');
-    expect(path).toBe('/grid/shuffle/descending');
+    expect(path).toBe('/grid/shuffle');
     const state = getSortStateFromPath(path, { sort: {} } as any);
     expect(state.isShuffle).toBe(true);
-    expect(state.pathFull).toBe('/full/shuffle/descending');
+    expect(state.pathFull).toBe('/full/shuffle');
     expect(state.pathAscending).toBe('/grid/taken-at/ascending');
     expect(getSortStateFromPath('/media-id', { sort: {} } as any, 'shuffle').pathGrid)
-      .toBe('/grid/shuffle/descending');
+      .toBe('/grid/shuffle');
     expect(getSortStateFromPath('/search', { sort: {} } as any).pathFull).toBe('/full');
   });
 
@@ -119,7 +121,7 @@ describe('shuffle session', () => {
   }) as unknown as NextRequest;
 
   it('initializes a seed once and keeps it on route transitions and router refresh', async () => {
-    const firstResponse = withShuffleSession(makeRequest('/grid/shuffle/descending', {
+    const firstResponse = withShuffleSession(makeRequest('/grid/shuffle', {
       'sec-fetch-dest': 'document',
     }));
     expect(firstResponse).not.toBe(true);
@@ -129,8 +131,8 @@ describe('shuffle session', () => {
       expect.objectContaining({ httpOnly: true, secure: true, path: '/' }),
     );
 
-    for (const path of ['/full/shuffle/descending', '/search?q=media', '/album/example',
-      '/media-id', '/grid/shuffle/descending']) {
+    for (const path of ['/full/shuffle', '/search?q=media', '/album/example',
+      '/media-id', '/grid/shuffle']) {
       // Next strips the RSC headers in Proxy, but the request is still a fetch.
       expect(withShuffleSession(makeRequest(path, { 'sec-fetch-dest': 'empty', 'cache-control': 'no-cache' }, seed)))
         .toBe(true);
@@ -150,7 +152,7 @@ describe('shuffle session', () => {
     ['next-router-prefetch', '1'],
     ['rsc', '1'],
   ])('ignores background revalidation with %s', (name, value) => {
-    expect(withShuffleSession(makeRequest('/full/shuffle/descending', {
+    expect(withShuffleSession(makeRequest('/full/shuffle', {
       [name]: value,
       accept: 'text/html',
       'cache-control': 'no-cache',
@@ -174,21 +176,21 @@ describe('shuffle session', () => {
     );
     expect(withShuffleSession(makeRequest(path, { ...headers, 'sec-purpose': 'prefetch' }, seed)))
       .toBe(true);
-    expect(withShuffleSession(makeRequest('/full/shuffle/descending', {
+    expect(withShuffleSession(makeRequest('/full/shuffle', {
       'sec-fetch-dest': 'document',
       'sec-fetch-mode': 'navigate',
     }, newSeed))).toBe(true);
   });
 
   it('preserves the automatic page recovery marker for the browser check', () => {
-    const response = withShuffleSession(makeRequest('/grid/shuffle/descending', {
+    const response = withShuffleSession(makeRequest('/grid/shuffle', {
       'sec-fetch-dest': 'document', 'cache-control': 'max-age=0',
     }, seed, true));
     expect(response).toBe(true);
   });
 
   it('serves a fresh order for the early reload request only on its matching document URL', () => {
-    const path = '/grid/shuffle/descending?query=a+b';
+    const path = '/grid/shuffle?query=a+b';
     const headers = { 'sec-fetch-dest': 'document', 'sec-fetch-mode': 'navigate' };
     const response = withShuffleSession(makeRequest(path, headers, seed, false, path));
     if (response === true) { throw new Error('Expected a new seed for the matching document'); }
@@ -198,7 +200,7 @@ describe('shuffle session', () => {
     expect(response.cookies.set).toHaveBeenCalledWith(
       SHUFFLE_RELOAD_REQUEST_COOKIE, '', expect.objectContaining({ maxAge: 0 }),
     );
-    expect(withShuffleSession(makeRequest('/full/shuffle/descending', headers, seed, false, path))).toBe(true);
+    expect(withShuffleSession(makeRequest('/full/shuffle', headers, seed, false, path))).toBe(true);
     expect(withShuffleSession(makeRequest(path, { ...headers, rsc: '1' }, seed, false, path))).toBe(true);
   });
 });

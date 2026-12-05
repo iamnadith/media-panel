@@ -89,7 +89,7 @@ it('labels the gallery links and provides a focusable Search button', () => {
 });
 
 it('warms the matching Shuffle view on mouse intent without navigating', () => {
-  mockPathname = '/grid/shuffle/descending';
+  mockPathname = '/grid/shuffle';
   renderSwitcher('grid');
   const full = screen.getByRole('link', { name: 'Full' });
   expect(mockPrefetch).not.toHaveBeenCalled();
@@ -97,7 +97,7 @@ it('warms the matching Shuffle view on mouse intent without navigating', () => {
     pointerType: 'mouse',
   }));
 
-  expect(mockPrefetch).toHaveBeenCalledWith('/full/shuffle/descending');
+  expect(mockPrefetch).toHaveBeenCalledWith('/full/shuffle');
   expect(mockNavigate).not.toHaveBeenCalled();
 });
 
@@ -218,9 +218,9 @@ it('keeps unavailable sort controls inert on routes without sorting', () => {
 });
 
 it.each([
-  ['/grid/shuffle/descending', 'grid', 'Full', '/full/shuffle/descending'],
-  ['/full/shuffle/descending', 'full', 'Grid', '/grid/shuffle/descending'],
-  ['/media-id', undefined, 'Grid', '/grid/shuffle/descending'],
+  ['/grid/shuffle', 'grid', 'Full', '/full/shuffle'],
+  ['/full/shuffle', 'full', 'Grid', '/grid/shuffle'],
+  ['/media-id', undefined, 'Grid', '/grid/shuffle'],
 ] as const)('preserves Shuffle across header navigation from %s', (pathname, selection, name, href) => {
   mockPathname = pathname;
   window.history.replaceState(null, '', selection ? pathname : `${pathname}?sort=shuffle`);

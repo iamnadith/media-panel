@@ -51,6 +51,20 @@ const nextConfig: NextConfig = {
       turbopackMemoryLimit: turbopackMemoryBytes,
     }),
   },
+  async redirects() {
+    return ['grid', 'full'].map(view => ({
+      source: `/${view}/shuffle/:order(ascending|descending)`,
+      destination: `/${view}/shuffle`,
+      permanent: true,
+    }));
+  },
+  async rewrites() {
+    // Reuse the existing sorted-feed handlers for the single Shuffle mode.
+    return ['grid', 'full'].map(view => ({
+      source: `/${view}/shuffle`,
+      destination: `/${view}/shuffle/descending`,
+    }));
+  },
   async headers() {
     return [{
       source: '/(.*)',

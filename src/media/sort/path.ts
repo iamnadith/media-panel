@@ -113,7 +113,7 @@ const getPathSortComponents = (pathname: string) => {
       : 'full'
     ),
     sortType: sortType || DEFAULT_SORT_TYPE,
-    sortOrder: sortOrder || DEFAULT_SORT_ORDER,
+    sortOrder: sortBy === 'shuffle' ? PARAM_SORT_ORDER_DESCENDING : sortOrder || DEFAULT_SORT_ORDER,
     sortBy,
     hasExplicitSort: hasExplicitMediaSort(pathname),
   };
@@ -122,7 +122,7 @@ const getPathSortComponents = (pathname: string) => {
 export const hasExplicitMediaSort = (pathname: string) => {
   const [, gridOrFull, sortType, sortOrder] = pathname.split('/');
   return (gridOrFull === 'grid' || gridOrFull === 'full') &&
-    Boolean(sortType && sortOrder);
+    (sortType === PARAM_SORT_TYPE_SHUFFLE || Boolean(sortType && sortOrder));
 };
 
 export const getFeedSortByFromPath = (pathname: string): SortBy | undefined => {
@@ -146,7 +146,9 @@ export const getPathForSortBy = (
   // Keep an explicitly selected sort canonical in the URL, including when it
   // matches the configured default. Bare /grid and /full remain the only
   // preference-resolving entry points.
-  const path = `/${gridOrFull}/${sortType}/${sortOrder}`;
+  const path = sortBy === 'shuffle'
+    ? `/${gridOrFull}/${sortType}`
+    : `/${gridOrFull}/${sortType}/${sortOrder}`;
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(searchParams ?? {})) {
     if (Array.isArray(value)) { value.forEach(item => query.append(key, item)); }

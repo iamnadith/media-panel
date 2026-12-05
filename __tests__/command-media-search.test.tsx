@@ -101,12 +101,12 @@ it('starts a fresh shuffle when selected from a different sort', async () => {
   mockPathname = '/full/taken-at/descending';
   renderCommandMenu();
   await act(async () => { fireEvent.click(screen.getByText('Shuffle')); });
-  expect(selectShuffleAction).toHaveBeenCalledWith('/full/shuffle/descending');
+  expect(selectShuffleAction).toHaveBeenCalledWith('/full/shuffle');
   expect(mockPush).not.toHaveBeenCalled();
 });
 
 it('hides the direction choices while Shuffle is selected', () => {
-  mockPathname = '/grid/shuffle/descending';
+  mockPathname = '/grid/shuffle';
   renderCommandMenu();
   expect(screen.getByText('Shuffle')).toBeTruthy();
   expect(screen.queryByText(/^(Newest|Oldest) First$/i)).toBeNull();

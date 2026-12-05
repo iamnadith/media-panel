@@ -33,7 +33,7 @@ it.each([
   if (marker) { document.cookie = `${marker}=1;Path=/`; }
   jest.useFakeTimers({ doNotFake: ['performance'] });
   try {
-    runBeforePaint('/grid/shuffle/descending');
+    runBeforePaint('/grid/shuffle');
     expect(document.documentElement.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(shouldRotate);
     const view = render(<PageResumeRecovery />, { reactStrictMode: true });
     expect(rotateShuffleSeedAction).toHaveBeenCalledTimes(shouldRotate ? 1 : 0);
@@ -47,7 +47,7 @@ it.each([
   }
 });
 
-it.each(['/grid/shuffle/descending', '/full/shuffle/descending'])('reveals %s only after the new order commits', async pathname => {
+it.each(['/grid/shuffle', '/full/shuffle'])('reveals %s only after the new order commits', async pathname => {
   const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
   Object.defineProperty(performance, 'getEntriesByType', {
     configurable: true, value: () => [{ type: 'reload' }],
@@ -86,7 +86,7 @@ it('requests the new server-rendered order before hydration without repeating th
   jest.useFakeTimers({ doNotFake: ['performance'] });
   const root = document.documentElement;
   const reload = jest.fn();
-  const path = '/grid/shuffle/descending';
+  const path = '/grid/shuffle';
   const withFragment = `${path}#cards`;
   jest.mocked(rotateShuffleSeedAction).mockClear();
   try {
