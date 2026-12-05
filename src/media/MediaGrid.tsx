@@ -769,6 +769,7 @@ const MediaGridContent = memo(function MediaGridContent({
         prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
         pacePosterRequests,
         pauseBackgroundPosters,
+        pausePosterProbe: isMainVideoPlaying,
         // Keep the first rows in the initial HTML. Once the user scrolls
         // far enough, release their media like any other offscreen batch.
         deferOffscreenMedia: Boolean(tileAspectRatio) &&
@@ -798,7 +799,7 @@ const MediaGridContent = memo(function MediaGridContent({
       }}
     />, [
     allowIdlePreviewWarmup, areSmartPreviewsSuspended, autoplaySmartPreviews,
-    eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes,
+    eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes, isMainVideoPlaying,
     linkSortBy, manualSmartPreviews, mountPreviewsOnlyWhenVisible, onMediaNavigate,
     pacePosterRequests, pauseBackgroundPosters, prefetchInitialMediaLinks, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, prioritizeInitialPosters, query,

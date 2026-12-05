@@ -520,6 +520,34 @@ it('promotes visible posters and retries a stalled Drive image with a fresh redi
   }
 });
 
+it('keeps the original visible poster until an early probe loads and skips probing during main playback', () => {
+  jest.useFakeTimers();
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  const probe = document.createElement('img');
+  const createImage = jest.spyOn(window, 'Image').mockImplementation(() => probe);
+  const posterUrl = 'https://drive.example/storage/media/early-recovery-poster.jpg';
+  const photo = { id: 'early-recovery-poster', posterUrl } as Media;
+  const view = render(<MediaMedium photo={photo} enableVideoPreview={false} pausePosterProbe />);
+  try {
+    const original = view.getByRole('img');
+    act(() => { jest.advanceTimersByTime(5_000); });
+    expect(createImage).not.toHaveBeenCalled();
+    view.rerender(<MediaMedium photo={photo} enableVideoPreview={false} />);
+    act(() => { jest.advanceTimersByTime(4_000); });
+    expect(createImage).toHaveBeenCalledTimes(1);
+    expect(view.getByRole('img')).toBe(original);
+    const retryUrl = probe.src;
+    expect(retryUrl).toContain('posterRetry=');
+    fireEvent.load(probe);
+    expect(view.getByRole('img').getAttribute('src')).toBe(retryUrl);
+  } finally {
+    view.unmount();
+    createImage.mockRestore();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    jest.useRealTimers();
+  }
+});
+
 it('recovers a visible poster after the first cooldown retry and a hidden tab', () => {
   jest.useFakeTimers();
   const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);

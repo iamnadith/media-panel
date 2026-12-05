@@ -15,6 +15,7 @@ import { MediaSetCategory } from '../category';
 import ImageMedium from '@/components/image/ImageMedium';
 import { isImageLoaded } from '@/components/image/image-loading';
 import { subscribeToImageRecovery } from '@/components/image/image-recovery-events';
+import { queueVisibleImageProbe } from '@/components/image/visible-image-probe';
 import { clsx } from 'clsx/lite';
 import { pathForMedia } from '@/app/path';
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react';
@@ -34,6 +35,7 @@ import useGridPosterRequest, {
 } from './useGridPosterRequest';
 
 const VISIBLE_POSTER_TIMEOUT_MS = 15_000;
+const VISIBLE_POSTER_PROBE_MS = 4_000;
 const POSTER_RECOVERY_DELAYS_MS = [5_000, 15_000];
 
 const getGridMediaObservationTarget = (link: HTMLElement) =>
@@ -57,6 +59,7 @@ type VideoCardOptions = {
 function VideoCard({
   photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled, onPosterError,
   imageSizes,
+  pausePosterProbe = false,
   enableVideoPreview = true,
   preloadVideoPreview = false,
   preloadVideoAfterPoster = false,
@@ -78,6 +81,7 @@ function VideoCard({
   onPosterSettled: () => void
   onPosterError: () => void
   imageSizes?: string
+  pausePosterProbe?: boolean
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
   const stopPosterRecovery = useRef<(() => void) | undefined>(undefined);
@@ -128,8 +132,16 @@ function VideoCard({
     // not consume the retry budget while hidden or disconnected.
     const retryAfter = recovery?.retryAfter ?? Date.now() + VISIBLE_POSTER_TIMEOUT_MS;
     let timer: number | undefined;
-    const schedule = () => {
+    let probeTimer: number | undefined;
+    let cancelProbe: (() => void) | undefined;
+    const clearPending = () => {
       window.clearTimeout(timer);
+      window.clearTimeout(probeTimer);
+      cancelProbe?.();
+      cancelProbe = undefined;
+    };
+    const schedule = () => {
+      clearPending();
       if (document.hidden || !navigator.onLine) { return; }
       if (!waitingToRetry && posterImage.current) {
         const image = posterImage.current;
@@ -151,21 +163,35 @@ function VideoCard({
         setPosterRecovery({ source: posterSrc, attempt: 'fresh', freshSrc: url.toString(),
           delayedRetries: delayedRetries + 1 });
       }, Math.max(0, retryAfter - Date.now()));
+      const image = posterImage.current;
+      if (!stableDrivePoster || !image || !canRequestPoster || pausePosterProbe) { return; }
+      const canProbe = () => !document.hidden && navigator.onLine && image.isConnected &&
+        posterImage.current === image && !isImageLoaded(image);
+      probeTimer = window.setTimeout(() => {
+        const url = new URL(stableDrivePoster);
+        if (url.search) { return; }
+        url.searchParams.set('posterRetry', String(Date.now()));
+        const freshSrc = url.toString();
+        cancelProbe = queueVisibleImageProbe(freshSrc, canProbe, () => {
+          if (canProbe()) { setPosterRecovery({ source: stableDrivePoster, attempt: 'fresh', freshSrc }); }
+        });
+      }, VISIBLE_POSTER_PROBE_MS);
     };
     const unsubscribe = subscribeToImageRecovery(event => {
-      if (event === 'offline') { window.clearTimeout(timer); }
+      if (event === 'offline') { clearPending(); }
       else { schedule(); }
     });
     const stop = () => {
       if (stopPosterRecovery.current !== stop) { return; }
       stopPosterRecovery.current = undefined;
-      window.clearTimeout(timer);
+      clearPending();
       unsubscribe();
     };
     stopPosterRecovery.current = stop;
     schedule();
     return stop;
-  }, [generatedDrivePoster, posterSrc, recovery, retryPoster, visible]);
+  }, [canRequestPoster, generatedDrivePoster, pausePosterProbe, posterSrc, recovery,
+    retryPoster, stableDrivePoster, visible]);
   const onPosterLoad = useCallback(() => {
     stopPosterRecovery.current?.();
     if (stableDrivePoster) { rememberGridPoster(stableDrivePoster); }
@@ -276,6 +302,7 @@ function MediaMedium({
   deferOffscreenMedia = false,
   observeMediaPreload = true,
   pacePosterRequests = false,
+  pausePosterProbe = false,
   pauseBackgroundPosters = false,
   preloadVideoPreview,
   preloadVideoAfterPoster,
@@ -306,6 +333,7 @@ function MediaMedium({
   deferOffscreenMedia?: boolean
   observeMediaPreload?: boolean
   pacePosterRequests?: boolean
+  pausePosterProbe?: boolean
   pauseBackgroundPosters?: boolean
   hoverPreviewEnabled?: boolean
 } & VideoCardOptions & MediaSetCategory) {
@@ -443,6 +471,7 @@ function MediaMedium({
               canRequestPoster={canRequestPoster}
               onPosterSettled={onPosterSettled}
               onPosterError={onPosterError}
+              pausePosterProbe={pausePosterProbe || pauseBackgroundPosters}
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
