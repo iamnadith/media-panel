@@ -6,11 +6,13 @@ function Card({ id, top, immediate = false, nearby = true, pauseBackground = fal
   id: string, top: number, immediate?: boolean, nearby?: boolean, pauseBackground?: boolean
 }) {
   const tileRef = useRef<HTMLAnchorElement>(null);
-  const { canRequestPoster, prioritizePoster, onPosterSettled } = useGridPosterRequest({
+  const { canRequestPoster, prioritizePoster, onPosterSettled, onPosterError } = useGridPosterRequest({
     source: `/${id}`, tileRef, limited: true, nearby, immediate, pauseBackground,
   });
   return <a ref={tileRef} data-testid={id} data-top={top} data-requested={canRequestPoster}
-    data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled} />;
+    data-priority={prioritizePoster ? 'high' : 'low'} onClick={onPosterSettled}>
+    <img alt="" onError={onPosterError} />
+  </a>;
 }
 
 it('releases an unfinished visible request after leaving the preload area and keeps settled posters', () => {
@@ -344,6 +346,45 @@ it.each(['visibilitychange', 'pagehide'])('resumes an interrupted poster after %
     view.unmount();
     bounds.mockRestore();
     hidden.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
+it('resumes stalled and interrupted background posters on reconnect without a scroll', () => {
+  jest.useFakeTimers();
+  const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const cards = (includeInterrupted: boolean) => <>
+    <Card id="stalled" top={window.innerHeight + 100} />
+    {includeInterrupted && <Card id="interrupted" top={window.innerHeight + 200} />}
+  </>;
+  const view = render(cards(false));
+  try {
+    act(() => jest.advanceTimersByTime(4_040));
+    expect(view.getByTestId('stalled').dataset.requested).toBe('false');
+    view.rerender(cards(true));
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('interrupted').dataset.requested).toBe('true');
+
+    online.mockReturnValue(false);
+    fireEvent.error(view.getByTestId('interrupted').querySelector('img')!);
+    expect(view.getByTestId('interrupted').dataset.requested).toBe('false');
+    fireEvent(window, new Event('offline'));
+    act(() => jest.advanceTimersByTime(10_000));
+    expect(view.getByTestId('stalled').dataset.requested).toBe('false');
+
+    online.mockReturnValue(true);
+    fireEvent(window, new Event('online'));
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('stalled').dataset.requested).toBe('true');
+    expect(view.getByTestId('interrupted').dataset.requested).toBe('true');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    online.mockRestore();
     jest.useRealTimers();
   }
 });

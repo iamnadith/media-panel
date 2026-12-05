@@ -44,7 +44,7 @@ const isWithinPreloadRange = (bounds: DOMRect, height: number) =>
 
 const schedule = (checkViewport = false) => {
   const hasWork = queued.size > 0 || (checkViewport && activeBackground.size > 0);
-  if (document.hidden || !hasWork ||
+  if (document.hidden || !navigator.onLine || !hasWork ||
     (!checkViewport && !hasBackgroundCapacity())) { return; }
   checkViewportOnNextFrame ||= checkViewport;
   if (frame !== undefined) { return; }
@@ -52,7 +52,7 @@ const schedule = (checkViewport = false) => {
     frame = undefined;
     const checkActive = checkViewportOnNextFrame;
     checkViewportOnNextFrame = false;
-    if (document.hidden) { return; }
+    if (document.hidden || !navigator.onLine) { return; }
     const height = window.innerHeight;
     const viewportWidth = window.innerWidth;
     const scrollTop = window.scrollY;
@@ -175,8 +175,8 @@ const cancelScheduledBatch = () => {
 
 const parkBackgroundRequests = () => {
   cancelScheduledBatch();
-  // Only speculative downloads use these slots. Park them while the tab is
-  // hidden so neither the request nor its retry budget expires offscreen.
+  // Only speculative downloads use these slots. Park them while the page is
+  // hidden or offline so the queue can resume when it becomes available.
   for (const request of activeBackground.keys()) {
     removeBackgroundSlot(request);
     request.cancel();
@@ -187,6 +187,12 @@ const parkBackgroundRequests = () => {
 const onVisibilityChange = () => {
   if (document.hidden) { parkBackgroundRequests(); }
   else { schedule(true); }
+};
+
+const onOnline = () => {
+  // Reconnecting is a new opportunity even if the user has not scrolled.
+  for (const request of queued) { request.retryDistance = undefined; }
+  schedule(true);
 };
 
 const onScroll = (event: Event) => {
@@ -203,6 +209,8 @@ const addQueueListeners = () => {
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', parkBackgroundRequests);
   window.addEventListener('pageshow', onVisibilityChange);
+  window.addEventListener('offline', parkBackgroundRequests);
+  window.addEventListener('online', onOnline);
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   window.addEventListener('resize', onResize, { passive: true });
 };
@@ -211,6 +219,8 @@ const removeQueueListeners = () => {
   document.removeEventListener('visibilitychange', onVisibilityChange);
   window.removeEventListener('pagehide', parkBackgroundRequests);
   window.removeEventListener('pageshow', onVisibilityChange);
+  window.removeEventListener('offline', parkBackgroundRequests);
+  window.removeEventListener('online', onOnline);
   window.removeEventListener('scroll', onScroll, true);
   window.removeEventListener('resize', onResize);
 };
@@ -300,9 +310,17 @@ export default function useGridPosterRequest({
     }
   }, [immediate, limited, nearby, pauseBackground, source]);
 
-  const onPosterSettled = useCallback(() => {
+  const onPosterSettled = useCallback((failed = false) => {
     const request = requestRef.current;
     if (!source || (request && request.source !== source)) { return; }
+    // An error event can arrive before the browser's offline event.
+    if (failed && !navigator.onLine) {
+      if (request && removeBackgroundSlot(request)) {
+        request.cancel();
+        queued.add(request);
+      }
+      return;
+    }
     // A cached image can report readiness before the queue effect registers.
     settledSourceRef.current = source;
     if (!request) { return; }
@@ -310,10 +328,13 @@ export default function useGridPosterRequest({
     setStartedPoster(poster => poster?.source === source && poster.visible
       ? { ...poster, visible: false } : poster);
   }, [source]);
+  const onPosterReady = useCallback(() => onPosterSettled(), [onPosterSettled]);
+  const onPosterError = useCallback(() => onPosterSettled(true), [onPosterSettled]);
   const hasStarted = startedPoster?.source === source;
   return {
     canRequestPoster: !limited || immediate || hasStarted,
     prioritizePoster: hasStarted && Boolean(startedPoster?.visible),
-    onPosterSettled,
+    onPosterSettled: onPosterReady,
+    onPosterError,
   };
 }

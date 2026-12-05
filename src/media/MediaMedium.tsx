@@ -55,7 +55,7 @@ type VideoCardOptions = {
 };
 
 function VideoCard({
-  photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled,
+  photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled, onPosterError,
   imageSizes,
   enableVideoPreview = true,
   preloadVideoPreview = false,
@@ -76,6 +76,7 @@ function VideoCard({
   visible: boolean
   canRequestPoster: boolean
   onPosterSettled: () => void
+  onPosterError: () => void
   imageSizes?: string
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
@@ -221,10 +222,10 @@ function VideoCard({
         onImageReady={onPosterLoad}
         onError={event => {
           if (stableDrivePoster) { forgetGridPoster(stableDrivePoster); }
-          onPosterSettled();
+          onPosterError();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
-          if ((visible && !document.hidden && navigator.onLine) || !generatedDrivePoster) {
+          if (navigator.onLine && ((visible && !document.hidden) || !generatedDrivePoster)) {
             retryPoster();
           }
         }}
@@ -350,7 +351,7 @@ function MediaMedium({
     (!isWarmPoster || initiallyLoadPreviewImage || shouldLoadPosterImmediately);
   // Share one speculative request budget across all poster delivery paths.
   // Visible and recently loaded posters can bypass pending background work.
-  const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled } = useGridPosterRequest({
+  const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled, onPosterError } = useGridPosterRequest({
     source: posterSource,
     tileRef: ref,
     limited: (pacePosterRequests || deferOffscreenMedia) && !initiallyLoadPreviewImage,
@@ -441,6 +442,7 @@ function MediaMedium({
               visible={Boolean(isVisible)}
               canRequestPoster={canRequestPoster}
               onPosterSettled={onPosterSettled}
+              onPosterError={onPosterError}
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
@@ -467,7 +469,7 @@ function MediaMedium({
                 loading={eagerPreviewImage ? 'eager' : 'lazy'}
                 fetchPriority={fetchPriority}
                 onImageReady={onPosterSettled}
-                onError={onPosterSettled}
+                onError={onPosterError}
                 showLoadingIndicator
               />)}
         </div>}
