@@ -198,7 +198,7 @@ function VideoCard({
   return <div className="relative w-full h-full overflow-hidden bg-dim" style={{ aspectRatio }}>
     {activePosterSrc && canRequestPoster && (recovery?.attempt !== 'failed' || photo.blurData)
       ? <ImageMedium
-        key={posterKey}
+        key={`${posterKey}:${activePosterSrc}`}
         ref={posterImage}
         src={activePosterSrc}
         sizes={imageSizes}
@@ -443,6 +443,7 @@ function MediaMedium({
               }}
             />
             : <ImageMedium
+                key={photo.url}
                 src={photo.url}
                 sizes={imageSizes}
                 aspectRatio={photo.aspectRatio}

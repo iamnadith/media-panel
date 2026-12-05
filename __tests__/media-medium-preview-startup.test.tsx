@@ -150,6 +150,25 @@ it.each([false, true])('raises the priority of a pending poster after fast scrol
   }
 });
 
+it.each(['photo', 'video'] as const)('starts a fresh poster lifecycle when a %s source changes', mediaType => {
+  const tile = (url: string) => <MediaMedium
+    photo={{ id: 'updated-card', mediaType, url, posterUrl: url } as Media}
+    enableVideoPreview={false}
+  />;
+  const view = render(tile('/original.jpg'));
+  const link = view.container.querySelector('a');
+  const original = view.getByAltText('Poster');
+  fireEvent.load(original);
+
+  view.rerender(tile('/replacement.jpg'));
+  expect(view.container.querySelector('a')).toBe(link);
+  const replacement = view.getByAltText('Poster');
+  expect(replacement).not.toBe(original);
+  expect(replacement.getAttribute('src')).toBe('/replacement.jpg');
+  view.rerender(tile('/replacement.jpg'));
+  expect(view.getByAltText('Poster')).toBe(replacement);
+});
+
 it.each([false, true])('only waits for a poster for offscreen preview warm-up (visible: %s)', visible => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
