@@ -128,6 +128,20 @@ it('reuses the grid poster in the detail player and falls back to Next image del
   expect(new URL(optimized.searchParams.get('url')!, window.location.href).pathname).toBe(posterUrl);
 });
 
+it.each(['photo', 'video'] as const)(
+  'places a decoded Full %s image above its placeholder before hydration',
+  mediaType => {
+    const { container } = render(<MediaLarge photo={{
+      ...photo, mediaType, url: mediaType === 'photo' ? '/full-photo.jpg' : photo.url,
+      posterUrl: '/media/full-poster.jpg',
+    }} priority showTitle={false} />);
+    const image = container.querySelector('img')!;
+    expect(image.classList.contains('z-[1]')).toBe(true);
+    expect(image.parentElement!.querySelector('[aria-hidden="true"]')?.classList.contains('z-0'))
+      .toBe(true);
+  },
+);
+
 it('reuses a recently recovered Grid poster on the detail page and retries through the stable URL', () => {
   const posterUrl = '/media/grid-recovery-poster.jpg';
   const recoveredUrl = `${posterUrl}?posterRetry=1`;

@@ -6,11 +6,13 @@ export default function ImageLarge(props: CustomImageProps) {
   const {
     aspectRatio,
     blurCompatibilityMode,
+    revealBeforeHydration = true,
     ...rest
   } = props;
   return (
     <ImageWithFallback {...{
       ...rest,
+      revealBeforeHydration,
       // Storage remains the reliable fallback when the image optimizer is
       // unavailable or over quota.
       fallbackToUnoptimized: rest.fallbackToUnoptimized ?? true,
