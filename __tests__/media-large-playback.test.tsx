@@ -165,13 +165,17 @@ it('observes Full posters and sidebars only within the preload range', () => {
   const resize = Object.getOwnPropertyDescriptor(window, 'ResizeObserver');
   const resizeTargets = new Set<Element>();
   const moveIntoRange = new Map<Element, (inRange: boolean) => void>();
+  const moveIntoView = new Map<Element, (visible: boolean) => void>();
   class RangeObserver {
     constructor(private notify: IntersectionObserverCallback, private options?: IntersectionObserverInit) {}
 
     observe(target: Element) {
-      if (!this.options?.rootMargin?.startsWith('500px ')) { return; }
-      moveIntoRange.set(target, isIntersecting => this.notify(
-        [{ target, isIntersecting } as IntersectionObserverEntry],
+      const registry = this.options === undefined ? moveIntoView : moveIntoRange;
+      if (this.options && !this.options.rootMargin?.startsWith('500px ')) { return; }
+      registry.set(target, isIntersecting => this.notify(
+        [{ target, isIntersecting, time: performance.now(),
+          intersectionRect: new DOMRect(0, window.innerHeight + 20, 200, 150),
+        } as IntersectionObserverEntry],
         this as unknown as IntersectionObserver,
       ));
     }
@@ -210,9 +214,17 @@ it('observes Full posters and sidebars only within the preload range', () => {
     expect(update).toBeDefined();
     act(() => update!(true));
     expect(poster.getAttribute('loading')).toBe('eager');
+    expect(poster.getAttribute('fetchpriority')).toBe('low');
     expect(posters.filter(image => resizeTargets.has(image))).toEqual([poster]);
     expect(sidebars.filter(sidebar => resizeTargets.has(sidebar))).toEqual([sidebars[6]]);
     expect(sidebars[6].style.getPropertyValue('--mask-color-start')).toBe('rgba(0, 0, 0, 1)');
+
+    const setVisible = [...moveIntoView].find(([target]) => target.contains(poster))?.[1];
+    expect(setVisible).toBeDefined();
+    act(() => setVisible!(true));
+    expect(poster.getAttribute('fetchpriority')).toBe('high');
+    act(() => setVisible!(false));
+    expect(poster.getAttribute('fetchpriority')).toBe('low');
 
     act(() => update!(false));
     expect(poster.getAttribute('loading')).toBe('lazy');

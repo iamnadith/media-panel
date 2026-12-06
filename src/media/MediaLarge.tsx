@@ -1257,18 +1257,24 @@ const MediaLargeContent = memo(function MediaLargeContent({
     : window.innerHeight * FULL_IMAGE_LOAD_AHEAD_VIEWPORTS;
   const {
     isInRange: isInPreloadRange,
+    isVisible: isFullCardVisible,
   } = useMediaPreload({
     ref,
     preloadAheadPx: fullImagePreloadDistance,
     deferInitialMeasurement: true,
     retainAfterLeavingRange: false,
+    trackViewport: !priority,
   });
   // Keep the poster/image element mounted for every public full-page item.
   // Native lazy loading and the shared range observer prepare upcoming
   // images without measuring every previously loaded card on mount.
   const shouldLoadPreviewImage = true;
   const eagerMediaImage = Boolean(priority) || initiallyLoadPreviewImage ||
-    isPageResuming || isInPreloadRange;
+    isPageResuming || isInPreloadRange || isFullCardVisible;
+  // Keep upcoming images warm without making them compete at the same
+  // priority as the card a fast scroll just brought onto the screen.
+  const imageFetchPriority = priority || isFullCardVisible
+    ? 'high' : !initiallyLoadPreviewImage && isInPreloadRange ? 'low' : 'auto';
   // Do not prewarm every original video when a long full page mounts. That
   // creates one signed-download request per card (including cards hundreds of
   // rows below the viewport), exhausting browser/network memory and causing
@@ -1777,7 +1783,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
               priority={priority}
               loading={eagerMediaImage ? 'eager' : 'lazy'}
               observeImageResize={eagerMediaImage}
-              fetchPriority={priority ? 'high' : 'auto'}
+              fetchPriority={imageFetchPriority}
               showLoadingIndicator
             />
             : <div
@@ -1818,7 +1824,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         priority={priority}
                         loading={eagerMediaImage ? 'eager' : 'lazy'}
                         observeImageResize={eagerMediaImage}
-                        fetchPriority={priority ? 'high' : 'auto'}
+                        fetchPriority={imageFetchPriority}
                         onLoad={() => {
                           if (useDirectPoster && activePosterSrc === posterSrc) { rememberGridPoster(posterSrc); }
                           if (preloadFullVideoDownload && (priority || isInPreloadRange)) { prewarmFullVideoDownload(); }
@@ -2034,7 +2040,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
               priority={priority}
               loading={eagerMediaImage ? 'eager' : 'lazy'}
               observeImageResize={eagerMediaImage}
-              fetchPriority={priority ? 'high' : 'auto'}
+              fetchPriority={imageFetchPriority}
               showLoadingIndicator
             />
               : <div
