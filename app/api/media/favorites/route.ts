@@ -3,9 +3,10 @@ import { getPersonalFavoriteIdsAction } from '@/auth/actions';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    return NextResponse.json(await getPersonalFavoriteIdsAction(), { headers });
+    const expectedAccount = request.headers.get('x-favorites-account') ?? undefined;
+    return NextResponse.json(await getPersonalFavoriteIdsAction(expectedAccount), { headers });
   } catch (error) {
     const unauthorized = error instanceof Error && error.message === 'Unauthorized';
     return NextResponse.json({ error: unauthorized ? 'Unauthorized' : 'Could not load favorites' }, {

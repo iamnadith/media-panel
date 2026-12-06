@@ -18,8 +18,13 @@ export function hasPersonalFavorite(ids: string[] | undefined, mediaId?: string)
   return favorites.has(mediaId);
 }
 
-async function fetchPersonalFavoriteIds(): Promise<string[]> {
-  const response = await fetch('/api/media/favorites');
+class FavoritesAccountUnavailable extends Error {}
+
+async function fetchPersonalFavoriteIds([, email]: [string, string]): Promise<string[]> {
+  const response = await fetch('/api/media/favorites', {
+    headers: { 'x-favorites-account': encodeURIComponent(email) },
+  });
+  if (response.status === 401) { throw new FavoritesAccountUnavailable(); }
   if (!response.ok) { throw new Error('Could not load favorites'); }
   return response.json();
 }
@@ -33,17 +38,17 @@ const updateFavoriteIds = (
   : (ids ?? []).filter(id => id !== mediaId);
 
 export const usePersonalFavoriteIds = () => {
-  const { isUserSignedIn, userEmail } = useAppMediaState();
+  const { isUserSignedIn, userEmail, favoritesPreloadEmail } = useAppMediaState();
+  const account = isUserSignedIn ? userEmail : favoritesPreloadEmail;
   const favoriteIds = useSWR(
-    isUserSignedIn
-      ? [PERSONAL_FAVORITES_KEY, userEmail]
-      : null,
+    account ? [PERSONAL_FAVORITES_KEY, account] as [string, string] : null,
     fetchPersonalFavoriteIds,
+    { shouldRetryOnError: error => !(error instanceof FavoritesAccountUnavailable) },
   );
   return {
     // SWR tracks which getters a component reads. Spreading the response
     // subscribes every card to background validation and error updates.
-    get data() { return favoriteIds.data; },
+    get data() { return isUserSignedIn ? favoriteIds.data : undefined; },
     get isLoading() { return favoriteIds.isLoading; },
     mutate: favoriteIds.mutate,
     isUserSignedIn: Boolean(isUserSignedIn),

@@ -343,6 +343,7 @@ export default function AppStateProvider({
 
   // Feed cards subscribe to this value to avoid rerendering on modal,
   // upload and other app updates that do not change their presentation.
+  const favoritesPreloadEmail = auth === undefined && !authError ? userEmailEager : undefined;
   const appMediaState = useMemo<AppMediaState>(() => ({
     hasLoadedWithAnimations,
     timezone,
@@ -354,13 +355,15 @@ export default function AppStateProvider({
     shouldDebugRecipeOverlays,
     isUserSignedIn,
     userEmail,
+    favoritesPreloadEmail,
     setNextMediaAnimation: mediaNavigationAnimation.set,
     setShouldRespondToKeyboardCommands,
     setShareModalProps,
   }), [
     hasLoadedWithAnimations, timezone, videoPreviewMode, isGridHighDensity, isWideGrid,
     areZoomControlsShown, areMediaMatted, shouldDebugRecipeOverlays, isUserSignedIn,
-    userEmail, mediaNavigationAnimation, setShouldRespondToKeyboardCommands, setShareModalProps,
+    userEmail, favoritesPreloadEmail, mediaNavigationAnimation,
+    setShouldRespondToKeyboardCommands, setShareModalProps,
   ]);
 
   return (

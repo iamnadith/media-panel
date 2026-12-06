@@ -50,6 +50,7 @@ export type AppStateContextType = {
   // AUTH
   userEmail?: string
   userEmailEager?: string
+  favoritesPreloadEmail?: string
   userName?: string
   userProfileImageUrl?: string
   setUserEmail?: Dispatch<SetStateAction<string | undefined>>
@@ -111,7 +112,7 @@ export const useAppState = () => use(AppStateContext);
 export type AppMediaState = Pick<AppStateContextType,
   'hasLoadedWithAnimations' | 'timezone' | 'videoPreviewMode' | 'isGridHighDensity' |
   'isWideGrid' | 'areZoomControlsShown' | 'areMediaMatted' | 'shouldDebugRecipeOverlays' |
-  'isUserSignedIn' | 'userEmail' | 'setNextMediaAnimation' |
+  'isUserSignedIn' | 'userEmail' | 'favoritesPreloadEmail' | 'setNextMediaAnimation' |
   'setShouldRespondToKeyboardCommands' | 'setShareModalProps'>;
 
 export const AppMediaStateContext = createContext<AppMediaState>({});

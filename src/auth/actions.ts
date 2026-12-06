@@ -723,10 +723,14 @@ export const getPersonalFavoriteAction = async (mediaId: string) => {
   return isUserFavorite(user.id, mediaId);
 };
 
-export const getPersonalFavoriteIdsAction = async () => {
+export const getPersonalFavoriteIdsAction = async (expectedAccount?: string) => {
   if (isLocalAuthBypassEnabled()) { return []; }
   const session = await auth();
   if (!isVerifiedSession(session)) { throw new Error('Unauthorized'); }
+  if (expectedAccount !== undefined &&
+      (!session.user.email || encodeURIComponent(session.user.email) !== expectedAccount)) {
+    throw new Error('Unauthorized');
+  }
   return getActiveUserFavoriteMediaIds(session.user.id);
 };
 
