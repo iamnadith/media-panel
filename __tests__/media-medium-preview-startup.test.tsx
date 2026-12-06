@@ -575,6 +575,38 @@ it('keeps the original visible poster until an early probe loads and skips probi
   }
 });
 
+it('cancels poster recovery during navigation and retries if the page stays mounted', () => {
+  jest.useFakeTimers();
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+  const probe = document.createElement('img');
+  const createImage = jest.spyOn(window, 'Image').mockImplementation(() => probe);
+  const posterUrl = 'https://drive.example/storage/media/navigation-poster.jpg';
+  const photo = { id: 'navigation-poster', posterUrl } as Media;
+  const card = (pauseBackgroundPosters: boolean) => <MediaMedium photo={photo}
+    enableVideoPreview={false} pauseBackgroundPosters={pauseBackgroundPosters} />;
+  const view = render(card(false));
+  try {
+    const original = view.getByRole('img');
+    act(() => { jest.advanceTimersByTime(4_000); });
+    expect(probe.src).toContain('posterRetry=');
+    view.rerender(card(true));
+    expect(probe.getAttribute('src')).toBeNull();
+    fireEvent.error(original);
+    act(() => { jest.advanceTimersByTime(20_000); });
+    expect(view.getByRole('img')).toBe(original);
+    expect(original.getAttribute('src')).toBe(posterUrl);
+    expect(createImage).toHaveBeenCalledTimes(1);
+
+    view.rerender(card(false));
+    expect(view.getByRole('img').getAttribute('src')).toContain('posterRetry=');
+  } finally {
+    view.unmount();
+    createImage.mockRestore();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+    jest.useRealTimers();
+  }
+});
+
 it('recovers a visible poster after the first cooldown retry and a hidden tab', () => {
   jest.useFakeTimers();
   const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);

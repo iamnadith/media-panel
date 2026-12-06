@@ -60,6 +60,7 @@ function VideoCard({
   photo, cardRef, eager, fetchPriority, hovered, visible, canRequestPoster, onPosterSettled, onPosterError,
   imageSizes,
   pausePosterProbe = false,
+  pausePosterRecovery = false,
   enableVideoPreview = true,
   preloadVideoPreview = false,
   preloadVideoAfterPoster = false,
@@ -82,6 +83,7 @@ function VideoCard({
   onPosterError: () => void
   imageSizes?: string
   pausePosterProbe?: boolean
+  pausePosterRecovery?: boolean
 }) {
   const posterImage = useRef<HTMLImageElement>(null);
   const stopPosterRecovery = useRef<(() => void) | undefined>(undefined);
@@ -130,7 +132,9 @@ function VideoCard({
     }
   }, [posterSrc, preferDirectPoster, recovery, stableDrivePoster]);
   useEffect(() => {
-    if (!visible || !generatedDrivePoster || !posterSrc) { return; }
+    // Keep the displayed poster while navigation is pending. Its retries
+    // can resume if the current route stays mounted after a failed navigation.
+    if (!visible || !generatedDrivePoster || !posterSrc || pausePosterRecovery) { return; }
     const delayedRetries = recovery?.delayedRetries ?? 0;
     const waitingToRetry = recovery?.attempt === 'failed';
     if (waitingToRetry && delayedRetries >= POSTER_RECOVERY_DELAYS_MS.length) { return; }
@@ -197,7 +201,7 @@ function VideoCard({
     stopPosterRecovery.current = stop;
     schedule();
     return stop;
-  }, [canRequestPoster, generatedDrivePoster, pausePosterProbe, posterSrc, recovery,
+  }, [canRequestPoster, generatedDrivePoster, pausePosterProbe, pausePosterRecovery, posterSrc, recovery,
     retryPoster, stableDrivePoster, visible]);
   const onPosterLoad = useCallback(() => {
     stopPosterRecovery.current?.();
@@ -245,7 +249,7 @@ function VideoCard({
         unoptimized={preferDirectPoster}
         placeholderOnly={showPosterPlaceholderOnly}
         fallbackToUnoptimized={!generatedDrivePoster}
-        recoverVisibleImage={visible}
+        recoverVisibleImage={visible && !pausePosterRecovery}
         revealBeforeHydration
         aspectRatio={aspectRatio}
         alt={altTextForMedia(photo)}
@@ -260,7 +264,8 @@ function VideoCard({
           onPosterError();
           failedPosterImage.current = event.currentTarget;
           // An offscreen error should not immediately start another download.
-          if (navigator.onLine && ((visible && !document.hidden) || !generatedDrivePoster)) {
+          if (!pausePosterRecovery && navigator.onLine &&
+              ((visible && !document.hidden) || !generatedDrivePoster)) {
             retryPoster();
           }
         }}
@@ -480,7 +485,8 @@ function MediaMedium({
               canRequestPoster={canRequestPoster}
               onPosterSettled={onPosterSettled}
               onPosterError={onPosterError}
-              pausePosterProbe={pausePosterProbe || pauseBackgroundPosters}
+              pausePosterProbe={pausePosterProbe}
+              pausePosterRecovery={pauseBackgroundPosters}
               {...{
                 enableVideoPreview, autoPreviewEnabled,
                 preloadVideoPreview: preloadVideoPreview && (!deferOffscreenMedia || isInRange),
@@ -499,7 +505,7 @@ function MediaMedium({
                 blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
                 revealBeforeHydration
                 placeholderOnly={!canRequestPoster}
-                recoverVisibleImage={isVisible}
+                recoverVisibleImage={isVisible && !pauseBackgroundPosters}
                 className="flex object-cover w-full h-full"
                 classNameImage="object-cover w-full h-full"
                 alt={altTextForMedia(photo)}
