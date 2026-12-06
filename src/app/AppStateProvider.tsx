@@ -37,7 +37,6 @@ import {
 } from '@/admin/upload';
 import { RecipeProps } from '@/recipe';
 import { toastSuccess } from '@/toast';
-import { getCountsForCategoriesCachedAction } from '@/category/actions';
 import {
   canKeyBePurged,
   canKeyBePurgedAndRevalidated,
@@ -149,11 +148,6 @@ export default function AppStateProvider({
       mutate(canKeyBePurgedAndRevalidated, undefined, { revalidate: true });
     }
   }, [mutate]);
-
-  const { data: categoriesWithCounts } = useSWR(
-    hasLoadedWithAnimations ? SWR_KEYS.GET_COUNTS_FOR_CATEGORIES : null,
-    getCountsForCategoriesCachedAction,
-  );
 
   const {
     data: auth,
@@ -379,7 +373,6 @@ export default function AppStateProvider({
         setNextMediaAnimation: mediaNavigationAnimation.set,
         shouldRespondToKeyboardCommands,
         setShouldRespondToKeyboardCommands,
-        categoriesWithCounts,
         // ENVIRONMENT
         timezone,
         supportsHover,

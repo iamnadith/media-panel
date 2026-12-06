@@ -9,7 +9,7 @@ import useCategoryCounts from '@/category/useCategoryCounts';
 
 export default function MediaRecents(props: EntityLinkExternalProps) {
   const appText = useAppText();
-  const { recentsCount } = useCategoryCounts();
+  const { recentsCount } = useCategoryCounts(props.hoverCount == null);
   return (
     <EntityLink
       {...props}

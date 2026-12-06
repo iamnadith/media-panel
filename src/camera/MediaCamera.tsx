@@ -18,7 +18,7 @@ export default function MediaCamera({
   camera: Camera
   hideAppleIcon?: boolean
 } & EntityLinkExternalProps) {
-  const { getCameraCount } = useCategoryCounts();
+  const { getCameraCount } = useCategoryCounts(props.hoverCount == null);
   
   const isApple = isCameraApple(camera);
   const showAppleIcon = !hideAppleIcon && isApple;

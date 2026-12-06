@@ -18,7 +18,7 @@ export default function MediaTag({
   tag: string
   showAdminMenu?: boolean
 } & EntityLinkExternalProps) {
-  const { getTagCount } = useCategoryCounts();
+  const { getTagCount } = useCategoryCounts(props.hoverCount == null);
   const { isUserSignedIn } = useAppState();
   const count = props.hoverCount ?? getTagCount(tag);
   return (

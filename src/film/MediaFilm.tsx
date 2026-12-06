@@ -24,7 +24,7 @@ export default function MediaFilm({
   film: string
 } & Partial<ComponentProps<typeof MediaRecipeOverlayButton>>
   & EntityLinkExternalProps) {
-  const { getFilmCount } = useCategoryCounts();
+  const { getFilmCount } = useCategoryCounts(props.hoverCount == null);
   
   const { small, medium, large } = labelForFilm(film);
 

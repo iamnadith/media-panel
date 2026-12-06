@@ -16,7 +16,7 @@ export default function MediaLens({
   lens: Lens
   longText?: boolean
 } & EntityLinkExternalProps) {
-  const { getLensCount } = useCategoryCounts();
+  const { getLensCount } = useCategoryCounts(props.hoverCount == null);
   return (
     <EntityLink
       {...props}

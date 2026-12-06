@@ -21,7 +21,7 @@ export default function MediaRecipe({
   recipe: string
 } & Partial<ComponentProps<typeof MediaRecipeOverlayButton>>
   & EntityLinkExternalProps) {
-  const { getRecipeCount } = useCategoryCounts();
+  const { getRecipeCount } = useCategoryCounts(props.hoverCount == null);
   return (
     <EntityLink
       {...props}

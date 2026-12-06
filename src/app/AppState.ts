@@ -14,7 +14,6 @@ import { InsightsIndicatorStatus } from '@/admin/insights';
 import { INITIAL_UPLOAD_STATE, UploadState } from '@/admin/upload';
 import { AdminData } from '@/admin/actions';
 import { RecipeProps } from '@/recipe';
-import { getCountsForCategoriesCachedAction } from '@/category/actions';
 import { SWRKey } from '@/swr';
 import type { VideoPreviewMode } from '@/auth/users';
 import type { UserRole } from '@/auth/users';
@@ -35,9 +34,6 @@ export type AppStateContextType = {
   setNextMediaAnimation?: (animationConfig?: AnimationConfig) => void
   shouldRespondToKeyboardCommands?: boolean
   setShouldRespondToKeyboardCommands?: Dispatch<SetStateAction<boolean>>
-  categoriesWithCounts?: Awaited<ReturnType<
-    typeof getCountsForCategoriesCachedAction
-  >>
   // ENVIRONMENT
   timezone?: string
   supportsHover?: boolean

@@ -12,7 +12,7 @@ export default function MediaYear({
 }: {
   year: string
 } & EntityLinkExternalProps) {
-  const { getYearsCount } = useCategoryCounts();
+  const { getYearsCount } = useCategoryCounts(props.hoverCount == null);
   return (
     <EntityLink
       {...props}

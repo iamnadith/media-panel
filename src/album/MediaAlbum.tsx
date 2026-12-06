@@ -17,7 +17,7 @@ export default function MediaAlbum({
   album: Album
   showAdminMenu?: boolean
 } & EntityLinkExternalProps) {
-  const { getAlbumCount } = useCategoryCounts();
+  const { getAlbumCount } = useCategoryCounts(props.hoverCount == null);
   const { isUserSignedIn } = useAppState();
   const count = props.hoverCount ?? getAlbumCount(album);
   return (

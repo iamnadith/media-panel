@@ -3,9 +3,19 @@ import { createLensKey, Lens } from '@/lens';
 import { useCallback } from 'react';
 import { useAppState } from '@/app/AppState';
 import { Album } from '@/album';
+import useSWR from 'swr';
+import { SWR_KEYS } from '@/swr';
+const loadCategoryCounts = () => import('./actions')
+  .then(({ getCountsForCategoriesCachedAction }) => getCountsForCategoriesCachedAction());
 
-export default function useCategoryCounts() {
-  const { categoriesWithCounts } = useAppState();
+export default function useCategoryCounts(needsCount: boolean) {
+  const { hasLoadedWithAnimations } = useAppState();
+  // Count labels share the same cache and fetch only when a link needs them.
+  const { data: categoriesWithCounts } = useSWR(
+    needsCount && hasLoadedWithAnimations ? SWR_KEYS.GET_COUNTS_FOR_CATEGORIES : null,
+    loadCategoryCounts,
+    { revalidateIfStale: false },
+  );
 
   const recentsCount = categoriesWithCounts?.recents?.count ?? 0;
 

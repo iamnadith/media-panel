@@ -14,7 +14,7 @@ export default function MediaFocalLength({
 }: {
   focal: number
 } & EntityLinkExternalProps) {
-  const { getFocalLengthCount } = useCategoryCounts();
+  const { getFocalLengthCount } = useCategoryCounts(props.hoverCount == null);
   return (
     <EntityLink
       {...props}

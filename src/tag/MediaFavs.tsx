@@ -12,7 +12,7 @@ export default function MediaFavs({
   badgeIconFirst,
   ...props
 }: EntityLinkExternalProps & { badgeIconFirst?: boolean }) {
-  const { getTagCount } = useCategoryCounts();
+  const { getTagCount } = useCategoryCounts(props.hoverCount == null);
   return (
     <EntityLink
       {...props}
