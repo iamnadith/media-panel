@@ -49,6 +49,37 @@ const promote = (request: PosterRequest) => {
   request.start(true);
 };
 
+const reserveBackgroundSlot = (request: PosterRequest) => {
+  const timeout = window.setTimeout(() => {
+    const height = window.innerHeight;
+    const bounds = document.hidden ? undefined : getPosterBounds(request, window.innerWidth);
+    if (bounds && bounds.bottom > 0 && bounds.top < height) {
+      promote(request);
+    } else {
+      // Park stalled work until the card gets closer. A parked poster can
+      // still be promoted directly if a fling puts it in the viewport.
+      request.cancel();
+      if (bounds && isWithinPreloadRange(bounds, height)) {
+        request.retryDistance = Math.max(bounds.top - height, -bounds.bottom) -
+          VIEWPORT_RECHECK_DISTANCE_PX;
+        queued.add(request);
+      }
+    }
+    releaseBackground(request);
+  }, BACKGROUND_SLOT_TIMEOUT_MS);
+  activeBackground.set(request, timeout);
+};
+
+const returnToBackground = (request: PosterRequest) => {
+  if (activeBackground.size < MAX_BACKGROUND_POSTERS) {
+    reserveBackgroundSlot(request);
+    request.demote();
+  } else {
+    request.cancel();
+    queued.add(request);
+  }
+};
+
 const schedule = (checkViewport = false) => {
   const hasWork = queued.size > 0 ||
     (checkViewport && (activeBackground.size > 0 || promotedViewport.size > 0));
@@ -73,13 +104,6 @@ const schedule = (checkViewport = false) => {
     const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
     const behindPenalty = Math.min(320, height / 2);
     if (checkActive) {
-      for (const request of promotedViewport) {
-        const bounds = getPosterBounds(request, viewportWidth);
-        if (!bounds || bounds.bottom <= 0 || bounds.top >= height) {
-          promotedViewport.delete(request);
-          request.demote();
-        }
-      }
       // A poster can already have a low-priority request when a fast scroll
       // exposes it. Promote the existing image before the observer catches up.
       for (const request of activeBackground.keys()) {
@@ -91,6 +115,19 @@ const schedule = (checkViewport = false) => {
           // A fling can leave all slots occupied by posters a few screens
           // away. Release their image elements and requeue them for later.
           removeBackgroundSlot(request);
+          request.cancel();
+          queued.add(request);
+        }
+      }
+      for (const request of promotedViewport) {
+        const bounds = getPosterBounds(request, viewportWidth);
+        if (bounds && bounds.bottom > 0 && bounds.top < height) { continue; }
+        promotedViewport.delete(request);
+        // After successive flings, unfinished requests from past viewports
+        // must share the same budget as other offscreen downloads.
+        if (bounds && isWithinPreloadRange(bounds, height)) {
+          returnToBackground(request);
+        } else {
           request.cancel();
           queued.add(request);
         }
@@ -131,24 +168,7 @@ const schedule = (checkViewport = false) => {
     for (let index = 0; index < startCount; index++) {
       const { request } = candidates[index];
       queued.delete(request);
-      const timeout = window.setTimeout(() => {
-        const height = window.innerHeight;
-        const bounds = document.hidden ? undefined : getPosterBounds(request, window.innerWidth);
-        if (bounds && bounds.bottom > 0 && bounds.top < height) {
-          promote(request);
-        } else {
-          // Park stalled work until the card gets closer. A parked poster can
-          // still be promoted directly if a fling puts it in the viewport.
-          request.cancel();
-          if (bounds && isWithinPreloadRange(bounds, height)) {
-            request.retryDistance = Math.max(bounds.top - height, -bounds.bottom) -
-              VIEWPORT_RECHECK_DISTANCE_PX;
-            queued.add(request);
-          }
-        }
-        releaseBackground(request);
-      }, BACKGROUND_SLOT_TIMEOUT_MS);
-      activeBackground.set(request, timeout);
+      reserveBackgroundSlot(request);
       request.start();
     }
     // A slow download or browser decode must not hold up later rows.
@@ -314,8 +334,7 @@ export default function useGridPosterRequest({
       request.retryDistance = undefined;
       // A poster promoted while visible no longer occupies a background slot,
       // but it can still be downloading when a fling takes it out of range.
-      if (request.started && settledSourceRef.current !== request.source &&
-          (!nearby || activeBackground.has(request))) {
+      if (request.started && settledSourceRef.current !== request.source) {
         request.cancel();
         if (promotedViewport.delete(request)) { settleEmptyQueue(); }
         releaseBackground(request);
@@ -326,6 +345,17 @@ export default function useGridPosterRequest({
       }
       queued.add(request);
       schedule();
+    } else if (settledSourceRef.current !== request.source &&
+        !promotedViewport.has(request) && !activeBackground.has(request)) {
+      // The viewport observer can start an image directly. It joins the
+      // bounded background work once it leaves view.
+      addQueueListeners();
+      if (!document.hidden && navigator.onLine) {
+        returnToBackground(request);
+      } else {
+        request.cancel();
+        queued.add(request);
+      }
     }
   }, [immediate, limited, nearby, pauseBackground, source]);
 

@@ -63,6 +63,50 @@ it('releases speculative posters while a detail navigation is pending', () => {
   }
 });
 
+it.each([true, false])(
+  'limits unfinished posters from the previous viewport (observer starts: %s)',
+  observerStarts => {
+    jest.useFakeTimers();
+    const scroll = jest.replaceProperty(window, 'scrollY', 0);
+    const height = window.innerHeight;
+    const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        return new DOMRect(0, Number(this.dataset.top) - window.scrollY, 100, 80);
+      });
+    const cards = (inFirstViewport: boolean) => <>
+      {Array.from({ length: 8 }, (_, index) => (
+        <Card key={index} id={`old-${index}`} top={height - 140}
+          immediate={observerStarts && inFirstViewport} />
+      ))}
+      <Card id="new-view" top={height + 100} />
+    </>;
+    const view = render(cards(true));
+    try {
+      act(() => jest.advanceTimersByTime(20));
+      expect(view.getByTestId('old-7').dataset.requested).toBe('true');
+      scroll.replaceValue(height);
+      fireEvent.scroll(window);
+      view.rerender(cards(false));
+      act(() => jest.advanceTimersByTime(20));
+      const oldDownloads = view.getAllByTestId(/^old-/)
+        .filter(poster => poster.dataset.requested === 'true');
+      expect(oldDownloads).toHaveLength(4);
+      expect(view.getByTestId('new-view').dataset.priority).toBe('high');
+
+      scroll.replaceValue(0);
+      fireEvent.scroll(window);
+      act(() => jest.advanceTimersByTime(20));
+      expect(view.getAllByTestId(/^old-/)
+        .every(poster => poster.dataset.requested === 'true')).toBe(true);
+    } finally {
+      view.unmount();
+      bounds.mockRestore();
+      scroll.restore();
+      jest.useRealTimers();
+    }
+  },
+);
+
 it('starts all newly visible posters on a scroll jump while the background slots are full', () => {
   jest.useFakeTimers();
   const scroll = jest.replaceProperty(window, 'scrollY', 0);
