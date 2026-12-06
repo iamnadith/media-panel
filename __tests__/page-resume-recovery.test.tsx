@@ -9,6 +9,7 @@ import { SHUFFLE_RELOAD_BEFORE_PAINT, SHUFFLE_RELOAD_NAVIGATING, SHUFFLE_RELOAD_
 const mockRefresh = jest.fn();
 const mockRouter = { refresh: mockRefresh };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
+jest.mock('../src/app/path', () => ({}));
 jest.mock('../src/media/sort/shuffle-actions', () => ({ rotateShuffleSeedAction: jest.fn(async () => 'fresh-seed') }));
 
 const runBeforePaint = (path: string, reload: () => void = () => {
@@ -108,6 +109,61 @@ it('requests the new server-rendered order before hydration without repeating th
     if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
     else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
     jest.useRealTimers();
+  }
+});
+
+it('reveals the Full feed on Back while a previous Shuffle refresh is still pending', async () => {
+  const initialUrl = window.location.href;
+  const root = document.documentElement;
+  let finish!: (seed: string) => void;
+  const rotation = new Promise<string>(resolve => { finish = resolve; });
+  jest.mocked(rotateShuffleSeedAction).mockReturnValueOnce(rotation);
+  window.history.replaceState(null, '', '/full/shuffle');
+  document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent('/full/shuffle')};Path=/`;
+  root.setAttribute(SHUFFLE_RELOAD_PENDING, 'full');
+  const view = render(<>
+    <PageResumeRecovery />
+    <main data-page-content><div data-shuffle-feed="old-seed">Media card</div></main>
+  </>);
+  try {
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(true);
+    await act(async () => { window.history.replaceState(null, '', '/full'); });
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(false);
+    await act(async () => { finish('fresh-seed'); });
+    expect(view.getByText('Media card')).toBeTruthy();
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(false);
+  } finally {
+    view.unmount();
+    root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=;Path=/;Max-Age=0`;
+    window.history.replaceState(null, '', initialUrl);
+  }
+});
+
+it('ignores an outstanding reload ticket on a Back or Forward document navigation', () => {
+  const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+  Object.defineProperty(performance, 'getEntriesByType', {
+    configurable: true, value: () => [{ type: 'back_forward' }],
+  });
+  const root = document.documentElement;
+  const initialUrl = window.location.href;
+  window.history.replaceState(null, '', '/full/shuffle');
+  document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=${encodeURIComponent('/full/shuffle')};Path=/`;
+  const reload = jest.fn();
+  jest.mocked(rotateShuffleSeedAction).mockClear();
+  try {
+    runBeforePaint('/full/shuffle', reload);
+    const view = render(<PageResumeRecovery />);
+    expect(root.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(false);
+    expect(rotateShuffleSeedAction).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    view.unmount();
+  } finally {
+    root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    document.cookie = `${SHUFFLE_RELOAD_REQUEST_COOKIE}=;Path=/;Max-Age=0`;
+    window.history.replaceState(null, '', initialUrl);
+    if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
+    else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
   }
 });
 

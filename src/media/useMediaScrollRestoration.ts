@@ -2,7 +2,7 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
-import { getMediaSearchQuery } from '@/app/path';
+import { getMediaSearchQuery, getPathComponents } from '@/app/path';
 import { getGridCardsNearViewport, getUntransformedLayoutTop } from './grid-mode-transition';
 import {
   currentHistoryKey,
@@ -95,12 +95,18 @@ export const getSavedMediaFeedPosition = (shuffleSeed?: string) => {
 
 export const guardMediaHistoryScroll = () => {
   const key = getStorageKey();
-  if (!key || window.location.hash || history.scrollRestoration !== 'auto') { return; }
-  const saved = readSavedPosition(key);
-  if (!saved || (!saved.anchorId && saved.top === 0)) { return; }
+  if (!key || history.scrollRestoration !== 'auto') { return; }
+  const { pathname, hash } = window.location;
+  const detail = Boolean(getPathComponents(pathname).photoId) ||
+    /^(?:\/photos\/[^/]+|\/t\/[^/]+\/[^/]+)\/?$/.test(pathname);
+  if (!detail) {
+    if (hash) { return; }
+    const saved = readSavedPosition(key);
+    if (!saved || (!saved.anchorId && saved.top === 0)) { return; }
+  }
 
   // popstate runs before the browser reapplies its stored scroll offset.
-  // The feed restores from its own snapshot when the matching cards mount.
+  // The feed restores its snapshot and a detail page resets to the top.
   history.scrollRestoration = 'manual';
   window.setTimeout(() => {
     if (getStorageKey() === key && history.scrollRestoration === 'manual') {

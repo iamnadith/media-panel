@@ -7,6 +7,9 @@ import {
   shouldRotateShuffleAfterNavigation,
 } from '@/media/sort/reload';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
+import {
+  currentHistoryKey, ensureLegacyHistoryTracking, subscribeToHistoryEntryChanges,
+} from '@/utility/back-navigation';
 
 // Mobile Safari/Chrome can restore the document from a frozen compositor
 // state while leaving the App Router tree mounted but visually blank. Keep
@@ -16,6 +19,32 @@ export default function PageResumeRecovery() {
   const hiddenAtRef = useRef<number | undefined>(undefined);
   const recoveringRef = useRef(false);
   const checkedShuffleNavigation = useRef(false);
+  const pendingShuffleObserver = useRef<MutationObserver | undefined>(undefined);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (!root.hasAttribute(SHUFFLE_RELOAD_PENDING)) { return; }
+    ensureLegacyHistoryTracking();
+    const entryKey = currentHistoryKey();
+    const url = window.location.pathname + window.location.search;
+    const clear = () => {
+      pendingShuffleObserver.current?.disconnect();
+      pendingShuffleObserver.current = undefined;
+      root.removeAttribute(SHUFFLE_RELOAD_NAVIGATING);
+      root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    };
+    const unsubscribe = subscribeToHistoryEntryChanges(() => {
+      if (entryKey !== currentHistoryKey() ||
+          url !== window.location.pathname + window.location.search) { clear(); }
+    });
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) { clear(); } };
+    window.addEventListener('pageshow', onPageShow);
+    return () => {
+      unsubscribe();
+      window.removeEventListener('pageshow', onPageShow);
+      pendingShuffleObserver.current?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (checkedShuffleNavigation.current) { return; }
@@ -34,9 +63,11 @@ export default function PageResumeRecovery() {
           if (root.hasAttribute(SHUFFLE_RELOAD_PENDING) &&
               feed?.getAttribute('data-shuffle-feed') !== seed) { return; }
           observer.disconnect();
+          pendingShuffleObserver.current = undefined;
           finish();
         };
         const observer = new MutationObserver(revealOnNewOrder);
+        pendingShuffleObserver.current = observer;
         // Watch only the pending reload, including a possible route change
         // that replaces the feed element instead of updating it in place.
         observer.observe(root, {

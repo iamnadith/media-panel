@@ -22,7 +22,6 @@ import {
   isPathProtected,
   isPathSignIn,
 } from '@/app/path';
-import AnimateItems from '../components/AnimateItems';
 import {
   GRID_HOMEPAGE_ENABLED,
   NAV_CAPTION,
@@ -44,7 +43,6 @@ import {
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import type { ReactNode } from 'react';
-import { motion } from 'framer-motion';
 import { toastWarning } from '@/toast';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
@@ -73,6 +71,7 @@ export default function NavClient({
   const pathname = usePathname();
   const showNav = !isPathSignIn(pathname) && pathname !== '/verify-login';
   const hasAdminBreadcrumb = /^\/admin\/(?:[^/]+\/[^/]+\/edit|uploads\/[^/]+|(?:media|photos)\/updates)\/?$/.test(pathname);
+  const showBack = pathname !== PATH_ROOT && !hasAdminBreadcrumb;
   const backFallback = getEscapePath(pathname) ?? (
     ['/sign-up', '/verify-email', '/password-reset'].includes(pathname) ? PATH_SIGN_IN :
       pathname.startsWith(PATH_ADMIN_CONFIGURATION + '/') ? PATH_ADMIN_CONFIGURATION :
@@ -171,17 +170,11 @@ export default function NavClient({
     }}
   >
     <DropdownMenu.Trigger asChild>
-      <motion.button
+      <button
         key={isSignedIn ? 'profile-menu' : 'sign-in-menu'}
         type="button"
-        initial={{ opacity: 0, width: 28 }}
-        animate={{ opacity: 1, width: 50 }}
-        transition={{
-          opacity: { duration: 0.16, ease: 'easeOut' },
-          width: { delay: 0.07, duration: 0.3, ease: [0.16, 1, 0.3, 1] },
-        }}
         className={clsx(
-          'flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
+          'site-header-avatar flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
           'text-main hover:text-main',
           'focus:outline-none',
           'transition-colors duration-150',
@@ -190,11 +183,8 @@ export default function NavClient({
         title={avatarLabel}
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
-        <motion.span
-          initial={{ opacity: 0, scale: 0.82 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 0.18, ease: 'easeOut' }}
-          className="flex size-7 shrink-0 items-center justify-center"
+        <span
+          className="site-header-avatar-icon flex size-7 shrink-0 items-center justify-center"
         >
           {isSignedIn
             ? <UserAvatar
@@ -211,23 +201,19 @@ export default function NavClient({
               size={27}
               className="text-dim"
             />}
-        </motion.span>
-        <motion.span
-          initial={{ opacity: 0, width: 0, x: -5 }}
-          animate={{ opacity: 1, width: 13, x: 0 }}
-          transition={{ delay: 0.18, duration: 0.2, ease: 'easeOut' }}
-          className="block h-[13px] shrink-0 overflow-hidden text-dim"
+        </span>
+        <span
+          className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim"
         >
-          <motion.span
-            animate={{ y: isAvatarMenuOpen ? -13 : 0 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col"
+          <span
+            className="site-header-avatar-directions flex flex-col"
+            data-open={isAvatarMenuOpen}
           >
             <IoChevronDown aria-hidden="true" size={13} className="shrink-0" />
             <IoChevronUp aria-hidden="true" size={13} className="shrink-0" />
-          </motion.span>
-        </motion.span>
-      </motion.button>
+          </span>
+        </span>
+      </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content
@@ -331,13 +317,10 @@ export default function NavClient({
       className={classNameStickyContainer}
       classNameMain='pointer-events-auto'
       contentMain={
-        <AnimateItems
-          animateOnFirstLoadOnly
-          type={animate && !isPathAdmin(pathname) ? 'bottom' : 'none'}
-          distanceOffset={10}
-          items={showNav
-            ? [<nav
-              key="nav"
+        <div>{showNav && <div className={clsx(
+          animate && !isPathAdmin(pathname) && !hasLoadedWithAnimations && 'site-header-enter',
+        )}>
+            <nav
               ref={ref}
               data-site-header
               className={clsx(
@@ -347,15 +330,21 @@ export default function NavClient({
                 'md:w-[calc(100%+8px)] md:translate-x-[-4px] md:px-[4px]',
                 classNameStickyNav,
               )}>
-              {pathname !== PATH_ROOT && !hasAdminBreadcrumb &&
-                <BackLink
-                  href={backFallback}
-                  aria-label="Go back"
-                  title="Go back"
-                  className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim"
-                >
-                  <IoArrowBack aria-hidden="true" size={18} />
-                </BackLink>}
+              <div className="site-header-back" data-open={showBack}
+                inert={!showBack} aria-hidden={showBack ? undefined : true}>
+                <div className="flex min-w-0 overflow-hidden">
+                  <BackLink
+                    href={backFallback}
+                    prefetch={false}
+                    aria-label="Go back"
+                    title="Go back"
+                    tabIndex={showBack ? undefined : -1}
+                    className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim"
+                  >
+                    <IoArrowBack aria-hidden="true" size={18} />
+                  </BackLink>
+                </div>
+              </div>
               <AppViewSwitcher
                 currentSelection={switcherSelectionForPath()}
                 className="translate-x-[-1px]"
@@ -382,9 +371,8 @@ export default function NavClient({
                     {navCaption}
                   </div>}
               </div>
-            </nav>]
-            : []}
-        />
+            </nav>
+        </div>}</div>
       }
     />
   );

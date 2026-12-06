@@ -10,6 +10,7 @@ export const SHUFFLE_RELOAD_NAVIGATING = 'data-shuffle-reload-navigating';
 // the server. Only Shuffle feeds opt into the pending display state.
 export const SHUFFLE_RELOAD_BEFORE_PAINT = `(() => {
   const navigation = performance.getEntriesByType?.('navigation')[0];
+  if (navigation?.type === 'back_forward') return;
   const [, page, sort] = location.pathname.split('/');
   if (page !== 'search' && !((page === 'grid' || page === 'full') && sort === 'shuffle')) return;
   const readCookies = () => document.cookie.split(';').map(cookie => cookie.trim());
@@ -44,8 +45,9 @@ export const shouldRotateShuffleAfterNavigation = () => {
   if (alreadyRotated) { deleteCookie(SHUFFLE_ROTATED_ON_RELOAD_COOKIE); }
   if (requested) { deleteCookie(SHUFFLE_RELOAD_REQUEST_COOKIE); }
   const [navigation] = performance.getEntriesByType?.('navigation') ?? [];
-  return !preserve && !alreadyRotated &&
-    (requested || (navigation as PerformanceNavigationTiming | undefined)?.type === 'reload');
+  const type = (navigation as PerformanceNavigationTiming | undefined)?.type;
+  return !preserve && !alreadyRotated && type !== 'back_forward' &&
+    (requested || type === 'reload');
 };
 
 export const reloadPreservingShuffle = () => {

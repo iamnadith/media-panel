@@ -1,6 +1,7 @@
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import AppViewSwitcher, { type SwitcherSelection } from '@/app/AppViewSwitcher';
+import NavClient from '@/app/NavClient';
 import useStickyNav from '@/app/useStickyNav';
 import { DETAIL_NAVIGATION_START_EVENT } from '@/media/detail-navigation-status';
 
@@ -58,6 +59,12 @@ jest.mock('../src/app/config', () => ({
   USER_DEFAULT_SORT_WITH_PRIORITY: false,
 }));
 jest.mock('../src/admin/AdminAppMenu', () => () => null);
+jest.mock('../src/components/UserAvatar', () => () => null);
+jest.mock('../src/components/BackLink', () => ({
+  __esModule: true,
+  default: (props: ComponentProps<'a'>) => <a {...props} />,
+}));
+jest.mock('../src/toast', () => ({ toastWarning: jest.fn() }));
 jest.mock('../src/media/sort/SortMenu', () => () => null);
 jest.mock('../src/media/sort/shuffle-actions', () => ({
   selectOrderedSortAction: (path: string) => mockSelectOrderedSort(path),
@@ -93,6 +100,30 @@ it('labels the gallery links and provides a focusable Search button', () => {
   fireEvent.click(search);
   expect(mockSetIsCommandKOpen).toHaveBeenCalledWith(true);
   expect(document.activeElement).toBe(search);
+});
+
+it('keeps the header in the layout and transitions the same Back control between routes', () => {
+  mockPathname = '/full';
+  const nav = <NavClient navTitle="Media" animate />;
+  const view = render(nav);
+  const back = screen.getByRole('link', { name: 'Go back' });
+  const wrapper = back.closest('.site-header-back')!;
+  const header = view.container.querySelector('[data-site-header]')!;
+  expect(header.parentElement?.classList.contains('site-header-enter')).toBe(true);
+  expect(wrapper.getAttribute('data-open')).toBe('true');
+
+  mockPathname = '/';
+  view.rerender(<NavClient navTitle="Media" animate />);
+  expect(screen.queryByRole('link', { name: 'Go back' })).toBeNull();
+  expect(wrapper.getAttribute('data-open')).toBe('false');
+  expect(wrapper.hasAttribute('inert')).toBe(true);
+  expect(back.getAttribute('tabindex')).toBe('-1');
+  expect(view.container.querySelector('[data-site-header]')).toBe(header);
+
+  mockPathname = '/full';
+  view.rerender(<NavClient navTitle="Media" animate />);
+  expect(screen.getByRole('link', { name: 'Go back' })).toBe(back);
+  expect(wrapper.getAttribute('data-open')).toBe('true');
 });
 
 it('warms the matching Shuffle view on mouse intent without navigating', () => {

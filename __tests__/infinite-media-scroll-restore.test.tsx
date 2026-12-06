@@ -4,8 +4,11 @@ import { Suspense, useRef } from 'react';
 import { SWRConfig } from 'swr';
 import InfiniteMediaScroll from '@/media/InfiniteMediaScroll';
 import MediaGridContainer from '@/media/MediaGridContainer';
+import MediaDetailScrollReset from '@/media/MediaDetailScrollReset';
+import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import useMediaScrollRestoration, {
   captureMediaViewportAnchor,
+  guardMediaHistoryScroll,
   hasMediaScrollAnchor,
   MEDIA_FEED_PAGE_COMMITTED_EVENT,
   MEDIA_FEED_SCROLL_RESTORED_EVENT,
@@ -123,6 +126,51 @@ const RestoredFeed = () => {
 };
 
 describe('infinite media scroll restoration', () => {
+  it('returns a detail entry to the top without restoring an old saved scroll offset', () => {
+    jest.useFakeTimers();
+    const originalUrl = window.location.href;
+    const originalRestoration = Object.getOwnPropertyDescriptor(history, 'scrollRestoration');
+    Object.defineProperty(history, 'scrollRestoration', { configurable: true, writable: true, value: 'auto' });
+    const scrollY = jest.replaceProperty(window, 'scrollY', 750);
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const detailUrl = '/album/collection/media-item';
+    window.history.replaceState(null, '', detailUrl);
+    const key = scrollStorageKey();
+    window.sessionStorage.setItem(key, JSON.stringify({ top: 750 }));
+    const view = render(<PathnameContext.Provider value={detailUrl}>
+      <MediaDetailScrollReset />
+    </PathnameContext.Provider>);
+    const top = { top: 0, left: 0, behavior: 'instant' };
+    try {
+      expect(scrollTo).toHaveBeenLastCalledWith(top);
+      scrollTo.mockClear();
+
+      window.sessionStorage.removeItem(key);
+      guardMediaHistoryScroll();
+      expect(history.scrollRestoration).toBe('manual');
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(scrollTo).toHaveBeenCalledWith(top);
+      act(() => { jest.runOnlyPendingTimers(); });
+      expect(history.scrollRestoration).toBe('auto');
+
+      scrollTo.mockClear();
+      window.history.replaceState(null, '', '/full');
+      guardMediaHistoryScroll();
+      fireEvent(window, new PopStateEvent('popstate'));
+      expect(scrollTo).not.toHaveBeenCalled();
+      expect(history.scrollRestoration).toBe('auto');
+    } finally {
+      view.unmount();
+      window.sessionStorage.removeItem(key);
+      window.history.replaceState(null, '', originalUrl);
+      if (originalRestoration) { Object.defineProperty(history, 'scrollRestoration', originalRestoration); }
+      else { Reflect.deleteProperty(history, 'scrollRestoration'); }
+      scrollY.restore();
+      scrollTo.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('bounds cached feeds that never successfully load their first page', async () => {
     const cache = new Map();
     const load = jest.mocked(getMediaPageAction);
