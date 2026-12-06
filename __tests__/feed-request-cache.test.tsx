@@ -50,6 +50,9 @@ jest.mock('../src/media/sort/path', () => ({
     sortWithPriority: true,
   }),
 }));
+jest.mock('../src/media/sort/shuffle-feed', () => ({
+  getShuffleFeedSeed: async () => undefined,
+}));
 
 it.each([
   ['full', FullPage, generateFullMetadata, getMediaPageCached],
