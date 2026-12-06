@@ -1,19 +1,15 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import BackLink from '@/components/BackLink';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import AppGrid from '../components/AppGrid';
 import AppViewSwitcher, { SwitcherSelection } from '@/app/AppViewSwitcher';
 import {
   PATH_ROOT,
   PATH_ADMIN_MEDIA,
-  PATH_ADMIN_CONFIGURATION,
-  PATH_SIGN_IN,
   getCanonicalAdminMediaPath,
-  getEscapePath,
   PATH_FAVORITES,
   PATH_PROFILE,
   isPathAdmin,
@@ -26,7 +22,7 @@ import {
   GRID_HOMEPAGE_ENABLED,
   NAV_CAPTION,
 } from './config';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
 import { signOutAction } from '@/auth/actions';
@@ -37,13 +33,13 @@ import {
   IoArrowBack,
   IoChevronUp,
   IoHeartOutline,
-  IoPersonCircleOutline,
   IoPersonOutline,
 } from 'react-icons/io5';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import type { ReactNode } from 'react';
 import { toastWarning } from '@/toast';
+import { getHeaderBackHref, subscribeToHeaderBackChanges } from '@/utility/back-navigation';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
   ? 'min-h-[4rem] sm:min-h-[5rem]'
@@ -69,20 +65,18 @@ export default function NavClient({
   const isSigningOut = activeAvatarAction === 'sign-out';
 
   const pathname = usePathname();
+  const router = useRouter();
   const showNav = !isPathSignIn(pathname) && pathname !== '/verify-login';
   const hasAdminBreadcrumb = /^\/admin\/(?:[^/]+\/[^/]+\/edit|uploads\/[^/]+|(?:media|photos)\/updates)\/?$/.test(pathname);
-  const showBack = pathname !== PATH_ROOT && !hasAdminBreadcrumb;
-  const backFallback = getEscapePath(pathname) ?? (
-    ['/sign-up', '/verify-email', '/password-reset'].includes(pathname) ? PATH_SIGN_IN :
-      pathname.startsWith(PATH_ADMIN_CONFIGURATION + '/') ? PATH_ADMIN_CONFIGURATION :
-        isPathAdmin(pathname) &&
-        getCanonicalAdminMediaPath(pathname) !== PATH_ADMIN_MEDIA
-          ? PATH_ADMIN_MEDIA : PATH_ROOT
+  const backHref = useSyncExternalStore(
+    subscribeToHeaderBackChanges, getHeaderBackHref, () => undefined,
   );
+  const showBack = Boolean(backHref) && !hasAdminBreadcrumb;
 
   const {
     hasLoadedWithAnimations,
     isUserSignedIn,
+    isUserSignedInEager,
     isCheckingAuth,
     userEmail,
     userEmailEager,
@@ -171,7 +165,6 @@ export default function NavClient({
   >
     <DropdownMenu.Trigger asChild>
       <button
-        key={isSignedIn ? 'profile-menu' : 'sign-in-menu'}
         type="button"
         className={clsx(
           'site-header-avatar flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
@@ -186,7 +179,7 @@ export default function NavClient({
         <span
           className="site-header-avatar-icon flex size-7 shrink-0 items-center justify-center"
         >
-          {isSignedIn
+          {isSignedIn && effectiveUser?.profileImageUrl
             ? <UserAvatar
               name={effectiveUser?.name}
               email={effectiveUser?.email}
@@ -195,12 +188,10 @@ export default function NavClient({
               textClassName="text-[10px]"
               showInitialsFallback={false}
               borderless
+              revealOnLoad
             />
-            : <IoPersonCircleOutline
-              aria-hidden="true"
-              size={27}
-              className="text-dim"
-            />}
+            : !isCheckingAuth && (!isUserSignedInEager || isSignedIn) &&
+              <IoPersonOutline aria-hidden="true" size={24} className="text-dim" />}
         </span>
         <span
           className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim"
@@ -333,8 +324,12 @@ export default function NavClient({
               <div className="site-header-back" data-open={showBack}
                 inert={!showBack} aria-hidden={showBack ? undefined : true}>
                 <div className="flex min-w-0 overflow-hidden">
-                  <BackLink
-                    href={backFallback}
+                  <Link
+                    href={backHref ?? PATH_ROOT}
+                    onNavigate={event => {
+                      event.preventDefault();
+                      if (showBack && getHeaderBackHref()) { router.back(); }
+                    }}
                     prefetch={false}
                     aria-label="Go back"
                     title="Go back"
@@ -342,7 +337,7 @@ export default function NavClient({
                     className="mr-1 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-dim"
                   >
                     <IoArrowBack aria-hidden="true" size={18} />
-                  </BackLink>
+                  </Link>
                 </div>
               </div>
               <AppViewSwitcher

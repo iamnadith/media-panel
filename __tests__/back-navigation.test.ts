@@ -1,4 +1,6 @@
-import { currentHistoryKey, goBackOrReplace, trackLegacyHistory } from '@/utility/back-navigation';
+import {
+  currentHistoryKey, getHeaderBackHref, goBackOrReplace, trackLegacyHistory,
+} from '@/utility/back-navigation';
 import { fireEvent, render } from '@testing-library/react';
 import MediaEscapeHandler from '@/media/MediaEscapeHandler';
 import BackLink from '@/components/BackLink';
@@ -42,6 +44,19 @@ function setPrevious(url?: string) {
     entries: () => url ? [{ url }, { url: location.href }] : [{ url: location.href }],
   } });
 }
+
+it.each([undefined, 'https://example.org/full', origin + '/full#top',
+  origin + '/sign-in?callbackUrl=/full', origin + '/verify-login',
+])('hides the header Back control when the prior entry is %s', previous => {
+  const originalUrl = location.href;
+  history.replaceState(null, '', '/full');
+  setPrevious(previous);
+  try {
+    expect(getHeaderBackHref()).toBeUndefined();
+  } finally {
+    history.replaceState(null, '', originalUrl);
+  }
+});
 
 it('returns to the actual previous entry including its filters and page', () => {
   setPrevious(origin + '/admin/media?page=4#library');

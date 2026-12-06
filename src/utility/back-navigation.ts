@@ -2,8 +2,10 @@ import {
   getCanonicalAdminMediaPath,
   getMediaSearchQuery,
   isPathMedia,
+  isPathSignIn,
   pathForSearch,
   PATH_ROOT,
+  PATH_VERIFY_LOGIN,
 } from '@/app/path';
 
 function browserNavigation() {
@@ -111,6 +113,34 @@ function legacyPreviousUrl() {
   return state?.[previousUrlKey];
 }
 
+function previousHistoryUrl() {
+  const navigation = browserNavigation();
+  const previousUrl = navigation
+    ? navigation.entries()[(navigation.currentEntry?.index ?? 0) - 1]?.url
+    : legacyPreviousUrl();
+  return previousUrl ? new URL(previousUrl, location.href) : undefined;
+}
+
+export function getHeaderBackHref() {
+  const previous = previousHistoryUrl();
+  if (previous?.origin !== location.origin || isPathSignIn(previous.pathname) ||
+      previous.pathname === PATH_VERIFY_LOGIN ||
+      (previous.pathname === location.pathname && previous.search === location.search)) {
+    return undefined;
+  }
+  return previous.pathname + previous.search + previous.hash;
+}
+
+export function subscribeToHeaderBackChanges(onChange: () => void) {
+  ensureLegacyHistoryTracking();
+  const unsubscribe = subscribeToHistoryEntryChanges(onChange);
+  window.addEventListener('pageshow', onChange);
+  return () => {
+    unsubscribe();
+    window.removeEventListener('pageshow', onChange);
+  };
+}
+
 export function resolveBackFallbackHref(
   fallbackHref: string,
   pathname: string,
@@ -127,11 +157,7 @@ export function resolveBackFallbackHref(
 export function goBackOrReplace(
   router: Router, fallbackHref: string, matchPath: boolean | 'exact' = false,
 ) {
-  const navigation = browserNavigation();
-  const previousUrl = navigation
-    ? navigation.entries()[(navigation.currentEntry?.index ?? 0) - 1]?.url
-    : legacyPreviousUrl();
-  const previous = previousUrl ? new URL(previousUrl, location.href) : undefined;
+  const previous = previousHistoryUrl();
   const fallback = new URL(fallbackHref, location.href);
   if (previous?.origin === location.origin && (!matchPath || (
     getCanonicalAdminMediaPath(previous.pathname) ===

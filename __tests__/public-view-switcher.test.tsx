@@ -7,33 +7,38 @@ import { DETAIL_NAVIGATION_START_EVENT } from '@/media/detail-navigation-status'
 
 const mockNavigate = jest.fn();
 const mockPrefetch = jest.fn();
+const mockBack = jest.fn();
 const mockSetIsCommandKOpen = jest.fn();
 const mockSetIsWideGrid = jest.fn();
 const mockInvalidateSwr = jest.fn();
 const mockSelectOrderedSort = jest.fn(async (_path: string) => {});
 let mockPathname = '/search';
 let mockPending = false;
+let mockProfile: { email?: string, image?: string, loading?: boolean } = {};
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
-  useRouter: () => ({ prefetch: mockPrefetch }),
+  useRouter: () => ({ prefetch: mockPrefetch, back: mockBack }),
 }));
 jest.mock('next/link', () => ({
   __esModule: true,
   default: function Link({
     children, href, ref, onPointerEnter, onFocus, onNavigate, 'aria-label': label,
-  }: ComponentProps<'a'> & { onNavigate?: () => void }) {
+    tabIndex,
+  }: ComponentProps<'a'> & { onNavigate?: (event: { preventDefault: () => void }) => void }) {
     return <a
       href={href}
       ref={ref}
       aria-label={label}
+      tabIndex={tabIndex}
       onPointerEnter={onPointerEnter}
       onFocus={onFocus}
       onClick={event => {
         event.preventDefault();
         if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) { return; }
-        onNavigate?.();
-        mockNavigate(href);
+        let cancelled = false;
+        onNavigate?.({ preventDefault: () => { cancelled = true; } });
+        if (!cancelled) { mockNavigate(href); }
       }}
     >
       {children}
@@ -48,6 +53,10 @@ jest.mock('../src/app/AppState', () => ({
     setIsCommandKOpen: mockSetIsCommandKOpen,
     setIsWideGrid: mockSetIsWideGrid,
     invalidateSwr: mockInvalidateSwr,
+    isCheckingAuth: mockProfile.loading,
+    isUserSignedIn: Boolean(mockProfile.email),
+    userEmail: mockProfile.email,
+    userProfileImageUrl: mockProfile.image,
   }),
 }));
 jest.mock('../src/app/config', () => ({
@@ -59,11 +68,6 @@ jest.mock('../src/app/config', () => ({
   USER_DEFAULT_SORT_WITH_PRIORITY: false,
 }));
 jest.mock('../src/admin/AdminAppMenu', () => () => null);
-jest.mock('../src/components/UserAvatar', () => () => null);
-jest.mock('../src/components/BackLink', () => ({
-  __esModule: true,
-  default: (props: ComponentProps<'a'>) => <a {...props} />,
-}));
 jest.mock('../src/toast', () => ({ toastWarning: jest.fn() }));
 jest.mock('../src/media/sort/SortMenu', () => () => null);
 jest.mock('../src/media/sort/shuffle-actions', () => ({
@@ -86,6 +90,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPathname = '/search';
   mockPending = false;
+  mockProfile = {};
   window.history.replaceState(null, '', '/');
 });
 
@@ -102,28 +107,73 @@ it('labels the gallery links and provides a focusable Search button', () => {
   expect(document.activeElement).toBe(search);
 });
 
-it('keeps the header in the layout and transitions the same Back control between routes', () => {
+it('opens Back for a real in-app entry and closes it without replacing the current feed', async () => {
   mockPathname = '/full';
+  history.replaceState(null, '', '/full');
+  const original = Object.getOwnPropertyDescriptor(window, 'navigation');
+  const navigation = Object.assign(new EventTarget(), {
+    currentEntry: { index: 0 },
+    entries: () => [{ url: location.origin + '/grid' }, { url: location.href }],
+  });
+  Object.defineProperty(window, 'navigation', { configurable: true, value: navigation });
   const nav = <NavClient navTitle="Media" animate />;
   const view = render(nav);
-  const back = screen.getByRole('link', { name: 'Go back' });
-  const wrapper = back.closest('.site-header-back')!;
+  const wrapper = view.container.querySelector('.site-header-back')!;
   const header = view.container.querySelector('[data-site-header]')!;
-  expect(header.parentElement?.classList.contains('site-header-enter')).toBe(true);
-  expect(wrapper.getAttribute('data-open')).toBe('true');
+  const changeEntry = (index: number) => act(async () => {
+    navigation.currentEntry.index = index;
+    navigation.dispatchEvent(new Event('currententrychange'));
+  });
+  try {
+    expect(header.parentElement?.classList.contains('site-header-enter')).toBe(true);
+    expect(screen.queryByRole('link', { name: 'Go back' })).toBeNull();
+    const back = wrapper.querySelector('a')!;
+    await changeEntry(1);
+    expect(screen.getByRole('link', { name: 'Go back' })).toBe(back);
+    expect(back.getAttribute('href')).toBe('/grid');
+    fireEvent.click(back);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+    await changeEntry(0);
+    expect(wrapper.getAttribute('data-open')).toBe('false');
+    expect(wrapper.hasAttribute('inert')).toBe(true);
+    expect(back.getAttribute('tabindex')).toBe('-1');
+    expect(view.container.querySelector('[data-site-header]')).toBe(header);
+    fireEvent.click(back);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    if (original) { Object.defineProperty(window, 'navigation', original); }
+    else { Reflect.deleteProperty(window, 'navigation'); }
+  }
+});
 
-  mockPathname = '/';
-  view.rerender(<NavClient navTitle="Media" animate />);
-  expect(screen.queryByRole('link', { name: 'Go back' })).toBeNull();
-  expect(wrapper.getAttribute('data-open')).toBe('false');
-  expect(wrapper.hasAttribute('inert')).toBe(true);
-  expect(back.getAttribute('tabindex')).toBe('-1');
-  expect(view.container.querySelector('[data-site-header]')).toBe(header);
+it('uses one account icon and reveals the profile photo only after loading', () => {
+  mockProfile = { loading: true };
+  const view = render(<NavClient navTitle="Media" animate />);
+  const avatar = screen.getByRole('button', { name: 'Sign in menu' });
+  expect(avatar.querySelector('.site-header-avatar-icon')?.childElementCount).toBe(0);
 
-  mockPathname = '/full';
+  mockProfile = { loading: false };
   view.rerender(<NavClient navTitle="Media" animate />);
-  expect(screen.getByRole('link', { name: 'Go back' })).toBe(back);
-  expect(wrapper.getAttribute('data-open')).toBe('true');
+  expect(avatar.querySelector('.site-header-avatar-icon')?.childElementCount).toBe(1);
+  expect(avatar.querySelector('.site-header-avatar-icon > svg')).not.toBeNull();
+
+  mockProfile = { email: 'fixture@example.test', loading: false, image: '/avatar-one.jpg' };
+  view.rerender(<NavClient navTitle="Media" animate />);
+  expect(screen.getByRole('button', { name: 'Profile menu' })).toBe(avatar);
+  expect(avatar.querySelector('.site-header-avatar-icon > svg')).toBeNull();
+  const photo = avatar.querySelector('img')!;
+  expect(photo.classList.contains('opacity-0')).toBe(true);
+  expect(photo.parentElement?.classList.contains('bg-dim')).toBe(false);
+  fireEvent.load(photo);
+  expect(photo.classList.contains('site-header-avatar-icon')).toBe(true);
+  expect(photo.classList.contains('opacity-0')).toBe(false);
+
+  mockProfile = { ...mockProfile, image: '/avatar-two.jpg' };
+  view.rerender(<NavClient navTitle="Media" animate />);
+  expect(avatar.querySelector('img')?.classList.contains('opacity-0')).toBe(true);
 });
 
 it('warms the matching Shuffle view on mouse intent without navigating', () => {

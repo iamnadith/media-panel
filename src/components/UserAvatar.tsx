@@ -1,6 +1,7 @@
 'use client';
 
 import { clsx } from 'clsx/lite';
+import { useCallback, useState } from 'react';
 
 const avatarInitials = (name?: string, email?: string) =>
   (name || email || 'User')
@@ -18,6 +19,7 @@ export default function UserAvatar({
   textClassName,
   showInitialsFallback = false,
   borderless = false,
+  revealOnLoad = false,
   className,
 }: {
   name?: string
@@ -27,14 +29,22 @@ export default function UserAvatar({
   textClassName?: string
   showInitialsFallback?: boolean
   borderless?: boolean
+  revealOnLoad?: boolean
   className?: string
 }) {
+  const [loadedUrl, setLoadedUrl] = useState<string>();
+  const avatarRef = useCallback((image: HTMLImageElement | null) => {
+    if (revealOnLoad && image?.complete && image.naturalWidth > 0) {
+      setLoadedUrl(profileImageUrl);
+    }
+  }, [profileImageUrl, revealOnLoad]);
+  const imageReady = loadedUrl === profileImageUrl;
   return (
     <span
       className={clsx(
         'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full',
         !borderless && 'border border-medium',
-        'bg-dim text-main',
+        !revealOnLoad && 'bg-dim text-main',
         sizeClass,
         className,
       )}
@@ -42,9 +52,14 @@ export default function UserAvatar({
     >
       {profileImageUrl
         ? <img
+          key={profileImageUrl}
+          ref={revealOnLoad ? avatarRef : undefined}
           src={profileImageUrl}
           alt=""
-          className="size-full rounded-full object-cover"
+          onLoad={revealOnLoad ? () => setLoadedUrl(profileImageUrl) : undefined}
+          onError={revealOnLoad ? () => setLoadedUrl(undefined) : undefined}
+          className={clsx('size-full rounded-full object-cover', revealOnLoad &&
+            (imageReady ? 'site-header-avatar-icon' : 'opacity-0'))}
         />
         : showInitialsFallback
           ? <span className={clsx('font-bold leading-none', textClassName)}>
