@@ -1957,17 +1957,23 @@ const listObjectsForPrefix = async (env: Env, prefix: string) => {
   return keys;
 };
 
-const claimMediaDeletion = async (env: Env) => {
+const claimMediaDeletion = async (
+  env: Env,
+  skippedMediaIds: string[] = [],
+) => {
   await ensureMediaDeletionQueueTable(env);
   const sql = sqlForEnv(env);
   return (await sql`
     WITH candidate AS (
       SELECT media_id
       FROM media_deletion_queue
-      WHERE status IN ('pending', 'failed')
-        OR (
-          status='processing' AND
-          claimed_at < now() - interval '5 minutes'
+      WHERE NOT (media_id = ANY(${skippedMediaIds}::text[]))
+        AND (
+          status IN ('pending', 'failed')
+          OR (
+            status='processing' AND
+            claimed_at < now() - interval '5 minutes'
+          )
         )
       ORDER BY created_at ASC
       FOR UPDATE SKIP LOCKED
@@ -2061,26 +2067,26 @@ const processMediaDeletion = async (
   deletion: MediaDeletionQueueRow,
 ) => {
   const mediaId = deletion.media_id;
-  const urls = stringArray(deletion.urls);
-  const explicitKeys = urls
-    .map(url => keyFromStorageUrl(env, url))
-    .filter(Boolean);
-  const prefixes = buildDeletionPrefixes(
-    mediaId,
-    stringArray(deletion.prefixes),
-    explicitKeys,
-  );
-
-  await logBackendActivity(env, {
-    category: 'orchestrator',
-    event: 'deletion_started',
-    status: 'info',
-    message: `Deleting ${deletion.title || mediaId}`,
-    mediaId,
-    details: { prefixes, attempt: deletion.attempts || 1 },
-  });
-
   try {
+    const urls = stringArray(deletion.urls);
+    const explicitKeys = urls
+      .map(url => keyFromStorageUrl(env, url))
+      .filter(Boolean);
+    const prefixes = buildDeletionPrefixes(
+      mediaId,
+      stringArray(deletion.prefixes),
+      explicitKeys,
+    );
+
+    await logBackendActivity(env, {
+      category: 'orchestrator',
+      event: 'deletion_started',
+      status: 'info',
+      message: `Deleting ${deletion.title || mediaId}`,
+      mediaId,
+      details: { prefixes, attempt: deletion.attempts || 1 },
+    });
+
     const keys = new Set(explicitKeys);
     const listedPrefixKeys = await Promise.all(prefixes.map(async prefix => {
       try {
@@ -2235,8 +2241,9 @@ const getQueuedDeletionPrefixes = async (env: Env) => {
 const drainMediaDeletionQueue = async (env: Env) => {
   let processed = 0;
   const retryCounts = new Map<string, number>();
+  const exhaustedMediaIds = new Set<string>();
   for (let index = 0; index < 50; index += 1) {
-    const deletion = await claimMediaDeletion(env);
+    const deletion = await claimMediaDeletion(env, [...exhaustedMediaIds]);
     if (!deletion) { break; }
     const completed = await processMediaDeletion(env, deletion);
     processed += 1;
@@ -2249,10 +2256,14 @@ const drainMediaDeletionQueue = async (env: Env) => {
     // `failed` and stop the drain. That made the user click delete again just
     // to requeue the same file. Retry the same durable queue item a few times
     // in this invocation, then leave it failed for an explicit retry when the
-    // dependency is genuinely unavailable.
+    // dependency is genuinely unavailable. Keep draining other media so one
+    // persistently failing item cannot starve the rest of the durable queue.
     const retries = (retryCounts.get(deletion.media_id) || 0) + 1;
     retryCounts.set(deletion.media_id, retries);
-    if (retries >= DELETION_INLINE_RETRY_LIMIT) { break; }
+    if (retries >= DELETION_INLINE_RETRY_LIMIT) {
+      exhaustedMediaIds.add(deletion.media_id);
+      continue;
+    }
     await sleep(DELETION_INLINE_RETRY_DELAY_MS * retries);
   }
   return processed;

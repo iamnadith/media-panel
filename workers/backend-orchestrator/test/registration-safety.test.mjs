@@ -585,6 +585,21 @@ test('scheduled registration does not compete with the deletion queue', () => {
   assert.match(workerSource, /continuing registration with cached prefixes/);
 });
 
+test('deletion drain skips exhausted items and retries abandoned claims', () => {
+  const claimStart = workerSource.indexOf('const claimMediaDeletion');
+  const claimEnd = workerSource.indexOf('const cleanupDeletedMediaRecords', claimStart);
+  const claimSource = workerSource.slice(claimStart, claimEnd);
+  assert.match(claimSource, /media_id = ANY\(\$\{skippedMediaIds\}::text\[\]\)/);
+  assert.match(claimSource, /claimed_at < now\(\) - interval '5 minutes'/);
+
+  const drainStart = workerSource.indexOf('const drainMediaDeletionQueue');
+  const drainEnd = workerSource.indexOf('const copyObject', drainStart);
+  const drainSource = workerSource.slice(drainStart, drainEnd);
+  assert.match(drainSource, /claimMediaDeletion\(env, \[\.\.\.exhaustedMediaIds\]\)/);
+  assert.match(drainSource, /exhaustedMediaIds\.add\(deletion\.media_id\)/);
+  assert.doesNotMatch(drainSource, /retries >= DELETION_INLINE_RETRY_LIMIT\) \{ break; \}/);
+});
+
 test('active processing rows are failed only after storage confirms missing', () => {
   assert.equal(shouldMarkProcessingSourceMissing({
     status: 'pending',
