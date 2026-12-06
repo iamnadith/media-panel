@@ -23,7 +23,7 @@ import AlbumHeader from '@/album/AlbumHeader';
 import MediaDetailScrollReset from './MediaDetailScrollReset';
 import type { SortBy } from './sort';
 import MediaDetailStatusRefresh from './MediaDetailStatusRefresh';
-import MediaDetailHero from './MediaDetailHero';
+import MediaLarge from './MediaLarge';
 import { getAdjacentMediaNavigation, type AdjacentMediaNavigation } from './detail-navigation';
 
 type DetailNavigation = {
@@ -274,7 +274,7 @@ export default function MediaDetailPage({
         fade={false}
         removeTransformAfterAnimation
         items={[
-          <MediaDetailHero
+          <MediaLarge
             key={photo.id}
             photo={photo}
             album={album}

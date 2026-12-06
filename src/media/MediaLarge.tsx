@@ -311,6 +311,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   showAdminKeyCommands,
   swipePreviousPath,
   swipeNextPath,
+  deferredSwipePaths,
   resolveOptimizedPlaybackUrl = true,
   preloadSubtitleManifest = false,
   broadcastDetailVideoPlayback = false,
@@ -361,6 +362,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   showAdminKeyCommands?: boolean
   swipePreviousPath?: string
   swipeNextPath?: string
+  deferredSwipePaths?: Promise<{ swipePreviousPath?: string, swipeNextPath?: string }>
   resolveOptimizedPlaybackUrl?: boolean
   preloadSubtitleManifest?: boolean
   broadcastDetailVideoPlayback?: boolean
@@ -540,16 +542,19 @@ const MediaLargeContent = memo(function MediaLargeContent({
   }, [photo.id]);
 
   const swipeWarmup = useMemo(() => ({
-    photoId: photo.id, next: swipeNextPath, previous: swipePreviousPath,
-  }), [photo.id, swipeNextPath, swipePreviousPath]);
+    photoId: photo.id, next: swipeNextPath, previous: swipePreviousPath, deferredSwipePaths,
+  }), [photo.id, swipeNextPath, swipePreviousPath, deferredSwipePaths]);
+  const resolvedSwipePaths = useRef<{
+    source: typeof swipeWarmup
+    next?: string
+    previous?: string
+  }>(undefined);
   const completedSwipeWarmup = useRef<typeof swipeWarmup | undefined>(undefined);
   // Give current media and related posters the first chance to load before
   // warming swipe destinations. Rapid navigation can discard this work.
   useEffect(() => {
-    const path = getLastDetailNavigationDirection() === 'previous'
-      ? swipeWarmup.previous ?? swipeWarmup.next
-      : swipeWarmup.next ?? swipeWarmup.previous;
-    if (!path || completedSwipeWarmup.current === swipeWarmup) { return; }
+    if (!swipeWarmup.deferredSwipePaths && !swipeWarmup.previous && !swipeWarmup.next) { return; }
+    let active = true;
     let dwellTimer: number | undefined;
     let pendingIdle: number | undefined;
     const cancel = () => {
@@ -561,11 +566,19 @@ const MediaLargeContent = memo(function MediaLargeContent({
     const prefetch = () => {
       pendingIdle = undefined;
       if (completedSwipeWarmup.current === swipeWarmup || !isAvailable()) { return; }
+      const { previous, next } = resolvedSwipePaths.current?.source === swipeWarmup
+        ? resolvedSwipePaths.current : swipeWarmup;
+      const path = getLastDetailNavigationDirection() === 'previous'
+        ? previous ?? next : next ?? previous;
+      if (!path) { return; }
       completedSwipeWarmup.current = swipeWarmup;
       router.prefetch(path);
     };
     const schedule = () => {
       if (!isAvailable()) { cancel(); return; }
+      const { previous, next } = resolvedSwipePaths.current?.source === swipeWarmup
+        ? resolvedSwipePaths.current : swipeWarmup;
+      if (!previous && !next) { return; }
       if (completedSwipeWarmup.current === swipeWarmup ||
           pendingIdle !== undefined || dwellTimer !== undefined) { return; }
       dwellTimer = window.setTimeout(() => {
@@ -581,6 +594,15 @@ const MediaLargeContent = memo(function MediaLargeContent({
       completedSwipeWarmup.current = swipeWarmup;
       cancel();
     };
+    // The player does not render these paths. Publish them to the swipe
+    // handlers without rerendering the player when related cards stream in.
+    void swipeWarmup.deferredSwipePaths?.then(paths => {
+      if (!active) { return; }
+      resolvedSwipePaths.current = {
+        source: swipeWarmup, next: paths.swipeNextPath, previous: paths.swipePreviousPath,
+      };
+      schedule();
+    }, () => undefined);
     schedule();
     document.addEventListener('visibilitychange', schedule);
     window.addEventListener('pageshow', schedule);
@@ -588,6 +610,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     window.addEventListener('offline', schedule);
     window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     return () => {
+      active = false;
       cancel();
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('pageshow', schedule);
@@ -1699,20 +1722,21 @@ const MediaLargeContent = memo(function MediaLargeContent({
       return;
     }
 
-    if (deltaX < 0 && swipeNextPath) {
+    const { previous, next } = resolvedSwipePaths.current?.source === swipeWarmup
+      ? resolvedSwipePaths.current : swipeWarmup;
+    if (deltaX < 0 && next) {
       setNextMediaAnimation?.(SWIPE_ANIMATION_LEFT);
       announceDetailNavigationStart('next');
-      router.push(swipeNextPath, { scroll: false });
-    } else if (deltaX > 0 && swipePreviousPath) {
+      router.push(next, { scroll: false });
+    } else if (deltaX > 0 && previous) {
       setNextMediaAnimation?.(SWIPE_ANIMATION_RIGHT);
       announceDetailNavigationStart('previous');
-      router.push(swipePreviousPath, { scroll: false });
+      router.push(previous, { scroll: false });
     }
   }, [
     router,
     setNextMediaAnimation,
-    swipeNextPath,
-    swipePreviousPath,
+    swipeWarmup,
   ]);
 
   const renderLargeMedia =

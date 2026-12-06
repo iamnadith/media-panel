@@ -8,7 +8,7 @@ import { getRecentGridPoster, rememberGridPoster } from '@/media/recent-grid-pos
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 let mockIsCommandKOpen = false;
 let mockAreMediaMatted = false;
-const mockRouter = { prefetch: jest.fn() };
+const mockRouter = { prefetch: jest.fn(), push: jest.fn() };
 
 jest.mock('next/navigation', () => ({
   usePathname: () => '/full',
@@ -282,6 +282,32 @@ it('skips abandoned prefetches across repeated detail navigation and warms one d
     announceDetailNavigationStart('next');
     jest.useRealTimers();
   }
+});
+
+it('routes a swipe using only the current detail’s deferred paths', async () => {
+  type Paths = { swipeNextPath: string };
+  let resolveAbandoned!: (paths: Paths) => void;
+  let resolveCurrent!: (paths: Paths) => void;
+  const abandonedPaths = new Promise<Paths>(resolve => { resolveAbandoned = resolve; });
+  const currentPaths = new Promise<Paths>(resolve => { resolveCurrent = resolve; });
+  const detail = (id: string, deferredSwipePaths: Promise<Paths>) =>
+    <MediaLarge photo={{ ...photo, id }} deferredSwipePaths={deferredSwipePaths}
+      preloadFullVideoDownload={false} showTitle={false} />;
+  mockRouter.push.mockClear();
+  const view = render(detail('first', abandonedPaths));
+  const swipe = () => {
+    const surface = view.container.querySelector('.touch-pan-y')!;
+    fireEvent.touchStart(surface, { touches: [{ clientX: 220, clientY: 150 }] });
+    fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 70, clientY: 150 }] });
+  };
+  view.rerender(detail('second', currentPaths));
+  await act(async () => { resolveAbandoned({ swipeNextPath: '/abandoned' }); });
+  swipe();
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  await act(async () => { resolveCurrent({ swipeNextPath: '/current' }); });
+  swipe();
+  expect(mockRouter.push.mock.calls).toEqual([['/current', { scroll: false }]]);
 });
 
 it('waits for the selected video to start before warming a swipe destination', async () => {

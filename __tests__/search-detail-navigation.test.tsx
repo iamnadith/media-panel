@@ -89,14 +89,22 @@ jest.mock('../src/year/YearHeader', () => () => null);
 jest.mock('../src/recents/RecentsHeader', () => () => null);
 jest.mock('../src/album/AlbumHeader', () => () => null);
 jest.mock('../src/media/MediaLarge', () =>
-  function MediaLarge({ photo, swipePreviousPath, swipeNextPath }: {
+  function MediaLarge({ photo, swipePreviousPath, swipeNextPath, deferredSwipePaths }: {
     photo: Media
     swipePreviousPath?: string
     swipeNextPath?: string
+    deferredSwipePaths?: Promise<{ swipePreviousPath?: string, swipeNextPath?: string }>
   }) {
+    const { useEffect, useState } = jest.requireActual<typeof import('react')>('react');
+    const [paths, setPaths] = useState<Awaited<typeof deferredSwipePaths>>();
+    useEffect(() => {
+      void deferredSwipePaths?.then(setPaths);
+    }, [deferredSwipePaths]);
+    const previous = paths?.swipePreviousPath ?? swipePreviousPath;
+    const next = paths?.swipeNextPath ?? swipeNextPath;
     return <div data-testid="detail-hero" data-photo-id={photo.id}>
-      {swipePreviousPath && <a href={swipePreviousPath}>Swipe previous</a>}
-      {swipeNextPath && <a href={swipeNextPath}>Swipe next</a>}
+      {previous && <a href={previous}>Swipe previous</a>}
+      {next && <a href={next}>Swipe next</a>}
     </div>;
   });
 jest.mock('../src/media/InfiniteMediaScroll', () =>
