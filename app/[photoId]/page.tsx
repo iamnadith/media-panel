@@ -5,9 +5,7 @@ import {
   type Media,
 } from '@/media';
 import { Metadata } from 'next/types';
-import { redirect } from 'next/navigation';
 import {
-  PATH_ROOT,
   absolutePathForMedia,
   absolutePathForMediaImage,
   getMediaSearchQuery,
@@ -19,13 +17,18 @@ import { USER_DEFAULT_SORT_OPTIONS } from '@/app/config';
 import { SORT_BY_OPTIONS, type SortBy } from '@/media/sort';
 import { cache } from 'react';
 import { getShuffleSeed } from '@/media/sort/shuffle';
+import AppGrid from '@/components/AppGrid';
 
 export const maxDuration = 60;
 // Nearby cards and next/previous navigation depend on the signed-in account.
 export const dynamic = 'force-dynamic';
 
 const getEffectiveMediaSortOptionsCached = cache(getEffectiveMediaSortOptions);
-const getPrimaryMedia = cache((photoId: string) => getMediaDetailPrimary(photoId));
+const getPrimaryMedia = cache((photoId: string) => getMediaDetailPrimary(photoId)
+  .catch(error => {
+    console.error('Failed to load media detail', { photoId, error });
+    return undefined;
+  }));
 const resolveDetailNavigation = async (searchParams: MediaProps['searchParams']) => {
   const { sort, query, shuffle } = await searchParams;
   const explicitSort = SORT_BY_OPTIONS.find(option => option.sortBy === sort)?.sortBy;
@@ -63,17 +66,13 @@ const getMediaNearIdCachedCached = cache((
 
 const loadDetailNavigation = async (
   photoId: string,
-  primaryMedia: Promise<Media | undefined>,
   searchParams: MediaProps['searchParams'],
 ) => {
   const { sortBy, sortWithPriority, query, shuffleSeed } =
     await resolveDetailNavigation(searchParams);
   const { photos, photosGrid } = await getMediaNearIdCachedCached(
     photoId, sortBy, sortWithPriority, query, shuffleSeed,
-  ).catch(error => {
-    console.error('Failed to load detail navigation', { photoId, error });
-    return primaryMedia.then(photo => ({ photos: photo ? [photo] : [], photosGrid: [] }));
-  });
+  );
   return { photos, photosGrid, sortBy, query, shuffleSeed };
 };
 
@@ -88,7 +87,7 @@ export async function generateMetadata({
   const { photoId } = await params;
   const photo = await getPrimaryMedia(photoId);
 
-  if (!photo) { return {}; }
+  if (!photo) { return { robots: { index: false, follow: true } }; }
 
   const title = titleForMedia(photo)?.toLocaleUpperCase();
   const description = descriptionForMedia(photo);
@@ -120,10 +119,20 @@ export default async function MediaPage({
 }: MediaProps) {
   const { photoId } = await params;
   const primaryMedia = getPrimaryMedia(photoId);
-  const detailNavigation = loadDetailNavigation(photoId, primaryMedia, searchParams);
+  const detailNavigation = loadDetailNavigation(photoId, searchParams).catch(async error => {
+    console.error('Failed to load detail navigation', { photoId, error });
+    const photo = await primaryMedia;
+    return { photos: photo ? [photo] : [], photosGrid: [] };
+  });
   const photo = await primaryMedia;
 
-  if (!photo) { redirect(PATH_ROOT); }
+  if (!photo) {
+    // A deleted, hidden, or temporarily unavailable detail can still be a
+    // valid history entry. Leave Back free to reach the preceding media.
+    return <AppGrid contentMain={
+      <p className="py-12 text-center text-medium">This media is unavailable.</p>
+    } />;
+  }
 
   return (
     <MediaDetailPage

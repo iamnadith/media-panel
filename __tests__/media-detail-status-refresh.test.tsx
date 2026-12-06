@@ -6,14 +6,17 @@ const mockRefresh = jest.fn();
 const mockRouter = { refresh: mockRefresh };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
 
-it('defers a due processing refresh during detail navigation and resumes if the page stays open', () => {
+it.each([
+  ['detail navigation', () => announceDetailNavigationStart('next')],
+  ['browser Back', () => { fireEvent(window, new PopStateEvent('popstate')); }],
+])('defers processing refresh during %s and resumes if the page stays open', (_, navigate) => {
   jest.useFakeTimers();
   const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   mockRefresh.mockClear();
   const view = render(<MediaDetailStatusRefresh />);
   try {
     act(() => { jest.advanceTimersByTime(29_999); });
-    act(() => announceDetailNavigationStart('next'));
+    act(navigate);
     act(() => { jest.advanceTimersByTime(3_999); });
     expect(mockRefresh).not.toHaveBeenCalled();
     act(() => { jest.advanceTimersByTime(1); });

@@ -274,3 +274,25 @@ it.each(['Back already changed the entry', 'Back is still in flight'])(
     }
   },
 );
+
+it('keeps resume recovery soft after traversing browser history', () => {
+  jest.useFakeTimers();
+  mockRefresh.mockClear();
+  jest.mocked(reloadPreservingShuffle).mockClear();
+  const view = render(<><PageResumeRecovery /><main data-page-content /></>);
+  try {
+    fireEvent(window, new PopStateEvent('popstate'));
+    fireEvent(document, new Event('resume'));
+    act(() => jest.advanceTimersByTime(2_000));
+    expect(mockRefresh).not.toHaveBeenCalled();
+
+    act(() => jest.advanceTimersByTime(4_000));
+    fireEvent(document, new Event('resume'));
+    act(() => jest.advanceTimersByTime(2_000));
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
+    expect(reloadPreservingShuffle).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});

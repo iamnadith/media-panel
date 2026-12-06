@@ -35,12 +35,14 @@ export default function MediaDetailStatusRefresh() {
     document.addEventListener('visibilitychange', onAvailabilityChange);
     window.addEventListener('online', onAvailabilityChange);
     window.addEventListener('offline', onAvailabilityChange);
+    window.addEventListener('popstate', onNavigationStart, true);
     window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onAvailabilityChange);
       window.removeEventListener('online', onAvailabilityChange);
       window.removeEventListener('offline', onAvailabilityChange);
+      window.removeEventListener('popstate', onNavigationStart, true);
       window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     };
   }, [router]);

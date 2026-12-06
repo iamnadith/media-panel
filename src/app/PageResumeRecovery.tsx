@@ -7,9 +7,12 @@ import {
   shouldRotateShuffleAfterNavigation,
 } from '@/media/sort/reload';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
-import { getDetailNavigationVersion } from '@/media/detail-navigation-status';
 import {
-  currentHistoryKey, ensureLegacyHistoryTracking, subscribeToHistoryEntryChanges,
+  DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT, getDetailNavigationVersion,
+} from '@/media/detail-navigation-status';
+import {
+  currentHistoryKey, ensureLegacyHistoryTracking, getHeaderBackHref,
+  subscribeToHistoryEntryChanges,
 } from '@/utility/back-navigation';
 
 // Mobile Safari/Chrome can restore the document from a frozen compositor
@@ -92,6 +95,8 @@ export default function PageResumeRecovery() {
     let recoveryFrame: number | undefined;
     let fallbackTimer: number | undefined;
     let resetTimer: number | undefined;
+    let lastNavigationAt = -Infinity;
+    let hasNavigatedInDocument = false;
 
     const clearTimers = () => {
       if (recoveryTimer !== undefined) {
@@ -118,6 +123,13 @@ export default function PageResumeRecovery() {
       clearTimers();
     };
 
+    const onNavigation = () => {
+      lastNavigationAt = Date.now();
+      hasNavigatedInDocument = true;
+      recoveringRef.current = false;
+      clearTimers();
+    };
+
     const recover = (force = false) => {
       if (document.visibilityState === 'hidden') {
         onPageHide();
@@ -134,7 +146,8 @@ export default function PageResumeRecovery() {
       if (!force && hiddenAtRef.current === undefined) { return; }
       if (!force && hiddenFor < 500) { return; }
       hiddenAtRef.current = undefined;
-      if (recoveringRef.current) { return; }
+      if (recoveringRef.current ||
+          Date.now() - lastNavigationAt < DETAIL_NAVIGATION_GRACE_MS) { return; }
       recoveringRef.current = true;
       clearTimers();
       const entry = currentHistoryKey();
@@ -204,12 +217,13 @@ export default function PageResumeRecovery() {
                 // deliver another opportunity on the next resume.
               }
             }
-            // If the App Router tree was discarded rather than merely stale,
-            // fall back to one document reload. The guard prevents loops.
+            // A hard refresh can replace a route while its history entry is
+            // still being restored. An existing trail keeps soft recovery.
             fallbackTimer = window.setTimeout(() => {
               fallbackTimer = undefined;
               const currentContent = document.querySelector('[data-page-content]');
-              if (isSameVisibleEntry() && (
+              if (!hasNavigatedInDocument && !getHeaderBackHref() &&
+                  isSameVisibleEntry() && (
                 !currentContent ||
                 !currentContent.firstElementChild ||
                 currentContent.getBoundingClientRect().height === 0
@@ -243,6 +257,8 @@ export default function PageResumeRecovery() {
     document.addEventListener('visibilitychange', onVisibilityChange);
     document.addEventListener('freeze', onFreeze);
     document.addEventListener('resume', onResume);
+    window.addEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigation);
+    window.addEventListener('popstate', onNavigation, true);
     window.addEventListener('pagehide', onPageHide);
     window.addEventListener('pageshow', onPageShow);
     window.addEventListener('focus', onFocus);
@@ -252,6 +268,8 @@ export default function PageResumeRecovery() {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('freeze', onFreeze);
       document.removeEventListener('resume', onResume);
+      window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigation);
+      window.removeEventListener('popstate', onNavigation, true);
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('focus', onFocus);
