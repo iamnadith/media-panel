@@ -129,13 +129,18 @@ it('reuses the grid poster in the detail player and falls back to Next image del
 });
 
 it.each(['photo', 'video'] as const)(
-  'places a decoded Full %s image above its placeholder before hydration',
+  'keeps the Full %s image eager and high priority with its prehydration reveal',
   mediaType => {
+    const preloads = () => document.head.querySelectorAll('link[rel="preload"][as="image"]').length;
+    const previousPreloads = preloads();
     const { container } = render(<MediaLarge photo={{
       ...photo, mediaType, url: mediaType === 'photo' ? '/full-photo.jpg' : photo.url,
       posterUrl: '/media/full-poster.jpg',
     }} priority showTitle={false} />);
     const image = container.querySelector('img')!;
+    expect(image.getAttribute('loading')).toBe('eager');
+    expect(image.getAttribute('fetchpriority')).toBe('high');
+    expect(preloads()).toBe(previousPreloads);
     expect(image.classList.contains('z-[1]')).toBe(true);
     expect(image.parentElement!.querySelector('[aria-hidden="true"]')?.classList.contains('z-0'))
       .toBe(true);

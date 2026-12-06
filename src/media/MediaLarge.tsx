@@ -1266,6 +1266,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
     isPageResuming || isInPreloadRange || isFullCardVisible;
   // Keep upcoming images warm without making them compete at the same
   // priority as the card a fast scroll just brought onto the screen.
+  // Eager, high-priority images also get preload hints on the initial HTML.
+  // On client navigation, the image itself carries the request priority.
   const imageFetchPriority = priority || isFullCardVisible
     ? 'high' : !initiallyLoadPreviewImage && isInPreloadRange ? 'low' : 'auto';
   // Do not prewarm every original video when a long full page mounts. That
@@ -1773,7 +1775,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
               aspectRatio={photo.aspectRatio}
               blurDataURL={photo.blurData}
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-              priority={priority}
               loading={eagerMediaImage ? 'eager' : 'lazy'}
               observeImageResize={eagerMediaImage}
               fetchPriority={imageFetchPriority}
@@ -1814,7 +1815,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         aspectRatio={mediaAspectRatio}
                         alt={altTextForMedia(photo)}
                         blurDataURL={photo.blurData}
-                        priority={priority}
                         loading={eagerMediaImage ? 'eager' : 'lazy'}
                         observeImageResize={eagerMediaImage}
                         fetchPriority={imageFetchPriority}
@@ -2030,7 +2030,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
               aspectRatio={photo.aspectRatio}
               blurDataURL={photo.blurData}
               blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
-              priority={priority}
               loading={eagerMediaImage ? 'eager' : 'lazy'}
               observeImageResize={eagerMediaImage}
               fetchPriority={imageFetchPriority}
