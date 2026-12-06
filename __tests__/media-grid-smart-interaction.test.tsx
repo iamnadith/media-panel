@@ -56,7 +56,7 @@ jest.mock('../src/media/MediaMedium', () => ({
   default: ({
     photo, autoPreviewEnabled, previewStartupPriority, preloadVideoPreview,
     deferOffscreenMedia, observeMediaPreload, prioritizePoster, imageSizes, prefetch, onNavigateStart,
-    initiallyLoadPreviewImage, pacePosterRequests, pauseBackgroundPosters, sortBy,
+    initiallyLoadPreviewImage, pacePosterRequests, nativeLazyPosters, pauseBackgroundPosters, sortBy,
   }: {
     photo: Media
     autoPreviewEnabled: boolean
@@ -70,6 +70,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     onNavigateStart?: () => void
     initiallyLoadPreviewImage?: boolean
     pacePosterRequests?: boolean
+    nativeLazyPosters?: boolean
     pauseBackgroundPosters?: boolean
     sortBy?: SortBy
   }) => <a
@@ -87,6 +88,7 @@ jest.mock('../src/media/MediaMedium', () => ({
     data-prefetch={prefetch === null ? 'auto' : prefetch}
     data-eager-poster={initiallyLoadPreviewImage}
     data-paced-poster={pacePosterRequests}
+    data-native-lazy-poster={nativeLazyPosters}
     data-paused-poster={pauseBackgroundPosters}
     data-sort={sortBy}
   />,
@@ -109,12 +111,13 @@ it('resolves sort once for the grid and passes explicit sort through to every ca
   }
 });
 
-it('renders four eager related posters and queues the rest without using the hero priority', () => {
+it('renders four eager related posters and leaves the others to native lazy loading', () => {
   const view = render(<MediaDetailRelated photos={media} mainPlaybackMediaId="main" />);
   expect(media.map(photo => view.getByTestId(photo.id).dataset.eagerPoster))
     .toEqual(['true', 'true', 'true', 'true', 'false']);
   const laterPoster = view.getByTestId('e');
-  expect(laterPoster.dataset.pacedPoster).toBe('true');
+  expect(laterPoster.dataset.pacedPoster).toBe('false');
+  expect(laterPoster.dataset.nativeLazyPoster).toBe('true');
   expect(laterPoster.dataset.prioritizePoster).toBe('false');
 });
 

@@ -415,6 +415,7 @@ type MediaGridProps = {
   prioritizeInitialPosters?: boolean
   initialPosterCount?: number
   pacePosterRequests?: boolean
+  nativeLazyPosters?: boolean
   navigationScope?: string
   className?: string
   classNameMedia?: string
@@ -495,6 +496,7 @@ const MediaGridContent = memo(function MediaGridContent({
   prioritizeInitialPosters = false,
   initialPosterCount,
   pacePosterRequests = prioritizeInitialPosters,
+  nativeLazyPosters,
   pauseBackgroundPosters,
   className,
   classNameMedia,
@@ -837,6 +839,7 @@ const MediaGridContent = memo(function MediaGridContent({
         // leave the early high-priority requests to the hero.
         prioritizePoster: prioritizeInitialPosters && index < CRITICAL_GRID_POSTER_COUNT,
         pacePosterRequests,
+        nativeLazyPosters,
         pauseBackgroundPosters,
         pausePosterProbe: isMainVideoPlaying,
         // Keep the first rows in the initial HTML. Once the user scrolls
@@ -869,7 +872,7 @@ const MediaGridContent = memo(function MediaGridContent({
     />, [
     allowIdlePreviewWarmup, areSmartPreviewsSuspended, autoplaySmartPreviews,
     eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes, isMainVideoPlaying,
-    linkSortBy, manualSmartPreviews, mountPreviewsOnlyWhenVisible, onMediaNavigate,
+    linkSortBy, manualSmartPreviews, mountPreviewsOnlyWhenVisible, nativeLazyPosters, onMediaNavigate,
     pacePosterRequests, pauseBackgroundPosters, prefetchInitialMediaLinks, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, prioritizeInitialPosters, query,
     sequenceVideoPreviewStartup, shuffleSeed, tileAspectRatio, videoPreviewMode,

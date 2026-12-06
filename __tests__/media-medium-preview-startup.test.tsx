@@ -504,6 +504,26 @@ it('tracks navigation for a cold card if it is activated before the observer run
   }
 });
 
+it.each(['photo', 'video'] as const)('lets the browser load a related %s poster before it becomes visible', mediaType => {
+  const photo = { id: 'related', mediaType, url: '/photo.jpg', posterUrl: '/poster.jpg' } as Media;
+  const card = <MediaMedium photo={photo} nativeLazyPosters enableVideoPreview={false} />;
+  mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  const view = render(card);
+  try {
+    const image = view.getByRole('img');
+    expect(image.getAttribute('loading')).toBe('lazy');
+    expect(image.getAttribute('fetchpriority')).toBe('low');
+
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
+    view.rerender(<MediaMedium photo={photo} nativeLazyPosters enableVideoPreview={false} selected />);
+    expect(view.getByRole('img')).toBe(image);
+    expect(image.getAttribute('loading')).toBe('eager');
+    expect(image.getAttribute('fetchpriority')).toBe('high');
+  } finally {
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
+  }
+});
+
 it('promotes visible posters and retries a stalled Drive image with a fresh redirect', () => {
   jest.useFakeTimers();
   const posterUrl = 'https://drive.example/storage/media/video-poster.jpg';

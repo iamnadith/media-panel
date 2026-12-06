@@ -31,10 +31,10 @@ export default function MediaDetailRelated({
     shuffleSeed={shuffleSeed}
     query={query}
     {...categories}
-    // Seed the first posters in HTML. Later posters use the same viewport-first
-    // queue as the grid and can overtake offscreen work during a scroll.
+    // Let the browser request the remaining posters as they approach its
+    // viewport, even before the related section's client hooks mount.
     initialPosterCount={EAGER_RELATED_POSTERS}
-    pacePosterRequests
+    nativeLazyPosters
     autoplaySmartPreviews
     mainPlaybackMediaId={mainPlaybackMediaId}
     // Give the nearest row a short head start. The shared queue limits

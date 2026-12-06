@@ -316,6 +316,7 @@ function MediaMedium({
   deferOffscreenMedia = false,
   observeMediaPreload = true,
   pacePosterRequests = false,
+  nativeLazyPosters = false,
   pausePosterProbe = false,
   pauseBackgroundPosters = false,
   preloadVideoPreview,
@@ -347,6 +348,7 @@ function MediaMedium({
   deferOffscreenMedia?: boolean
   observeMediaPreload?: boolean
   pacePosterRequests?: boolean
+  nativeLazyPosters?: boolean
   pausePosterProbe?: boolean
   pauseBackgroundPosters?: boolean
   hoverPreviewEnabled?: boolean
@@ -375,7 +377,8 @@ function MediaMedium({
   // The grid limits which batches have observers. Start nearby posters here
   // rather than asking the browser to defer them again after they mount.
   const eagerPreviewImage = Boolean(priority) || initiallyLoadPreviewImage ||
-    shouldLoadMediaImage || isVisible || Boolean(smartPreviewSelected) || isHovered;
+    (!nativeLazyPosters && shouldLoadMediaImage) || isVisible ||
+    Boolean(smartPreviewSelected) || isHovered;
   // Keep preparing upcoming rows, but let the browser service the visible
   // cards first when a scroll jump or Back exposes a new set of posters.
   const requestedPriority = priority || (prioritizePoster && !deferOffscreenMedia) ||
