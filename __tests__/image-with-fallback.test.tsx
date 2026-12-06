@@ -533,6 +533,58 @@ describe('optimized image fallback', () => {
     }
   });
 
+  it('retries a failed versioned local poster when it scrolls into view', () => {
+    jest.useFakeTimers();
+    const probe = document.createElement('img');
+    const createImage = jest.spyOn(window, 'Image').mockImplementation(() => probe);
+    const src = '/posters/local-card.jpg?v=2';
+    const card = (visible: boolean) => <ImageWithFallback src={src} width={300} height={200}
+      alt="Local poster" fallbackToUnoptimized recoverVisibleImage={visible} />;
+    const view = render(card(false));
+    try {
+      const failed = view.getByAltText('Local poster');
+      expect(failed.getAttribute('src')).toBe(src);
+      fireEvent.error(failed);
+      act(() => jest.advanceTimersByTime(4_000));
+      expect(createImage).not.toHaveBeenCalled();
+
+      view.rerender(card(true));
+      act(() => jest.advanceTimersByTime(1_000));
+      expect(createImage).toHaveBeenCalledTimes(1);
+      expect(probe.getAttribute('src')).toBe(src);
+      fireEvent.load(probe);
+      expect(view.getByAltText('Local poster')).not.toBe(failed);
+      fireEvent.load(view.getByAltText('Local poster'));
+      expect(view.getByAltText('Local poster').className).not.toContain('opacity-0');
+    } finally {
+      view.unmount();
+      createImage.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it('recovers a visible direct image that fails after an earlier load', () => {
+    jest.useFakeTimers();
+    const probe = document.createElement('img');
+    const createImage = jest.spyOn(window, 'Image').mockImplementation(() => probe);
+    const view = render(<ImageWithFallback src="/posters/reloaded.jpg?v=1"
+      width={300} height={200} alt="Poster" fallbackToUnoptimized recoverVisibleImage />);
+    try {
+      const poster = view.getByAltText('Poster');
+      fireEvent.load(poster);
+      fireEvent.error(poster);
+      expect(poster.className).toContain('opacity-0');
+      act(() => jest.advanceTimersByTime(1_000));
+      expect(createImage).toHaveBeenCalledTimes(1);
+      fireEvent.load(probe);
+      expect(view.getByAltText('Poster')).not.toBe(poster);
+    } finally {
+      view.unmount();
+      createImage.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('tries the optimizer on remount if the direct fallback also failed', () => {
     const src = 'https://storage.example/recover-transform.jpg';
     const poster = <ImageWithFallback src={src} width={300} height={200}

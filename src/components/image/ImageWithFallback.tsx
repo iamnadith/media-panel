@@ -34,6 +34,8 @@ let optimizerUnavailableUntil: number | undefined;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
   'media-panel:image-optimizer-unavailable';
+const isRecoverableImageSource = (source: string) =>
+  /^https?:\/\//i.test(source) || /^\/(?!\/)[^\\\s]+$/.test(source);
 
 // A public grid can contain hundreds of images. One ResizeObserver and one
 // pageshow listener per card created a resume storm on mobile browsers. Share
@@ -254,7 +256,7 @@ export default function ImageWithFallback({
     const isDirect = unoptimized || isDirectFallback;
     if (!recoverVisibleImage || !isLoading || placeholderOnly ||
       (isDirect && !didError) || !directFallbackSrc ||
-      !/^https?:\/\//i.test(directFallbackSrc)) { return; }
+      !isRecoverableImageSource(directFallbackSrc)) { return; }
     const canRecover = () => !document.hidden && navigator.onLine &&
       loadedSourceRef.current !== props.src && !isImageLoaded(refProp?.current ?? ref.current);
     const isStillVisible = () => {
@@ -311,6 +313,7 @@ export default function ImageWithFallback({
   const onError = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
       loadedSourceRef.current = undefined;
+      setLoadedSource(undefined);
       if (fallbackToUnoptimized && !unoptimized && !isDirectFallback) {
         // A transformed image can fail because the optimizer is unavailable or
         // over quota even though the stable storage object is healthy. Retry the
@@ -320,7 +323,6 @@ export default function ImageWithFallback({
           failedTransformSource.current = directFallbackSrc;
         }
         setIsDirectFallback(true);
-        setLoadedSource(undefined);
         setFailedSource(undefined);
         return;
       }
