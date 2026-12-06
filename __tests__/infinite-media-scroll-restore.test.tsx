@@ -542,6 +542,37 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it.each([false, true])('preserves initial Grid cards while scheduling the first append (urgent: %s)', async urgent => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const fetchGrid = jest.fn<Promise<Partial<Response>>, [string, RequestInit]>()
+      .mockResolvedValue({ ok: true, json: async () => page(['first-append']) });
+    globalThis.fetch = fetchGrid as unknown as typeof fetch;
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey={`warm-initial-grid-${urgent}`}
+        initialOffset={1} itemsPerPage={2} initialGridPhotos={[media('server-card')]}
+        startImmediately publicPageView="grid" autoLoadRemaining>
+        {({ photos }) => <div>{photos.map(photo => <span key={photo.id}>{photo.id}</span>)}</div>}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      expect(screen.getByText('server-card')).toBeTruthy();
+      expect(fetchGrid).not.toHaveBeenCalled();
+      if (urgent) {
+        await act(async () => { mockVisibility.mock.lastCall![0].onVisible?.(); });
+        expect(fetchGrid).toHaveBeenCalledTimes(1);
+      }
+      await act(async () => { await jest.advanceTimersByTimeAsync(600); });
+      expect(screen.getByText('first-append')).toBeTruthy();
+      expect(fetchGrid).toHaveBeenCalledTimes(1);
+      expect(fetchGrid.mock.calls[0][1]).toMatchObject({ priority: urgent ? 'auto' : 'low' });
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it('does not retry a grid response redirected to sign-in', async () => {
     const originalFetch = globalThis.fetch;
     const json = jest.fn();

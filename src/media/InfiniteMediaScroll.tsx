@@ -417,9 +417,12 @@ export default function InfiniteMediaScroll({
   });
   const replay = useRef(initialReplay);
   const initialPageCountRef = useRef(Math.max(1, rememberedPages?.length ?? 0));
+  const canWarmInitialGridPage = publicPageView === 'grid' && startImmediately &&
+    autoLoadRemaining && Boolean(initialGridPhotos?.length);
   const [hasStartedLoading, setHasStartedLoading] = useState(
-    startImmediately || Boolean(rememberedPages?.length),
+    (startImmediately && !canWarmInitialGridPage) || Boolean(rememberedPages?.length),
   );
+  const initialPageRequested = useRef(hasStartedLoading);
   const [waitingForShuffleReload, setWaitingForShuffleReload] = useState(() =>
     Boolean(shuffleSeed && typeof document !== 'undefined' &&
       document.documentElement.hasAttribute(SHUFFLE_RELOAD_PENDING)),
@@ -746,6 +749,17 @@ export default function InfiniteMediaScroll({
     });
   }, [feedKey]);
 
+  const startInitialPage = useCallback((background = false) => {
+    if (navigationPause.current?.key === feedKey) { return; }
+    if (initialPageRequested.current) {
+      if (!background) { promoteBackgroundPage(); }
+      return;
+    }
+    initialPageRequested.current = true;
+    if (background) { backgroundPageKey.current = getFeedPageKey(feedKey, 0); }
+    setHasStartedLoading(true);
+  }, [feedKey, promoteBackgroundPage]);
+
   const advancePage = useCallback((background: boolean) => {
     if (navigationPause.current?.key === feedKey ||
         !hasStartedLoading || !pages.length || error || isFinished) { return; }
@@ -773,7 +787,9 @@ export default function InfiniteMediaScroll({
   }, [advance, error, isFinished, isPageRequestBlocked]);
 
   useEffect(() => {
-    if (!autoLoadRemaining || !pages.length || isFinished || isPageRequestBlocked || error) { return; }
+    const shouldStartInitialPage = canWarmInitialGridPage && !hasStartedLoading;
+    if (!autoLoadRemaining || (!shouldStartInitialPage && !pages.length) ||
+        waitingForShuffleReload || isFinished || isPageRequestBlocked || error) { return; }
     let timer: number | undefined;
     let idle: number | undefined;
     const cancel = () => {
@@ -782,7 +798,9 @@ export default function InfiniteMediaScroll({
       timer = idle = undefined;
     };
     const load = () => {
-      if (!document.hidden && navigator.onLine && !loadingPageRef.current) { advancePage(true); }
+      if (document.hidden || !navigator.onLine || loadingPageRef.current) { return; }
+      if (shouldStartInitialPage) { startInitialPage(true); }
+      else { advancePage(true); }
     };
     const schedule = () => {
       cancel();
@@ -807,7 +825,8 @@ export default function InfiniteMediaScroll({
       window.removeEventListener('online', schedule);
       window.removeEventListener('offline', cancel);
     };
-  }, [advancePage, autoLoadRemaining, error, isFinished, isPageRequestBlocked, pages.length]);
+  }, [advancePage, autoLoadRemaining, canWarmInitialGridPage, error, hasStartedLoading,
+    isFinished, isPageRequestBlocked, pages.length, startInitialPage, waitingForShuffleReload]);
 
   const retryFailedPage = useCallback((background = false) => {
     if (navigationPause.current?.key === feedKey || loadingPageRef.current) { return; }
@@ -907,7 +926,7 @@ export default function InfiniteMediaScroll({
     rootMargin: `${loadAheadPx}px 0px`,
     onVisible: isFinished ? undefined : () => {
       setIsMoreButtonVisible(true);
-      setHasStartedLoading(true);
+      if (!hasStartedLoading) { startInitialPage(); }
     },
     onHidden: isFinished ? undefined : () => setIsMoreButtonVisible(false),
   });
@@ -947,14 +966,13 @@ export default function InfiniteMediaScroll({
       hasMediaScrollAnchor(restorationAnchor, cacheKey)) { return; }
     if (!hasStartedLoading) {
       // Keep the feed loaded after the external anchor request is fulfilled.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setHasStartedLoading(true);
+      startInitialPage();
     } else if (pages.length > 0 && !loadingPageRef.current) {
       advance();
     }
   }, [
     advance, cacheKey, error, hasStartedLoading, isFinished, isLoadingOrValidating,
-    pages.length, restorationAnchor,
+    pages.length, restorationAnchor, startInitialPage,
   ]);
 
   const renderMoreButton =
@@ -963,7 +981,7 @@ export default function InfiniteMediaScroll({
         type="button"
         onClick={() => {
           if (!hasStartedLoading) {
-            setHasStartedLoading(true);
+            startInitialPage();
           } else if (error) {
             retryFailedPage();
           } else {
