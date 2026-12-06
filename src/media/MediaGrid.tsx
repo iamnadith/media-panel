@@ -544,11 +544,13 @@ const MediaGridContent = memo(function MediaGridContent({
   }) {
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
   const entranceTargetsRef = useRef(new Set<HTMLElement>());
+  const unmeasuredEntrancesRef = useRef(new WeakSet<HTMLElement>());
   const completedEntrancesRef = useRef(new Set<string>());
   const restoredEntranceTime = useRef(-1);
   const finishEntrance = useCallback((tile: HTMLElement) => {
     const id = tile.firstElementChild?.getAttribute('data-preview-id');
     if (id) { completedEntrancesRef.current.add(id); }
+    unmeasuredEntrancesRef.current.delete(tile);
     tile.removeAttribute('data-media-grid-enter');
     tile.style.removeProperty('--media-grid-enter-delay');
     if (entranceTargetsRef.current.delete(tile)) {
@@ -561,9 +563,17 @@ const MediaGridContent = memo(function MediaGridContent({
     let staggerIndex = 0;
     for (const [target, isIntersecting] of visibility) {
       if (!targets.has(target)) { continue; }
+      const wasUnmeasured = unmeasuredEntrancesRef.current.delete(target);
       if (target.hasAttribute('data-media-grid-enter')) {
+        if (wasUnmeasured && !isIntersecting && !reduceMotion) {
+          // The server starts the initial entrances before hydration. If a
+          // tile hasn't reached the viewport, let it enter when it does.
+          target.removeAttribute('data-media-grid-enter');
+          target.style.removeProperty('--media-grid-enter-delay');
+          continue;
+        }
         // A rapid scroll can put a running animation in a skipped group.
-        if (!isIntersecting) { finishEntrance(target); }
+        if (!isIntersecting || reduceMotion) { finishEntrance(target); }
         continue;
       }
       if (!isIntersecting) { continue; }
@@ -604,7 +614,6 @@ const MediaGridContent = memo(function MediaGridContent({
     const id = element?.firstElementChild?.getAttribute('data-preview-id');
     if (!shouldAnimate || !element ||
       (id && completedEntrancesRef.current.has(id)) ||
-      element.hasAttribute('data-media-grid-enter') ||
       typeof IntersectionObserver === 'undefined') { return; }
     const targets = entranceTargetsRef.current;
     const observer = entranceObserverRef.current ??= new IntersectionObserver(entries => {
@@ -618,9 +627,13 @@ const MediaGridContent = memo(function MediaGridContent({
       }
       updateEntrances(visibility);
     });
+    if (element.hasAttribute('data-media-grid-enter')) {
+      unmeasuredEntrancesRef.current.add(element);
+    }
     targets.add(element);
     observer.observe(element);
     return () => {
+      unmeasuredEntrancesRef.current.delete(element);
       if (element.hasAttribute('data-media-grid-enter')) { finishEntrance(element); }
       if (targets.delete(element)) { observer.unobserve(element); }
     };

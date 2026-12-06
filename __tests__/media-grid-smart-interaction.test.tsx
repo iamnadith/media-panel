@@ -629,17 +629,26 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
     const lastVisible = view.getByTestId('55').parentElement!.parentElement!;
     const offscreen = view.getByTestId('59').parentElement!.parentElement!;
     const firstVisible = view.getByTestId('13').parentElement!.parentElement!;
+    const initialOffscreen = view.getByTestId('11').parentElement!.parentElement!;
     expect(lastVisible.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(initialOffscreen.hasAttribute('data-media-grid-enter')).toBe(true);
+    expect(observe).toHaveBeenCalledWith(initialOffscreen);
     const visible = Array.from(observe.mock.calls)
       .map(([target]) => ({
         target,
-        isIntersecting: target !== offscreen,
+        isIntersecting: target !== offscreen && target !== initialOffscreen,
         time: performance.now(),
       })) as IntersectionObserverEntry[];
     act(() => notify(visible, observer));
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
     expect(lastVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('0.44s');
     expect(offscreen.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(initialOffscreen.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(unobserve).not.toHaveBeenCalledWith(initialOffscreen);
+    act(() => notify([{
+      target: initialOffscreen, isIntersecting: true, time: performance.now(),
+    } as IntersectionObserverEntry], observer));
+    expect(initialOffscreen.hasAttribute('data-media-grid-enter')).toBe(true);
     expect(unobserve).not.toHaveBeenCalledWith(lastVisible);
     act(() => notify([{
       target: lastVisible,
@@ -753,7 +762,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(deepGroup.classList.contains('relative')).toBe(true);
     const measuredTiles = measurements.filter(readTop => readTop.mock.calls.length);
     expect(measuredTiles.length).toBeLessThan(20);
-    expect(observed.size).toBe(12);
+    expect(observed.size).toBe(24);
     for (const top of [24, 48, 72, 96, 120]) {
       scroll = top;
       viewportScroll.replaceValue(scroll);
