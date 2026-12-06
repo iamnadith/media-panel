@@ -103,16 +103,15 @@ const recordRangeEntries = (
     const entry = entriesByElement.get(change.target);
     if (!entry || entry.rangeObserver !== rangeObserver) { return; }
     pendingRangeEntries.set(entry, change.isIntersecting);
-    if (!entry.setVisible || !change.isIntersecting || change.time <= entry.viewportTime) { return; }
+    if (!entry.setVisible || change.time <= entry.viewportTime) { return; }
     // The wider observer already provides geometry clipped by scrolling
     // ancestors. Visible cards can claim priority in the same update, without
     // waiting for the dedicated observer or forcing another layout read.
     const { top, bottom, left, right } = change.intersectionRect;
-    if (bottom > Math.max(0, top) && right > Math.max(0, left) &&
-      top < window.innerHeight && left < window.innerWidth) {
-      entry.viewportTime = change.time;
-      pendingViewportEntries.set(entry, true);
-    }
+    const isVisible = change.isIntersecting && bottom > Math.max(0, top) &&
+      right > Math.max(0, left) && top < window.innerHeight && left < window.innerWidth;
+    entry.viewportTime = change.time;
+    pendingViewportEntries.set(entry, isVisible);
   });
 };
 

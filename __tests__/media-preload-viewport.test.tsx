@@ -188,6 +188,9 @@ it('promotes visible posters from preload geometry and ignores stale or clipped 
     notify(notifyRange, 10);
     expect(target.dataset.load).toBe('true');
     expect(target.dataset.visible).toBe('true');
+    notify(notifyRange, 12, new DOMRect(), false);
+    notify(notifyViewport, 11);
+    expect(target.dataset.visible).toBe('false');
     notify(notifyViewport, 30, new DOMRect(), false);
     notify(notifyRange, 20);
     expect(target.dataset.visible).toBe('false');

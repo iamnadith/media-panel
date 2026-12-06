@@ -91,6 +91,12 @@ it('starts all newly visible posters on a scroll jump while the background slots
     expect(view.getByTestId('still-offscreen').dataset.requested).toBe('false');
     fireEvent.click(view.getByTestId('fresh-1'));
     expect(view.getByTestId('fresh-1').dataset.priority).toBe('low');
+    scroll.replaceValue(height + 1_400);
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('fresh-2').dataset.requested).toBe('true');
+    expect(view.getByTestId('fresh-2').dataset.priority).toBe('low');
+    expect(view.getByTestId('still-offscreen').dataset.priority).toBe('high');
   } finally {
     view.unmount();
     bounds.mockRestore();

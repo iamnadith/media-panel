@@ -15,6 +15,7 @@ type PosterRequest = {
   source: string
   tile: HTMLElement
   start: (visible?: boolean) => void
+  demote: () => void
   cancel: () => void
   started: boolean
   retryDistance?: number
@@ -22,6 +23,7 @@ type PosterRequest = {
 
 const queued = new Set<PosterRequest>();
 const activeBackground = new Map<PosterRequest, number>();
+const promotedViewport = new Set<PosterRequest>();
 let frame: number | undefined;
 let checkViewportOnNextFrame = false;
 let nextBatchTimer: number | undefined;
@@ -42,8 +44,14 @@ const isWithinPreloadRange = (bounds: DOMRect, height: number) =>
   bounds.bottom > -GRID_POSTER_RELEASE_BEHIND_PX &&
   bounds.top < height + GRID_POSTER_PRELOAD_AHEAD_PX;
 
+const promote = (request: PosterRequest) => {
+  promotedViewport.add(request);
+  request.start(true);
+};
+
 const schedule = (checkViewport = false) => {
-  const hasWork = queued.size > 0 || (checkViewport && activeBackground.size > 0);
+  const hasWork = queued.size > 0 ||
+    (checkViewport && (activeBackground.size > 0 || promotedViewport.size > 0));
   if (document.hidden || !navigator.onLine || !hasWork ||
     (!checkViewport && !hasBackgroundCapacity())) { return; }
   checkViewportOnNextFrame ||= checkViewport;
@@ -65,12 +73,19 @@ const schedule = (checkViewport = false) => {
     const direction = time - lastScrollTime <= SCROLL_SAMPLE_WINDOW_MS ? scrollDirection : 0;
     const behindPenalty = Math.min(320, height / 2);
     if (checkActive) {
+      for (const request of promotedViewport) {
+        const bounds = getPosterBounds(request, viewportWidth);
+        if (!bounds || bounds.bottom <= 0 || bounds.top >= height) {
+          promotedViewport.delete(request);
+          request.demote();
+        }
+      }
       // A poster can already have a low-priority request when a fast scroll
       // exposes it. Promote the existing image before the observer catches up.
       for (const request of activeBackground.keys()) {
         const bounds = getPosterBounds(request, viewportWidth);
         if (bounds && bounds.bottom > 0 && bounds.top < height) {
-          request.start(true);
+          promote(request);
           removeBackgroundSlot(request);
         } else if (!bounds || !isWithinPreloadRange(bounds, height)) {
           // A fling can leave all slots occupied by posters a few screens
@@ -97,7 +112,7 @@ const schedule = (checkViewport = false) => {
         // Scroll can outrun the observer callback. Start live viewport
         // posters at high priority without consuming a background slot.
         queued.delete(request);
-        request.start(true);
+        promote(request);
         continue;
       }
       const distance = Math.max(top - height, -bottom);
@@ -120,7 +135,7 @@ const schedule = (checkViewport = false) => {
         const height = window.innerHeight;
         const bounds = document.hidden ? undefined : getPosterBounds(request, window.innerWidth);
         if (bounds && bounds.bottom > 0 && bounds.top < height) {
-          request.start(true);
+          promote(request);
         } else {
           // Park stalled work until the card gets closer. A parked poster can
           // still be promoted directly if a fling puts it in the viewport.
@@ -227,7 +242,7 @@ const removeQueueListeners = () => {
 
 const settleEmptyQueue = () => {
   if (queued.size > 0) { return; }
-  if (activeBackground.size > 0) {
+  if (activeBackground.size > 0 || promotedViewport.size > 0) {
     window.clearTimeout(nextBatchTimer);
     nextBatchTimer = undefined;
     return;
@@ -271,6 +286,8 @@ export default function useGridPosterRequest({
         request.started = true;
         setStartedPoster({ source, visible });
       },
+      demote: () => setStartedPoster(poster => poster?.source === source && poster.visible
+        ? { ...poster, visible: false } : poster),
       cancel: () => {
         request.started = false;
         setStartedPoster(poster => poster?.source === source ? undefined : poster);
@@ -278,6 +295,7 @@ export default function useGridPosterRequest({
     };
     requestRef.current = request;
     return () => {
+      if (promotedViewport.delete(request)) { settleEmptyQueue(); }
       remove(request);
       releaseBackground(request);
       requestRef.current = undefined;
@@ -299,6 +317,7 @@ export default function useGridPosterRequest({
       if (request.started && settledSourceRef.current !== request.source &&
           (!nearby || activeBackground.has(request))) {
         request.cancel();
+        if (promotedViewport.delete(request)) { settleEmptyQueue(); }
         releaseBackground(request);
       }
     } else if (!request.started) {
@@ -325,8 +344,8 @@ export default function useGridPosterRequest({
     settledSourceRef.current = source;
     if (!request) { return; }
     releaseBackground(request);
-    setStartedPoster(poster => poster?.source === source && poster.visible
-      ? { ...poster, visible: false } : poster);
+    if (promotedViewport.delete(request)) { settleEmptyQueue(); }
+    request.demote();
   }, [source]);
   const onPosterReady = useCallback(() => onPosterSettled(), [onPosterSettled]);
   const onPosterError = useCallback(() => onPosterSettled(true), [onPosterSettled]);
