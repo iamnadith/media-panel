@@ -31,6 +31,7 @@ import {
   useMediaFeedRestorationAnchor,
 } from './useMediaScrollRestoration';
 import {
+  createDeletedMediaPageFilter,
   filterDeletedMedia,
   getDeletedMediaIds,
   getDeletedMediaSnapshot,
@@ -692,19 +693,16 @@ export default function InfiniteMediaScroll({
   const deletedMediaIds = useMemo(
     () => getDeletedMediaIds(deletedMediaSnapshot), [deletedMediaSnapshot],
   );
-  const hasDeletedMediaInFeed = useMemo(() => deletedMediaIds.size > 0 && (
-    initialGridPhotos?.some(photo => deletedMediaIds.has(photo.id)) ||
-      visiblePages.some(page => page.photos.some(photo => deletedMediaIds.has(photo.id)))
-  ), [deletedMediaIds, initialGridPhotos, visiblePages]);
-  const displayInitialGridPhotos = useMemo(() => initialGridPhotos && hasDeletedMediaInFeed
-    ? filterDeletedMedia(initialGridPhotos, deletedMediaIds)
-    : initialGridPhotos, [deletedMediaIds, hasDeletedMediaInFeed, initialGridPhotos]);
-  const displaySourcePages = useMemo(() => hasDeletedMediaInFeed
-    ? visiblePages.map(page => ({
-      ...page,
-      photos: filterDeletedMedia(page.photos, deletedMediaIds),
-    }))
-    : visiblePages, [deletedMediaIds, hasDeletedMediaInFeed, visiblePages]);
+  const filterDisplayPage = useMemo(
+    () => createDeletedMediaPageFilter<MediaPage>(deletedMediaIds), [deletedMediaIds],
+  );
+  const displayInitialGridPhotos = useMemo(() => initialGridPhotos &&
+    filterDeletedMedia(initialGridPhotos, deletedMediaIds), [deletedMediaIds, initialGridPhotos]);
+  const displaySourcePages = useMemo(() => {
+    if (!deletedMediaIds.size) { return visiblePages; }
+    const filtered = visiblePages.map(filterDisplayPage);
+    return filtered.some((page, index) => page !== visiblePages[index]) ? filtered : visiblePages;
+  }, [deletedMediaIds, filterDisplayPage, visiblePages]);
   const gridCommitPending = visiblePages !== pages;
   const isPageRequestActive = isLoading || isValidating || isRequestPending;
   // Overlap the next metadata request with rendering one appended page.
@@ -733,7 +731,7 @@ export default function InfiniteMediaScroll({
   const continuousGrid = useContinuousGrid(
     displayInitialGridPhotos,
     displaySourcePages,
-    hasDeletedMediaInFeed ? undefined : rememberedFeed?.grid,
+    rememberedFeed?.grid,
   );
   useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {

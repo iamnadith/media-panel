@@ -41,4 +41,32 @@ describe('completed deletion feed state', () => {
     });
     expect(notificationCount).toBe(1);
   });
+
+  it('reuses both clean and filtered page objects as the feed appends batches', () => {
+    jest.isolateModules(() => {
+      const { createDeletedMediaPageFilter } = require('../src/media/deletion-feed-sync') as
+        typeof import('../src/media/deletion-feed-sync');
+      const deletedIds = new Set(['removed']);
+      const membership = jest.spyOn(deletedIds, 'has');
+      const clean = { photos: [{ id: 'a' }], hasMore: true, shuffleAfterId: 'a' };
+      const readPage = createDeletedMediaPageFilter<
+        Omit<typeof clean, 'shuffleAfterId'> & { shuffleAfterId?: string }
+      >(deletedIds);
+      const affected = {
+        photos: [{ id: 'b' }, { id: 'removed' }], hasMore: true, shuffleAfterId: 'removed',
+      };
+      const first = [clean, affected].map(readPage);
+      const nextBatch = { photos: [{ id: 'c' }], hasMore: false };
+      membership.mockClear();
+      const appended = [clean, affected, nextBatch].map(readPage);
+      expect(membership.mock.calls).toEqual([['c']]);
+      expect(first[0]).toBe(clean);
+      expect(first[1].photos).toEqual([{ id: 'b' }]);
+      expect(first[1].shuffleAfterId).toBe('removed');
+      expect(affected.photos).toHaveLength(2);
+      expect(appended[0]).toBe(first[0]);
+      expect(appended[1]).toBe(first[1]);
+      expect(appended[2]).toBe(nextBatch);
+    });
+  });
 });

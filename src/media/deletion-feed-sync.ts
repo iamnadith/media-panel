@@ -66,5 +66,26 @@ export const filterDeletedMedia = <T extends { id: string }>(
     ? getDeletedMediaIds(deletedMediaSnapshot)
     : deletedMediaSnapshot;
   if (!deletedIds.size) { return media; }
-  return media.filter(item => !deletedIds.has(item.id));
+  const firstRemoved = media.findIndex(item => deletedIds.has(item.id));
+  if (firstRemoved === -1) { return media; }
+  const remaining = media.slice(0, firstRemoved);
+  for (let index = firstRemoved + 1; index < media.length; index++) {
+    const item = media[index];
+    if (!deletedIds.has(item.id)) { remaining.push(item); }
+  }
+  return remaining;
+};
+
+export const createDeletedMediaPageFilter = <Page extends { photos: { id: string }[] }>(
+  deletedIds: ReadonlySet<string>,
+) => {
+  const filtered = new WeakMap<Page, Page>();
+  return (page: Page) => {
+    const existing = filtered.get(page);
+    if (existing) { return existing; }
+    const photos = filterDeletedMedia(page.photos, deletedIds);
+    const result = photos === page.photos ? page : { ...page, photos };
+    filtered.set(page, result);
+    return result;
+  };
 };
