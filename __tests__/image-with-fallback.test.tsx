@@ -319,8 +319,44 @@ describe('optimized image fallback', () => {
       fireEvent.load(image);
       expect(image.getAttribute('src')).toContain('/_next/image');
       expect(direct.onload).toBeNull();
+      act(() => { jest.advanceTimersByTime(5_000); });
+      expect(createImage).toHaveBeenCalledTimes(1);
     } finally {
       createImage.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['error', 'timeout'])('retries a visible probe once after %s', failure => {
+    jest.useFakeTimers();
+    const probes: HTMLImageElement[] = [];
+    jest.spyOn(window, 'Image').mockImplementation(() => {
+      const image = document.createElement('img');
+      probes.push(image);
+      return image;
+    });
+    const src = 'https://storage.example/retry-visible.jpg';
+    const view = render(<ImageWithFallback
+      src={src} width={300} height={200} alt="Poster"
+      fallbackToUnoptimized recoverVisibleImage />);
+    try {
+      act(() => { jest.advanceTimersByTime(4_000); });
+      expect(probes).toHaveLength(1);
+      if (failure === 'error') { fireEvent.error(probes[0]); }
+      else { act(() => { jest.advanceTimersByTime(5_000); }); }
+
+      act(() => { jest.advanceTimersByTime(1_799); });
+      expect(probes).toHaveLength(1);
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(probes).toHaveLength(2);
+      expect(probes[1].src).toBe(src);
+      expect(view.getByAltText('Poster').getAttribute('src')).toContain('/_next/image');
+
+      fireEvent.error(probes[1]);
+      act(() => { jest.advanceTimersByTime(20_000); });
+      expect(probes).toHaveLength(2);
+    } finally {
+      view.unmount();
       jest.useRealTimers();
     }
   });
@@ -379,9 +415,9 @@ describe('optimized image fallback', () => {
     let isOutsideVisible = true;
     try {
       const firstUrl = `${source}?posterRetry=1`;
-      cancels.push(queueVisibleImageProbe(firstUrl, visible, first, key));
-      cancels.push(queueVisibleImageProbe(`${source}?posterRetry=2`, visible, second, key));
-      cancels.push(queueVisibleImageProbe(`${source}?posterRetry=3`, () => isOutsideVisible, outside, key));
+      cancels.push(queueVisibleImageProbe(firstUrl, visible, first, { key }));
+      cancels.push(queueVisibleImageProbe(`${source}?posterRetry=2`, visible, second, { key }));
+      cancels.push(queueVisibleImageProbe(`${source}?posterRetry=3`, () => isOutsideVisible, outside, { key }));
       for (const id of [1, 2, 3]) {
         cancels.push(queueVisibleImageProbe(`https://storage.example/other-${id}.jpg`, visible, jest.fn()));
       }

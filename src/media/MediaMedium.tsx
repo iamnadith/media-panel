@@ -181,7 +181,7 @@ function VideoCard({
         const freshSrc = url.toString();
         cancelProbe = queueVisibleImageProbe(freshSrc, canProbe, loadedSrc => {
           setPosterRecovery({ source: stableDrivePoster, attempt: 'fresh', freshSrc: loadedSrc });
-        }, `drive-retry:${stableDrivePoster}`);
+        }, { key: `drive-retry:${stableDrivePoster}` });
       }, VISIBLE_POSTER_PROBE_MS);
     };
     const unsubscribe = subscribeToImageRecovery(event => {

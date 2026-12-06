@@ -3,10 +3,12 @@ const PROBE_TIMEOUT_MS = 5_000;
 type Subscriber = {
   canStart: () => boolean
   onLoad: (src: string) => void
+  onFailure?: () => void
 };
 type Probe = {
   key: string
   src: string
+  retry: boolean
   subscribers: Set<Subscriber>
   image?: HTMLImageElement
   timeout?: number
@@ -17,9 +19,10 @@ const pendingProbes = new Set<Probe>();
 let activeProbes = 0;
 let refillScheduled = false;
 
-const startPendingProbes = () => {
+const startPendingProbes = (retry = false) => {
   for (const probe of pendingProbes) {
     if (activeProbes >= MAX_ACTIVE_PROBES) { return; }
+    if (probe.retry !== retry) { continue; }
     pendingProbes.delete(probe);
     if (![...probe.subscribers].some(subscriber => subscriber.canStart())) {
       probesByKey.delete(probe.key);
@@ -35,10 +38,17 @@ const startPendingProbes = () => {
         if (subscriber.canStart()) { subscriber.onLoad(probe.src); }
       });
     };
-    image.onerror = () => finishProbe(probe);
-    probe.timeout = window.setTimeout(() => finishProbe(probe), PROBE_TIMEOUT_MS);
+    const onFailure = () => {
+      finishProbe(probe);
+      probe.subscribers.forEach(subscriber => {
+        if (subscriber.onFailure && subscriber.canStart()) { subscriber.onFailure(); }
+      });
+    };
+    image.onerror = onFailure;
+    probe.timeout = window.setTimeout(onFailure, PROBE_TIMEOUT_MS);
     image.src = probe.src;
   }
+  if (!retry && pendingProbes.size > 0) { startPendingProbes(true); }
 };
 
 const scheduleProbeRefill = () => {
@@ -71,15 +81,21 @@ export const queueVisibleImageProbe = (
   src: string,
   canStart: () => boolean,
   onLoad: (src: string) => void,
-  key = src,
+  { key = src, retry = false, onFailure }: {
+    key?: string
+    retry?: boolean
+    onFailure?: () => void
+  } = {},
 ) => {
   let probe = probesByKey.get(key);
   if (!probe) {
-    probe = { key, src, subscribers: new Set() };
+    probe = { key, src, retry, subscribers: new Set() };
     probesByKey.set(key, probe);
     pendingProbes.add(probe);
+  } else if (!retry) {
+    probe.retry = false;
   }
-  const subscriber = { canStart, onLoad };
+  const subscriber = { canStart, onLoad, onFailure };
   probe.subscribers.add(subscriber);
   startPendingProbes();
 

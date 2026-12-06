@@ -29,6 +29,7 @@ const directFallbackSources = new Map<string, number>();
 const OPTIMIZER_COOLDOWN_MS = 30_000;
 const VISIBLE_IMAGE_FALLBACK_MS = 4_000;
 const FAILED_DIRECT_IMAGE_RETRY_MS = 1_000;
+const VISIBLE_IMAGE_PROBE_RETRY_MS = 1_800;
 let optimizerUnavailableUntil: number | undefined;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
@@ -266,12 +267,13 @@ export default function ImageWithFallback({
     };
     let timer: number | undefined;
     let cancelProbe: (() => void) | undefined;
+    let retried = false;
     const cancel = () => {
       window.clearTimeout(timer);
       cancelProbe?.();
       cancelProbe = undefined;
     };
-    const schedule = (delay: number) => {
+    const schedule = (delay: number, retry = false) => {
       cancel();
       if (!canRecover()) { return; }
       timer = window.setTimeout(() => {
@@ -280,6 +282,13 @@ export default function ImageWithFallback({
         cancelProbe = queueVisibleImageProbe(directFallbackSrc, isStillVisible, () => {
           if (isDirect) { setDirectRetry(attempt => attempt + 1); }
           else { setIsDirectFallback(true); }
+        }, {
+          retry,
+          onFailure: () => {
+            if (retried) { return; }
+            retried = true;
+            schedule(VISIBLE_IMAGE_PROBE_RETRY_MS, true);
+          },
         });
       }, delay);
     };
@@ -287,7 +296,10 @@ export default function ImageWithFallback({
     schedule(recoveryDelay);
     const unsubscribe = subscribeToImageRecovery(event => {
       if (event === 'offline') { cancel(); }
-      else { schedule(event === 'online' && isDirect ? 0 : recoveryDelay); }
+      else {
+        if (event === 'online') { retried = false; }
+        schedule(event === 'online' && isDirect ? 0 : recoveryDelay);
+      }
     });
     return () => {
       cancel();
