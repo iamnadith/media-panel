@@ -14,7 +14,12 @@ const mockInvalidateSwr = jest.fn();
 const mockSelectOrderedSort = jest.fn(async (_path: string) => {});
 let mockPathname = '/search';
 let mockPending = false;
-let mockProfile: { email?: string, image?: string, loading?: boolean } = {};
+let mockProfile: {
+  email?: string
+  eagerEmail?: string
+  image?: string
+  identityPending?: boolean
+} = {};
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
@@ -53,9 +58,11 @@ jest.mock('../src/app/AppState', () => ({
     setIsCommandKOpen: mockSetIsCommandKOpen,
     setIsWideGrid: mockSetIsWideGrid,
     invalidateSwr: mockInvalidateSwr,
-    isCheckingAuth: mockProfile.loading,
+    isAccountIdentityPending: mockProfile.identityPending,
     isUserSignedIn: Boolean(mockProfile.email),
+    isUserSignedInEager: Boolean(mockProfile.eagerEmail),
     userEmail: mockProfile.email,
+    userEmailEager: mockProfile.eagerEmail,
     userProfileImageUrl: mockProfile.image,
   }),
 }));
@@ -160,30 +167,46 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
 });
 
 it('uses one account icon and reveals the profile photo only after loading', () => {
-  mockProfile = { loading: true };
+  mockProfile = { identityPending: true };
   const view = render(<NavClient navTitle="Media" animate />);
   const avatar = screen.getByRole('button', { name: 'Sign in menu' });
-  expect(avatar.querySelector('.site-header-avatar-icon')?.childElementCount).toBe(0);
+  const slot = avatar.querySelector('.site-header-avatar-slot')!;
+  expect(slot.childElementCount).toBe(0);
+  expect(avatar.dataset.avatarReady).toBe('false');
 
-  mockProfile = { loading: false };
+  mockProfile = { identityPending: true, eagerEmail: 'fixture@example.test' };
   view.rerender(<NavClient navTitle="Media" animate />);
-  expect(avatar.querySelector('.site-header-avatar-icon')?.childElementCount).toBe(1);
-  expect(avatar.querySelector('.site-header-avatar-icon > svg')).not.toBeNull();
+  expect(slot.childElementCount).toBe(0);
+  expect(avatar.dataset.avatarReady).toBe('false');
 
-  mockProfile = { email: 'fixture@example.test', loading: false, image: '/avatar-one.jpg' };
+  mockProfile = { identityPending: false };
+  view.rerender(<NavClient navTitle="Media" animate />);
+  expect(slot.childElementCount).toBe(1);
+  expect(slot.querySelector('svg.site-header-avatar-icon')?.getAttribute('width')).toBe('17');
+  expect(avatar.dataset.avatarReady).toBe('true');
+
+  mockProfile = { email: 'fixture@example.test', image: '/avatar-one.jpg' };
   view.rerender(<NavClient navTitle="Media" animate />);
   expect(screen.getByRole('button', { name: 'Profile menu' })).toBe(avatar);
-  expect(avatar.querySelector('.site-header-avatar-icon > svg')).toBeNull();
+  expect(slot.querySelector('svg')).toBeNull();
+  expect(avatar.dataset.avatarReady).toBe('false');
   const photo = avatar.querySelector('img')!;
   expect(photo.classList.contains('opacity-0')).toBe(true);
   expect(photo.parentElement?.classList.contains('bg-dim')).toBe(false);
   fireEvent.load(photo);
+  expect(avatar.dataset.avatarReady).toBe('true');
   expect(photo.classList.contains('site-header-avatar-icon')).toBe(true);
   expect(photo.classList.contains('opacity-0')).toBe(false);
 
   mockProfile = { ...mockProfile, image: '/avatar-two.jpg' };
   view.rerender(<NavClient navTitle="Media" animate />);
-  expect(avatar.querySelector('img')?.classList.contains('opacity-0')).toBe(true);
+  const replacement = avatar.querySelector('img')!;
+  expect(replacement.classList.contains('opacity-0')).toBe(true);
+  expect(avatar.dataset.avatarReady).toBe('false');
+  fireEvent.error(replacement);
+  expect(slot.querySelector('img')).toBeNull();
+  expect(slot.querySelectorAll('svg')).toHaveLength(1);
+  expect(avatar.dataset.avatarReady).toBe('true');
 });
 
 it('warms the matching Shuffle view on mouse intent without navigating', () => {

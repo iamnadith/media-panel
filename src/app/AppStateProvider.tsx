@@ -190,6 +190,8 @@ export default function AppStateProvider({
   const userProfileImageUrl = auth?.user?.status === 'active'
     ? auth.user.image ?? undefined
     : undefined;
+  const isAccountIdentityPending = (auth === undefined && !authError) ||
+    Boolean(auth?.user?.status === 'active' && auth.user.email && !userEmail);
   useEffect(() => {
     if (auth === null || authError) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -391,6 +393,7 @@ export default function AppStateProvider({
         confirmDialog,
         // AUTH
         isCheckingAuth,
+        isAccountIdentityPending,
         userEmail,
         userEmailEager,
         userName,

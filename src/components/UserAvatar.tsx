@@ -20,6 +20,7 @@ export default function UserAvatar({
   showInitialsFallback = false,
   borderless = false,
   revealOnLoad = false,
+  onImageStateChange,
   className,
 }: {
   name?: string
@@ -30,14 +31,20 @@ export default function UserAvatar({
   showInitialsFallback?: boolean
   borderless?: boolean
   revealOnLoad?: boolean
+  onImageStateChange?: (state: { url: string, loaded: boolean }) => void
   className?: string
 }) {
   const [loadedUrl, setLoadedUrl] = useState<string>();
+  const updateImageState = useCallback((loaded: boolean) => {
+    if (!profileImageUrl) { return; }
+    setLoadedUrl(loaded ? profileImageUrl : undefined);
+    onImageStateChange?.({ url: profileImageUrl, loaded });
+  }, [onImageStateChange, profileImageUrl]);
   const avatarRef = useCallback((image: HTMLImageElement | null) => {
     if (revealOnLoad && image?.complete && image.naturalWidth > 0) {
-      setLoadedUrl(profileImageUrl);
+      updateImageState(true);
     }
-  }, [profileImageUrl, revealOnLoad]);
+  }, [revealOnLoad, updateImageState]);
   const imageReady = loadedUrl === profileImageUrl;
   return (
     <span
@@ -56,8 +63,8 @@ export default function UserAvatar({
           ref={revealOnLoad ? avatarRef : undefined}
           src={profileImageUrl}
           alt=""
-          onLoad={revealOnLoad ? () => setLoadedUrl(profileImageUrl) : undefined}
-          onError={revealOnLoad ? () => setLoadedUrl(undefined) : undefined}
+          onLoad={revealOnLoad ? () => updateImageState(true) : undefined}
+          onError={revealOnLoad ? () => updateImageState(false) : undefined}
           className={clsx('size-full rounded-full object-cover', revealOnLoad &&
             (imageReady ? 'site-header-avatar-icon' : 'opacity-0'))}
         />

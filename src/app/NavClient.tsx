@@ -35,6 +35,7 @@ import {
   IoHeartOutline,
   IoPersonOutline,
 } from 'react-icons/io5';
+import { FiUser } from 'react-icons/fi';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import type { ReactNode } from 'react';
@@ -79,6 +80,7 @@ export default function NavClient({
     isUserSignedIn,
     isUserSignedInEager,
     isCheckingAuth,
+    isAccountIdentityPending,
     userEmail,
     userEmailEager,
     userName,
@@ -115,6 +117,14 @@ export default function NavClient({
   ) ? undefined : user ?? hydratedUser;
   const isSignedIn = Boolean(effectiveUser?.email || effectiveUser?.name);
   const avatarLabel = effectiveUser?.name || effectiveUser?.email || 'Sign in';
+  const avatarUrl = isSignedIn ? effectiveUser?.profileImageUrl : undefined;
+  const [avatarImage, setAvatarImage] = useState<{ url: string, loaded: boolean }>();
+  const imageState = avatarUrl && avatarImage?.url === avatarUrl ? avatarImage : undefined;
+  const showAvatarPhoto = Boolean(avatarUrl) && imageState?.loaded !== false;
+  const showAvatarIcon = !showAvatarPhoto &&
+    (Boolean(user) || !isAccountIdentityPending) &&
+    (isSignedIn || !isUserSignedInEager);
+  const avatarReady = showAvatarIcon || Boolean(imageState?.loaded);
   const [isAvatarMenuOpen, setIsAvatarMenuOpen] = useState(false);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
   useEffect(() => {
@@ -168,31 +178,33 @@ export default function NavClient({
       <button
         type="button"
         className={clsx(
-          'site-header-avatar flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
-          'text-main hover:text-main',
+          'site-header-avatar relative flex h-7 shrink-0 items-center justify-start gap-1 overflow-hidden rounded-full pl-0 pr-1.5',
+          'border-0 py-0 text-main hover:text-main shadow-none',
           'focus:outline-none',
           'transition-colors duration-150',
-          isAvatarMenuOpen && 'bg-dim',
+          isAvatarMenuOpen && avatarReady ? 'bg-dim' : 'bg-transparent',
         )}
         title={avatarLabel}
+        data-avatar-ready={avatarReady}
         aria-label={isSignedIn ? 'Profile menu' : 'Sign in menu'}
       >
         <span
-          className="site-header-avatar-icon flex size-7 shrink-0 items-center justify-center"
+          className="site-header-avatar-slot flex size-7 shrink-0 items-center justify-center"
         >
-          {isSignedIn && effectiveUser?.profileImageUrl
+          {showAvatarPhoto
             ? <UserAvatar
               name={effectiveUser?.name}
               email={effectiveUser?.email}
-              profileImageUrl={effectiveUser?.profileImageUrl}
+              profileImageUrl={avatarUrl}
               sizeClass="size-7"
               textClassName="text-[10px]"
               showInitialsFallback={false}
               borderless
               revealOnLoad
+              onImageStateChange={setAvatarImage}
             />
-            : !isCheckingAuth && (!isUserSignedInEager || isSignedIn) &&
-              <IoPersonOutline aria-hidden="true" size={24} className="text-dim" />}
+            : showAvatarIcon && <FiUser aria-hidden="true" size={17} strokeWidth={1.6}
+              className="site-header-avatar-icon text-dim" />}
         </span>
         <span
           className="site-header-avatar-chevron block h-[13px] shrink-0 overflow-hidden text-dim"

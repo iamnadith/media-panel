@@ -48,6 +48,7 @@ export type AppStateContextType = {
   setRecipeModalProps?: Dispatch<SetStateAction<RecipeProps | undefined>>
   confirmDialog?: (options: string | ConfirmDialogOptions) => Promise<boolean>
   // AUTH
+  isAccountIdentityPending?: boolean
   userEmail?: string
   userEmailEager?: string
   favoritesPreloadEmail?: string
