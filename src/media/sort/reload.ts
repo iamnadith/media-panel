@@ -6,6 +6,21 @@ import {
 export const SHUFFLE_RELOAD_PENDING = 'data-shuffle-reload-pending';
 export const SHUFFLE_RELOAD_NAVIGATING = 'data-shuffle-reload-navigating';
 
+// The root reload script runs before the feed HTML. If it is replacing an
+// old order, leave the continuation to the client once the new seed commits.
+export const SHUFFLE_GRID_PRELOAD = `(() => {
+  if (document.documentElement.hasAttribute('${SHUFFLE_RELOAD_PENDING}')) return;
+  const href = document.currentScript?.getAttribute('data-grid-next-page');
+  if (!href) return;
+  const link = document.createElement('link');
+  link.rel = 'preload';
+  link.as = 'fetch';
+  link.crossOrigin = 'anonymous';
+  link.setAttribute('fetchpriority', 'low');
+  link.href = href;
+  document.head.appendChild(link);
+})();`;
+
 // Inline before the feed to catch reloads whose browser headers did not reach
 // the server. Only Shuffle feeds opt into the pending display state.
 export const SHUFFLE_RELOAD_BEFORE_PAINT = `(() => {

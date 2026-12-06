@@ -4,6 +4,7 @@ import MediaGridPage from '@/media/MediaGridPage';
 import MediaGridPageClient from '@/media/MediaGridPageClient';
 import type { Media } from '@/media';
 import type { MediaSetCategories } from '@/category';
+import { SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
 
 const mockGridRender = jest.fn();
 
@@ -70,6 +71,47 @@ it.each([
     });
   } else {
     expect(hint).toBeNull();
+  }
+});
+
+it.each([true, false])('preloads the current shuffle cursor only when the reload is settled: %s', async pending => {
+  const seed = '0123456789abcdef'.repeat(2);
+  const root = document.documentElement;
+  root.toggleAttribute(SHUFFLE_RELOAD_PENDING, pending);
+  const prior = Object.getOwnPropertyDescriptor(document, 'currentScript');
+  const selector = 'link[rel="preload"]';
+  try {
+    const view = await act(async () => render(<MediaGridPage
+      photos={[{ id: 'first-card' } as Media]}
+      photosCount={2}
+      photosCountWithExcludes={1}
+      initialHasMore
+      initialShuffleAfterId="first-card"
+      shuffleSeed={seed}
+      sortBy="shuffle"
+      sortWithPriority={false}
+      categoryData={Promise.resolve({ tags: [] } as unknown as MediaSetCategories)}
+    />));
+    const script = view.container.querySelector<HTMLScriptElement>('script[data-grid-next-page]');
+    expect(script).not.toBeNull();
+    Object.defineProperty(document, 'currentScript', { configurable: true, value: script });
+    new Function(script!.text)();
+    const hint = document.head.querySelector<HTMLLinkElement>(selector);
+    if (pending) { expect(hint).toBeNull(); }
+    else {
+      expect(hint?.as).toBe('fetch');
+      expect(hint?.crossOrigin).toBe('anonymous');
+      const url = new URL(hint!.href);
+      expect(JSON.parse(url.searchParams.get('page')!)).toEqual({
+        offset: 0, excludeFromFeeds: true, hidden: 'exclude', limit: 288,
+        sortBy: 'shuffle', sortWithPriority: false, shuffleAfterId: 'first-card', shuffleSeed: seed,
+      });
+    }
+  } finally {
+    document.head.querySelector(selector)?.remove();
+    root.removeAttribute(SHUFFLE_RELOAD_PENDING);
+    if (prior) { Object.defineProperty(document, 'currentScript', prior); }
+    else { Reflect.deleteProperty(document, 'currentScript'); }
   }
 });
 

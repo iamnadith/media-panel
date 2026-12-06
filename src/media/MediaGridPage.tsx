@@ -3,6 +3,7 @@ import MediaGridPageClient from './MediaGridPageClient';
 import { PAGE_ABOUT } from '@/app/config';
 import { GRID_METADATA_FIRST_PAGE_SIZE } from '.';
 import { getPublicFeedPageUrl } from './public-feed-page-url';
+import { SHUFFLE_GRID_PRELOAD } from './sort/reload';
 
 export default function MediaGridPage(
   props: ComponentProps<typeof MediaGridPageClient>,
@@ -18,26 +19,31 @@ export default function MediaGridPage(
     }))
     : undefined;
 
-  const { photos, photosCount, initialHasMore, sortBy, sortWithPriority } = props;
-  const preloadNextPage = photos.length > 0 && sortBy !== 'shuffle' &&
+  const { photos, photosCount, initialHasMore, initialShuffleAfterId, sortBy,
+    sortWithPriority, shuffleSeed } = props;
+  const shuffle = sortBy === 'shuffle';
+  const preloadNextPage = photos.length > 0 &&
+    (!shuffle || Boolean(shuffleSeed && initialShuffleAfterId)) &&
     (initialHasMore ?? photosCount > photos.length);
+  const nextPage = preloadNextPage ? getPublicFeedPageUrl({
+    offset: 0,
+    excludeFromFeeds: true,
+    limit: GRID_METADATA_FIRST_PAGE_SIZE,
+    hidden: 'exclude',
+    sortBy,
+    sortWithPriority,
+    ...(shuffle
+      ? { shuffleSeed, shuffleAfterId: initialShuffleAfterId }
+      : { excludeIds: photos.map(({ id }) => id) }),
+  }) : undefined;
 
   return <>
-    {preloadNextPage && <link
-      rel="preload"
-      as="fetch"
-      crossOrigin="anonymous"
-      fetchPriority="low"
-      href={getPublicFeedPageUrl({
-        offset: 0,
-        excludeFromFeeds: true,
-        excludeIds: photos.map(({ id }) => id),
-        limit: GRID_METADATA_FIRST_PAGE_SIZE,
-        hidden: 'exclude',
-        sortBy,
-        sortWithPriority,
-      })}
-    />}
+    {nextPage && (shuffle ? <script
+      data-grid-next-page={nextPage}
+      dangerouslySetInnerHTML={{ __html: SHUFFLE_GRID_PRELOAD }}
+    /> : <link rel="preload" as="fetch" crossOrigin="anonymous"
+      fetchPriority="low" href={nextPage}
+    />)}
     <MediaGridPageClient {...props} aboutText={aboutText} />
   </>;
 }
