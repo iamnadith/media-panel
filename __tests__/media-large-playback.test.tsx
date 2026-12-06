@@ -284,6 +284,33 @@ it('skips abandoned prefetches across repeated detail navigation and warms one d
   }
 });
 
+it('waits for the selected video to start before warming a swipe destination', async () => {
+  jest.useFakeTimers();
+  mockRouter.prefetch.mockClear();
+  const view = render(<MediaLarge
+    photo={photo}
+    swipeNextPath="/after-playback"
+    preloadFullVideoDownload={false}
+    showTitle={false}
+  />);
+  try {
+    act(() => { jest.advanceTimersByTime(100); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+    act(() => { jest.advanceTimersByTime(650); });
+    expect(mockRouter.prefetch).not.toHaveBeenCalled();
+
+    fireEvent.playing(view.container.querySelector('video[controls]')!);
+    act(() => { jest.advanceTimersByTime(650); });
+    expect(mockRouter.prefetch.mock.calls).toEqual([['/after-playback']]);
+    fireEvent(document, new Event('visibilitychange'));
+    act(() => { jest.advanceTimersByTime(650); });
+    expect(mockRouter.prefetch).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
+
 it('offers Document PiP and requests its window on the original click', async () => {
   const requestWindow = jest.fn().mockRejectedValue(new Error('Window blocked'));
   Object.defineProperty(window, 'documentPictureInPicture', {

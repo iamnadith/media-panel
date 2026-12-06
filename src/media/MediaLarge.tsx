@@ -527,31 +527,35 @@ const MediaLargeContent = memo(function MediaLargeContent({
     setShouldUseCompatibilityPlayback(false);
   }, [photo.id]);
 
+  const swipeWarmup = useMemo(() => ({
+    photoId: photo.id, next: swipeNextPath, previous: swipePreviousPath,
+  }), [photo.id, swipeNextPath, swipePreviousPath]);
+  const completedSwipeWarmup = useRef<typeof swipeWarmup | undefined>(undefined);
   // Give current media and related posters the first chance to load before
   // warming swipe destinations. Rapid navigation can discard this work.
   useEffect(() => {
     const path = getLastDetailNavigationDirection() === 'previous'
-      ? swipePreviousPath ?? swipeNextPath
-      : swipeNextPath ?? swipePreviousPath;
-    if (!path) { return; }
+      ? swipeWarmup.previous ?? swipeWarmup.next
+      : swipeWarmup.next ?? swipeWarmup.previous;
+    if (!path || completedSwipeWarmup.current === swipeWarmup) { return; }
     let dwellTimer: number | undefined;
     let pendingIdle: number | undefined;
-    let finished = false;
     const cancel = () => {
       if (dwellTimer !== undefined) { window.clearTimeout(dwellTimer); }
       if (pendingIdle !== undefined) { window.cancelIdleCallback?.(pendingIdle); }
       dwellTimer = pendingIdle = undefined;
     };
-    const isAvailable = () => !document.hidden && navigator.onLine;
+    const isAvailable = () => !isStartingFullVideo && !document.hidden && navigator.onLine;
     const prefetch = () => {
       pendingIdle = undefined;
-      if (finished || !isAvailable()) { return; }
-      finished = true;
+      if (completedSwipeWarmup.current === swipeWarmup || !isAvailable()) { return; }
+      completedSwipeWarmup.current = swipeWarmup;
       router.prefetch(path);
     };
     const schedule = () => {
       if (!isAvailable()) { cancel(); return; }
-      if (finished || pendingIdle !== undefined || dwellTimer !== undefined) { return; }
+      if (completedSwipeWarmup.current === swipeWarmup ||
+          pendingIdle !== undefined || dwellTimer !== undefined) { return; }
       dwellTimer = window.setTimeout(() => {
         dwellTimer = undefined;
         if (typeof window.requestIdleCallback === 'function' && typeof window.cancelIdleCallback === 'function') {
@@ -562,7 +566,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       }, 250);
     };
     const onNavigationStart = () => {
-      finished = true;
+      completedSwipeWarmup.current = swipeWarmup;
       cancel();
     };
     schedule();
@@ -579,7 +583,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       window.removeEventListener('offline', schedule);
       window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, onNavigationStart);
     };
-  }, [router, swipeNextPath, swipePreviousPath]);
+  }, [isStartingFullVideo, router, swipeWarmup]);
 
   useEffect(() => {
     if (!shouldSuspendVideoPreviews({
