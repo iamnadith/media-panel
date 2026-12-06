@@ -17,6 +17,7 @@ const useMediaLayoutEffect = typeof window === 'undefined'
 const STORAGE_PREFIX = 'media-panel:scroll:';
 const ANCHOR_REQUEST_EVENT = 'media-feed-restore-anchor';
 const RESTORE_INACTIVITY_MS = 15_000;
+const RESTORE_POINTER_EVENTS = ['wheel', 'touchmove', 'pointerdown'] as const;
 export const MEDIA_FEED_SCROLL_RESTORED_EVENT = 'media-feed-scroll-restored';
 export const MEDIA_FEED_PAGE_COMMITTED_EVENT = 'media-feed-page-committed';
 
@@ -308,6 +309,7 @@ export default function useMediaScrollRestoration(
     let restoreTimeout: ReturnType<typeof setTimeout> | undefined;
     let requestedAnchor: AnchorRequest | undefined;
     let wasPageHidden = false;
+    let listeningForRestoreInput = false;
     const root = document.documentElement;
     const feed = feedRef?.current ?? undefined;
     const notifyScrollRestored = () =>
@@ -322,6 +324,7 @@ export default function useMediaScrollRestoration(
     const stopRestoring = () => {
       if (!restoring) { return; }
       restoring = false;
+      updateRestoreInputListeners();
       if (restoreTimeout !== undefined) {
         clearTimeout(restoreTimeout);
         restoreTimeout = undefined;
@@ -493,6 +496,7 @@ export default function useMediaScrollRestoration(
       if (wasPageHidden) {
         wasPageHidden = false;
         cancelResumeFrame();
+        updateRestoreInputListeners();
       }
       if (!restoring) { return; }
       writeFeedPosition({ top: Math.max(0, Math.round(window.scrollY)) });
@@ -502,6 +506,24 @@ export default function useMediaScrollRestoration(
       if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' ']
         .includes(event.key)) { cancelForUserInput(); }
     };
+    function updateRestoreInputListeners() {
+      const shouldListen = !disposed && !leftEntry && (restoring || wasPageHidden);
+      if (shouldListen === listeningForRestoreInput) { return; }
+      listeningForRestoreInput = shouldListen;
+      // Ordinary scrolling saves position through onScroll. Input listeners
+      // only interrupt a restoration the browser or feed is about to apply.
+      if (shouldListen) {
+        RESTORE_POINTER_EVENTS.forEach(event => {
+          window.addEventListener(event, cancelForUserInput, { passive: true });
+        });
+        window.addEventListener('keydown', onKeyDown);
+      } else {
+        RESTORE_POINTER_EVENTS.forEach(event => {
+          window.removeEventListener(event, cancelForUserInput);
+        });
+        window.removeEventListener('keydown', onKeyDown);
+      }
+    }
     const onPageHide = () => {
       if (!isCurrentEntry()) { return; }
       cancelResumeFrame();
@@ -509,6 +531,7 @@ export default function useMediaScrollRestoration(
       // the first position if the browser resets scroll before the second.
       if (wasPageHidden) { return; }
       wasPageHidden = true;
+      updateRestoreInputListeners();
       flushScrollPosition();
       // A media click records the precise anchor immediately before the
       // route starts unloading. Do not overwrite that richer record with a
@@ -525,6 +548,7 @@ export default function useMediaScrollRestoration(
       if (!isCurrentEntry() || !wasPageHidden || document.hidden) { return; }
       cancelResumeFrame();
       wasPageHidden = false;
+      updateRestoreInputListeners();
       let latest: SavedScrollPosition | undefined;
       try {
         latest = parseSavedPosition(window.sessionStorage.getItem(key));
@@ -555,10 +579,6 @@ export default function useMediaScrollRestoration(
     };
 
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('wheel', cancelForUserInput, { passive: true });
-    window.addEventListener('touchmove', cancelForUserInput, { passive: true });
-    window.addEventListener('pointerdown', cancelForUserInput, { passive: true });
-    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('pagehide', onPageHide, { passive: true });
     window.addEventListener('pageshow', restoreAfterPageShow);
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -570,6 +590,7 @@ export default function useMediaScrollRestoration(
         cancelResumeFrame();
         leftEntry = true;
         stopRestoring();
+        updateRestoreInputListeners();
       }
       // Rapid Back and Forward may return before the intervening grid renders.
       if (leftEntry && matchesCommittedRoute()) {
@@ -584,6 +605,7 @@ export default function useMediaScrollRestoration(
       if (restoring && feedComplete) {
         settleAtReachablePosition();
       } else if (restoring) {
+        updateRestoreInputListeners();
         // A grid commit can trigger both observers and many DOM mutations.
         // Read the committed layout at most once per frame while we wait.
         if (typeof ResizeObserver !== 'undefined') {
@@ -626,10 +648,7 @@ export default function useMediaScrollRestoration(
       positionListeners.delete(recordPosition);
       if (!positionListeners.size) { positionWriteListeners.delete(key); }
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('wheel', cancelForUserInput);
-      window.removeEventListener('touchmove', cancelForUserInput);
-      window.removeEventListener('pointerdown', cancelForUserInput);
-      window.removeEventListener('keydown', onKeyDown);
+      updateRestoreInputListeners();
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', restoreAfterPageShow);
       document.removeEventListener('visibilitychange', onVisibilityChange);

@@ -1374,6 +1374,34 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('listens for scroll gestures only until the pending restoration is cancelled', () => {
+    jest.useFakeTimers();
+    const initialUrl = location.href;
+    window.history.replaceState(null, '', '/grid?restore-input-check');
+    ensureLegacyHistoryTracking();
+    const addListener = jest.spyOn(window, 'addEventListener');
+    const removeListener = jest.spyOn(window, 'removeEventListener');
+    const probe = render(<ScrollRestorationProbe key="initial" />);
+    const key = scrollStorageKey();
+    try {
+      expect(addListener.mock.calls.some(([type]) => type === 'touchmove')).toBe(false);
+      window.sessionStorage.setItem(key, JSON.stringify({ top: 0, anchorId: 'pending-card' }));
+      probe.rerender(<ScrollRestorationProbe key="restoring" />);
+      const listener = addListener.mock.calls.find(([type]) => type === 'touchmove')?.[1];
+      expect(listener).toBeDefined();
+      fireEvent.touchMove(window);
+      expect(removeListener).toHaveBeenCalledWith('touchmove', listener);
+      expect(JSON.parse(window.sessionStorage.getItem(key)!)).not.toHaveProperty('anchorId');
+    } finally {
+      probe.unmount();
+      window.sessionStorage.removeItem(key);
+      window.history.replaceState(null, '', initialUrl);
+      addListener.mockRestore();
+      removeListener.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('saves and restores query-only visits without the Navigation API', async () => {
     const initialUrl = location.href;
     const firstUrl = '/search?query=first';
