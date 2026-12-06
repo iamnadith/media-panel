@@ -3,6 +3,31 @@ import { act, fireEvent, render } from '@testing-library/react';
 import { StrictMode } from 'react';
 
 describe('inline video preview', () => {
+  it('repairs a preview once for a wake event burst and cancels on removal', () => {
+    jest.useFakeTimers();
+    const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const view = render(<InlineVideoPreview src="/preview.mp4" active onError={jest.fn()} />);
+    try {
+      expect(play).toHaveBeenCalledTimes(1);
+      act(() => {
+        window.dispatchEvent(new Event('pageshow'));
+        window.dispatchEvent(new Event('focus'));
+        document.dispatchEvent(new Event('resume'));
+        document.dispatchEvent(new Event('visibilitychange'));
+        jest.advanceTimersToNextFrame();
+      });
+      expect(play).toHaveBeenCalledTimes(2);
+      fireEvent(window, new Event('focus'));
+      view.unmount();
+      act(() => jest.advanceTimersToNextFrame());
+      expect(play).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount();
+      play.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps the source during a React effect replay and releases it on removal', () => {
     const pause = jest.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
     const load = jest.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
@@ -14,7 +39,7 @@ describe('inline video preview', () => {
       expect(video.getAttribute('src')).toBe('/preview.mp4');
       unmount();
       expect(video.hasAttribute('src')).toBe(false);
-      expect(load).toHaveBeenCalledTimes(1);
+      expect(load.mock.contexts.filter(element => element === video)).toHaveLength(1);
     } finally {
       pause.mockRestore();
       load.mockRestore();

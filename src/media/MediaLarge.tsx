@@ -1187,14 +1187,9 @@ const MediaLargeContent = memo(function MediaLargeContent({
   // stale black video layer never hides the poster while the decoder wakes.
   useEffect(() => () => window.clearTimeout(resumeImageTimer.current), []);
   useEffect(() => {
-    if (!isVideo) { return; }
-    // Only active playback needs a resume repair. Registering the same
-    // recovery state/timer for every offscreen full-page media item causes a
-    // large rerender burst after a mobile lock/unlock.
-    if (!isMainVideoActuallyPlaying &&
-      (isFullVideoPlaying || !isAutomaticPreviewActive)) {
-      return;
-    }
+    // Preview playback has its own recovery hook. Only the main player
+    // should run this repair and temporarily prioritize its poster.
+    if (!isVideo || !isMainVideoActuallyPlaying) { return; }
     let resumeFrame: number | undefined;
     const recoverMedia = () => {
       if (document.hidden || resumeFrame !== undefined) { return; }
@@ -1204,15 +1199,13 @@ const MediaLargeContent = memo(function MediaLargeContent({
         resumeFrame = undefined;
         if (document.hidden) { return; }
         setIsPageResuming(true);
-        const video = videoRef.current;
+        const video = fullVideoRef.current;
         if (video) {
           try {
             if (video.error || video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
               video.load();
             }
-            if (isMainVideoActuallyPlaying || (!isFullVideoPlaying && isAutomaticPreviewActive)) {
-              void video.play().catch(() => undefined);
-            }
+            void video.play().catch(() => undefined);
           } catch { /* browser may still be restoring the document */ }
         }
         window.clearTimeout(resumeImageTimer.current);
@@ -1233,7 +1226,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       window.removeEventListener('focus', recoverMedia);
       if (resumeFrame !== undefined) { window.cancelAnimationFrame(resumeFrame); }
     };
-  }, [isFullVideoPlaying, isMainVideoActuallyPlaying, isAutomaticPreviewActive, isVideo]);
+  }, [isMainVideoActuallyPlaying, isVideo]);
 
   const previewRecovery = useVideoPreviewRecovery({
     videoRef: previewVideoRef,

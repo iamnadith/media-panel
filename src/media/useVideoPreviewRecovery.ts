@@ -217,9 +217,24 @@ export default function useVideoPreviewRecovery({
         video.networkState === HTMLMediaElement.NETWORK_NO_SOURCE;
       playWithRetry(shouldReload);
     };
+    let wakeFrame: number | undefined;
+    const cancelWake = () => {
+      if (wakeFrame === undefined) { return; }
+      window.cancelAnimationFrame(wakeFrame);
+      wakeFrame = undefined;
+    };
+    const onWake = () => {
+      if (document.hidden || wakeFrame !== undefined) { return; }
+      wakeFrame = window.requestAnimationFrame(() => {
+        wakeFrame = undefined;
+        retryIfVisible();
+      });
+    };
     const onVisibilityChange = () => {
-      if (document.hidden) { clearStartupTimer(); }
-      else { retryIfVisible(); }
+      if (document.hidden) {
+        cancelWake();
+        clearStartupTimer();
+      } else { onWake(); }
     };
     // The video is already mounted by the time this effect runs. Start the
     // request in this task so cached previews do not spend an extra turn in
@@ -227,15 +242,16 @@ export default function useVideoPreviewRecovery({
     // handles browsers that reject play while resuming or waiting for data.
     retryIfVisible();
     document.addEventListener('visibilitychange', onVisibilityChange);
-    document.addEventListener('resume', retryIfVisible);
-    window.addEventListener('pageshow', retryIfVisible);
-    window.addEventListener('focus', retryIfVisible);
+    document.addEventListener('resume', onWake);
+    window.addEventListener('pageshow', onWake);
+    window.addEventListener('focus', onWake);
     return () => {
+      cancelWake();
       clearStartupTimer();
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      document.removeEventListener('resume', retryIfVisible);
-      window.removeEventListener('pageshow', retryIfVisible);
-      window.removeEventListener('focus', retryIfVisible);
+      document.removeEventListener('resume', onWake);
+      window.removeEventListener('pageshow', onWake);
+      window.removeEventListener('focus', onWake);
     };
   }, [
     active,
