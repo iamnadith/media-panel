@@ -269,7 +269,8 @@ export default function MediaDetailPage({
           : initialHeader}
       />
       <AnimateItems
-        className="md:mb-8"
+        // Keep translated media from widening the viewport during a swipe.
+        className="-mx-3 overflow-x-clip px-3 md:mb-8 lg:-mx-6 lg:px-6"
         animateFromAppState
         fade={false}
         removeTransformAfterAnimation

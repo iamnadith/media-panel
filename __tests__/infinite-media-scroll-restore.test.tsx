@@ -177,6 +177,73 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it.each([
+    ['next', 0],
+    ['next', 420],
+    ['previous', 0],
+    ['previous', 420],
+  ] as const)(
+    'keeps the viewport steady when navigating %s from scroll offset %i',
+    (direction, scrollOffset) => {
+      const originalUrl = window.location.href;
+      const scrollY = jest.replaceProperty(window, 'scrollY', 0);
+      const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      const currentPath = '/album/collection/current';
+      const targetPath = `/album/collection/${direction}`;
+      window.history.replaceState(null, '', currentPath);
+      const view = render(<PathnameContext.Provider value={currentPath}>
+        <MediaDetailScrollReset />
+      </PathnameContext.Provider>);
+      try {
+        scrollTo.mockClear();
+        scrollY.replaceValue(scrollOffset);
+        act(() => { announceDetailNavigationStart(direction); });
+        window.history.replaceState(null, '', targetPath);
+        view.rerender(<PathnameContext.Provider value={targetPath}>
+          <MediaDetailScrollReset />
+        </PathnameContext.Provider>);
+
+        expect(scrollTo).not.toHaveBeenCalled();
+        expect(window.scrollY).toBe(scrollOffset);
+      } finally {
+        view.unmount();
+        window.history.replaceState(null, '', originalUrl);
+        scrollY.restore();
+        scrollTo.mockRestore();
+      }
+    },
+  );
+
+  it('does not carry a cancelled swipe marker into a regular media navigation', () => {
+    const originalUrl = window.location.href;
+    const scrollY = jest.replaceProperty(window, 'scrollY', 500);
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const currentPath = '/album/collection/current';
+    const targetPath = '/album/collection/regular-navigation';
+    window.history.replaceState(null, '', currentPath);
+    const view = render(<PathnameContext.Provider value={currentPath}>
+      <MediaDetailScrollReset />
+    </PathnameContext.Provider>);
+    try {
+      scrollTo.mockClear();
+      act(() => {
+        announceDetailNavigationStart('next');
+        announceDetailNavigationStart();
+      });
+      window.history.replaceState(null, '', targetPath);
+      view.rerender(<PathnameContext.Provider value={targetPath}>
+        <MediaDetailScrollReset />
+      </PathnameContext.Provider>);
+
+      expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' });
+    } finally {
+      view.unmount();
+      window.history.replaceState(null, '', originalUrl);
+      scrollY.restore();
+      scrollTo.mockRestore();
+    }
+  });
+
   it('bounds cached feeds that never successfully load their first page', async () => {
     const cache = new Map();
     const load = jest.mocked(getMediaPageAction);

@@ -1611,6 +1611,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
     hasTitle ||
     Boolean(photo.caption) ||
     showVideoLibraryMeta;
+  const hasMetadataAboveDetails = hasTitleContent ||
+    showCameraContent || showLensContent || showRecipeContent || showTagsContent;
 
   const hasMetaContent =
     showCameraContent ||
@@ -2171,6 +2173,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       includeFavorite: includeFavoriteInAdminMenu,
       ariaLabel: `Admin menu for '${titleForMedia(photo)}' photo`,
       showKeyCommands: showAdminKeyCommands,
+      classNameButton: 'md:[&>svg]:-translate-y-px',
     }} />;
 
   const largeMediaContainerClassName = clsx(
@@ -2200,8 +2203,16 @@ const MediaLargeContent = memo(function MediaLargeContent({
       mediaId={photo.id}
       hidden={hideFavoriteButton}
       inline
-      className="size-7"
+      className="size-7 items-start!"
     />;
+  const renderDesktopMetadataActions = (className: string) =>
+    <div className={clsx(
+      'hidden items-start gap-1 md:flex [&:not(:has(>button:not(.hidden)))]:hidden!',
+      className,
+    )}>
+      {renderMetadataFavorite}
+      {renderAdminMenu}
+    </div>;
 
   return (
     <>
@@ -2232,7 +2243,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
         classNameSide="relative"
         sideHiddenOnMobile={false}
         contentSide={
-          <div className="md:absolute inset-0 -mt-1">
+          <div className="md:absolute inset-0 max-md:-mt-1">
             <MaskedScroll
               className="sticky top-4 self-start"
               observeMask={Boolean(priority) || isInPreloadRange}
@@ -2243,27 +2254,22 @@ const MediaLargeContent = memo(function MediaLargeContent({
                 'gap-x-0.5 sm:gap-x-1 gap-y-baseline',
                 'mb-6 md:mb-4',
               )}>
-                <div className="absolute right-0 top-0 hidden items-center gap-1 md:flex">
-                  {renderMetadataFavorite}
-                  {renderAdminMenu}
-                </div>
+                {!hasTitle && renderDesktopMetadataActions('absolute right-0 top-0')}
                 {/* Meta */}
                 <div className={clsx(
                   'pr-3 md:pr-7',
-                  !hasTitleContent &&
-                  !(
-                    showCameraContent ||
-                    showLensContent ||
-                    showRecipeContent ||
-                    showTagsContent ||
-                    showVideoLibraryMeta ||
-                    isUserSignedIn
-                  ) &&
-                  'md:hidden',
+                  !hasMetadataAboveDetails && 'md:[&:not(:has(a))]:hidden',
                 )}>
-                  {hasTitle && (showTitleAsH1
-                    ? <h1>{renderMediaLink}</h1>
-                    : renderMediaLink)}
+                  {hasTitle &&
+                    <div className={clsx(
+                      'md:flex md:items-start md:gap-x-2',
+                      'md:[&:has(>div>button:not(.hidden))]:-mr-7',
+                    )}>
+                      <div className="min-w-0 flex-1">
+                        {showTitleAsH1 ? <h1>{renderMediaLink}</h1> : renderMediaLink}
+                      </div>
+                      {renderDesktopMetadataActions('h-0 shrink-0')}
+                    </div>}
                   <div className={clsx(
                     'space-y-baseline',
                     hasTitle && !showTitleAsH1 && 'mt-1',
@@ -2328,10 +2334,12 @@ const MediaLargeContent = memo(function MediaLargeContent({
                     showLensContent ||
                     showRecipeContent ||
                     showTagsContent ||
-                    showVideoLibraryMeta ||
                     isUserSignedIn
                     ) &&
-                    <div>
+                    <div className={clsx(
+                      !showCameraContent && !showLensContent && !showRecipeContent &&
+                        !showTagsContent && '[&:not(:has(a))]:hidden',
+                    )}>
                       {(showCameraContent || showLensContent) &&
                         <div className="flex flex-col *:self-start">
                           {showCameraContent &&
