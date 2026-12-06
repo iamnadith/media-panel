@@ -60,7 +60,7 @@ import { drivePosterOrigin, isGeneratedDrivePoster } from './media-poster-delive
 import { forgetGridPoster, getRecentGridPoster, rememberGridPoster } from './recent-grid-posters';
 import Spinner from '@/components/Spinner';
 import MediaDate from './MediaDate';
-import { useAppState, type AppStateContextType } from '@/app/AppState';
+import { useAppMediaState, type AppStateContextType } from '@/app/AppState';
 import { LuExpand, LuPictureInPicture, LuCaptions, LuCaptionsOff, LuChevronDown, LuChevronUp } from 'react-icons/lu';
 import LoaderButton from '@/components/primitives/LoaderButton';
 import Tooltip from '@/components/Tooltip';
@@ -239,7 +239,7 @@ export default function MediaLarge(
     isUserSignedIn,
     setNextMediaAnimation,
     setShouldRespondToKeyboardCommands,
-  } = useAppState();
+  } = useAppMediaState();
 
   // Full pages can have dozens of players mounted. Keep global menu, timezone
   // and upload updates out of the player subtree unless its inputs change.

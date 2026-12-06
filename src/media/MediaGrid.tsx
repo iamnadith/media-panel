@@ -5,7 +5,7 @@ import { MediaSetCategory } from '../category';
 import MediaMedium from './MediaMedium';
 import { clsx } from 'clsx/lite';
 import { GRID_ASPECT_RATIO } from '@/app/config';
-import { useAppState, type AppStateContextType } from '@/app/AppState';
+import { useAppMediaState, type AppStateContextType } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
 import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
@@ -447,7 +447,7 @@ export default function MediaGrid({
     isGridHighDensity,
     isWideGrid,
     videoPreviewMode = 'smart',
-  } = useAppState();
+  } = useAppMediaState();
   const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
   const scope = props.mainPlaybackMediaId ?? navigationScope;
   // A return to the same scope can happen before its old pause would expire.

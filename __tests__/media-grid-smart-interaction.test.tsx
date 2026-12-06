@@ -25,7 +25,7 @@ const mockAppState = jest.fn(() => ({
   videoPreviewMode: 'smart', isWideGrid: false, isCommandKOpen: false,
   isGridHighDensity: false,
 }));
-jest.mock('../src/app/AppState', () => ({ useAppState: () => mockAppState() }));
+jest.mock('../src/app/AppState', () => ({ useAppMediaState: () => mockAppState() }));
 jest.mock('../src/components', () => ({ GRID_GAP_CLASSNAME: '' }));
 jest.mock('../src/components/AppGrid', () =>
   ({ contentMain }: { contentMain: React.ReactNode }) => contentMain);

@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import useSWR from 'swr';
-import { useAppState } from '@/app/AppState';
+import { useAppMediaState } from '@/app/AppState';
 import { setPersonalFavoriteAction } from './actions';
 
 const PERSONAL_FAVORITES_KEY = 'PERSONAL_FAVORITES';
@@ -22,7 +22,7 @@ const updateFavoriteIds = (
   : (ids ?? []).filter(id => id !== mediaId);
 
 export const usePersonalFavoriteIds = () => {
-  const { isUserSignedIn, userEmail } = useAppState();
+  const { isUserSignedIn, userEmail } = useAppMediaState();
   const favoriteIds = useSWR(
     isUserSignedIn
       ? [PERSONAL_FAVORITES_KEY, userEmail]

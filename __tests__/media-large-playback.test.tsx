@@ -22,6 +22,9 @@ jest.mock('../src/app/AppState', () => ({
   useAppState: () => ({
     videoPreviewMode: mockVideoPreviewMode,
     isCommandKOpen: mockIsCommandKOpen,
+  }),
+  useAppMediaState: () => ({
+    videoPreviewMode: mockVideoPreviewMode,
     areMediaMatted: mockAreMediaMatted,
   }),
 }));

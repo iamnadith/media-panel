@@ -3,7 +3,7 @@
 import { TbPhotoShare } from 'react-icons/tb';
 import { clsx } from 'clsx/lite';
 import LoaderButton from '@/components/primitives/LoaderButton';
-import { useAppState } from '@/app/AppState';
+import { useAppMediaState } from '@/app/AppState';
 import { getSharePathFromShareModalProps, ShareModalProps } from '.';
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -22,7 +22,7 @@ export default function ShareButton({
   className?: string
   tooltip?: string
 } & ShareModalProps) {
-  const { setShareModalProps } = useAppState();
+  const { setShareModalProps } = useAppMediaState();
 
   const router = useRouter();
 

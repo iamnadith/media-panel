@@ -4,7 +4,7 @@ import { ReactNode, ComponentProps, RefObject, useRef } from 'react';
 import { Media, titleForMedia } from '@/media';
 import { MediaSetCategory } from '@/category';
 import { AnimationConfig } from '../components/AnimateItems';
-import { useAppState } from '@/app/AppState';
+import { useAppMediaState } from '@/app/AppState';
 import { pathForMedia } from '@/app/path';
 import type { SortBy } from './sort';
 import { clsx } from 'clsx/lite';
@@ -49,7 +49,7 @@ export default function MediaLink({
   shuffleSeed?: string
   query?: string
 } & MediaSetCategory) {
-  const { setNextMediaAnimation } = useAppState();
+  const { setNextMediaAnimation } = useAppMediaState();
   const localRef = useRef<HTMLAnchorElement>(null);
   const anchorRef = ref ?? localRef;
 

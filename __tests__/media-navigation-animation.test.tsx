@@ -1,9 +1,22 @@
 import { act, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { AppStateContext, useAppState } from '../src/app/AppState';
+import { AppMediaStateContext, AppStateContext, useAppState } from '../src/app/AppState';
 import { createMediaNavigationAnimation } from '../src/app/media-navigation-animation';
 import AnimateItems from '../src/components/AnimateItems';
+import ResponsiveDate from '../src/components/ResponsiveDate';
 import { INITIAL_UPLOAD_STATE } from '../src/admin/upload';
+
+const mockFormatDate = jest.fn();
+jest.mock('../src/utility/date', () => {
+  const actual = jest.requireActual('../src/utility/date');
+  return {
+    ...actual,
+    formatDate: (...args: unknown[]) => {
+      mockFormatDate();
+      return actual.formatDate(...args);
+    },
+  };
+});
 
 jest.mock('framer-motion', () => ({
   stagger: () => undefined,
@@ -19,6 +32,24 @@ jest.mock('framer-motion', () => ({
     </div>,
   },
 }));
+
+it('only recomputes a feed card date when its media state changes', () => {
+  const date = <ResponsiveDate date={new Date('2026-01-01T00:00:00Z')} />;
+  const utc = { timezone: 'UTC' };
+  const view = (isCommandKOpen: boolean, mediaState = utc) => (
+    <AppStateContext value={{ isCommandKOpen, uploadState: INITIAL_UPLOAD_STATE }}>
+      <AppMediaStateContext value={mediaState}>{date}</AppMediaStateContext>
+    </AppStateContext>
+  );
+  const tree = render(view(false));
+  expect(mockFormatDate).toHaveBeenCalledTimes(4);
+  mockFormatDate.mockClear();
+
+  tree.rerender(view(true));
+  expect(mockFormatDate).not.toHaveBeenCalled();
+  tree.rerender(view(true, { timezone: 'Asia/Colombo' }));
+  expect(mockFormatDate).toHaveBeenCalledTimes(4);
+});
 
 it('keeps directional motion and lets only its destination clear the pending animation', () => {
   const animation = createMediaNavigationAnimation();

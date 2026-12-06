@@ -111,3 +111,12 @@ export const AppStateContext = createContext<AppStateContextType>({
 });
 
 export const useAppState = () => use(AppStateContext);
+
+export type AppMediaState = Pick<AppStateContextType,
+  'hasLoadedWithAnimations' | 'timezone' | 'videoPreviewMode' | 'isGridHighDensity' |
+  'isWideGrid' | 'areZoomControlsShown' | 'areMediaMatted' | 'shouldDebugRecipeOverlays' |
+  'isUserSignedIn' | 'userEmail' | 'setNextMediaAnimation' |
+  'setShouldRespondToKeyboardCommands' | 'setShareModalProps'>;
+
+export const AppMediaStateContext = createContext<AppMediaState>({});
+export const useAppMediaState = () => use(AppMediaStateContext);

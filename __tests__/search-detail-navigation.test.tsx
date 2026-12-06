@@ -45,7 +45,10 @@ jest.mock('../src/media/sort/preference', () => ({
   }),
 }));
 
-jest.mock('../src/app/AppState', () => ({ useAppState: () => ({}) }));
+jest.mock('../src/app/AppState', () => ({
+  useAppState: () => ({}),
+  useAppMediaState: () => ({}),
+}));
 jest.mock('../src/auth/usePersonalFavorite', () => () => ({}));
 jest.mock('../src/i18n/state/client', () => ({
   useAppText: () => ({

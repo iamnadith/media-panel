@@ -1,6 +1,6 @@
 'use client';
 
-import { useAppState } from '@/app/AppState';
+import { useAppMediaState } from '@/app/AppState';
 import { formatDate } from '@/utility/date';
 import { clsx } from 'clsx/lite';
 
@@ -15,7 +15,7 @@ export default function ResponsiveDate({
   className?: string
   titleLabel?: string
 } & Parameters<typeof formatDate>[0]) {
-  const { timezone: timezoneFromState } = useAppState();
+  const { timezone: timezoneFromState } = useAppMediaState();
 
   const timezone = timezoneFromProps ?? timezoneFromState;
 

@@ -15,7 +15,7 @@ jest.mock('next/link', () => ({
   }) => <a {...props} onClick={event => { event.preventDefault(); onNavigate?.(); }} />,
   useLinkStatus: () => ({ pending: false }),
 }));
-jest.mock('../src/app/AppState', () => ({ useAppState: () => ({}) }));
+jest.mock('../src/app/AppState', () => ({ useAppMediaState: () => ({}) }));
 jest.mock('../src/app/path', () => ({ pathForMedia: () => '/media/next' }));
 jest.mock('../src/media', () => ({ titleForMedia: () => 'Next media' }));
 jest.mock('../src/media/useMediaScrollRestoration', () => ({

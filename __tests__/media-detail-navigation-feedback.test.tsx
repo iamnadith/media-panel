@@ -7,7 +7,10 @@ jest.mock('next/navigation', () => ({ usePathname: () => '/current' }));
 jest.mock('../src/media', () => ({}));
 jest.mock('../src/app/path', () => ({}));
 jest.mock('../src/app/config', () => ({}));
-jest.mock('../src/app/AppState', () => ({ useAppState: () => ({}) }));
+jest.mock('../src/app/AppState', () => ({
+  useAppState: () => ({}),
+  useAppMediaState: () => ({}),
+}));
 jest.mock('../src/media/actions', () => ({}));
 jest.mock('../src/auth/usePersonalFavorite', () => () => ({}));
 jest.mock('../src/components/useNavigateOrRunActionWithToast', () => () => jest.fn());

@@ -5,9 +5,10 @@ import {
   useEffect,
   ReactNode,
   useCallback,
+  useMemo,
   useRef,
 } from 'react';
-import { AppStateContext } from '../app/AppState';
+import { AppMediaStateContext, AppStateContext, type AppMediaState } from '../app/AppState';
 import { createMediaNavigationAnimation } from './media-navigation-animation';
 import useMediaDisplayPreferences from '@/media/useMediaDisplayPreferences';
 import { hasCapability, isUserRole } from '@/auth/permissions';
@@ -346,6 +347,28 @@ export default function AppStateProvider({
     return () => window.clearInterval(interval);
   }, []);
 
+  // Feed cards subscribe to this value to avoid rerendering on modal,
+  // upload and other app updates that do not change their presentation.
+  const appMediaState = useMemo<AppMediaState>(() => ({
+    hasLoadedWithAnimations,
+    timezone,
+    videoPreviewMode,
+    isGridHighDensity,
+    isWideGrid,
+    areZoomControlsShown,
+    areMediaMatted,
+    shouldDebugRecipeOverlays,
+    isUserSignedIn,
+    userEmail,
+    setNextMediaAnimation: mediaNavigationAnimation.set,
+    setShouldRespondToKeyboardCommands,
+    setShareModalProps,
+  }), [
+    hasLoadedWithAnimations, timezone, videoPreviewMode, isGridHighDensity, isWideGrid,
+    areZoomControlsShown, areMediaMatted, shouldDebugRecipeOverlays, isUserSignedIn,
+    userEmail, mediaNavigationAnimation, setShouldRespondToKeyboardCommands, setShareModalProps,
+  ]);
+
   return (
     <AppStateContext.Provider
       value={{
@@ -425,7 +448,9 @@ export default function AppStateProvider({
       }}
     >
       <ImageFallbackDebugContext value={shouldDebugImageFallbacks}>
-        {children}
+        <AppMediaStateContext value={appMediaState}>
+          {children}
+        </AppMediaStateContext>
         {confirmDialogState &&
           <ConfirmModal
             options={confirmDialogState.options}
