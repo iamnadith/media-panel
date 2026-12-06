@@ -1,11 +1,14 @@
 @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap");
 
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 
 @import './src/css/sonner.css';
 @import './src/css/viewerjs.css';
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+
+@source './app';
+@source './src';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
