@@ -132,7 +132,9 @@ describe('infinite media scroll restoration', () => {
     const originalRestoration = Object.getOwnPropertyDescriptor(history, 'scrollRestoration');
     Object.defineProperty(history, 'scrollRestoration', { configurable: true, writable: true, value: 'auto' });
     const scrollY = jest.replaceProperty(window, 'scrollY', 750);
-    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => {
+      scrollY.replaceValue(0);
+    });
     const detailUrl = '/album/collection/media-item';
     window.history.replaceState(null, '', detailUrl);
     const key = scrollStorageKey();
@@ -149,8 +151,12 @@ describe('infinite media scroll restoration', () => {
       guardMediaHistoryScroll();
       expect(history.scrollRestoration).toBe('manual');
       fireEvent(window, new PopStateEvent('popstate'));
-      expect(scrollTo).toHaveBeenCalledWith(top);
-      act(() => { jest.runOnlyPendingTimers(); });
+      expect(scrollTo).not.toHaveBeenCalled();
+      // The browser can restore its saved offset after the handler returned.
+      scrollY.replaceValue(750);
+      act(() => { jest.advanceTimersByTime(20); });
+      expect(scrollTo).toHaveBeenCalledTimes(1);
+      expect(scrollTo).toHaveBeenLastCalledWith(top);
       expect(history.scrollRestoration).toBe('auto');
 
       scrollTo.mockClear();
