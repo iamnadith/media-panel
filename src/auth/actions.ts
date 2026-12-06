@@ -3,6 +3,7 @@
 import {
   auth,
   signIn,
+  signInWithVerifiedPassword,
   signOut,
 } from '@/auth/server';
 import type { Session } from 'next-auth';
@@ -202,7 +203,7 @@ export const signInAction = async (
         );
       }
     }
-    await signIn('credentials', Object.fromEntries(formData));
+    await signInWithVerifiedPassword(formData, identifier, password, dbUser);
   } catch (error) {
     if (
       `${error}`.includes(KEY_CREDENTIALS_SIGN_IN_ERROR) || 

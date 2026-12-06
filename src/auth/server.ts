@@ -13,6 +13,7 @@ import {
   PREFIX_TAG,
 } from '@/app/path';
 import NextAuth, { User } from 'next-auth';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { NextResponse } from 'next/server';
 import { withShuffleSession } from '@/media/sort/shuffle';
 import Credentials from 'next-auth/providers/credentials';
@@ -69,6 +70,10 @@ const toAuthUser = (user: AppUser): User & {
 });
 
 const SESSION_MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
+type CredentialSubmission = {
+  verified?: { identifier: string, password: string, user: AppUser }
+};
+const verifiedCredentials = new AsyncLocalStorage<CredentialSubmission>();
 
 const nextAuth = NextAuth({
   // Public mode keeps a normal, finite session; private mode additionally
@@ -87,7 +92,12 @@ const nextAuth = NextAuth({
       },
       async authorize({ email, password, twoFactorCode, twoFactorMethod }) {
         if (typeof email === 'string' && typeof password === 'string') {
-          const user = await verifyPassword(email, password).catch(() => undefined);
+          const submission = verifiedCredentials.getStore();
+          const verified = submission?.verified;
+          if (submission) { submission.verified = undefined; }
+          const user = verified?.identifier === email && verified.password === password
+            ? verified.user
+            : await verifyPassword(email, password).catch(() => undefined);
           if (user) {
             const { loginVerificationRequired } =
               await getSiteAccessSettingsForAuthorization();
@@ -424,6 +434,24 @@ export const {
   signIn,
   signOut,
 } = nextAuth;
+
+// The form verifies the password before deciding whether to send a code.
+// Share a successful result only inside the provider callback for that same
+// submission. Direct Auth.js callbacks still do their own password check.
+export const signInWithVerifiedPassword = async (
+  formData: FormData, identifier: string, password: string, user?: AppUser,
+) => {
+  const submit = () => signIn('credentials', Object.fromEntries(formData));
+  if (!user) { return submit(); }
+  const submission: CredentialSubmission = {
+    verified: { identifier, password, user },
+  };
+  try {
+    return await verifiedCredentials.run(submission, submit);
+  } finally {
+    submission.verified = undefined;
+  }
+};
 
 const nextAuthAuth = nextAuth.auth;
 export const auth = ((...args: unknown[]) => {

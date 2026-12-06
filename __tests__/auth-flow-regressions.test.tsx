@@ -40,19 +40,22 @@ import {
   KEY_2FA_REQUIRED,
   KEY_2FA_CODE_SENT,
   KEY_2FA_CODE_AVAILABLE,
+  KEY_CREDENTIALS_SUCCESS,
+  KEY_CREDENTIALS_SIGN_IN_ERROR,
   SIGNUP_VERIFICATION_REQUESTED,
   parseTwoFactorResponse,
 } from '@/auth';
 
 const mockAuth = jest.fn();
 const mockAfter = jest.fn();
+const mockSignIn = jest.fn();
 
 jest.mock('next-auth', () => ({
   __esModule: true,
   default: jest.fn(() => ({
     auth: (...args: unknown[]) => mockAuth(...args),
     handlers: {},
-    signIn: jest.fn(),
+    signIn: (...args: unknown[]) => mockSignIn(...args),
     signOut: jest.fn(),
   })),
 }));
@@ -171,6 +174,8 @@ afterAll(() => {
 
 beforeEach(() => {
   mockAuth.mockReset();
+  mockSignIn.mockReset();
+  jest.mocked(verifyPassword).mockReset();
   mockAfter.mockClear();
   jest.mocked(findUserByEmail).mockReset();
   jest.mocked(createVerificationCode).mockReset().mockResolvedValue('123456');
@@ -328,6 +333,36 @@ it('keeps SMS selectable after the initial email send fails', async () => {
     available: ['email', 'sms'],
     error: expect.stringContaining('choose another verification method'),
   });
+});
+
+it.each([false, true])('checks the password once while Auth.js still verifies a supplied second factor: %s', async twoFactorEnabled => {
+  const provider = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig)
+    .providers[0];
+  if (!('authorize' in provider) || typeof provider.authorize !== 'function') {
+    throw new Error('Expected a credentials provider');
+  }
+  const account = { id: 'account', email: 'account@example.test', twoFactorEnabled } as AppUser;
+  const request = new Request('https://media.example/api/auth/callback/credentials');
+  const passwordCheck = jest.mocked(verifyPassword).mockResolvedValue(account);
+  const form = new FormData();
+  form.set('email', account.email);
+  form.set('password', 'TestPassword1');
+  if (twoFactorEnabled) {
+    form.set('twoFactorMethod', 'email');
+    form.set('twoFactorCode', 'invalid');
+    jest.mocked(verifyCode).mockRejectedValueOnce(new Error('Invalid verification code'));
+  }
+  mockSignIn.mockImplementation(async (_provider, credentials) => {
+    if (!(await provider.authorize(credentials, request))) { throw new Error(KEY_CREDENTIALS_SIGN_IN_ERROR); }
+  });
+  await expect(signInAction(undefined, form)).resolves.toBe(twoFactorEnabled
+    ? KEY_CREDENTIALS_SIGN_IN_ERROR : KEY_CREDENTIALS_SUCCESS);
+  expect(passwordCheck).toHaveBeenCalledTimes(1);
+  expect(verifyCode).toHaveBeenCalledTimes(twoFactorEnabled ? 1 : 0);
+
+  passwordCheck.mockResolvedValueOnce(undefined);
+  await expect(provider.authorize(Object.fromEntries(form), request)).resolves.toBeNull();
+  expect(passwordCheck).toHaveBeenCalledTimes(2);
 });
 
 it('keeps email available and invalidates the stale step after failed SMS resend', async () => {
