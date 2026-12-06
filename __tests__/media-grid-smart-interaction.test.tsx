@@ -406,8 +406,14 @@ it('activates the restored grid neighborhood without waiting for a scroll frame'
 
     const exitAt = (time: number) => {
       act(() => notify([{
-        target: firstVisible, isIntersecting: false, time,
-      } as IntersectionObserverEntry], observer));
+        target: firstVisible,
+        isIntersecting: false,
+        intersectionRatio: 0,
+        boundingClientRect: firstVisible.getBoundingClientRect(),
+        intersectionRect: new DOMRect(),
+        rootBounds: null,
+        time,
+      }], observer));
     };
     exitAt(performance.now() - 1);
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
@@ -767,7 +773,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(measureGrid).toHaveBeenCalledTimes(3);
     expect(observed.has(tiles[500])).toBe(false);
     expect(view.queryByTestId('500')).toBeNull();
-    const coldLink = view.container.querySelector('a[data-media-id="500"]')!;
+    const coldLink = view.container.querySelector<HTMLAnchorElement>('a[data-media-id="500"]')!;
     expect(tiles[500]).toBe(coldLink);
     expect(coldLink.parentElement).toBe(deepGroup);
     expect(coldLink.getAttribute('href')).toContain('/500');
