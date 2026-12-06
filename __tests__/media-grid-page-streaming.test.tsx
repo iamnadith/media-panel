@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import MediaGridPage from '@/media/MediaGridPage';
 import MediaGridPageClient from '@/media/MediaGridPageClient';
 import type { Media } from '@/media';
 import type { MediaSetCategories } from '@/category';
@@ -8,6 +9,7 @@ const mockGridRender = jest.fn();
 
 jest.mock('../src/app/path', () => ({ PATH_GRID_INFERRED: '/grid' }));
 jest.mock('../src/app/config', () => ({ SHOW_CATEGORIES_ON_MOBILE: true }));
+jest.mock('../src/media', () => ({ GRID_METADATA_FIRST_PAGE_SIZE: 288 }));
 jest.mock('../src/components/MaskedScroll', () => ({
   __esModule: true,
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -37,6 +39,39 @@ jest.mock('../src/media/TopMediaEntities', () => ({
   __esModule: true,
   default: ({ tags }: MediaSetCategories) => <nav>{tags[0]?.tag}</nav>,
 }));
+
+it.each([
+  { sortBy: 'takenAt', hasMore: true, preloads: true },
+  { sortBy: 'takenAt', hasMore: false, preloads: false },
+  { sortBy: 'shuffle', hasMore: true, preloads: false },
+] as const)('controls the grid preload for $sortBy with more cards: $hasMore', async ({
+  sortBy, hasMore, preloads,
+}) => {
+  await act(async () => {
+    render(<MediaGridPage
+      photos={[{ id: 'first-card' } as Media]}
+      photosCount={hasMore ? 2 : 1}
+      photosCountWithExcludes={1}
+      initialHasMore={hasMore}
+      sortBy={sortBy}
+      sortWithPriority={false}
+      categoryData={Promise.resolve({ tags: [] } as unknown as MediaSetCategories)}
+    />);
+  });
+  const hint = document.querySelector<HTMLLinkElement>('link[rel="preload"][as="fetch"]');
+  if (preloads) {
+    expect(hint?.getAttribute('crossorigin')).toBe('anonymous');
+    expect(hint?.getAttribute('fetchpriority')).toBe('low');
+    const url = new URL(hint!.href);
+    expect(url.pathname).toBe('/api/media/grid-page');
+    expect(JSON.parse(url.searchParams.get('page')!)).toEqual({
+      offset: 0, excludeFromFeeds: true, excludeIds: ['first-card'], hidden: 'exclude',
+      limit: 288, sortBy, sortWithPriority: false,
+    });
+  } else {
+    expect(hint).toBeNull();
+  }
+});
 
 it.each([true, false])('keeps the first grid cards mounted while category data streams (mobile links: %s)', async hasTags => {
   let resolveCategories!: (data: MediaSetCategories) => void;

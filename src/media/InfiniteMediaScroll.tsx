@@ -11,6 +11,7 @@ import { getMediaPageAction } from '@/media/actions';
 import { Media, parseCachedMediaItemsDates } from '.';
 import type { MediaPage } from './query';
 import { getGridLayoutGroups } from './grid-layout-groups';
+import { getPublicFeedPageUrl } from './public-feed-page-url';
 import {
   DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
 } from './detail-navigation-status';
@@ -78,9 +79,7 @@ async function fetchPublicFeedPage(
   { controller, foreground, background }: GridPageRequest,
   view: 'grid' | 'full' | undefined,
 ): Promise<MediaPage> {
-  const search = new URLSearchParams({ page: JSON.stringify(options) });
-  if (view === 'full') { search.set('view', view); }
-  const url = `/api/media/grid-page?${search}`;
+  const url = getPublicFeedPageUrl(options, view);
   const timeout = window.setTimeout(() => controller.abort(), GRID_PAGE_TIMEOUT_MS);
 
   const request = async (): Promise<MediaPage> => {
