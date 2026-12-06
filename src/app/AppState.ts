@@ -63,7 +63,7 @@ export type AppStateContextType = {
   canDelete?: boolean
   canManageUsers?: boolean
   canManageConfiguration?: boolean
-  clearAuthStateAndRedirectIfNecessary?: () => void
+  signOutAndRefresh?: () => Promise<boolean>
   // ADMIN
   isCheckingAuth?: boolean
   adminUpdateTimes?: Date[]

@@ -13,6 +13,7 @@ import {
   resendSignUpVerificationAction,
   saveProfileAction,
   signInAction,
+  signOutAction,
 } from '@/auth/actions';
 import { isSessionAuthorized } from '@/auth/api';
 import { runAuthenticatedAdminServerAction } from '@/auth/server';
@@ -50,6 +51,8 @@ import {
 const mockAuth = jest.fn();
 const mockAfter = jest.fn();
 const mockSignIn = jest.fn();
+const mockSignOut = jest.fn();
+const mockCookieJar = { getAll: jest.fn(() => [] as { name: string }[]), set: jest.fn(), delete: jest.fn() };
 
 jest.mock('next-auth', () => ({
   __esModule: true,
@@ -57,7 +60,7 @@ jest.mock('next-auth', () => ({
     auth: (...args: unknown[]) => mockAuth(...args),
     handlers: {},
     signIn: (...args: unknown[]) => mockSignIn(...args),
-    signOut: jest.fn(),
+    signOut: (...args: unknown[]) => mockSignOut(...args),
   })),
 }));
 jest.mock('next-auth/providers/credentials', () => (options: unknown) => options);
@@ -73,6 +76,10 @@ jest.mock('next/navigation', () => ({
 jest.mock('next/cache', () => ({
   revalidatePath: jest.fn(),
   revalidateTag: jest.fn(),
+}));
+jest.mock('next/headers', () => ({
+  ...jest.requireActual('next/headers'),
+  cookies: async () => mockCookieJar,
 }));
 jest.mock('../src/app/path', () => ({
   PATH_ADMIN: '/admin',
@@ -180,6 +187,10 @@ afterAll(() => {
 beforeEach(() => {
   mockAuth.mockReset();
   mockSignIn.mockReset();
+  mockSignOut.mockReset().mockResolvedValue(undefined);
+  mockCookieJar.getAll.mockReset().mockReturnValue([]);
+  mockCookieJar.set.mockClear();
+  mockCookieJar.delete.mockClear();
   jest.mocked(verifyPassword).mockReset();
   mockAfter.mockClear();
   jest.mocked(findUserByEmail).mockReset();
@@ -195,6 +206,24 @@ beforeEach(() => {
     .mockResolvedValue({ authenticator: false, sms: false });
   jest.mocked(getUserMediaSortBy).mockReset();
   jest.mocked(clearGoogleAccountLink).mockClear();
+});
+
+it('expires both session cookie variants and the account hint when signing out', async () => {
+  mockCookieJar.getAll.mockReturnValue([
+    { name: 'authjs.session-token' },
+    { name: '__Secure-authjs.session-token.0' },
+    { name: 'media-sort' },
+  ]);
+
+  await signOutAction();
+
+  expect(mockSignOut).toHaveBeenCalledWith({ redirect: false, redirectTo: '/' });
+  expect(mockCookieJar.set).toHaveBeenCalledWith('authjs.session-token', '',
+    expect.objectContaining({ path: '/', maxAge: 0, httpOnly: true, secure: false }));
+  expect(mockCookieJar.set).toHaveBeenCalledWith('__Secure-authjs.session-token.0', '',
+    expect.objectContaining({ path: '/', maxAge: 0, httpOnly: true, secure: true }));
+  expect(mockCookieJar.set).toHaveBeenCalledTimes(2);
+  expect(mockCookieJar.delete).toHaveBeenCalledWith('authjs.email');
 });
 
 it.each(['createdAtAsc', null])('uses session sort %s without a preference query', async mediaSortBy => {

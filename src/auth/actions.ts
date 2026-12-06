@@ -7,11 +7,13 @@ import {
   signOut,
 } from '@/auth/server';
 import type { Session } from 'next-auth';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { after } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import {
   generateAuthSecret,
+  KEY_AUTH_EMAIL,
   KEY_CALLBACK_URL,
   KEY_CREDENTIALS_CALLBACK_ROUTE_ERROR_URL,
   KEY_CREDENTIALS_SIGN_IN_ERROR,
@@ -63,6 +65,7 @@ import {
 } from './users';
 import { SORT_BY_OPTIONS, type SortBy } from '@/media/sort';
 import { canManageRole, hasCapability, isUserRole } from './permissions';
+import { isAuthSessionCookie } from './session-cookies';
 import {
   createLocalAuditUser,
   isLocalAuthBypassEnabled,
@@ -234,7 +237,17 @@ export const signInAction = async (
 };
 
 export const signOutAction = async () => {
+  const jar = await cookies();
+  const sessionCookies = jar.getAll().filter(({ name }) => isAuthSessionCookie(name));
   await signOut({ redirect: false, redirectTo: PATH_ROOT });
+  // A proxy or HTTPS change can leave both Auth.js cookie variants present.
+  for (const { name } of sessionCookies) {
+    jar.set(name, '', {
+      path: '/', maxAge: 0, httpOnly: true, sameSite: 'lax',
+      secure: name.startsWith('__Secure-'),
+    });
+  }
+  jar.delete(KEY_AUTH_EMAIL);
 };
 
 export const getAuthAction = async () => {

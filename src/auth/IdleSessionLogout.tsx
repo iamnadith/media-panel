@@ -6,6 +6,7 @@ import { signOutAction } from '@/auth/actions';
 import { useEffect, useRef } from 'react';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const LOGOUT_RETRY_MS = 15_000;
 const ACTIVITY_WRITE_INTERVAL_MS = 1_000;
 const LAST_ACTIVITY_KEY = 'media-panel:last-session-activity';
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
@@ -35,13 +36,19 @@ export default function IdleSessionLogout() {
 
     let lastActivity = Date.now();
     let lastActivityWrite = lastActivity;
+    let disposed = false;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let activityWrite: ReturnType<typeof setTimeout> | undefined;
     const logoutForInactivity = () => {
       if (logoutStartedRef.current) { return; }
       logoutStartedRef.current = true;
-      void signOutAction().finally(() => {
+      void signOutAction().then(() => {
         window.location.replace(PATH_SIGN_IN);
+      }).catch(() => {
+        if (disposed) { return; }
+        logoutStartedRef.current = false;
+        clearTimeout(timeout);
+        timeout = setTimeout(schedule, LOGOUT_RETRY_MS);
       });
     };
     const schedule = () => {
@@ -87,6 +94,7 @@ export default function IdleSessionLogout() {
     window.addEventListener('pagehide', flushPendingActivity);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      disposed = true;
       if (timeout) { clearTimeout(timeout); }
       clearTimeout(activityWrite);
       ACTIVITY_EVENTS.forEach(event => window.removeEventListener(event, recordActivity));

@@ -8,7 +8,13 @@ jest.mock('next/server', () => ({
     next: () => ({ status: 200 }),
   },
 }));
-jest.mock('../src/auth/server', () => ({ auth: jest.fn() }));
+jest.mock('../src/auth/server', () => ({ auth: jest.fn(() => mockAuthResponse()) }));
+
+function mockAuthResponse(cookies: string[] = [], init?: ResponseInit) {
+  const response = new Response(null, init);
+  Object.defineProperty(response.headers, 'getSetCookie', { value: () => cookies });
+  return response;
+}
 
 const env = process.env as unknown as Record<string, string | undefined>;
 const oldNodeEnv = env.NODE_ENV;
@@ -68,12 +74,21 @@ it('allows only the intended read API in local-audit mode', () => {
   expect(runProxy('http://localhost/api/site-info', 'POST').status).toBe(403);
 });
 
-it('uses the site authorization middleware for grid pagination', () => {
+it('authorizes grid pagination without renewing the session cookie', async () => {
   env.NODE_ENV = 'production';
   delete env.MEDIA_PANEL_LOCAL_AUTH_BYPASS;
 
-  runProxy('https://media.example/api/media/grid-page');
+  const response = mockAuthResponse([
+    'authjs.session-token=renewed; Path=/',
+    '__Secure-authjs.session-token.0=chunk; Secure; Path=/',
+    'media-sort=shuffle; Path=/',
+  ], { status: 307, headers: { location: '/grid' } });
+  jest.mocked(auth).mockReturnValueOnce(Promise.resolve(response) as never);
+  const request = await runProxy('https://media.example/api/media/grid-page') as Response;
   expect(auth).toHaveBeenCalledTimes(1);
+  expect(request.status).toBe(307);
+  expect(request.headers.get('location')).toBe('/grid');
+  expect(request.headers.get('set-cookie')).toBe('media-sort=shuffle; Path=/');
 });
 
 it('keeps normal API requests outside NextAuth middleware', () => {

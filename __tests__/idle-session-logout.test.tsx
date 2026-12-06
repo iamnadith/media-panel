@@ -68,3 +68,18 @@ it('publishes pending activity on page hide and honors newer activity from anoth
     view.unmount();
   }
 });
+
+it('retries an interrupted idle sign-out without treating it as success', async () => {
+  jest.mocked(signOutAction).mockRejectedValueOnce(new Error('offline'));
+  const view = render(<IdleSessionLogout />);
+  try {
+    await act(async () => { jest.advanceTimersByTime(IDLE_MS); });
+    expect(signOutAction).toHaveBeenCalledTimes(1);
+    advance(14_999);
+    expect(signOutAction).toHaveBeenCalledTimes(1);
+    advance(1);
+    expect(signOutAction).toHaveBeenCalledTimes(2);
+  } finally {
+    view.unmount();
+  }
+});

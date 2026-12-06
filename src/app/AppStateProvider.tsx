@@ -12,6 +12,7 @@ import { AppMediaStateContext, AppStateContext, type AppMediaState } from '../ap
 import { createMediaNavigationAnimation } from './media-navigation-animation';
 import useMediaDisplayPreferences from '@/media/useMediaDisplayPreferences';
 import { hasCapability, isUserRole } from '@/auth/permissions';
+import { signOutAction } from '@/auth/actions';
 import type { Session } from 'next-auth';
 import useSWR, { useSWRConfig } from 'swr';
 import {
@@ -36,7 +37,7 @@ import {
   UploadState,
 } from '@/admin/upload';
 import { RecipeProps } from '@/recipe';
-import { toastSuccess } from '@/toast';
+import { toastSuccess, toastWarning } from '@/toast';
 import {
   canKeyBePurged,
   canKeyBePurgedAndRevalidated,
@@ -239,7 +240,13 @@ export default function AppStateProvider({
     void refreshAdminData();
   }, [refreshAdminData]);
 
-  const clearAuthStateAndRedirectIfNecessary = useCallback(() => {
+  const signOutAndRefresh = useCallback(async () => {
+    try {
+      await signOutAction();
+    } catch {
+      toastWarning('Could not sign out. Please try again.');
+      return false;
+    }
     setUserEmail(undefined);
     setUserEmailEager(undefined);
     clearAuthEmailCookie();
@@ -251,6 +258,7 @@ export default function AppStateProvider({
       toastSuccess('Signed out');
       router.refresh();
     }
+    return true;
   }, [mutate, router, pathname]);
 
   const closeConfirmDialog = useCallback((result: boolean) => {
@@ -410,7 +418,7 @@ export default function AppStateProvider({
           userRole,
           'manage-configuration',
         ),
-        clearAuthStateAndRedirectIfNecessary,
+        signOutAndRefresh,
         // ADMIN
         adminUpdateTimes,
         registerAdminUpdate,

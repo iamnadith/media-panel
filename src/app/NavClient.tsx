@@ -25,7 +25,6 @@ import {
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import useStickyNav from './useStickyNav';
 import { useAppState } from '@/app/AppState';
-import { signOutAction } from '@/auth/actions';
 import UserAvatar from '@/components/UserAvatar';
 import IconSignOut from '@/components/icons/IconSignOut';
 import {
@@ -39,7 +38,6 @@ import { FiUser } from 'react-icons/fi';
 import LinkWithStatus from '@/components/LinkWithStatus';
 import Spinner from '@/components/Spinner';
 import type { ReactNode } from 'react';
-import { toastWarning } from '@/toast';
 import { getHeaderBackHref, subscribeToHeaderBackChanges } from '@/utility/back-navigation';
 import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 
@@ -85,7 +83,7 @@ export default function NavClient({
     userEmailEager,
     userName,
     userProfileImageUrl,
-    clearAuthStateAndRedirectIfNecessary,
+    signOutAndRefresh,
   } = useAppState();
 
   const {
@@ -274,16 +272,10 @@ export default function NavClient({
                 disabled={Boolean(activeAvatarAction)}
                 aria-busy={isSigningOut}
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-red-500 hover:bg-red-500/10"
-                onClick={() => {
+                onClick={async () => {
                   setActiveAvatarAction('sign-out');
-                  void signOutAction().then(() => {
-                    clearAuthStateAndRedirectIfNecessary?.();
-                    setIsAvatarMenuOpen(false);
-                    setActiveAvatarAction(undefined);
-                  }).catch(() => {
-                    setActiveAvatarAction(undefined);
-                    toastWarning('Could not sign out. Please try again.');
-                  });
+                  if (await signOutAndRefresh?.()) { setIsAvatarMenuOpen(false); }
+                  setActiveAvatarAction(undefined);
                 }}
               >
                 <span className="flex size-4 items-center justify-center">

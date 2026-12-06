@@ -1,5 +1,6 @@
 import { GET as authGet, POST as authPost } from '@/auth/server';
 import { isLocalAuthBypassRequested } from '@/auth/local-audit-bypass';
+import { withoutAuthSessionCookieWrites } from '@/auth/session-cookies';
 import { NextRequest, NextResponse } from 'next/server';
 
 const blockedInAuditMode = () => NextResponse.json(
@@ -7,8 +8,16 @@ const blockedInAuditMode = () => NextResponse.json(
   { status: 403 },
 );
 
-export const GET = (request: NextRequest) =>
-  isLocalAuthBypassRequested() ? blockedInAuditMode() : authGet(request);
+export const GET = async (request: NextRequest) => {
+  if (isLocalAuthBypassRequested()) { return blockedInAuditMode(); }
+  const response = await authGet(request);
+  return request.nextUrl.pathname === '/api/auth/session'
+    ? withoutAuthSessionCookieWrites(response) : response;
+};
 
-export const POST = (request: NextRequest) =>
-  isLocalAuthBypassRequested() ? blockedInAuditMode() : authPost(request);
+export const POST = async (request: NextRequest) => {
+  if (isLocalAuthBypassRequested()) { return blockedInAuditMode(); }
+  const response = await authPost(request);
+  return request.nextUrl.pathname === '/api/auth/session'
+    ? withoutAuthSessionCookieWrites(response) : response;
+};

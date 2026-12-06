@@ -43,7 +43,7 @@ export const parseTwoFactorResponse = (response?: string) => {
   };
 };
 
-const KEY_AUTH_EMAIL = 'authjs.email';
+export const KEY_AUTH_EMAIL = 'authjs.email';
 
 export const storeAuthEmailCookie = (email: string) =>
   storeCookie(KEY_AUTH_EMAIL, email);

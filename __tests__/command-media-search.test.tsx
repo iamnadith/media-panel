@@ -6,7 +6,9 @@ import { searchMediaAction } from '@/media/actions';
 import { selectShuffleAction } from '@/media/sort/shuffle-actions';
 
 const mockPush = jest.fn();
+const mockSignOutAndRefresh = jest.fn(async () => true);
 let mockPathname = '/';
+let mockSignedIn = false;
 const mediaResult = {
   id: 'media-123',
   title: 'R&D street-food',
@@ -25,7 +27,11 @@ jest.mock('camelcase-keys', () => ({
   default: (value: unknown) => value,
 }));
 jest.mock('../src/app/AppState', () => ({
-  useAppState: () => ({ isCommandKOpen: true }),
+  useAppState: () => ({
+    isCommandKOpen: true,
+    isUserSignedIn: mockSignedIn,
+    signOutAndRefresh: mockSignOutAndRefresh,
+  }),
 }));
 jest.mock('../src/admin/select/SelectMediaState', () => ({
   useSelectMediaState: () => ({}),
@@ -80,6 +86,7 @@ const setUnscrollableSearchList = () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPathname = '/';
+  mockSignedIn = false;
   jest.useFakeTimers();
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,
@@ -96,6 +103,18 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.useRealTimers());
+
+it('uses the shared sign-out action from the command palette', async () => {
+  mockSignedIn = true;
+  jest.mocked(searchMediaAction).mockResolvedValueOnce({ photos: [], hasMore: false });
+  const input = renderCommandMenu();
+  fireEvent.change(input, { target: { value: 'sign out' } });
+  await settleDebounce();
+
+  fireEvent.click(screen.getByRole('option', { name: /^sign out$/i }));
+
+  expect(mockSignOutAndRefresh).toHaveBeenCalledTimes(1);
+});
 
 it('starts a fresh shuffle when selected from a different sort', async () => {
   mockPathname = '/full/taken-at/descending';

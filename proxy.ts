@@ -1,5 +1,6 @@
 import { auth } from './src/auth/server';
 import { withRequestPageAccess } from './src/auth/request-page-access';
+import { isAuthSessionCookie, withoutAuthSessionCookieWrites } from './src/auth/session-cookies';
 import { NextRequest, NextResponse } from 'next/server';
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { withShuffleSession } from './src/media/sort/shuffle';
@@ -52,14 +53,16 @@ export function proxy(req: NextRequest, res:NextResponse) {
   if (
     (req.method === 'GET' || req.method === 'HEAD') &&
     (req.nextUrl.pathname === '/sign-in' || req.nextUrl.pathname === '/sign-up') &&
-    !req.cookies.getAll().some(({ name }) => /^(?:__Secure-)?authjs\.session-token(?:\.|$)/.test(name))
+    !req.cookies.getAll().some(({ name }) => isAuthSessionCookie(name))
   ) {
     return withShuffleSession(req, NextResponse.next());
   }
-  return withRequestPageAccess(() => auth(
+  // An earlier navigation or grid request can finish after sign-out.
+  // Only explicit auth operations may write the session cookie.
+  return withRequestPageAccess(async () => withoutAuthSessionCookieWrites(await auth(
     req as unknown as NextApiRequest,
     res as unknown as NextApiResponse,
-  ));
+  ) as unknown as Response));
 }
 
 export const config = {

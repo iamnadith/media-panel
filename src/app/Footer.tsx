@@ -9,7 +9,6 @@ import RepoLink from '../components/RepoLink';
 import { usePathname } from 'next/navigation';
 import { PATH_ADMIN_MEDIA, isPathAdmin, isPathSignIn } from './path';
 import SubmitButtonWithStatus from '@/components/SubmitButtonWithStatus';
-import { signOutAction } from '@/auth/actions';
 import AnimateItems from '@/components/AnimateItems';
 import { useAppState } from '@/app/AppState';
 import Spinner from '@/components/Spinner';
@@ -22,7 +21,7 @@ export default function Footer() {
     userEmail,
     userEmailEager,
     isCheckingAuth,
-    clearAuthStateAndRedirectIfNecessary,
+    signOutAndRefresh,
   } = useAppState();
 
   const appText = useAppText();
@@ -63,8 +62,7 @@ export default function Footer() {
                     >
                       {userEmail || userEmailEager}
                     </Link>
-                    <form action={() => signOutAction()
-                      .then(clearAuthStateAndRedirectIfNecessary)}>
+                    <form action={async () => { await signOutAndRefresh?.(); }}>
                       <SubmitButtonWithStatus styleAs="link">
                         {appText.auth.signOut}
                       </SubmitButtonWithStatus>

@@ -188,7 +188,7 @@ export default function CommandKClient({
     canManageUsers,
     canManageConfiguration,
     userRole,
-    clearAuthStateAndRedirectIfNecessary,
+    signOutAndRefresh,
     isCommandKOpen: isOpen,
     startUpload,
     photosCountTotal,
@@ -1148,14 +1148,7 @@ export default function CommandKClient({
       label: appText.auth.signOut,
       action: async () => {
         setIsOpen?.(false);
-        try {
-          await fetch('/api/logout', {
-            method: 'POST',
-            credentials: 'same-origin',
-          });
-        } finally {
-          clearAuthStateAndRedirectIfNecessary?.();
-        }
+        await signOutAndRefresh?.();
       },
     });
   } else {
