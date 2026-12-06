@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 
 const RESEND_EMAILS_URL = 'https://api.resend.com/emails';
 const RESEND_TEST_RECIPIENT = 'delivered@resend.dev';
@@ -7,6 +8,7 @@ type EmailMessage = {
   to: string
   subject: string
   text: string
+  html?: string
 };
 
 const getResendConfiguration = () => ({
@@ -19,7 +21,7 @@ const getResendConfiguration = () => ({
 const postResendEmail = (
   apiKey: string,
   from: string,
-  { to, subject, text }: EmailMessage,
+  { to, subject, text, html, headers }: EmailMessage & { headers?: Record<string, string> },
   signal?: AbortSignal,
 ) => fetch(RESEND_EMAILS_URL, {
   method: 'POST',
@@ -27,7 +29,7 @@ const postResendEmail = (
     Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json',
   },
-  body: JSON.stringify({ from, to: [to], subject, text }),
+  body: JSON.stringify({ from, to: [to], subject, text, html, headers }),
   signal,
 });
 
@@ -35,7 +37,11 @@ export const sendAuthEmail = async (message: EmailMessage) => {
   const { apiKey, from } = getResendConfiguration();
   if (!apiKey) { throw new Error('Email verification is not configured'); }
   const response = await postResendEmail(
-    apiKey, from, message, AbortSignal.timeout(10_000),
+    apiKey, from, {
+      ...message,
+      // Keep separate verification requests out of the same Gmail conversation.
+      headers: { 'X-Entity-Ref-ID': randomUUID() },
+    }, AbortSignal.timeout(10_000),
   );
   if (!response.ok) { throw new Error('Unable to send verification email'); }
 };

@@ -11,6 +11,11 @@ import { query } from '@/platforms/postgres';
 const mockTransactionQuery = jest.fn();
 const emptyResult = { rows: [], rowCount: 0, command: '', oid: 0, fields: [] };
 
+// Jest's VM cannot load the renderer's native dynamic imports.
+jest.mock('@react-email/render', () => ({
+  render: jest.requireActual('react-dom/server.node').renderToStaticMarkup,
+}));
+
 jest.mock('../src/platforms/postgres', () => ({
   query: jest.fn(),
   withPostgresTransaction: async (
@@ -143,6 +148,18 @@ it.each(['email', 'sms', 'mobile-setup'] as const)(
       mockTransactionQuery.mock.calls[2][1];
     jest.mocked(query).mockResolvedValueOnce({ ...emptyResult, rowCount: 1 });
     await deliver(originalCode);
+    if (channel === 'email') {
+      const [url, options] = jest.mocked(fetch).mock.calls[0];
+      const message = JSON.parse(options?.body as string);
+      const document = new DOMParser().parseFromString(message.html, 'text/html');
+      expect(url).toBe('https://api.resend.com/emails');
+      expect(message.to).toEqual([email]);
+      expect(message.subject).toContain(`sign-in code — ${originalCode}`);
+      expect(message.text.startsWith(`Your verification code is ${originalCode}.`)).toBe(true);
+      expect(document.querySelector('h1')?.textContent).toBe('Verify your sign-in');
+      expect(document.querySelector('strong')?.textContent).toBe(originalCode);
+      expect(document.body.textContent).toContain('expires in 5 minutes');
+    }
     expect(query).toHaveBeenLastCalledWith(
       expect.stringContaining(`UPDATE ${table} SET delivery_pending=FALSE`),
       [userId, purpose, originalHash],
@@ -168,6 +185,15 @@ it.each(['email', 'sms', 'mobile-setup'] as const)(
       ],
     );
     await expect(deliver(replacementCode)).rejects.toThrow('Unable to send');
+    if (channel === 'email') {
+      const [first, second] = jest.mocked(fetch).mock.calls.map(([, options]) =>
+        JSON.parse(options?.body as string));
+      const header = 'X-Entity-Ref-ID';
+      expect(second.subject).toContain(`sign-in code — ${replacementCode}`);
+      expect(first.headers[header]).toMatch(/^[a-f0-9-]{36}$/);
+      expect(second.headers[header]).toMatch(/^[a-f0-9-]{36}$/);
+      expect(first.headers[header]).not.toBe(second.headers[header]);
+    }
     expect(query).toHaveBeenLastCalledWith(
       expect.stringContaining('AND (NOT $4::boolean OR delivery_pending)'),
       [userId, purpose, replacementHash, true],

@@ -8,6 +8,7 @@ import {
 } from '.';
 import { roleForNewGoogleUser } from './google-role';
 import { sendAuthEmail } from './email-delivery';
+import type { VerificationPurpose } from './VerificationEmail';
 import {
   createLocalAuditUser,
   isLocalAuthBypassEnabled,
@@ -84,7 +85,6 @@ type UserRow = {
   updated_at: Date
 };
 
-type VerificationPurpose = 'signup' | 'login' | 'password-reset' | 'email-change';
 type SmsVerificationPurpose = 'mobile-setup' | 'login' | 'password-reset';
 type CodePurpose = VerificationPurpose | SmsVerificationPurpose;
 
@@ -1371,18 +1371,11 @@ export const sendVerificationEmail = async ({
   code: string
   purpose: VerificationPurpose
 }) => {
-  const subject = purpose === 'password-reset'
-    ? 'Your Media Panel password reset code'
-    : purpose === 'login'
-      ? 'Your Media Panel sign-in code'
-      : purpose === 'email-change'
-        ? 'Verify your new Media Panel email address'
-        : 'Verify your Media Panel account';
-  const text = `Hello ${name || 'there'}, your Media Panel verification code is ${code}. It expires in ${AUTH_CODE_TTL_MINUTES} minutes.`;
   const codeHash = hashCode(userId, normalizeEmail(email), purpose, code);
 
   try {
-    await sendAuthEmail({ to: email, subject, text });
+    const { buildVerificationEmail } = await import('./VerificationEmail');
+    await sendAuthEmail({ to: email, ...await buildVerificationEmail({ purpose, name, code }) });
   } catch (error) {
     await discardFailedVerificationCode(
       AUTH_CODES_TABLE, userId, purpose, codeHash,
