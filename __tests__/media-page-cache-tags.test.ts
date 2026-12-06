@@ -108,6 +108,38 @@ it('shares a pending related read only for the same item, options and projection
   await expect(Promise.all([first, duplicate, cards, sorted, fresh])).resolves.toHaveLength(5);
 });
 
+it('reuses public Shuffle neighbors within the same order until expiry or a catalog update', async () => {
+  const loader = jest.mocked(getMediaNearId);
+  const photo = { id: 'recent-detail' } as Media;
+  const options = { sortBy: 'shuffle' as const, shuffleSeed: 'a'.repeat(32) };
+  const time = jest.spyOn(Date, 'now').mockReturnValue(0);
+  const readCards = (overrides = {}) =>
+    getMediaNearIdCached(photo.id, { ...options, ...overrides }, undefined, 'cards');
+  loader.mockReset().mockResolvedValue({ photos: [photo], indexNumber: 1 });
+  revalidateMediaKey(true);
+  try {
+    await readCards();
+    await expect(readCards()).resolves.toMatchObject({ photo });
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    await readCards({ shuffleSeed: 'b'.repeat(32) });
+    await readCards({ query: 'search results' });
+    await readCards({ hidden: 'include' });
+    await readCards({ hidden: 'include' });
+    expect(loader).toHaveBeenCalledTimes(5);
+
+    time.mockReturnValue(15_000);
+    await readCards();
+    expect(loader).toHaveBeenCalledTimes(6);
+    revalidateMediaKey(true);
+    await readCards();
+    expect(loader).toHaveBeenCalledTimes(7);
+  } finally {
+    time.mockRestore();
+    revalidateMediaKey(true);
+  }
+});
+
 it('keys pages by their exclusions without sending the ID list as a cache tag', async () => {
   const cache = jest.mocked(unstable_cache);
   cache.mockClear();

@@ -87,13 +87,21 @@ const KEY_DATE_RANGE        = 'date-range';
 const MAX_CACHE_TAG_LENGTH = 256;
 const MAX_RECENT_SHUFFLE_GRID_PAGES = 4;
 const RECENT_SHUFFLE_GRID_PAGE_MS = 30_000;
+const MAX_RECENT_SHUFFLE_DETAIL_WINDOWS = 12;
+const RECENT_SHUFFLE_DETAIL_WINDOW_MS = 15_000;
 const pendingFullPageReads = new Map<string, Promise<MediaPage>>();
 const pendingGridPageReads = new Map<string, Promise<MediaPage>>();
-type ShuffleGridCache = { pages: Map<string, { page: MediaPage, expiresAt: number }>, revision: number };
-// Next can load the grid page, API, and edit actions in separate bundles.
-const shuffleGridCache = (globalThis as typeof globalThis & {
-  mediaPanelShuffleGridCache?: ShuffleGridCache;
-}).mediaPanelShuffleGridCache ??= { pages: new Map(), revision: 0 };
+type RecentRead<T> = { value: T, expiresAt: number };
+type NearbyMedia = Awaited<ReturnType<typeof getMediaNearId>>;
+type ShuffleReadCache = {
+  pages: Map<string, RecentRead<MediaPage>>
+  nearby: Map<string, RecentRead<NearbyMedia>>
+  revision: number
+};
+// Next can load pages, APIs, and edit actions in separate bundles.
+const shuffleReadCache = (globalThis as typeof globalThis & {
+  mediaPanelShuffleReadCache?: ShuffleReadCache;
+}).mediaPanelShuffleReadCache ??= { pages: new Map(), nearby: new Map(), revision: 0 };
 const pendingNearbyReads = new Map<string, ReturnType<typeof getMediaNearId>>();
 const pendingDetailPrimaryReads = new Map<string, Promise<Media | undefined>>();
 
@@ -110,6 +118,37 @@ const sharePendingMediaRead = <T>(
   });
   reads.set(key, request);
   return request;
+};
+
+const readRecentShuffle = <T>(
+  entries: Map<string, RecentRead<T>>,
+  pending: Map<string, Promise<T>>,
+  key: string,
+  capacity: number,
+  ttl: number,
+  read: () => Promise<T>,
+  cacheValue: (value: T) => boolean = () => true,
+) => {
+  const cached = entries.get(key);
+  if (cached) {
+    entries.delete(key);
+    if (cached.expiresAt > Date.now()) {
+      entries.set(key, cached);
+      return Promise.resolve(cached.value);
+    }
+  }
+  const revision = shuffleReadCache.revision;
+  return sharePendingMediaRead(pending, `${revision}:${key}`, async () => {
+    const value = await read();
+    if (revision === shuffleReadCache.revision && cacheValue(value)) {
+      entries.set(key, { value, expiresAt: Date.now() + ttl });
+      if (entries.size > capacity) {
+        const oldest = entries.keys().next();
+        if (!oldest.done) { entries.delete(oldest.value); }
+      }
+    }
+    return value;
+  });
 };
 
 const getCacheKeyForMediaQueryOptions = (
@@ -177,8 +216,9 @@ const getCacheOptions = (
 export const revalidateMediaKey = (immediate = false) => {
   pendingFullPageReads.clear();
   pendingGridPageReads.clear();
-  shuffleGridCache.pages.clear();
-  shuffleGridCache.revision++;
+  shuffleReadCache.pages.clear();
+  shuffleReadCache.nearby.clear();
+  shuffleReadCache.revision++;
   pendingNearbyReads.clear();
   pendingDetailPrimaryReads.clear();
   return revalidateTag(KEY_MEDIA, immediate ? { expire: 0 } : 'max');
@@ -354,29 +394,10 @@ export const getGridMetadataPageCached = (options: Parameters<typeof getGridMeta
     if (!options.shuffleSeed || areOptionsSensitive(options) || options.includeMissingStorageStatus) {
       return readPage();
     }
-    const { pages } = shuffleGridCache;
-    const cached = pages.get(pageKey);
-    if (cached) {
-      pages.delete(pageKey);
-      if (cached.expiresAt > Date.now()) {
-        pages.set(pageKey, cached);
-        return Promise.resolve(cached.page);
-      }
-    }
-    const revision = shuffleGridCache.revision;
-    return sharePendingMediaRead(pendingGridPageReads, `${revision}:${pageKey}`, async () => {
-      const page = await getGridMetadataPage(options);
-      // Back can replay the same seed and cursor. A new seed reads current
-      // rows and never adds an entry to Next's persistent Data Cache.
-      if (revision === shuffleGridCache.revision) {
-        pages.set(pageKey, { page, expiresAt: Date.now() + RECENT_SHUFFLE_GRID_PAGE_MS });
-        if (pages.size > MAX_RECENT_SHUFFLE_GRID_PAGES) {
-          const oldest = pages.keys().next();
-          if (!oldest.done) { pages.delete(oldest.value); }
-        }
-      }
-      return page;
-    });
+    // Back can replay the same seed and cursor without filling Next's Data Cache.
+    return readRecentShuffle(shuffleReadCache.pages, pendingGridPageReads, pageKey,
+      MAX_RECENT_SHUFFLE_GRID_PAGES, RECENT_SHUFFLE_GRID_PAGE_MS,
+      () => getGridMetadataPage(options));
   }
   // Other reads are JSON responses. Cached ISO strings can pass through
   // directly because the browser already restores dates after decoding.
@@ -424,12 +445,18 @@ export const getMediaNearIdCached = (
     const byId = new Map(compacted.map(photo => [photo.id, photo]));
     return { ...nearby, photos: nearby.photos.map(photo => byId.get(photo.id) ?? photo) };
   };
-  const readNearby = (id: string, queryOptions: MediaQueryOptions) =>
-    sharePendingMediaRead(
-      pendingNearbyReads,
-      JSON.stringify([projection, id, queryOptions]),
-      () => fetchNearby(id, queryOptions),
-    );
+  const readNearby = (id: string, queryOptions: MediaQueryOptions) => {
+    const key = JSON.stringify([projection, id, queryOptions]);
+    const read = () => fetchNearby(id, queryOptions);
+    if (projection !== 'cards' || queryOptions.sortBy !== 'shuffle' ||
+        !queryOptions.shuffleSeed || areOptionsSensitive(queryOptions)) {
+      return sharePendingMediaRead(pendingNearbyReads, key, read);
+    }
+    return readRecentShuffle(shuffleReadCache.nearby, pendingNearbyReads, key,
+      MAX_RECENT_SHUFFLE_DETAIL_WINDOWS, RECENT_SHUFFLE_DETAIL_WINDOW_MS,
+      read,
+      nearby => nearby.indexNumber !== undefined);
+  };
   const read = options.sortBy === 'shuffle' ? readNearby : unstable_cache(
     readNearby,
     [projection === 'cards' ? 'detail-nearby-card-metadata' : 'detail-nearby-metadata', ...cacheKeys],
