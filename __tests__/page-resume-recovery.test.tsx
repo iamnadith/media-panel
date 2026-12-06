@@ -4,13 +4,18 @@ import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
 import {
   PRESERVE_SHUFFLE_ON_RELOAD_COOKIE, SHUFFLE_RELOAD_REQUEST_COOKIE, SHUFFLE_ROTATED_ON_RELOAD_COOKIE,
 } from '@/media/sort';
-import { SHUFFLE_RELOAD_BEFORE_PAINT, SHUFFLE_RELOAD_NAVIGATING, SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
+import { reloadPreservingShuffle, SHUFFLE_RELOAD_BEFORE_PAINT, SHUFFLE_RELOAD_NAVIGATING, SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
+import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 
 const mockRefresh = jest.fn();
 const mockRouter = { refresh: mockRefresh };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
 jest.mock('../src/app/path', () => ({}));
 jest.mock('../src/media/sort/shuffle-actions', () => ({ rotateShuffleSeedAction: jest.fn(async () => 'fresh-seed') }));
+jest.mock('../src/media/sort/reload', () => ({
+  ...jest.requireActual('../src/media/sort/reload'),
+  reloadPreservingShuffle: jest.fn(),
+}));
 
 const runBeforePaint = (path: string, reload: () => void = () => {
   throw new Error('Navigation unavailable');
@@ -243,3 +248,29 @@ it('drops stale repaint work when the page hides again or unmounts', () => {
     jest.useRealTimers();
   }
 });
+
+it.each(['Back already changed the entry', 'Back is still in flight'])(
+  'does not run a delayed resume reload when %s', async scenario => {
+    jest.useFakeTimers();
+    mockRefresh.mockClear();
+    jest.mocked(reloadPreservingShuffle).mockClear();
+    const initialUrl = window.location.href;
+    const view = render(<><PageResumeRecovery /><main data-page-content /></>);
+    try {
+      fireEvent(document, new Event('resume'));
+      act(() => jest.advanceTimersByTime(200));
+      expect(mockRefresh).toHaveBeenCalledTimes(1);
+      if (scenario === 'Back already changed the entry') {
+        window.history.replaceState(null, '', '/back-destination');
+      } else {
+        announceMediaNavigationStart();
+      }
+      act(() => jest.advanceTimersByTime(1_600));
+      expect(reloadPreservingShuffle).not.toHaveBeenCalled();
+    } finally {
+      view.unmount();
+      window.history.replaceState(null, '', initialUrl);
+      jest.useRealTimers();
+    }
+  },
+);

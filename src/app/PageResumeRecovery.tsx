@@ -7,6 +7,7 @@ import {
   shouldRotateShuffleAfterNavigation,
 } from '@/media/sort/reload';
 import { rotateShuffleSeedAction } from '@/media/sort/shuffle-actions';
+import { getDetailNavigationVersion } from '@/media/detail-navigation-status';
 import {
   currentHistoryKey, ensureLegacyHistoryTracking, subscribeToHistoryEntryChanges,
 } from '@/utility/back-navigation';
@@ -136,6 +137,12 @@ export default function PageResumeRecovery() {
       if (recoveringRef.current) { return; }
       recoveringRef.current = true;
       clearTimers();
+      const entry = currentHistoryKey();
+      const href = window.location.href;
+      const navigation = getDetailNavigationVersion();
+      const isSameVisibleEntry = () => document.visibilityState !== 'hidden' &&
+        href === window.location.href && entry === currentHistoryKey() &&
+        navigation === getDetailNavigationVersion();
 
       // Let the browser restore its viewport/compositor before asking Next to
       // reconcile the RSC tree. This avoids refreshing into the same black
@@ -145,7 +152,7 @@ export default function PageResumeRecovery() {
         recoveryFrame = window.requestAnimationFrame(() => {
           recoveryFrame = window.requestAnimationFrame(() => {
             recoveryFrame = undefined;
-            if (document.visibilityState === 'hidden') {
+            if (!isSameVisibleEntry()) {
               recoveringRef.current = false;
               return;
             }
@@ -202,11 +209,11 @@ export default function PageResumeRecovery() {
             fallbackTimer = window.setTimeout(() => {
               fallbackTimer = undefined;
               const currentContent = document.querySelector('[data-page-content]');
-              if (
+              if (isSameVisibleEntry() && (
                 !currentContent ||
                 !currentContent.firstElementChild ||
                 currentContent.getBoundingClientRect().height === 0
-              ) {
+              )) {
                 reloadPreservingShuffle();
               }
               recoveringRef.current = false;
