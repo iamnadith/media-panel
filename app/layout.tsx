@@ -28,6 +28,7 @@ import SelectMediaProvider from '@/admin/select/SelectMediaProvider';
 import Script from 'next/script';
 import DeferredGlobalFeatures from '@/app/DeferredGlobalFeatures';
 import IdleSessionLogout from '@/auth/IdleSessionLogout';
+import { FavoriteSaveRecovery } from '@/auth/usePersonalFavorite';
 import PageResumeRecovery from '@/app/PageResumeRecovery';
 import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPanel';
 import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
@@ -112,6 +113,7 @@ export default async function RootLayout({
               <ThemeColors />
               <ThemeProvider attribute="class" defaultTheme={DEFAULT_THEME}>
                 <SwrConfigClient>
+                  <FavoriteSaveRecovery />
                   <SharedHoverProvider>
                     <DeferredGlobalFeatures
                       onLastUpload={async () => {

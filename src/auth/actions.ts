@@ -750,11 +750,14 @@ export const getPersonalFavoriteIdsAction = async (expectedAccount?: string) => 
 export const setPersonalFavoriteAction = async (
   mediaId: string,
   isFavorite: boolean,
+  expectedAccount: string,
 ) => {
-  if (isLocalAuthBypassEnabled()) { return isFavorite; }
   if (!mediaId) { throw new Error('Media id is required'); }
   const session = await auth();
-  if (!isVerifiedSession(session)) { throw new Error('Unauthorized'); }
+  if (isLocalAuthBypassEnabled() || !isVerifiedSession(session) ||
+      !expectedAccount || session.user.email !== expectedAccount) {
+    throw new Error('Unauthorized');
+  }
   return setUserFavorite(session.user.id, mediaId, isFavorite);
 };
 
