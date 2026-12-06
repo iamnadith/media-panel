@@ -20,8 +20,6 @@ import Credentials from 'next-auth/providers/credentials';
 import Google from 'next-auth/providers/google';
 import {
   AppUser,
-  clearLoginVerificationChallenge,
-  createLoginVerificationChallenge,
   findUserSessionStateById,
   getGoogleSignInState,
   markTotpCounterUsed,
@@ -200,17 +198,13 @@ const nextAuth = NextAuth({
             allowInitialSuperAdmin,
             allowNewUser: newRegistrationsEnabled,
             expectedLinkUserId: link?.userId,
+            startLoginVerification: true,
           });
           if (link) { await clearGoogleAccountLink(); }
           if (allowInitialSuperAdmin) {
             await clearGoogleSuperAdminSetup();
           }
-          const loginVerificationNonce = appUser.twoFactorEnabled
-            ? await createLoginVerificationChallenge(appUser.id)
-            : undefined;
-          if (!loginVerificationNonce) {
-            await clearLoginVerificationChallenge(appUser.id);
-          }
+          const loginVerificationNonce = appUser.loginVerificationNonce;
           token.id = appUser.id;
           token.role = appUser.role;
           token.status = appUser.status;

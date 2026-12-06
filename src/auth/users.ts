@@ -817,6 +817,7 @@ export const upsertGoogleUser = async ({
   allowInitialSuperAdmin = false,
   allowNewUser = true,
   expectedLinkUserId,
+  startLoginVerification = false,
 }: {
   googleSub: string
   email: string
@@ -825,8 +826,10 @@ export const upsertGoogleUser = async ({
   allowInitialSuperAdmin?: boolean
   allowNewUser?: boolean
   expectedLinkUserId?: string
+  startLoginVerification?: boolean
 }) => {
   await ensureAuthTables();
+  const verificationNonce = startLoginVerification ? crypto.randomUUID() : null;
   return withPostgresTransaction(async client => {
     // Serializes first-run password and Google setup across app instances.
     // Exactly one request can claim the initial super-admin role.
@@ -861,6 +864,11 @@ export const upsertGoogleUser = async ({
             profile_image_url=$4,
             role=CASE WHEN $5 THEN 'superadmin' ELSE role END,
             status=CASE WHEN $5 THEN 'active' ELSE status END,
+            login_verification_nonce=CASE
+              WHEN $6::text IS NULL THEN login_verification_nonce
+              WHEN two_factor_enabled THEN $6
+              ELSE NULL
+            END,
             updated_at=now()
         WHERE id=$1
         RETURNING ${publicFields}
@@ -870,6 +878,7 @@ export const upsertGoogleUser = async ({
         name.trim(),
         profileImageUrl ?? null,
         isInitialSuperAdmin,
+        verificationNonce,
       ]);
       return mapUser(rows[0]);
     }
@@ -887,6 +896,11 @@ export const upsertGoogleUser = async ({
             profile_image_url=$3,
             role=CASE WHEN $4 THEN 'superadmin' ELSE role END,
             status=CASE WHEN $4 THEN 'active' ELSE status END,
+            login_verification_nonce=CASE
+              WHEN $6::text IS NULL THEN login_verification_nonce
+              WHEN two_factor_enabled THEN $6
+              ELSE NULL
+            END,
             updated_at=now()
         WHERE id=$1
         RETURNING ${publicFields}
@@ -896,6 +910,7 @@ export const upsertGoogleUser = async ({
         profileImageUrl ?? null,
         isInitialSuperAdmin,
         !existing.email_verified,
+        verificationNonce,
       ]);
       return mapUser(rows[0]);
     }
@@ -1259,37 +1274,6 @@ export const markTotpCounterUsed = async (userId: string, counter: number) => {
     RETURNING *
   `, [userId, counter]);
   return Boolean(rows[0]);
-};
-
-export const createLoginVerificationChallenge = async (userId: string) => {
-  await ensureAuthTables();
-  const nonce = crypto.randomUUID();
-  await query(`
-    UPDATE ${AUTH_USERS_TABLE}
-    SET login_verification_nonce=$2, updated_at=now()
-    WHERE id=$1
-  `, [userId, nonce]);
-  return nonce;
-};
-
-export const clearLoginVerificationChallenge = async (
-  userId: string,
-  nonce?: string,
-) => {
-  await ensureAuthTables();
-  if (nonce) {
-    await query(`
-      UPDATE ${AUTH_USERS_TABLE}
-      SET login_verification_nonce=NULL, updated_at=now()
-      WHERE id=$1 AND login_verification_nonce=$2
-    `, [userId, nonce]);
-    return;
-  }
-  await query(`
-    UPDATE ${AUTH_USERS_TABLE}
-    SET login_verification_nonce=NULL, updated_at=now()
-    WHERE id=$1
-  `, [userId]);
 };
 
 export const completeLoginVerificationChallenge = async (

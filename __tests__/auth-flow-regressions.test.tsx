@@ -32,6 +32,7 @@ import {
   sendSmsVerificationCode,
   sendVerificationEmail,
   updateUser,
+  upsertGoogleUser,
   verifyCode,
   verifyPassword,
   type AppUser,
@@ -92,6 +93,9 @@ jest.mock('../src/auth/google-link', () => ({
   clearGoogleAccountLink: jest.fn(),
   getGoogleAccountLink: jest.fn(),
 }));
+jest.mock('../src/auth/google-setup', () => ({
+  isGoogleSuperAdminSetup: async () => false,
+}));
 jest.mock('../src/auth/CompleteSignInVerificationForm', () => () => null);
 jest.mock('../src/auth/AuthPageShell', () => () => null);
 jest.mock('../src/i18n/state/server', () => ({}));
@@ -119,6 +123,7 @@ jest.mock('../src/auth/users', () => ({
   sendVerificationEmail: jest.fn(),
   sendSmsVerificationCode: jest.fn(),
   updateUser: jest.fn(),
+  upsertGoogleUser: jest.fn(),
   verifyCode: jest.fn(),
   verifyPassword: jest.fn(),
 }));
@@ -572,6 +577,39 @@ it.each(['active', 'disabled'] as const)('checks the matching %s Google account'
   expect(lookup).toHaveBeenCalledWith('google-id', profileEmail);
   expect(lookup).toHaveBeenCalledTimes(1);
 });
+
+it.each(['test-nonce', 'newer-nonce', undefined])(
+  'validates the persisted Google challenge against the current session state (%s)',
+  async storedNonce => {
+    const jwt = (jest.mocked(NextAuth).mock.calls[0][0] as NextAuthConfig).callbacks!.jwt!;
+    const account = { id: 'account', email: profileEmail, name: 'Account',
+      role: 'user', status: 'active' } as const;
+    const loginVerificationNonce = storedNonce === undefined ? undefined : 'test-nonce';
+    jest.mocked(upsertGoogleUser).mockResolvedValueOnce({
+      ...account, twoFactorEnabled: Boolean(loginVerificationNonce), loginVerificationNonce,
+    } as AppUser);
+    jest.mocked(findUserSessionStateById).mockResolvedValueOnce({
+      ...account, hasActiveSuperAdmin: true, loginVerificationNonce: storedNonce,
+    });
+
+    const token = await jwt({
+      token: {},
+      user: {},
+      account: { provider: 'google', type: 'oidc', providerAccountId: 'google-id' },
+      profile: { email: profileEmail, sub: 'google-id' },
+    });
+
+    expect(upsertGoogleUser).toHaveBeenLastCalledWith(expect.objectContaining({
+      startLoginVerification: true,
+    }));
+    const pending = storedNonce === 'test-nonce';
+    expect(token).toMatchObject({
+      id: storedNonce === 'newer-nonce' ? undefined : account.id,
+      twoFactorPending: pending,
+      loginVerificationNonce: pending ? storedNonce : undefined,
+    });
+  },
+);
 
 it('starts validating the sign-in session before the site access read finishes', async () => {
   let finishAccess!: (value: typeof openPageAccess) => void;
