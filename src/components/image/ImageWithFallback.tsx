@@ -139,7 +139,7 @@ export default function ImageWithFallback({
   blurCompatibilityLevel = 'low',
   classNameFallback,
   priority,
-  unoptimized = false,
+  unoptimized: unoptimizedFromProps = false,
   fallbackToUnoptimized = false,
   recoverVisibleImage = false,
   observeImageResize = true,
@@ -175,6 +175,11 @@ export default function ImageWithFallback({
   const [directRetry, setDirectRetry] = useState(0);
   const isLoading = loadedSource !== props.src;
   const didError = failedSource === props.src;
+  // Next's default local image policy rejects query strings at render time.
+  // Keep the browser URL intact without widening the optimizer's allowlist.
+  const hasLocalQuery = typeof props.src === 'string' &&
+    /^\/(?!\/)[^#?\\]*\?[^#]/.test(props.src);
+  const unoptimized = unoptimizedFromProps || hasLocalQuery;
   const [isDirectFallback, setIsDirectFallback] = useState(() =>
     fallbackToUnoptimized && typeof props.src === 'string' && (
       (directFallbackSources.get(props.src) ?? 0) > Date.now()
@@ -198,7 +203,8 @@ export default function ImageWithFallback({
       readySource.current = props.src;
       onImageReady();
     }
-  }, [directFallbackSrc, isDirectFallback, onImageReady, props.src]);
+  }, [directFallbackSrc, isDirectFallback, onImageReady, props.src,
+    setFailedSource, setLoadedSource]);
 
   const onLoad = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
@@ -319,6 +325,8 @@ export default function ImageWithFallback({
       isDirectFallback,
       onImageError,
       props.src,
+      setFailedSource,
+      setLoadedSource,
       unoptimized,
     ],
   );

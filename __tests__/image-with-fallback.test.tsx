@@ -5,6 +5,7 @@ import { INITIAL_UPLOAD_STATE } from '@/admin/upload';
 import { act, fireEvent, render } from '@testing-library/react';
 
 const mockImageRender = jest.fn();
+const actualGetImageProps = jest.requireActual('next/image').getImageProps;
 
 jest.mock('next/image', () => ({
   __esModule: true,
@@ -26,6 +27,10 @@ jest.mock('next/image', () => ({
     unoptimized?: boolean
   }) => {
     mockImageRender();
+    // Match Next's render-time validation for local paths with a query string.
+    if (src.startsWith('/') && src.includes('?')) {
+      actualGetImageProps({ src, alt, width: 640, height: 400, unoptimized });
+    }
     return <img
       ref={ref}
       alt={alt}
@@ -45,6 +50,15 @@ describe('optimized image fallback', () => {
       .mockImplementation(() => new DOMRect(0, 100, 300, 200));
   });
   afterEach(() => { jest.restoreAllMocks(); });
+
+  it('loads a versioned local thumbnail directly and still optimizes plain paths', () => {
+    const view = render(<>
+      <ImageWithFallback src="/thumb.jpg?v=2" alt="Versioned" width={320} height={200} />
+      <ImageWithFallback src="/plain.jpg" alt="Plain" width={320} height={200} />
+    </>);
+    expect(view.getByAltText('Versioned').getAttribute('src')).toBe('/thumb.jpg?v=2');
+    expect(view.getByAltText('Plain').getAttribute('src')).toMatch(/^\/_next\/image\?/);
+  });
 
   it('reads the optimizer cooldown once across repeated image mounts', () => {
     const getItem = jest.spyOn(Storage.prototype, 'getItem');
