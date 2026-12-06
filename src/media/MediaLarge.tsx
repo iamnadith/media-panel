@@ -208,6 +208,18 @@ const formatVideoDuration = (seconds?: number) => {
 const formatVideoLibraryLabel = (value?: string) =>
   value?.replaceAll('-', ' ');
 
+let videoFrameRateFormatter: Intl.NumberFormat | undefined;
+const formatVideoFrameRate = (frameRate: number) =>
+  (videoFrameRateFormatter ??= new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 0,
+  })).format(frameRate);
+
+const getVideoLibraryLabels = (values: string[]) => values.map(value => ({
+  value,
+  label: formatVideoLibraryLabel(value) ?? value,
+})).filter(({ label }) => Boolean(label));
+
 function FullVideoLoadingStatus({ buffering }: { buffering: boolean }) {
   return (
     <div
@@ -1526,7 +1538,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     refTriggers,
   });
 
-  const tags = sortTagsArray(photo.tags, primaryTag);
+  const tags = useMemo(() => sortTagsArray(photo.tags, primaryTag), [photo.tags, primaryTag]);
 
   const mediaCamera = cameraFromMedia(photo);
   const mediaLens = lensFromMedia(photo);
@@ -1554,32 +1566,16 @@ const MediaLargeContent = memo(function MediaLargeContent({
       displayTranscodeStatus
     );
   const videoDurationText = formatVideoDuration(photo.durationSeconds);
-  const videoFrameRateText = photo.frameRate
-    ? new Intl.NumberFormat(undefined, {
-      maximumFractionDigits: 2,
-      minimumFractionDigits: 0,
-    }).format(photo.frameRate)
-    : undefined;
+  const videoFrameRateText = photo.frameRate ? formatVideoFrameRate(photo.frameRate) : undefined;
   const videoResolutionText = photo.mediaWidth && photo.mediaHeight
     ? `${photo.mediaWidth} × ${photo.mediaHeight}`
     : undefined;
 
-  const videoLibraryCategories = photo.categories
-    .map(category => ({
-      value: category,
-      label: formatVideoLibraryLabel(category) ?? category,
-    }))
-    .filter(({ label }) => Boolean(label));
-  const videoLibraryContentTypes = photo.contentType
-    .map(contentType => ({
-      value: contentType,
-      label: formatVideoLibraryLabel(contentType) ?? contentType,
-    }))
-    .filter(({ label }) => Boolean(label));
+  const videoLibraryCategories = useMemo(() => getVideoLibraryLabels(photo.categories), [photo.categories]);
+  const videoLibraryContentTypes = useMemo(() => getVideoLibraryLabels(photo.contentType), [photo.contentType]);
   const videoLibraryStudio = photo.studio?.trim();
-  const videoLibraryPerformers = photo.performers
-    .map(performer => performer.trim())
-    .filter(Boolean);
+  const videoLibraryPerformers = useMemo(() => photo.performers
+    .map(performer => performer.trim()).filter(Boolean), [photo.performers]);
 
   useVisibility({ ref, onVisible });
 
