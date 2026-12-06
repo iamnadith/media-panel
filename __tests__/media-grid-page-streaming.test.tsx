@@ -41,6 +41,9 @@ jest.mock('../src/media/TopMediaEntities', () => ({
 it.each([true, false])('keeps the first grid cards mounted while category data streams (mobile links: %s)', async hasTags => {
   let resolveCategories!: (data: MediaSetCategories) => void;
   const categoryData = new Promise<MediaSetCategories>(resolve => { resolveCategories = resolve; });
+  type AboutText = { aboutTextSafelyParsedHtml: string };
+  let resolveAbout!: (about: AboutText) => void;
+  const aboutText = new Promise<AboutText>(resolve => { resolveAbout = resolve; });
   await act(async () => {
     render(<MediaGridPageClient
       photos={[{ id: 'first-card' } as Media]}
@@ -49,7 +52,7 @@ it.each([true, false])('keeps the first grid cards mounted while category data s
       sortBy="takenAt"
       sortWithPriority={false}
       categoryData={categoryData}
-      aboutTextSafelyParsedHtml="About this grid"
+      aboutText={aboutText}
     />);
   });
 
@@ -59,6 +62,14 @@ it.each([true, false])('keeps the first grid cards mounted while category data s
 
   await act(async () => {
     resolveCategories({ tags: hasTags ? [{ tag: 'landscape' }] : [] } as MediaSetCategories);
+  });
+
+  expect(screen.getByText('first-card')).toBe(grid);
+  expect(screen.queryByRole('complementary')).toBeNull();
+  expect(Boolean(screen.queryByRole('navigation'))).toBe(hasTags);
+
+  await act(async () => {
+    resolveAbout({ aboutTextSafelyParsedHtml: 'About this grid' });
   });
 
   expect(screen.getByText('first-card')).toBe(grid);

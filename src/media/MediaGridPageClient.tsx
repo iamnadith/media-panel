@@ -18,7 +18,11 @@ import { useReportMediaFeedSort } from './sort/useMediaSortQuery';
 
 type GridCategoryData = Promise<MediaSetCategories>;
 type SidebarProps = Omit<ComponentProps<typeof MediaGridSidebar>, keyof MediaSetCategories>;
-type GridSidebarProps = Omit<SidebarProps, 'containerHeight'> & { categoryData: GridCategoryData };
+type AboutText = Pick<SidebarProps, 'aboutTextSafelyParsedHtml' | 'aboutTextHasBrParagraphBreaks'>;
+type GridSidebarProps = Omit<SidebarProps, keyof AboutText | 'containerHeight'> & {
+  categoryData: GridCategoryData
+  aboutText?: Promise<AboutText>
+};
 
 // Match the md breakpoint used by AppGrid's desktop sidebar column.
 const desktopSidebarQuery = () => window.matchMedia?.('(min-width: 48rem)');
@@ -52,9 +56,12 @@ function MobileGridCategories({ categoryData }: { categoryData: GridCategoryData
   />;
 }
 
-function DesktopGridCategories({ categoryData, ...props }: GridSidebarProps & { containerHeight: number }) {
+function DesktopGridCategories({
+  categoryData, aboutText, ...props
+}: GridSidebarProps & { containerHeight: number }) {
   const categories = use(categoryData);
-  return <MediaGridSidebar {...categories} {...props} />;
+  const about = aboutText ? use(aboutText) : undefined;
+  return <MediaGridSidebar {...categories} {...about} {...props} />;
 }
 
 function DesktopGridSidebar(props: GridSidebarProps) {
@@ -98,10 +105,10 @@ export default function MediaGridPageClient({
   sortWithPriority,
   shuffleSeed,
   categoryData,
-  aboutTextSafelyParsedHtml,
-  aboutTextHasBrParagraphBreaks,
-}: Pick<SidebarProps, 'aboutTextSafelyParsedHtml' | 'aboutTextHasBrParagraphBreaks'> & {
+  aboutText,
+}: {
   categoryData: GridCategoryData
+  aboutText?: Promise<AboutText>
   photos: Media[]
   photosCount: number
   photosCountWithExcludes: number | Promise<number>
@@ -133,8 +140,7 @@ export default function MediaGridPageClient({
           <DesktopGridSidebar
             categoryData={categoryData}
             photosCount={photosCountWithExcludes}
-            aboutTextSafelyParsedHtml={aboutTextSafelyParsedHtml}
-            aboutTextHasBrParagraphBreaks={aboutTextHasBrParagraphBreaks}
+            aboutText={aboutText}
           />
         }
       />

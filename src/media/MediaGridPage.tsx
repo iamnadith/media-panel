@@ -1,24 +1,20 @@
-import { ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import MediaGridPageClient from './MediaGridPageClient';
-import {
-  htmlHasBrParagraphBreaks,
-  safelyParseFormattedHtml,
-} from '@/utility/html';
 import { PAGE_ABOUT } from '@/app/config';
 
 export default function MediaGridPage(
   props: ComponentProps<typeof MediaGridPageClient>,
 ) {
-  const aboutTextSafelyParsedHtml = PAGE_ABOUT
-    ? safelyParseFormattedHtml(PAGE_ABOUT)
+  const source = PAGE_ABOUT;
+  // Stream optional sidebar text with the other sidebar data.
+  const aboutText = source
+    ? import('@/utility/html').then(({
+      htmlHasBrParagraphBreaks, safelyParseFormattedHtml,
+    }) => ({
+      aboutTextSafelyParsedHtml: safelyParseFormattedHtml(source),
+      aboutTextHasBrParagraphBreaks: htmlHasBrParagraphBreaks(source),
+    }))
     : undefined;
-  const aboutTextHasBrParagraphBreaks = PAGE_ABOUT
-    ? htmlHasBrParagraphBreaks(PAGE_ABOUT)
-    : false;
 
-  return <MediaGridPageClient {...{
-    ...props,
-    aboutTextSafelyParsedHtml,
-    aboutTextHasBrParagraphBreaks,
-  }} />;
+  return <MediaGridPageClient {...props} aboutText={aboutText} />;
 }
