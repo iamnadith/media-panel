@@ -278,7 +278,6 @@ export default function ImageWithFallback({
         // Keep an unfinished optimized request alive. Only swap it, or retry
         // a failed direct image, when storage has returned a usable response.
         cancelProbe = queueVisibleImageProbe(directFallbackSrc, isStillVisible, () => {
-          if (!isStillVisible()) { return; }
           if (isDirect) { setDirectRetry(attempt => attempt + 1); }
           else { setIsDirectFallback(true); }
         });

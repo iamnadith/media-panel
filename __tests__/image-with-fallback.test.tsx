@@ -1,5 +1,6 @@
 import ImageWithFallback from '@/components/image/ImageWithFallback';
 import { ImageFallbackDebugContext } from '@/components/image/ImageFallbackDebugContext';
+import { queueVisibleImageProbe } from '@/components/image/visible-image-probe';
 import { AppStateContext } from '@/app/AppState';
 import { INITIAL_UPLOAD_STATE } from '@/admin/upload';
 import { act, fireEvent, render } from '@testing-library/react';
@@ -358,6 +359,46 @@ describe('optimized image fallback', () => {
     } finally {
       createImage.mockRestore();
       jest.useRealTimers();
+    }
+  });
+
+  it('shares a Drive retry across cards without using an extra recovery slot', () => {
+    const requested: HTMLImageElement[] = [];
+    jest.spyOn(window, 'Image').mockImplementation(() => {
+      const image = document.createElement('img');
+      requested.push(image);
+      return image;
+    });
+    const cancels: (() => void)[] = [];
+    const visible = () => true;
+    const first = jest.fn();
+    const second = jest.fn();
+    const outside = jest.fn();
+    const source = 'https://storage.example/shared-poster.jpg';
+    const key = `drive-retry:${source}`;
+    let isOutsideVisible = true;
+    try {
+      const firstUrl = `${source}?posterRetry=1`;
+      cancels.push(queueVisibleImageProbe(firstUrl, visible, first, key));
+      cancels.push(queueVisibleImageProbe(`${source}?posterRetry=2`, visible, second, key));
+      cancels.push(queueVisibleImageProbe(`${source}?posterRetry=3`, () => isOutsideVisible, outside, key));
+      for (const id of [1, 2, 3]) {
+        cancels.push(queueVisibleImageProbe(`https://storage.example/other-${id}.jpg`, visible, jest.fn()));
+      }
+      expect(requested.map(image => image.src)).toEqual([
+        firstUrl, 'https://storage.example/other-1.jpg', 'https://storage.example/other-2.jpg',
+      ]);
+
+      cancels[0]();
+      isOutsideVisible = false;
+      expect(requested[0].src).toBe(firstUrl);
+      fireEvent.load(requested[0]);
+      expect(first).not.toHaveBeenCalled();
+      expect(outside).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledWith(firstUrl);
+      expect(requested[3].src).toBe('https://storage.example/other-3.jpg');
+    } finally {
+      cancels.forEach(cancel => cancel());
     }
   });
 

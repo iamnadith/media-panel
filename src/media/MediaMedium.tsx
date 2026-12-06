@@ -179,9 +179,9 @@ function VideoCard({
         if (url.search) { return; }
         url.searchParams.set('posterRetry', String(Date.now()));
         const freshSrc = url.toString();
-        cancelProbe = queueVisibleImageProbe(freshSrc, canProbe, () => {
-          if (canProbe()) { setPosterRecovery({ source: stableDrivePoster, attempt: 'fresh', freshSrc }); }
-        });
+        cancelProbe = queueVisibleImageProbe(freshSrc, canProbe, loadedSrc => {
+          setPosterRecovery({ source: stableDrivePoster, attempt: 'fresh', freshSrc: loadedSrc });
+        }, `drive-retry:${stableDrivePoster}`);
       }, VISIBLE_POSTER_PROBE_MS);
     };
     const unsubscribe = subscribeToImageRecovery(event => {
