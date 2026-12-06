@@ -117,12 +117,72 @@ export const getMediaDeletionQueueStatuses = async (mediaIds: string[]) => {
   const { rows } = await query<{
     media_id: string
     title: string | null
-    status: string
+    status: string | null
     error_message: string | null
+    media_exists: boolean
   }>(`
-    SELECT media_id, title, status, error_message
-    FROM media_deletion_queue
-    WHERE media_id = ANY($1::text[])
+    SELECT
+      requested.media_id,
+      COALESCE(queue.title, media.title) AS title,
+      queue.status,
+      queue.error_message,
+      media.id IS NOT NULL AS media_exists
+    FROM unnest($1::text[]) AS requested(media_id)
+    LEFT JOIN media_deletion_queue queue USING (media_id)
+    LEFT JOIN media ON media.id = requested.media_id
   `, [mediaIds]);
-  return rows;
+
+  const missingQueueIds = rows
+    .filter(row => row.status === null)
+    .map(row => row.media_id);
+  const completedIds = new Set<string>();
+  if (missingQueueIds.length > 0) {
+    const { rows: logTables } = await query<{ activity_log: string | null }>(`
+      SELECT to_regclass('public.backend_activity_log')::text AS activity_log
+    `);
+    if (logTables[0]?.activity_log) {
+      const { rows: completedRows } = await query<{ media_id: string }>(`
+        SELECT DISTINCT media_id
+        FROM backend_activity_log
+        WHERE media_id = ANY($1::text[])
+          AND category = 'orchestrator'
+          AND event = 'deletion_completed'
+          AND status = 'success'
+      `, [missingQueueIds]);
+      completedRows.forEach(row => completedIds.add(row.media_id));
+    }
+  }
+
+  return rows.map(row => {
+    if (row.status !== null) {
+      return {
+        media_id: row.media_id,
+        title: row.title,
+        status: row.status,
+        error_message: row.error_message,
+      };
+    }
+    if (row.media_exists) {
+      return {
+        media_id: row.media_id,
+        title: row.title,
+        status: 'not_queued',
+        error_message: 'The media is still present, but its deletion job is missing.',
+      };
+    }
+    if (completedIds.has(row.media_id)) {
+      return {
+        media_id: row.media_id,
+        title: row.title,
+        status: 'completed',
+        error_message: null,
+      };
+    }
+    return {
+      media_id: row.media_id,
+      title: row.title,
+      status: 'unknown',
+      error_message: null,
+    };
+  });
 };

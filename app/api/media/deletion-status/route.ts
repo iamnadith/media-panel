@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isSessionAuthorized } from '@/auth/api';
-import { revalidateMedia } from '@/media/cache';
 import { getMediaDeletionQueueStatuses } from '@/media/deletion';
 
 export const dynamic = 'force-dynamic';
@@ -24,20 +23,18 @@ export async function POST(request: NextRequest) {
     );
   }
   const rows = await getMediaDeletionQueueStatuses(mediaIds);
-  const queuedById = new Map(rows.map(row => [row.media_id, row]));
-  const completedIds = mediaIds.filter(mediaId => !queuedById.has(mediaId));
-  completedIds.forEach(revalidateMedia);
+  const statusById = new Map(rows.map(row => [row.media_id, row]));
   return NextResponse.json({
     items: mediaIds.map(mediaId => {
-      const queued = queuedById.get(mediaId);
-      return queued
+      const result = statusById.get(mediaId);
+      return result
         ? {
           mediaId,
-          title: queued.title || undefined,
-          status: queued.status,
-          error: queued.error_message || undefined,
+          title: result.title || undefined,
+          status: result.status,
+          error: result.error_message || undefined,
         }
-        : { mediaId, status: 'completed' };
+        : { mediaId, status: 'unknown' };
     }),
   });
 }

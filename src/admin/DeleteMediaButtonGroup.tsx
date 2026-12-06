@@ -54,9 +54,15 @@ export default function DeleteMediaButtonGroup({
               registerAdminUpdate?.();
             }
             onDelete?.();
+            let completionCacheInvalidated = false;
             void monitorMediaDeletion(
               photoIds,
               toastText ?? `${photosText} deleted`,
+              () => {
+                if (!clearLocalState || completionCacheInvalidated) { return; }
+                completionCacheInvalidated = true;
+                invalidateSwr?.();
+              },
             );
           })
           .catch(error => toastWarning(

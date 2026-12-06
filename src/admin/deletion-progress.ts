@@ -25,12 +25,14 @@ const sleep = (milliseconds: number) => new Promise(resolve => {
 export const monitorMediaDeletion = async (
   mediaIds: string[],
   completionMessage: string,
+  onCompleted?: (mediaId: string) => void,
 ) => {
   const ids = Array.from(new Set(mediaIds));
   if (ids.length === 0) { return; }
 
   const completedIds = new Set<string>();
-  const failedIds = new Set<string>();
+  const missingQueueIds = new Set<string>();
+  const warnedFailedIds = new Set<string>();
   const progressToastId = `media-deletion-${Date.now()}-${ids[0]}`;
   const deadline = Date.now() + DELETION_MONITOR_TIMEOUT_MS;
 
@@ -51,8 +53,8 @@ export const monitorMediaDeletion = async (
       }
 
       for (const item of data.items || []) {
-        if (item.status === 'failed' && !failedIds.has(item.mediaId)) {
-          failedIds.add(item.mediaId);
+        if (item.status === 'failed' && !warnedFailedIds.has(item.mediaId)) {
+          warnedFailedIds.add(item.mediaId);
           toastWarning(
             `Unable to delete ${item.title || 'a file'}${item.error
               ? `: ${item.error}`
@@ -62,16 +64,33 @@ export const monitorMediaDeletion = async (
         }
         if (item.status === 'completed' && !completedIds.has(item.mediaId)) {
           completedIds.add(item.mediaId);
+          try {
+            onCompleted?.(item.mediaId);
+          } catch {
+            // Cache invalidation is best-effort and must not stop monitoring.
+          }
           toast(
-            `Deleted ${item.title || 'file'} (${completedIds.size}/${ids.length})`,
+            `Deleted ${item.title || 'file'} ` +
+              `(${completedIds.size}/${ids.length})`,
             { id: progressToastId, duration: 5_000 },
+          );
+        }
+        if (item.status === 'not_queued' &&
+          !missingQueueIds.has(item.mediaId)) {
+          missingQueueIds.add(item.mediaId);
+          toastWarning(
+            `Unable to confirm deletion for ${item.title || 'a file'}` +
+              `${item.error
+                ? `: ${item.error}`
+                : ''}`,
+            8_000,
           );
         }
       }
 
-      if (completedIds.size + failedIds.size >= ids.length) {
+      if (completedIds.size + missingQueueIds.size >= ids.length) {
         toast.dismiss(progressToastId);
-        if (failedIds.size === 0) {
+        if (missingQueueIds.size === 0) {
           toastSuccess(completionMessage);
         }
         return;
