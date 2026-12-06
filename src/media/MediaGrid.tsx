@@ -247,6 +247,7 @@ function useNearbyGridBatches(
   columnsClass: string,
   groupFixedTiles: boolean,
   initialViewportCardIndex?: number,
+  onViewportRestored?: () => void,
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState(() => {
@@ -254,6 +255,8 @@ function useNearbyGridBatches(
     return batch > INITIAL_MEDIA_BAND.last ? { first: batch, last: batch } : INITIAL_MEDIA_BAND;
   });
   const lastMeasuredRange = useRef(range);
+  const committedRange = useRef(range);
+  const restoredViewportPending = useRef(false);
   const committedTileCount = useRef(tileCount);
   const scheduleMeasurement = useRef<(() => void) | undefined>(undefined);
   const windowMedia = Boolean(aspectRatio) && tileCount > GRID_WINDOW_THRESHOLD;
@@ -262,6 +265,14 @@ function useNearbyGridBatches(
     committedTileCount.current = tileCount;
     scheduleMeasurement.current?.();
   }, [tileCount]);
+
+  useLayoutEffect(() => {
+    committedRange.current = range;
+    if (restoredViewportPending.current) {
+      restoredViewportPending.current = false;
+      onViewportRestored?.();
+    }
+  }, [onViewportRestored, range]);
 
   useLayoutEffect(() => {
     const grid = ref.current;
@@ -382,6 +393,11 @@ function useNearbyGridBatches(
       // exists. Bring its posters into the same commit instead of showing a
       // dormant row until the next scroll measurement.
       update();
+      if (committedRange.current === lastMeasuredRange.current) {
+        onViewportRestored?.();
+      } else {
+        restoredViewportPending.current = true;
+      }
     };
     scheduleMeasurement.current = schedule;
     schedule();
@@ -399,7 +415,7 @@ function useNearbyGridBatches(
       window.removeEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);
       resize?.disconnect();
     };
-  }, [aspectRatio, columnsClass, groupFixedTiles, windowMedia]);
+  }, [aspectRatio, columnsClass, groupFixedTiles, onViewportRestored, windowMedia]);
 
   return { ref, range };
 }
@@ -527,8 +543,9 @@ const MediaGridContent = memo(function MediaGridContent({
     favoriteIds?: string[]
   }) {
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
-  const entranceTargetsRef = useRef(new WeakSet<Element>());
+  const entranceTargetsRef = useRef(new Set<HTMLElement>());
   const completedEntrancesRef = useRef(new Set<string>());
+  const restoredEntranceTime = useRef(-1);
   const finishEntrance = useCallback((tile: HTMLElement) => {
     const id = tile.firstElementChild?.getAttribute('data-preview-id');
     if (id) { completedEntrancesRef.current.add(id); }
@@ -538,6 +555,51 @@ const MediaGridContent = memo(function MediaGridContent({
       entranceObserverRef.current?.unobserve(tile);
     }
   }, []);
+  const updateEntrances = useCallback((visibility: Map<HTMLElement, boolean>) => {
+    const targets = entranceTargetsRef.current;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let staggerIndex = 0;
+    for (const [target, isIntersecting] of visibility) {
+      if (!targets.has(target)) { continue; }
+      if (target.hasAttribute('data-media-grid-enter')) {
+        // A rapid scroll can put a running animation in a skipped group.
+        if (!isIntersecting) { finishEntrance(target); }
+        continue;
+      }
+      if (!isIntersecting) { continue; }
+      if (reduceMotion) {
+        finishEntrance(target);
+        continue;
+      }
+      const delay = Math.min(staggerIndex++, INITIAL_FEED_IMAGE_COUNT - 1) *
+        MEDIA_ENTRANCE_STAGGER_DELAY;
+      target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
+      target.setAttribute('data-media-grid-enter', '');
+    }
+  }, [finishEntrance]);
+  const startRestoredEntrances = useCallback(() => {
+    const targets = entranceTargetsRef.current;
+    if (!shouldAnimate || !targets.size) { return; }
+    const visibility = new Map<HTMLElement, boolean>();
+    const visible: HTMLElement[] = [];
+    const { innerHeight, innerWidth } = window;
+    // Read the mounted band in one pass before changing animation styles.
+    for (const tile of targets) {
+      const { top, bottom, left, right } = tile.getBoundingClientRect();
+      if (bottom > 0 && top < innerHeight && right > 0 && left < innerWidth &&
+          bottom > top && right > left) {
+        visible.push(tile);
+      } else if (tile.hasAttribute('data-media-grid-enter')) {
+        visibility.set(tile, false);
+      }
+    }
+    // The anchor's batch may have mounted first. Stagger in reading order.
+    visible.sort((first, second) => first.compareDocumentPosition(second) &
+      Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    for (const tile of visible) { visibility.set(tile, true); }
+    restoredEntranceTime.current = performance.now();
+    updateEntrances(visibility);
+  }, [shouldAnimate, updateEntrances]);
   const observeEntrance = useCallback((element: HTMLDivElement | null) => {
     const id = element?.firstElementChild?.getAttribute('data-preview-id');
     if (!shouldAnimate || !element ||
@@ -548,28 +610,13 @@ const MediaGridContent = memo(function MediaGridContent({
     const observer = entranceObserverRef.current ??= new IntersectionObserver(entries => {
       // After a scroll jump, the observer can deliver both entry and exit for
       // the same tile. Only its latest visibility should spend animation work.
-      const visibility = new Map<Element, boolean>();
-      for (const { target, isIntersecting } of entries) { visibility.set(target, isIntersecting); }
-      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      let staggerIndex = 0;
-      for (const [target, isIntersecting] of visibility) {
-        if (!(target instanceof HTMLElement) || !targets.has(target)) { continue; }
-        if (target.hasAttribute('data-media-grid-enter')) {
-          // A rapid scroll can put a running animation in a skipped group.
-          // Settle the tile before it is needed again.
-          if (!isIntersecting) { finishEntrance(target); }
-          continue;
+      const visibility = new Map<HTMLElement, boolean>();
+      for (const { target, isIntersecting, time } of entries) {
+        if (target instanceof HTMLElement && time >= restoredEntranceTime.current) {
+          visibility.set(target, isIntersecting);
         }
-        if (!isIntersecting) { continue; }
-        if (reduceMotion) {
-          finishEntrance(target);
-          continue;
-        }
-        const delay = Math.min(staggerIndex++, INITIAL_FEED_IMAGE_COUNT - 1) *
-          MEDIA_ENTRANCE_STAGGER_DELAY;
-        target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
-        target.setAttribute('data-media-grid-enter', '');
       }
+      updateEntrances(visibility);
     });
     targets.add(element);
     observer.observe(element);
@@ -577,7 +624,7 @@ const MediaGridContent = memo(function MediaGridContent({
       if (element.hasAttribute('data-media-grid-enter')) { finishEntrance(element); }
       if (targets.delete(element)) { observer.unobserve(element); }
     };
-  }, [finishEntrance, shouldAnimate]);
+  }, [finishEntrance, shouldAnimate, updateEntrances]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
   // AppGrid's main column uses the full width on mobile and up to 956px
   // on desktop. Match the column breakpoints so Next selects a source that
@@ -607,6 +654,7 @@ const MediaGridContent = memo(function MediaGridContent({
   const linkSortBy = sortBy ?? getFeedSortByFromPath(pathname);
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
     photos.length, tileAspectRatio, columnsClass, groupFixedTiles, initialViewportCardIndex,
+    startRestoredEntrances,
   );
   useLayoutEffect(() => {
     const grid = tileGridRef.current;

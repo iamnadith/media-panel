@@ -355,6 +355,21 @@ it('wakes a distant fixed-height group without measuring its skipped tiles', () 
 });
 
 it('activates the restored grid neighborhood without waiting for a scroll frame', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const observer = { observe: jest.fn(), unobserve: jest.fn() } as unknown as IntersectionObserver;
+  let notify!: IntersectionObserverCallback;
+  globalThis.IntersectionObserver = jest.fn(callback => {
+    notify = callback;
+    return observer;
+  }) as unknown as typeof IntersectionObserver;
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const measure = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      const id = this.firstElementChild?.getAttribute('data-preview-id');
+      return id != null && this.parentElement?.hasAttribute('data-media-grid-layout-group')
+        ? new DOMRect(0, (Number(id) - 180) * 100, 600, 100)
+        : getRect.call(this);
+    });
   jest.useFakeTimers();
   const photos = Array.from({ length: 240 }, (_, index) => ({ id: String(index) }) as Media);
   const view = render(<>
@@ -380,9 +395,29 @@ it('activates the restored grid neighborhood without waiting for a scroll frame'
     fireEvent(feed, new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
     expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(false);
     expect((anchor() as HTMLElement).dataset.observeMedia).toBe('true');
+    const tileAt = (id: number) => getGridCardTile(
+      feed.querySelector<HTMLElement>(`[data-preview-id="${id}"]`)!,
+    )!;
+    expect(tileAt(179).hasAttribute('data-media-grid-enter')).toBe(false);
+    const firstVisible = tileAt(180);
+    expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
+    expect(firstVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('0s');
+    expect(tileAt(181).style.getPropertyValue('--media-grid-enter-delay')).toBe('0.04s');
+
+    const exitAt = (time: number) => {
+      act(() => notify([{
+        target: firstVisible, isIntersecting: false, time,
+      } as IntersectionObserverEntry], observer));
+    };
+    exitAt(performance.now() - 1);
+    expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
+    exitAt(performance.now() + 1);
+    expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(false);
   } finally {
     view.unmount();
     jest.useRealTimers();
+    measure.mockRestore();
+    globalThis.IntersectionObserver = originalObserver;
   }
 });
 
@@ -593,6 +628,7 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
       .map(([target]) => ({
         target,
         isIntersecting: target !== offscreen,
+        time: performance.now(),
       })) as IntersectionObserverEntry[];
     act(() => notify(visible, observer));
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
