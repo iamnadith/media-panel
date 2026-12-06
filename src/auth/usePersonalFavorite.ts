@@ -6,6 +6,17 @@ import { useAppMediaState } from '@/app/AppState';
 import { setPersonalFavoriteAction } from './actions';
 
 const PERSONAL_FAVORITES_KEY = 'PERSONAL_FAVORITES';
+const favoriteSets = new WeakMap<string[], ReadonlySet<string>>();
+
+export function hasPersonalFavorite(ids: string[] | undefined, mediaId?: string) {
+  if (!ids || !mediaId) { return false; }
+  let favorites = favoriteSets.get(ids);
+  if (!favorites) {
+    favorites = new Set(ids);
+    favoriteSets.set(ids, favorites);
+  }
+  return favorites.has(mediaId);
+}
 
 async function fetchPersonalFavoriteIds(): Promise<string[]> {
   const response = await fetch('/api/media/favorites');
@@ -30,7 +41,11 @@ export const usePersonalFavoriteIds = () => {
     fetchPersonalFavoriteIds,
   );
   return {
-    ...favoriteIds,
+    // SWR tracks which getters a component reads. Spreading the response
+    // subscribes every card to background validation and error updates.
+    get data() { return favoriteIds.data; },
+    get isLoading() { return favoriteIds.isLoading; },
+    mutate: favoriteIds.mutate,
     isUserSignedIn: Boolean(isUserSignedIn),
   };
 };
@@ -47,7 +62,7 @@ export default function usePersonalFavorite(mediaId?: string) {
     isUserSignedIn,
     mutate,
   } = usePersonalFavoriteIds();
-  const favoriteFromCache = Boolean(mediaId && data?.includes(mediaId));
+  const favoriteFromCache = hasPersonalFavorite(data, mediaId);
   const isFavorite = optimisticState && optimisticState.mediaId === mediaId
     ? optimisticState.value
     : favoriteFromCache;

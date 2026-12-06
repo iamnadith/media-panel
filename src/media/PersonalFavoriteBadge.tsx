@@ -1,6 +1,6 @@
 'use client';
 
-import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
+import { hasPersonalFavorite, usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
 import IconFavs from '@/components/icons/IconFavs';
 import EntityLink from '@/components/entity/EntityLink';
 import { PATH_FAVORITES } from '@/app/path';
@@ -12,7 +12,7 @@ export default function PersonalFavoriteBadge({
   mediaId: string
 }) {
   const { data: favoriteIds, isUserSignedIn } = usePersonalFavoriteIds();
-  const isFavorite = Boolean(favoriteIds?.includes(mediaId));
+  const isFavorite = hasPersonalFavorite(favoriteIds, mediaId);
 
   if (!isUserSignedIn || !isFavorite) { return null; }
 
