@@ -645,9 +645,12 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
     expect(offscreen.hasAttribute('data-media-grid-enter')).toBe(false);
     expect(initialOffscreen.hasAttribute('data-media-grid-enter')).toBe(false);
     expect(unobserve).not.toHaveBeenCalledWith(initialOffscreen);
+    const initialBounds = initialOffscreen.getBoundingClientRect();
     act(() => notify([{
       target: initialOffscreen, isIntersecting: true, time: performance.now(),
-    } as IntersectionObserverEntry], observer));
+      boundingClientRect: initialBounds, intersectionRect: initialBounds,
+      rootBounds: null, intersectionRatio: 1,
+    }], observer));
     expect(initialOffscreen.hasAttribute('data-media-grid-enter')).toBe(true);
     expect(unobserve).not.toHaveBeenCalledWith(lastVisible);
     act(() => notify([{

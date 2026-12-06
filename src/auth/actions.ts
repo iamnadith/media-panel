@@ -37,7 +37,6 @@ import {
   findUserByEmail,
   findUserById,
   getAllUsers,
-  getActiveUserFavoriteMediaIds,
   getUserFavoriteMediaIds,
   getUserMediaDisplayPreferences,
   getUserMediaSortBy,
@@ -736,28 +735,11 @@ export const getPersonalFavoriteAction = async (mediaId: string) => {
   return isUserFavorite(user.id, mediaId);
 };
 
-export const getPersonalFavoriteIdsAction = async (expectedAccount?: string) => {
-  if (isLocalAuthBypassEnabled()) { return []; }
+// Keep the action available to detail pages opened before the endpoint rollout.
+export const setPersonalFavoriteAction = async (mediaId: string, isFavorite: boolean) => {
+  if (isLocalAuthBypassEnabled() || !mediaId) { throw new Error('Unauthorized'); }
   const session = await auth();
   if (!isVerifiedSession(session)) { throw new Error('Unauthorized'); }
-  if (expectedAccount !== undefined &&
-      (!session.user.email || encodeURIComponent(session.user.email) !== expectedAccount)) {
-    throw new Error('Unauthorized');
-  }
-  return getActiveUserFavoriteMediaIds(session.user.id);
-};
-
-export const setPersonalFavoriteAction = async (
-  mediaId: string,
-  isFavorite: boolean,
-  expectedAccount: string,
-) => {
-  if (!mediaId) { throw new Error('Media id is required'); }
-  const session = await auth();
-  if (isLocalAuthBypassEnabled() || !isVerifiedSession(session) ||
-      !expectedAccount || session.user.email !== expectedAccount) {
-    throw new Error('Unauthorized');
-  }
   return setUserFavorite(session.user.id, mediaId, isFavorite);
 };
 
