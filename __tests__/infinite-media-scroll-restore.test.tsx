@@ -16,6 +16,7 @@ import useMediaScrollRestoration, {
 } from '@/media/useMediaScrollRestoration';
 import type { Media } from '@/media';
 import { getMediaPageAction } from '../src/media/actions';
+import { markMediaDeletionCompleted } from '@/media/deletion-feed-sync';
 import type { MediaPage } from '@/media/query';
 import type useVisibility from '@/utility/useVisibility';
 import { SHUFFLE_RELOAD_PENDING } from '@/media/sort/reload';
@@ -1284,6 +1285,32 @@ describe('infinite media scroll restoration', () => {
     expect(await screen.findByText('fresh-card')).toBeTruthy();
     expect(fetchMedia.mock.calls.map(([options]) => options.offset))
       .toEqual([0, 0, 0]);
+  });
+
+  it('refreshes the ordered suffix once when several visible deletions finish together', async () => {
+    const load = jest.mocked(getMediaPageAction);
+    load.mockReset()
+      .mockResolvedValueOnce(page(['ordered-head', 'ordered-first-delete'], true))
+      .mockResolvedValueOnce(page(['ordered-last-delete', 'ordered-tail']))
+      .mockResolvedValueOnce(page(['ordered-head', 'ordered-tail'], true))
+      .mockResolvedValueOnce(page(['ordered-new-tail']));
+    render(<SWRConfig value={{ provider: () => new Map() }}>{
+      feed('coalesced-ordered-deletions')
+    }</SWRConfig>);
+
+    await screen.findByText('ordered-first-delete');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('ordered-last-delete');
+    act(() => {
+      markMediaDeletionCompleted('ordered-last-delete');
+      markMediaDeletionCompleted('ordered-first-delete');
+    });
+    await screen.findByText('ordered-new-tail');
+    expect(screen.getByText('ordered-head')).toBeTruthy();
+    expect(screen.getByText('ordered-tail')).toBeTruthy();
+    expect(screen.queryByText('ordered-first-delete')).toBeNull();
+    expect(screen.queryByText('ordered-last-delete')).toBeNull();
+    expect(load.mock.calls.map(([options]) => options.offset)).toEqual([0, 2, 0, 2]);
   });
 
   it('keeps completed grid layout groups stable while appending to a partial group', async () => {

@@ -955,18 +955,26 @@ export default function InfiniteMediaScroll({
   useEffect(() => {
     // Shuffle pages keep their original ID cursors. Only ordered offset
     // pages need to be refilled after filtering out a deleted item.
-    if (!deletedMediaSnapshot || sortBy === 'shuffle') { return; }
-    const currentMediaIds = new Set((currentPages.current ?? [])
-      .flatMap(page => page?.photos.map(photo => photo.id) ?? []));
-    for (const mediaId of deletedMediaSnapshot.split('\n')) {
-      if (!mediaId || handledDeletedMedia.current.has(mediaId) ||
-          !currentMediaIds.has(mediaId)) { continue; }
-      handledDeletedMedia.current.add(mediaId);
-      void revalidateMedia(mediaId, true).catch(error => {
+    if (!deletedMediaIds.size || sortBy === 'shuffle' || isPageRequestActive) { return; }
+    const pending = new Set([...deletedMediaIds].filter(id => !handledDeletedMedia.current.has(id)));
+    if (!pending.size) { return; }
+    let firstAffectedId: string | undefined;
+    for (const page of currentPages.current ?? []) {
+      for (const { id } of page?.photos ?? []) {
+        if (!pending.delete(id)) { continue; }
+        firstAffectedId ??= id;
+        handledDeletedMedia.current.add(id);
+      }
+      if (!pending.size) { break; }
+    }
+    // Refresh the suffix once from the earliest deletion. A separate mutation
+    // for a later deletion can supersede the earlier refresh in SWR.
+    if (firstAffectedId) {
+      void revalidateMedia(firstAffectedId, true).catch(error => {
         console.warn('Unable to refresh a feed after media deletion', error);
       });
     }
-  }, [deletedMediaSnapshot, pages, revalidateMedia, sortBy]);
+  }, [deletedMediaIds, isPageRequestActive, pages, revalidateMedia, sortBy]);
 
   useVisibility({
     ref: buttonContainerRef,
