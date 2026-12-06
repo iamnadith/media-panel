@@ -39,6 +39,8 @@ import useKeydownHandler from '@/utility/useKeydownHandler';
 import { monitorMediaDeletion } from './deletion-progress';
 import { toastSuccess, toastWarning } from '@/toast';
 import usePersonalFavorite from '@/auth/usePersonalFavorite';
+import { returnToMediaFeed } from '@/media/feed-route';
+import { markMediaDeletionCompleted } from '@/media/deletion-feed-sync';
 
 type AdminMediaMenuProps = Omit<ComponentProps<typeof MoreMenu>, 'sections'> & {
   photo: Media
@@ -228,9 +230,10 @@ function AdminMediaMenuActions({
           void monitorMediaDeletion(
             [photo.id],
             `"${photo.title || photo.id}" deleted`,
+            markMediaDeletionCompleted,
           );
           if (shouldRedirectDelete) {
-            router.replace(PATH_ROOT, { scroll: false });
+            returnToMediaFeed(router);
           } else {
             router.refresh();
           }

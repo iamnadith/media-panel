@@ -30,7 +30,7 @@ import { KEY_COMMANDS } from './key-commands';
 import { syncMediaConfirmText } from '@/admin/confirm';
 import { useAppText } from '@/i18n/state/client';
 import usePersonalFavorite from '@/auth/usePersonalFavorite';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import type { SortBy } from './sort';
 import Spinner from '@/components/Spinner';
 import {
@@ -40,6 +40,9 @@ import {
   type DetailNavigationDirection,
 } from './detail-navigation-status';
 import { getAdjacentMediaNavigation, type AdjacentMediaNavigation } from './detail-navigation';
+import { returnToMediaFeed } from './feed-route';
+import { markMediaDeletionCompleted } from './deletion-feed-sync';
+import { monitorMediaDeletion } from '@/admin/deletion-progress';
 
 const ANIMATION_LEFT: AnimationConfig = { type: 'left', duration: 0.3 };
 const ANIMATION_RIGHT: AnimationConfig = { type: 'right', duration: 0.3 };
@@ -76,6 +79,7 @@ export default function MediaPrevNextActions({
 
   const appText = useAppText();
   const pathname = usePathname();
+  const router = useRouter();
   const [resolvedNavigation, setResolvedNavigation] = useState<{
     source: Promise<AdjacentMediaNavigation>
     value: AdjacentMediaNavigation
@@ -170,9 +174,16 @@ export default function MediaPrevNextActions({
   const deleteMedia = useNavigateOrRunActionWithToast({
     pathOrAction: useCallback(() => {
       if (photo?.id && photo.url) {
-        return deleteMediaAction(photo.id, photo.url, true);
+        return deleteMediaAction(photo.id, photo.url).then(() => {
+          void monitorMediaDeletion(
+            [photo.id],
+            `"${photo.title || photo.id}" deleted`,
+            markMediaDeletionCompleted,
+          );
+          returnToMediaFeed(router);
+        });
       }
-    }, [photo]),
+    }, [photo, router]),
     toastMessage: `Queueing ${photoTitle} for deletion ...`,
   });
 

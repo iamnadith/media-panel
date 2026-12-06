@@ -2,7 +2,9 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
-import { getMediaSearchQuery, getPathComponents } from '@/app/path';
+import {
+  getMediaSearchQuery, getPathComponents, PATH_FULL_INFERRED, PATH_GRID_INFERRED,
+} from '@/app/path';
 import { getGridCardsNearViewport, getUntransformedLayoutTop } from './grid-mode-transition';
 import { getDormantGridGroupLayout, getGridCardTile } from './grid-layout-groups';
 import {
@@ -10,6 +12,7 @@ import {
   ensureLegacyHistoryTracking,
   subscribeToHistoryEntryChanges,
 } from '@/utility/back-navigation';
+import { rememberMediaFeedRoute } from './feed-route';
 
 const useMediaLayoutEffect = typeof window === 'undefined'
   ? useEffect
@@ -259,6 +262,11 @@ export default function useMediaScrollRestoration(
   const pathname = usePathname();
   const [restoredEntry, setRestoredEntry] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
+  useEffect(() => {
+    if (routeKey === `page-${PATH_GRID_INFERRED}` || routeKey === `page-${PATH_FULL_INFERRED}`) {
+      rememberMediaFeedRoute(pathname ?? window.location.pathname);
+    }
+  }, [pathname, routeKey]);
   // Restore before the browser paints the remounted feed.  useEffect lets the
   // new route render at scrollTop 0 for one frame, which is especially visible
   // when returning from a detail page; the subsequent correction then looks

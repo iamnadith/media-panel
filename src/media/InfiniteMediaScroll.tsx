@@ -4,6 +4,7 @@ import useSwrInfinite, { unstable_serialize } from 'swr/infinite';
 import { type Cache, useSWRConfig } from 'swr';
 import {
   ReactNode, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  useSyncExternalStore,
 } from 'react';
 import AppGrid from '@/components/AppGrid';
 import Spinner from '@/components/Spinner';
@@ -29,6 +30,13 @@ import {
   MEDIA_FEED_PAGE_COMMITTED_EVENT,
   useMediaFeedRestorationAnchor,
 } from './useMediaScrollRestoration';
+import {
+  filterDeletedMedia,
+  getDeletedMediaIds,
+  getDeletedMediaSnapshot,
+  getServerDeletedMediaSnapshot,
+  subscribeToDeletedMedia,
+} from './deletion-feed-sync';
 
 const SIZE_KEY_SEPARATOR = '__';
 const GRID_BACKGROUND_LOAD_FALLBACK_DELAY_MS = 180;
@@ -396,6 +404,11 @@ export default function InfiniteMediaScroll({
     : undefined;
   const rememberedPages = rememberedFeed?.pages;
   const { cache } = useSWRConfig();
+  const deletedMediaSnapshot = useSyncExternalStore(
+    subscribeToDeletedMedia,
+    getDeletedMediaSnapshot,
+    getServerDeletedMediaSnapshot,
+  );
   const [{ initialViewportCardIndex, initialReplay }] = useState(() => {
     if (!rememberedFeed) { return {}; }
     const saved = getSavedMediaFeedPosition(shuffleSeed);
@@ -676,6 +689,22 @@ export default function InfiniteMediaScroll({
   const deferredPages = useDeferredValue(deferGridAppends ? pages : undefined);
   const visiblePages = deferredPages && (deferredPages.length > 0 || initialGridPhotos?.length)
     ? deferredPages : pages;
+  const deletedMediaIds = useMemo(
+    () => getDeletedMediaIds(deletedMediaSnapshot), [deletedMediaSnapshot],
+  );
+  const hasDeletedMediaInFeed = useMemo(() => deletedMediaIds.size > 0 && (
+    initialGridPhotos?.some(photo => deletedMediaIds.has(photo.id)) ||
+      visiblePages.some(page => page.photos.some(photo => deletedMediaIds.has(photo.id)))
+  ), [deletedMediaIds, initialGridPhotos, visiblePages]);
+  const displayInitialGridPhotos = useMemo(() => initialGridPhotos && hasDeletedMediaInFeed
+    ? filterDeletedMedia(initialGridPhotos, deletedMediaIds)
+    : initialGridPhotos, [deletedMediaIds, hasDeletedMediaInFeed, initialGridPhotos]);
+  const displaySourcePages = useMemo(() => hasDeletedMediaInFeed
+    ? visiblePages.map(page => ({
+      ...page,
+      photos: filterDeletedMedia(page.photos, deletedMediaIds),
+    }))
+    : visiblePages, [deletedMediaIds, hasDeletedMediaInFeed, visiblePages]);
   const gridCommitPending = visiblePages !== pages;
   const isPageRequestActive = isLoading || isValidating || isRequestPending;
   // Overlap the next metadata request with rendering one appended page.
@@ -701,7 +730,11 @@ export default function InfiniteMediaScroll({
     };
   }, [feedKey, restoreCachedPagesOnRemount, usesPublicFeedPages]);
 
-  const continuousGrid = useContinuousGrid(initialGridPhotos, visiblePages, rememberedFeed?.grid);
+  const continuousGrid = useContinuousGrid(
+    displayInitialGridPhotos,
+    displaySourcePages,
+    hasDeletedMediaInFeed ? undefined : rememberedFeed?.grid,
+  );
   useEffect(() => {
     if (restoreCachedPagesOnRemount && pages.length > 0) {
       rememberedFeeds.delete(feedKey);
@@ -711,7 +744,7 @@ export default function InfiniteMediaScroll({
   }, [cache, continuousGrid, pages, restoreCachedPagesOnRemount, feedKey]);
 
   const continuousGridPhotos = continuousGrid?.photos;
-  const pagedMedia = usePagedMedia(continuousGridPhotos ? undefined : visiblePages);
+  const pagedMedia = usePagedMedia(continuousGridPhotos ? undefined : displaySourcePages);
   const displayPages = continuousGridPhotos ? [continuousGridPhotos] : pagedMedia ?? [];
 
   const isFinished = pages.at(-1)?.hasMore === false;
@@ -919,6 +952,23 @@ export default function InfiniteMediaScroll({
       },
     } as any);
   }, [mutate]);
+
+  const handledDeletedMedia = useRef(new Set<string>());
+  useEffect(() => {
+    // Shuffle pages keep their original ID cursors. Only ordered offset
+    // pages need to be refilled after filtering out a deleted item.
+    if (!deletedMediaSnapshot || sortBy === 'shuffle') { return; }
+    const currentMediaIds = new Set((currentPages.current ?? [])
+      .flatMap(page => page?.photos.map(photo => photo.id) ?? []));
+    for (const mediaId of deletedMediaSnapshot.split('\n')) {
+      if (!mediaId || handledDeletedMedia.current.has(mediaId) ||
+          !currentMediaIds.has(mediaId)) { continue; }
+      handledDeletedMedia.current.add(mediaId);
+      void revalidateMedia(mediaId, true).catch(error => {
+        console.warn('Unable to refresh a feed after media deletion', error);
+      });
+    }
+  }, [deletedMediaSnapshot, pages, revalidateMedia, sortBy]);
 
   useVisibility({
     ref: buttonContainerRef,

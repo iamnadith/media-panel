@@ -3,7 +3,10 @@ import type { ReactNode } from 'react';
 import MediaPrevNextActions from '@/media/MediaPrevNextActions';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
 
-jest.mock('next/navigation', () => ({ usePathname: () => '/current' }));
+jest.mock('next/navigation', () => ({
+  usePathname: () => '/current',
+  useRouter: () => ({ back: jest.fn(), replace: jest.fn() }),
+}));
 jest.mock('../src/media', () => ({}));
 jest.mock('../src/app/path', () => ({}));
 jest.mock('../src/app/config', () => ({}));
