@@ -3,7 +3,6 @@ import AppGrid from '@/components/AppGrid';
 import {
   IS_APP_READY,
 } from '@/app/config';
-import AdminAppConfiguration from '@/admin/config/AdminAppConfiguration';
 import { clsx } from 'clsx/lite';
 import { HiOutlinePhotograph } from 'react-icons/hi';
 import { revalidatePath } from 'next/cache';
@@ -20,6 +19,11 @@ export default async function MediaEmptyState() {
     session?.user?.role,
     'manage-configuration',
   );
+  // Only an administrator opening an incomplete installation needs the
+  // configuration diagnostics and their processing/storage dependencies.
+  const AdminAppConfiguration = !IS_APP_READY && canManageConfiguration
+    ? (await import('@/admin/config/AdminAppConfiguration')).default
+    : undefined;
 
   return (
     <AppGrid
@@ -41,7 +45,7 @@ export default async function MediaEmptyState() {
               ? appText.onboarding.setupIncomplete
               : appText.onboarding.setupComplete}
           </div>
-          {!IS_APP_READY && canManageConfiguration
+          {AdminAppConfiguration
             ? <AdminAppConfiguration simplifiedView />
             : <div className="max-w-md text-center space-y-6">
               <SignInOrUploadClient
