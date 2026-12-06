@@ -828,6 +828,23 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
     expect(observed.has(tiles[500])).toBe(false);
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
+
+    // Keep both groups active while advancing the last batch of one group.
+    scroll = 480 * 200 + 100;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(view.queryByTestId('479')).not.toBeNull();
+    expect(view.queryByTestId('504')).toBeNull();
+
+    mockCreateGridBatch.mockClear();
+    scroll = 504 * 200 - window.innerHeight - 2600 + 200;
+    viewportScroll.replaceValue(scroll);
+    fireEvent.scroll(window);
+    nextFrame();
+    expect(view.queryByTestId('479')).not.toBeNull();
+    expect(view.queryByTestId('504')).not.toBeNull();
+    expect(mockCreateGridBatch).toHaveBeenCalledTimes(5);
   } finally {
     view.unmount();
     viewportScroll.restore();
