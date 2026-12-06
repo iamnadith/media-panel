@@ -3,6 +3,23 @@ import type { Media } from '.';
 // Each group ends on a row boundary at every grid breakpoint (2–6 columns).
 export const GRID_LAYOUT_GROUP_SIZE = 120;
 
+export const getDormantGridGroupLayout = (group: HTMLElement) => {
+  if (!group.matches('.media-grid-dormant-group[data-media-grid-complete-group]')) {
+    return undefined;
+  }
+  const style = window.getComputedStyle(group);
+  const columns = Number(style.getPropertyValue('--media-grid-columns'));
+  const gap = Number.parseFloat(style.rowGap);
+  const rows = GRID_LAYOUT_GROUP_SIZE / columns;
+  if (style.contentVisibility !== 'auto' || columns <= 0 ||
+      !Number.isInteger(rows) || !Number.isFinite(gap)) { return undefined; }
+
+  const rect = group.getBoundingClientRect();
+  return rect.height > 0
+    ? { rect, columns, gap, rowPitch: (rect.height + gap) / rows }
+    : undefined;
+};
+
 export const getGridLayoutGroups = (
   photos: Media[],
   previous: Media[][] = [],

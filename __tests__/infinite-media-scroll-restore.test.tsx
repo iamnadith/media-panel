@@ -2021,6 +2021,40 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
+  it('uses the reserved row position without laying out a dormant anchor tile', () => {
+    const key = scrollStorageKey();
+    const { getByText, getByTestId } = render(
+      <div data-testid="dormant-group" data-media-grid-complete-group
+        className="media-grid-dormant-group">
+        <div /><div /><div />
+        <div><a href="#dormant" data-media-id="dormant" data-media-dormant-link
+          data-preview-id="dormant">Dormant card</a></div>
+      </div>,
+    );
+    const group = getByTestId('dormant-group');
+    const link = getByText('Dormant card');
+    const measureTile = jest.fn(() => 0);
+    Object.defineProperty(link.parentElement!, 'offsetTop', { get: measureTile });
+    Object.defineProperty(group, 'offsetTop', { value: 840 });
+    jest.spyOn(group, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 840, 400, 6590));
+    const getStyle = window.getComputedStyle.bind(window);
+    const style = jest.spyOn(window, 'getComputedStyle').mockImplementation((target, pseudo) =>
+      target === group ? {
+        contentVisibility: 'auto', rowGap: '10px', getPropertyValue: () => '2',
+      } as unknown as CSSStyleDeclaration : getStyle(target, pseudo));
+    try {
+      rememberMediaScrollPosition('dormant', link);
+      expect(measureTile).not.toHaveBeenCalled();
+      expect(JSON.parse(window.sessionStorage.getItem(key)!)).toMatchObject({
+        anchorId: 'dormant', anchorOffset: 950 - window.scrollY,
+      });
+    } finally {
+      style.mockRestore();
+      window.sessionStorage.removeItem(key);
+    }
+  });
+
   it('retains collection filters and page offsets in a restored feed', async () => {
     const fetchMedia = jest.mocked(getMediaPageAction);
     fetchMedia.mockResolvedValue(page(['album-card']));

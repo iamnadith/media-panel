@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalSt
 import { usePathname } from 'next/navigation';
 import { getMediaSearchQuery, getPathComponents } from '@/app/path';
 import { getGridCardsNearViewport, getUntransformedLayoutTop } from './grid-mode-transition';
+import { getDormantGridGroupLayout } from './grid-layout-groups';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -134,8 +135,19 @@ const getLayoutBox = (element: HTMLElement) => {
   return containedTile?.parentElement ?? element;
 };
 
-const getLayoutTop = (element: HTMLElement) =>
-  getUntransformedLayoutTop(getLayoutBox(element));
+const getLayoutTop = (element: HTMLElement) => {
+  const tile = getLayoutBox(element);
+  const group = tile.parentElement;
+  const reserved = group && getDormantGridGroupLayout(group);
+  if (group && reserved) {
+    const index = Array.prototype.indexOf.call(group.children, tile);
+    if (index >= 0) {
+      return getUntransformedLayoutTop(group) +
+        Math.floor(index / reserved.columns) * reserved.rowPitch;
+    }
+  }
+  return getUntransformedLayoutTop(tile);
+};
 
 export const rememberMediaScrollPosition = (
   anchorId?: string,

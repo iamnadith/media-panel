@@ -32,7 +32,9 @@ import {
   MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition,
 } from './useMediaScrollRestoration';
 import { getUntransformedLayoutTop } from './grid-mode-transition';
-import { getGridLayoutGroups, GRID_LAYOUT_GROUP_SIZE } from './grid-layout-groups';
+import {
+  getDormantGridGroupLayout, getGridLayoutGroups, GRID_LAYOUT_GROUP_SIZE,
+} from './grid-layout-groups';
 import {
   announceMediaNavigationStart, DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
 } from './detail-navigation-status';
@@ -291,27 +293,14 @@ function useNearbyGridBatches(
       measuredViewportWidth = viewportWidth;
       measuredHeight = height;
       let gridLayoutTop: number | undefined;
-      const groupGeometry = new Map<HTMLElement, {
-        top: number, columns: number, rowPitch: number, gap: number
-      } | undefined>();
+      const groupGeometry = new Map<HTMLElement, ReturnType<typeof getDormantGridGroupLayout>>();
       const getReservedGroupGeometry = (group: HTMLElement) => {
-        if (groupGeometry.has(group)) { return groupGeometry.get(group); }
-        const style = window.getComputedStyle(group);
-        const columns = Number(style.getPropertyValue('--media-grid-columns'));
-        const gap = Number.parseFloat(style.rowGap);
-        const rows = GRID_LAYOUT_GROUP_SIZE / columns;
         // Reading a skipped tile's offsets forces the browser to lay out its
         // contents. The group's own box is sufficient for fixed-height rows.
-        let geometry;
-        if (style.contentVisibility === 'auto' && columns > 0 &&
-            Number.isInteger(rows) && Number.isFinite(gap)) {
-          const rect = group.getBoundingClientRect();
-          if (rect.height > 0) {
-            geometry = { top: rect.top - gridTop, columns, gap, rowPitch: (rect.height + gap) / rows };
-          }
+        if (!groupGeometry.has(group)) {
+          groupGeometry.set(group, getDormantGridGroupLayout(group));
         }
-        groupGeometry.set(group, geometry);
-        return geometry;
+        return groupGeometry.get(group);
       };
       // Measure only the batches tested by the boundary searches. Reading
       // every batch on Back or after an append forces layout across the feed.
@@ -327,7 +316,8 @@ function useNearbyGridBatches(
         const geometry = group?.matches('.media-grid-dormant-group[data-media-grid-complete-group]')
           ? getReservedGroupGeometry(group) : undefined;
         if (geometry) {
-          const { top, columns, rowPitch, gap } = geometry;
+          const { rect, columns, rowPitch, gap } = geometry;
+          const top = rect.top - gridTop;
           const current = {
             top: top + Math.floor((start - groupOffset) / columns) * rowPitch,
             bottom: top + (Math.floor((end - groupOffset) / columns) + 1) * rowPitch - gap,
