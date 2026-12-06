@@ -73,15 +73,16 @@ export const withShuffleSession = (request: NextRequest, response?: NextResponse
   const isReload = explicitReload || cacheDirectives.includes('max-age=0') || cacheDirectives.includes('no-cache');
   const isRecovery = request.cookies.get(PRESERVE_SHUFFLE_ON_RELOAD_COOKIE)?.value === '1';
   const shouldRotate = isDocument && isReload && !isRecovery;
-  const hasSeed = isShuffleSeed(currentSeed);
-  const historyCookie = getShuffleHistoryCookie(owner);
-  const previousSeeds = getRecentShuffleSeeds(currentSeed, request.cookies.get(historyCookie)?.value);
-  const isShuffleRequest = /^(?:\/grid|\/full)\/shuffle(?:\/|$)/.test(request.nextUrl.pathname) ||
-    request.nextUrl.searchParams.get('sort') === 'shuffle' || request.cookies.get(MEDIA_SORT_COOKIE)?.value === 'shuffle';
-  if (hasSeed && !shouldRotate) {
+  if (isShuffleSeed(currentSeed) && !shouldRotate) {
     return unchanged;
   }
 
+  const isShuffleRequest = /^(?:\/grid|\/full)\/shuffle(?:\/|$)/.test(request.nextUrl.pathname) ||
+    request.nextUrl.searchParams.get('sort') === 'shuffle' || request.cookies.get(MEDIA_SORT_COOKIE)?.value === 'shuffle';
+  const historyCookie = getShuffleHistoryCookie(owner);
+  const previousSeeds = isShuffleRequest
+    ? getRecentShuffleSeeds(currentSeed, request.cookies.get(historyCookie)?.value)
+    : [];
   const nextResponse = response ?? NextResponse.next();
   const linkedSeed = request.nextUrl.searchParams.get('shuffle');
   const useLinkedSeed = !owner && !ownerChanged && !shouldRotate && isShuffleSeed(linkedSeed);

@@ -8,13 +8,13 @@ const ids = Array.from({ length: 5160 }, (_, index) => String(index));
 const older = 'a'.repeat(32);
 const current = 'b'.repeat(32);
 
-it('checks recurring neighbors throughout the catalog while keeping every item', () => {
+it('checks recurring neighbors throughout the catalog while keeping every item', async () => {
   const fresh = 'c'.repeat(32);
-  const chosen = chooseShuffleCandidate(ids, [older, current], [older, current, fresh]);
+  const chosen = await chooseShuffleCandidate(ids, [older, current], [older, current, fresh]);
   expect(chosen).toBe(fresh);
-  const order = orderShuffleIds(ids, chosen);
+  const order = await orderShuffleIds(ids, chosen);
   expect(new Set(order)).toEqual(new Set(ids));
-  expect(order).not.toEqual(orderShuffleIds(ids, current));
+  expect(order).not.toEqual(await orderShuffleIds(ids, current));
 });
 
 it('defers catalog work and only prepares one seed for an account and its recent orders', async () => {

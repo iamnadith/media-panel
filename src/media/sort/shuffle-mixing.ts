@@ -1,9 +1,11 @@
-import { createHash, randomBytes } from 'node:crypto';
+import * as crypto from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 import { after } from 'next/server';
 import { isShuffleSeed } from '.';
 
 const HISTORY_SIZE = 2;
 const CANDIDATE_COUNT = 5;
+const HASH_BATCH_SIZE = 512;
 const NEIGHBOR_DISTANCE = 2;
 const OPENING_CARD_COUNT = 8;
 const CATALOG_TTL_MS = 5 * 60 * 1000;
@@ -19,14 +21,27 @@ const catalog: ShuffleCatalog = (globalThis as typeof globalThis & {
 
 export const SHUFFLE_SEED_HISTORY_COOKIE = 'media-shuffle-seed-history';
 export const SHUFFLE_SEED_HISTORY_MAX_AGE = 7 * 24 * 60 * 60;
-export const createShuffleSeed = () => randomBytes(16).toString('hex');
+export const createShuffleSeed = () => crypto.randomBytes(16).toString('hex');
 
 export function getRecentShuffleSeeds(current: string | undefined, history: string | undefined) {
   return [...new Set([current, ...(history?.split('.') ?? [])].filter(isShuffleSeed))].slice(0, HISTORY_SIZE);
 }
 
-export function orderShuffleIds(ids: readonly string[], seed: string) {
-  return ids.map(id => ({ id, hash: createHash('md5').update(seed + id).digest('hex') }))
+const hashShuffleRank = (value: string) => crypto.hash?.('md5', value) ??
+  crypto.createHash('md5').update(value).digest('hex');
+
+export async function orderShuffleIds(ids: readonly string[], seed: string) {
+  const ranked: { id: string, hash: string }[] = [];
+  for (let start = 0; start < ids.length; start += HASH_BATCH_SIZE) {
+    // Next's after() shares the server event loop with incoming requests.
+    await setImmediate();
+    const end = Math.min(start + HASH_BATCH_SIZE, ids.length);
+    for (let index = start; index < end; index++) {
+      const id = ids[index];
+      ranked.push({ id, hash: hashShuffleRank(seed + id) });
+    }
+  }
+  return ranked
     .sort((a, b) => {
       if (a.hash !== b.hash) { return a.hash < b.hash ? -1 : 1; }
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -34,14 +49,17 @@ export function orderShuffleIds(ids: readonly string[], seed: string) {
     .map(({ id }) => id);
 }
 
-export function chooseShuffleCandidate(ids: readonly string[], previousSeeds: string[], candidates: string[]) {
-  const previousPositions = previousSeeds.map(seed =>
-    new Map(orderShuffleIds(ids, seed).map((id, index) => [id, index])));
+export async function chooseShuffleCandidate(ids: readonly string[], previousSeeds: string[], candidates: string[]) {
+  const previousPositions = [];
+  for (const seed of previousSeeds) {
+    const order = await orderShuffleIds(ids, seed);
+    previousPositions.push(new Map(order.map((id, index) => [id, index])));
+  }
   let best = candidates[0];
   let bestScore = Infinity;
 
-  for (const seed of candidates) {
-    const order = orderShuffleIds(ids, seed);
+  candidates: for (const seed of candidates) {
+    const order = await orderShuffleIds(ids, seed);
     let score = 0;
     for (const previous of previousPositions) {
       for (let index = 0; index < order.length; index++) {
@@ -51,6 +69,7 @@ export function chooseShuffleCandidate(ids: readonly string[], previousSeeds: st
           const oldDistance = Math.abs(oldPosition - previous.get(order[index + distance])!);
           if (oldDistance <= NEIGHBOR_DISTANCE) { score += oldDistance === 1 && distance === 1 ? 4 : 1; }
         }
+        if (score >= bestScore) { continue candidates; }
       }
     }
     if (score < bestScore) { best = seed; bestScore = score; }
@@ -88,7 +107,7 @@ export function scheduleMixedShuffleSeed(previousSeeds: string[], owner: string 
       const ids = await getCatalogIds(load);
       if (ids.length < 3) { return; }
       const candidates = Array.from({ length: CANDIDATE_COUNT }, createShuffleSeed);
-      catalog.prepared.set(key, chooseShuffleCandidate(ids, previousSeeds, candidates));
+      catalog.prepared.set(key, await chooseShuffleCandidate(ids, previousSeeds, candidates));
       if (catalog.prepared.size > MAX_PREPARED_SEEDS) {
         const oldest = catalog.prepared.keys().next();
         if (!oldest.done) { catalog.prepared.delete(oldest.value); }
