@@ -593,7 +593,27 @@ it('animates entering and appended tiles once with a bounded stagger', () => {
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
     expect(lastVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('0.44s');
     expect(offscreen.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(unobserve).not.toHaveBeenCalledWith(lastVisible);
+    act(() => notify([{
+      target: lastVisible,
+      isIntersecting: false,
+      boundingClientRect: lastVisible.getBoundingClientRect(),
+      intersectionRatio: 0,
+      intersectionRect: new DOMRect(),
+      rootBounds: null,
+      time: performance.now(),
+    }], observer));
     expect(unobserve).toHaveBeenCalledWith(lastVisible);
+    expect(lastVisible.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(lastVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('');
+    fireEvent(firstVisible, Object.assign(new Event('animationcancel', { bubbles: true }), {
+      animationName: 'media-grid-enter',
+    }));
+    expect(unobserve).toHaveBeenCalledWith(firstVisible);
+    expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(false);
+    act(() => notify(visible, observer));
+    expect(lastVisible.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(false);
 
     view.rerender(<MediaGrid photos={photos} />);
     expect(view.getByTestId('13').parentElement!.parentElement).toBe(firstVisible);
@@ -738,12 +758,13 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(observed.has(tiles[510])).toBe(true);
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(true);
     expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('0s');
-    expect(observed.has(tiles[500])).toBe(false);
+    expect(observed.has(tiles[500])).toBe(true);
     fireEvent(tiles[500], Object.assign(new Event('animationend', { bubbles: true }), {
       animationName: 'media-grid-enter',
     }));
     expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
     expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('');
+    expect(observed.has(tiles[500])).toBe(false);
 
     scroll = animatedTile * 200 - window.innerHeight - 2600 + 4;
     viewportScroll.replaceValue(scroll);

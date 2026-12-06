@@ -530,33 +530,53 @@ const MediaGridContent = memo(function MediaGridContent({
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
   const entranceTargetsRef = useRef(new WeakSet<Element>());
   const completedEntrancesRef = useRef(new WeakSet<Element>());
+  const finishEntrance = useCallback((tile: HTMLElement) => {
+    completedEntrancesRef.current.add(tile);
+    tile.removeAttribute('data-media-grid-enter');
+    tile.style.removeProperty('--media-grid-enter-delay');
+    if (entranceTargetsRef.current.delete(tile)) {
+      entranceObserverRef.current?.unobserve(tile);
+    }
+  }, []);
   const observeEntrance = useCallback((element: HTMLDivElement | null) => {
     if (!shouldAnimate || !element ||
       completedEntrancesRef.current.has(element) ||
       element.hasAttribute('data-media-grid-enter') ||
       typeof IntersectionObserver === 'undefined') { return; }
     const targets = entranceTargetsRef.current;
-    const observer = entranceObserverRef.current ??= new IntersectionObserver((entries, observer) => {
+    const observer = entranceObserverRef.current ??= new IntersectionObserver(entries => {
       // After a scroll jump, the observer can deliver both entry and exit for
       // the same tile. Only its latest visibility should spend animation work.
       const visibility = new Map<Element, boolean>();
       for (const { target, isIntersecting } of entries) { visibility.set(target, isIntersecting); }
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       let staggerIndex = 0;
       for (const [target, isIntersecting] of visibility) {
-        if (!isIntersecting || !(target instanceof HTMLElement) || !targets.delete(target)) { continue; }
+        if (!(target instanceof HTMLElement) || !targets.has(target)) { continue; }
+        if (target.hasAttribute('data-media-grid-enter')) {
+          // A rapid scroll can put a running animation in a skipped group.
+          // Settle the tile before it is needed again.
+          if (!isIntersecting) { finishEntrance(target); }
+          continue;
+        }
+        if (!isIntersecting) { continue; }
+        if (reduceMotion) {
+          finishEntrance(target);
+          continue;
+        }
         const delay = Math.min(staggerIndex++, INITIAL_FEED_IMAGE_COUNT - 1) *
           MEDIA_ENTRANCE_STAGGER_DELAY;
         target.style.setProperty('--media-grid-enter-delay', `${delay}s`);
         target.setAttribute('data-media-grid-enter', '');
-        observer.unobserve(target);
       }
     });
     targets.add(element);
     observer.observe(element);
     return () => {
+      if (element.hasAttribute('data-media-grid-enter')) { finishEntrance(element); }
       if (targets.delete(element)) { observer.unobserve(element); }
     };
-  }, [shouldAnimate]);
+  }, [finishEntrance, shouldAnimate]);
   const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
   // AppGrid's main column uses the full width on mobile and up to 956px
   // on desktop. Match the column breakpoints so Next selects a source that
@@ -587,6 +607,21 @@ const MediaGridContent = memo(function MediaGridContent({
   const { ref: tileGridRef, range: nearbyBatches } = useNearbyGridBatches(
     photos.length, tileAspectRatio, columnsClass, groupFixedTiles, initialViewportCardIndex,
   );
+  useLayoutEffect(() => {
+    const grid = tileGridRef.current;
+    if (!shouldAnimate || !grid) { return; }
+    const onAnimationFinished = (event: AnimationEvent) => {
+      const tile = event.target;
+      if (event.animationName === 'media-grid-enter' && tile instanceof HTMLElement &&
+          tile.hasAttribute('data-media-grid-enter')) { finishEntrance(tile); }
+    };
+    grid.addEventListener('animationend', onAnimationFinished);
+    grid.addEventListener('animationcancel', onAnimationFinished);
+    return () => {
+      grid.removeEventListener('animationend', onAnimationFinished);
+      grid.removeEventListener('animationcancel', onAnimationFinished);
+    };
+  }, [finishEntrance, shouldAnimate, tileGridRef]);
   const focusedLink = useRef<HTMLAnchorElement | null>(null);
   useLayoutEffect(() => {
     const previous = focusedLink.current;
@@ -950,16 +985,6 @@ const MediaGridContent = memo(function MediaGridContent({
           '--media-grid-group-size': GRID_LAYOUT_GROUP_SIZE,
           '--media-grid-tile-aspect': tileAspectRatio,
         } as CSSProperties : undefined}
-        onAnimationEnd={event => {
-          const tile = event.target;
-          if (event.animationName !== 'media-grid-enter' ||
-              !(tile instanceof HTMLElement) ||
-              !tile.hasAttribute('data-media-grid-enter')) { return; }
-          completedEntrancesRef.current.add(tile);
-          // A finished card no longer needs the CSS animation or delay.
-          tile.removeAttribute('data-media-grid-enter');
-          tile.style.removeProperty('--media-grid-enter-delay');
-        }}
         onClick={event => {
           if (event.defaultPrevented || event.button !== 0 || event.altKey ||
               event.ctrlKey || event.metaKey || event.shiftKey ||
