@@ -54,7 +54,12 @@ export default function PageResumeRecovery() {
     const root = document.documentElement;
     if (root.hasAttribute(SHUFFLE_RELOAD_NAVIGATING)) { return; }
     const finish = () => root.removeAttribute(SHUFFLE_RELOAD_PENDING);
-    if (!shouldRotateShuffleAfterNavigation()) { finish(); return; }
+    const pendingFeed = root.getAttribute(SHUFFLE_RELOAD_PENDING);
+    const isShuffleFeed = pendingFeed === 'grid' || pendingFeed === 'full' ||
+      Boolean(document.querySelector('[data-shuffle-feed]'));
+    // Cookie writes from this action also refresh the current route. Ordinary
+    // page reloads must skip that second render and leave their scroll alone.
+    if (!shouldRotateShuffleAfterNavigation() || !isShuffleFeed) { finish(); return; }
     void rotateShuffleSeedAction()
       .then(seed => {
         if (!root.hasAttribute(SHUFFLE_RELOAD_PENDING)) { return; }

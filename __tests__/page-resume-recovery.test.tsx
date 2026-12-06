@@ -48,7 +48,9 @@ it.each([
   }
 });
 
-it.each(['/grid/shuffle', '/full/shuffle'])('reveals %s only after the new order commits', async pathname => {
+it.each([
+  '/grid/shuffle', '/full/shuffle', '/search?query=fixture',
+])('reveals %s only after the new order commits', async pathname => {
   const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
   Object.defineProperty(performance, 'getEntriesByType', {
     configurable: true, value: () => [{ type: 'reload' }],
@@ -78,6 +80,34 @@ it.each(['/grid/shuffle', '/full/shuffle'])('reveals %s only after the new order
     jest.useRealTimers();
   }
 });
+
+it.each(['/full', '/grid', '/search?query=fixture', '/media-id'])(
+  'does not refresh an ordered or non-feed route after reloading %s',
+  path => {
+    const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
+    Object.defineProperty(performance, 'getEntriesByType', {
+      configurable: true, value: () => [{ type: 'reload' }],
+    });
+    jest.useFakeTimers({ doNotFake: ['performance'] });
+    jest.mocked(rotateShuffleSeedAction).mockClear();
+    try {
+      runBeforePaint(path);
+      const view = render(<>
+        <PageResumeRecovery />
+        <main data-page-content>Existing content</main>
+      </>);
+      expect(view.getByText('Existing content')).toBeTruthy();
+      expect(rotateShuffleSeedAction).not.toHaveBeenCalled();
+      expect(document.documentElement.hasAttribute(SHUFFLE_RELOAD_PENDING)).toBe(false);
+      view.unmount();
+    } finally {
+      document.documentElement.removeAttribute(SHUFFLE_RELOAD_PENDING);
+      if (prior) { Object.defineProperty(performance, 'getEntriesByType', prior); }
+      else { Reflect.deleteProperty(performance, 'getEntriesByType'); }
+      jest.useRealTimers();
+    }
+  },
+);
 
 it('requests the new server-rendered order before hydration without repeating the navigation', () => {
   const prior = Object.getOwnPropertyDescriptor(performance, 'getEntriesByType');
