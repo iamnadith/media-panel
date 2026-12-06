@@ -40,6 +40,7 @@ import Spinner from '@/components/Spinner';
 import type { ReactNode } from 'react';
 import { toastWarning } from '@/toast';
 import { getHeaderBackHref, subscribeToHeaderBackChanges } from '@/utility/back-navigation';
+import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 
 const NAV_HEIGHT_CLASS = NAV_CAPTION
   ? 'min-h-[4rem] sm:min-h-[5rem]'
@@ -328,7 +329,10 @@ export default function NavClient({
                     href={backHref ?? PATH_ROOT}
                     onNavigate={event => {
                       event.preventDefault();
-                      if (showBack && getHeaderBackHref()) { router.back(); }
+                      if (showBack && getHeaderBackHref()) {
+                        announceMediaNavigationStart();
+                        router.back();
+                      }
                     }}
                     prefetch={false}
                     aria-label="Go back"

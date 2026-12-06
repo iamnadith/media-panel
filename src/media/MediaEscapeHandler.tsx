@@ -9,6 +9,7 @@ import {
   goBackOrReplace,
 } from '@/utility/back-navigation';
 import { guardMediaHistoryScroll } from './useMediaScrollRestoration';
+import { announceMediaNavigationStart } from './detail-navigation-status';
 
 export default function MediaEscapeHandler() {
   const router = useRouter();
@@ -27,6 +28,7 @@ export default function MediaEscapeHandler() {
     if (!escapePath || event.repeat || event.defaultPrevented ||
       document.fullscreenElement ||
       document.querySelector('[aria-modal="true"], [role="menu"], .viewer-in')) { return; }
+    announceMediaNavigationStart();
     goBackOrReplace(router, escapePath);
   }, [escapePath, router]);
 

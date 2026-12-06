@@ -120,6 +120,8 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
   const view = render(nav);
   const wrapper = view.container.querySelector('.site-header-back')!;
   const header = view.container.querySelector('[data-site-header]')!;
+  const cancelOutgoingWork = jest.fn();
+  window.addEventListener(DETAIL_NAVIGATION_START_EVENT, cancelOutgoingWork);
   const changeEntry = (index: number) => act(async () => {
     navigation.currentEntry.index = index;
     navigation.dispatchEvent(new Event('currententrychange'));
@@ -131,8 +133,14 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
     await changeEntry(1);
     expect(screen.getByRole('link', { name: 'Go back' })).toBe(back);
     expect(back.getAttribute('href')).toBe('/grid');
+    fireEvent.click(back, { ctrlKey: true });
+    expect(cancelOutgoingWork).not.toHaveBeenCalled();
     fireEvent.click(back);
     expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(cancelOutgoingWork).toHaveBeenCalledTimes(1);
+    expect(cancelOutgoingWork.mock.invocationCallOrder[0]).toBeLessThan(
+      mockBack.mock.invocationCallOrder[0],
+    );
     expect(mockNavigate).not.toHaveBeenCalled();
     await changeEntry(0);
     expect(wrapper.getAttribute('data-open')).toBe('false');
@@ -141,8 +149,10 @@ it('opens Back for a real in-app entry and closes it without replacing the curre
     expect(view.container.querySelector('[data-site-header]')).toBe(header);
     fireEvent.click(back);
     expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(cancelOutgoingWork).toHaveBeenCalledTimes(1);
     expect(mockNavigate).not.toHaveBeenCalled();
   } finally {
+    window.removeEventListener(DETAIL_NAVIGATION_START_EVENT, cancelOutgoingWork);
     view.unmount();
     if (original) { Object.defineProperty(window, 'navigation', original); }
     else { Reflect.deleteProperty(window, 'navigation'); }

@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { ComponentProps, Suspense } from 'react';
 import { isPathMedia, PATH_ROOT } from '@/app/path';
 import { goBackOrReplace, resolveBackFallbackHref } from '@/utility/back-navigation';
+import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 
 type BackLinkProps = Omit<ComponentProps<typeof Link>, 'href' | 'onNavigate'> & {
   href: string
@@ -19,6 +20,7 @@ function BackLinkAnchor({
   const router = useRouter();
   return <Link {...props} href={href} onNavigate={event => {
     event.preventDefault();
+    announceMediaNavigationStart();
     goBackOrReplace(router, href, matchPath);
   }} />;
 }
