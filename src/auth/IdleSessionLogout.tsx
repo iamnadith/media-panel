@@ -6,6 +6,7 @@ import { signOutAction } from '@/auth/actions';
 import { useEffect, useRef } from 'react';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const ACTIVITY_WRITE_INTERVAL_MS = 1_000;
 const LAST_ACTIVITY_KEY = 'media-panel:last-session-activity';
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const;
 
@@ -32,7 +33,10 @@ export default function IdleSessionLogout() {
       return;
     }
 
+    let lastActivity = Date.now();
+    let lastActivityWrite = lastActivity;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let activityWrite: ReturnType<typeof setTimeout> | undefined;
     const logoutForInactivity = () => {
       if (logoutStartedRef.current) { return; }
       logoutStartedRef.current = true;
@@ -42,40 +46,51 @@ export default function IdleSessionLogout() {
     };
     const schedule = () => {
       if (timeout) { clearTimeout(timeout); }
-      const lastActivity = getLastActivity() ?? Date.now();
-      const remaining = lastActivity + IDLE_TIMEOUT_MS - Date.now();
+      const latestActivity = Math.max(lastActivity, getLastActivity() ?? 0);
+      const remaining = latestActivity + IDLE_TIMEOUT_MS - Date.now();
       if (remaining <= 0) {
         logoutForInactivity();
         return;
       }
-      timeout = setTimeout(logoutForInactivity, remaining);
+      // Activity can move the deadline after this check, including in other tabs.
+      timeout = setTimeout(schedule, remaining);
+    };
+    const flushActivity = () => {
+      clearTimeout(activityWrite);
+      activityWrite = undefined;
+      lastActivityWrite = Date.now();
+      if (lastActivity > (getLastActivity() ?? 0)) { storeLastActivity(lastActivity); }
     };
     const recordActivity = () => {
       if (logoutStartedRef.current) { return; }
-      storeLastActivity(Date.now());
-      schedule();
+      lastActivity = Date.now();
+      const wait = lastActivityWrite + ACTIVITY_WRITE_INTERVAL_MS - lastActivity;
+      if (wait <= 0) { flushActivity(); }
+      else { activityWrite ??= setTimeout(flushActivity, wait); }
     };
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === LAST_ACTIVITY_KEY) { schedule(); }
+    const flushPendingActivity = () => {
+      if (activityWrite !== undefined) { flushActivity(); }
     };
     const onVisibilityChange = () => {
-      if (!document.hidden) { schedule(); }
+      if (document.hidden) { flushPendingActivity(); }
+      else { schedule(); }
     };
 
     // A new authenticated session must never inherit a timestamp from a
     // previous user or a session that ended hours ago. Reusing it made a
     // successful private-mode login immediately satisfy the idle timeout.
-    storeLastActivity(Date.now());
+    storeLastActivity(lastActivity);
     schedule();
     ACTIVITY_EVENTS.forEach(event => window.addEventListener(event, recordActivity, {
       passive: true,
     }));
-    window.addEventListener('storage', onStorage);
+    window.addEventListener('pagehide', flushPendingActivity);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       if (timeout) { clearTimeout(timeout); }
+      clearTimeout(activityWrite);
       ACTIVITY_EVENTS.forEach(event => window.removeEventListener(event, recordActivity));
-      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pagehide', flushPendingActivity);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [isUserSignedIn]);
