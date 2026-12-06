@@ -14,6 +14,39 @@ export type FavoriteWrite = {
   createdAt: number
 };
 
+type FavoriteWriteStatus = 'sending' | 'queued' | 'confirmed';
+type FavoriteWriteState = { write: FavoriteWrite, status: FavoriteWriteStatus };
+const writeStates = new Map<string, FavoriteWriteState>();
+const writeListeners = new Map<string, Set<() => void>>();
+
+export const getFavoriteWriteState = (key?: string) =>
+  key ? writeStates.get(key) : undefined;
+
+export function subscribeToFavoriteWrite(key: string, listener: () => void) {
+  const listeners = writeListeners.get(key) ?? new Set();
+  listeners.add(listener);
+  writeListeners.set(key, listeners);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) { writeListeners.delete(key); }
+  };
+}
+
+export function publishFavoriteWrite(
+  key: string,
+  write: FavoriteWrite,
+  status: FavoriteWriteStatus,
+) {
+  writeStates.set(key, { write, status });
+  writeListeners.get(key)?.forEach(listener => listener());
+}
+
+export function dismissFavoriteWrite(key: string, write: FavoriteWrite) {
+  if (writeStates.get(key)?.write.token !== write.token) { return; }
+  writeStates.delete(key);
+  writeListeners.get(key)?.forEach(listener => listener());
+}
+
 const accountPrefix = (account: string) => PREFIX + encodeURIComponent(account) + ':';
 export const favoriteWriteKey = (account: string, mediaId: string) =>
   accountPrefix(account) + encodeURIComponent(mediaId);
@@ -35,9 +68,12 @@ export function storeFavoriteWrite(key: string, write: FavoriteWrite) {
 
 export function clearFavoriteWrite(key: string, write: FavoriteWrite) {
   try {
-    if (readWrite(key)?.token === write.token) { localStorage.removeItem(key); }
+    if (isStoredFavoriteWrite(key, write)) { localStorage.removeItem(key); }
   } catch {}
 }
+
+export const isStoredFavoriteWrite = (key: string, write: FavoriteWrite) =>
+  readWrite(key)?.token === write.token;
 
 export function getSavedFavoriteWrites(account: string) {
   const prefix = accountPrefix(account);
@@ -54,6 +90,7 @@ export function getSavedFavoriteWrites(account: string) {
   for (const [key, write] of writes) {
     if (Date.now() - write.createdAt <= MAX_AGE_MS) { continue; }
     clearFavoriteWrite(key, write);
+    dismissFavoriteWrite(key, write);
     writes.delete(key);
     expired++;
   }

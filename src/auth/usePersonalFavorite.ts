@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import useSWR, { unstable_serialize, useSWRConfig } from 'swr';
 import { useAppMediaState } from '@/app/AppState';
 import { toastWarning } from '@/toast';
 import {
   activeFavoriteWrites, clearFavoriteWrite, FAVORITE_WRITE_DEFERRED, FavoriteWriteRejected,
-  favoriteWriteKey, getSavedFavoriteWrites, sendFavoriteWrite, storeFavoriteWrite,
+  dismissFavoriteWrite, favoriteWriteKey, getFavoriteWriteState,
+  getSavedFavoriteWrites, isStoredFavoriteWrite, publishFavoriteWrite,
+  sendFavoriteWrite, storeFavoriteWrite, subscribeToFavoriteWrite,
   type FavoriteWrite,
 } from './favorite-write-queue';
 
@@ -26,6 +28,8 @@ export function hasPersonalFavorite(ids: string[] | undefined, mediaId?: string)
 }
 
 class FavoritesAccountUnavailable extends Error {}
+const noPendingFavorite = () => undefined;
+const FAVORITE_RETRY_DELAY = 500;
 
 async function fetchPersonalFavoriteIds([, email]: [string, string]): Promise<string[]> {
   const response = await fetch('/api/media/favorites', {
@@ -44,6 +48,29 @@ const updateFavoriteIds = (
   ? Array.from(new Set([mediaId, ...(ids ?? [])]))
   : (ids ?? []).filter(id => id !== mediaId);
 
+async function confirmFavoriteWrite(
+  { cache, mutate }: Pick<ReturnType<typeof useSWRConfig>, 'cache' | 'mutate'>,
+  account: string,
+  storageKey: string,
+  write: FavoriteWrite,
+) {
+  clearFavoriteWrite(storageKey, write);
+  const key = favoritesKey(account);
+  if (cache.get(unstable_serialize(key))?.data === undefined) {
+    // The write has committed. Keep its value visible while the initial
+    // list loads, and release the control without waiting for that read.
+    publishFavoriteWrite(storageKey, write, 'confirmed');
+    void mutate(key).then(ids => {
+      if (ids !== undefined) { dismissFavoriteWrite(storageKey, write); }
+    }).catch(() => {});
+    return;
+  }
+  await mutate<string[]>(key, (ids?: string[]) =>
+    ids && updateFavoriteIds(ids, write.mediaId, write.isFavorite),
+  { revalidate: false });
+  dismissFavoriteWrite(storageKey, write);
+}
+
 export function FavoriteSaveRecovery() {
   const { isUserSignedIn, userEmail } = useAppMediaState();
   const { cache, mutate } = useSWRConfig();
@@ -52,8 +79,9 @@ export function FavoriteSaveRecovery() {
     if (!isUserSignedIn || !userEmail) { return; }
     let disposed = false;
     let timer: number | undefined;
-    let delay = 2_000;
+    let delay = FAVORITE_RETRY_DELAY;
     let running = false;
+    let rerun = false;
     const schedule = (wait = 0) => {
       window.clearTimeout(timer);
       if (!disposed && navigator.onLine && !document.hidden) {
@@ -61,42 +89,51 @@ export function FavoriteSaveRecovery() {
       }
     };
     const flush = async () => {
-      if (running || disposed || !navigator.onLine || document.hidden) { return; }
+      if (disposed || !navigator.onLine || document.hidden) { return; }
+      if (running) {
+        rerun = true;
+        return;
+      }
       running = true;
       try {
         const { writes, expired } = getSavedFavoriteWrites(userEmail);
         if (expired) { toastWarning('A pending favorite change expired. Please try again.'); }
+        let shouldRetry = false;
         for (const [key, write] of writes) {
           if (disposed) { break; }
-          if (activeFavoriteWrites.has(key)) { continue; }
+          if (activeFavoriteWrites.has(key) || !isStoredFavoriteWrite(key, write)) {
+            continue;
+          }
           activeFavoriteWrites.add(key);
+          publishFavoriteWrite(key, write, 'sending');
           try {
             await sendFavoriteWrite(userEmail, write);
-            clearFavoriteWrite(key, write);
-            const keyForRead = favoritesKey(userEmail);
-            if (cache.get(unstable_serialize(keyForRead))?.data === undefined) {
-              await mutate(keyForRead);
-            } else {
-              await mutate<string[]>(keyForRead, (ids?: string[]) =>
-                ids && updateFavoriteIds(ids, write.mediaId, write.isFavorite),
-              { revalidate: false });
-            }
-            delay = 2_000;
+            await confirmFavoriteWrite({ cache, mutate }, userEmail, key, write);
           } catch (error) {
             if (error instanceof FavoriteWriteRejected) {
               clearFavoriteWrite(key, write);
+              dismissFavoriteWrite(key, write);
               toastWarning('A pending favorite change could not be saved.');
             } else {
-              schedule(delay);
-              delay = Math.min(delay * 2, 60_000);
-              break;
+              publishFavoriteWrite(key, write, 'queued');
+              shouldRetry = true;
             }
           } finally {
             activeFavoriteWrites.delete(key);
           }
         }
+        if (shouldRetry) {
+          schedule(delay);
+          delay = Math.min(delay * 2, 60_000);
+        } else {
+          delay = FAVORITE_RETRY_DELAY;
+        }
       } finally {
         running = false;
+        if (rerun) {
+          rerun = false;
+          schedule();
+        }
       }
     };
     const resume = () => schedule();
@@ -136,54 +173,60 @@ export const usePersonalFavoriteIds = () => {
 };
 
 export default function usePersonalFavorite(mediaId?: string) {
-  const [pending, setPending] = useState<{ key: string, value?: boolean }>();
   const { data, isUserSignedIn, account } = usePersonalFavoriteIds();
   const { cache, mutate } = useSWRConfig();
   const writeKey = account && mediaId ? favoriteWriteKey(account, mediaId) : undefined;
+  const subscribe = useCallback((listener: () => void) =>
+    writeKey ? subscribeToFavoriteWrite(writeKey, listener) : () => {}, [writeKey]);
+  const getSnapshot = useCallback(() => getFavoriteWriteState(writeKey), [writeKey]);
+  const pending = useSyncExternalStore(subscribe, getSnapshot, noPendingFavorite);
   const favoriteFromCache = hasPersonalFavorite(data, mediaId);
+
+  useEffect(() => {
+    if (writeKey && pending?.status === 'confirmed' && data &&
+        favoriteFromCache === pending.write.isFavorite) {
+      dismissFavoriteWrite(writeKey, pending.write);
+    }
+  }, [data, favoriteFromCache, pending, writeKey]);
 
   const toggle = useCallback(async () => {
     if (!mediaId || !account || !writeKey || activeFavoriteWrites.has(writeKey)) { return; }
     const key = favoritesKey(account);
     activeFavoriteWrites.add(writeKey);
-    setPending({ key: writeKey });
     let write: FavoriteWrite | undefined;
     let stored = false;
     try {
       // The initial list can still be loading when someone taps Add. An
       // idempotent add is safe for both a new and an already-saved favorite.
       const ids = cache.get(unstable_serialize(key))?.data as string[] | undefined;
-      const requestedValue = !hasPersonalFavorite(ids, mediaId);
-      setPending({ key: writeKey, value: requestedValue });
+      const requestedValue = !(getFavoriteWriteState(writeKey)?.write.isFavorite ??
+        hasPersonalFavorite(ids, mediaId));
       const token = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
       write = { token, mediaId, isFavorite: requestedValue, createdAt: Date.now() };
       stored = storeFavoriteWrite(writeKey, write);
+      publishFavoriteWrite(writeKey, write, 'sending');
       await sendFavoriteWrite(account, write);
-      clearFavoriteWrite(writeKey, write);
-      if (cache.get(unstable_serialize(key))?.data === undefined) {
-        await mutate(key);
-      } else {
-        await mutate<string[]>(key, (currentIds?: string[]) =>
-          currentIds && updateFavoriteIds(currentIds, mediaId, requestedValue),
-        { revalidate: false });
-      }
+      await confirmFavoriteWrite({ cache, mutate }, account, writeKey, write);
     } catch (error) {
       if (stored && write && !(error instanceof FavoriteWriteRejected)) {
+        publishFavoriteWrite(writeKey, write, 'queued');
         window.dispatchEvent(new Event(FAVORITE_WRITE_DEFERRED));
         toastWarning('Favorite change pending. It will retry automatically.');
       } else {
-        if (write) { clearFavoriteWrite(writeKey, write); }
+        if (write) {
+          clearFavoriteWrite(writeKey, write);
+          dismissFavoriteWrite(writeKey, write);
+        }
         toastWarning('Could not confirm the favorite change. Please try again.');
       }
     } finally {
       activeFavoriteWrites.delete(writeKey);
-      setPending(current => current?.key === writeKey ? undefined : current);
     }
   }, [account, cache, mediaId, mutate, writeKey]);
 
   return {
-    isFavorite: pending?.key === writeKey ? pending?.value ?? favoriteFromCache : favoriteFromCache,
-    isLoading: Boolean(pending && pending.key === writeKey),
+    isFavorite: pending?.write.isFavorite ?? favoriteFromCache,
+    isLoading: pending?.status === 'sending',
     isReady: data !== undefined,
     isUserSignedIn,
     toggle,
