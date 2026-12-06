@@ -4,7 +4,7 @@ import { type RefObject, useEffect, useLayoutEffect, useState, useSyncExternalSt
 import { usePathname } from 'next/navigation';
 import { getMediaSearchQuery, getPathComponents } from '@/app/path';
 import { getGridCardsNearViewport, getUntransformedLayoutTop } from './grid-mode-transition';
-import { getDormantGridGroupLayout } from './grid-layout-groups';
+import { getDormantGridGroupLayout, getGridCardTile } from './grid-layout-groups';
 import {
   currentHistoryKey,
   ensureLegacyHistoryTracking,
@@ -127,9 +127,9 @@ const writePosition = (key: string, position: SavedScrollPosition) => {
 // animation. offsetTop/offsetParent describe the stable layout position and
 // therefore keep the saved anchor from drifting when a user clicks mid-entry.
 const getLayoutBox = (element: HTMLElement) => {
-  // The fixed grid link fills its tile. The outer box is always laid out.
+  // A dormant link may itself be the layout box.
   if (element.matches('[data-media-dormant-link][data-preview-id]')) {
-    return element.parentElement ?? element;
+    return getGridCardTile(element) ?? element;
   }
   const containedTile = element.closest<HTMLElement>('.media-grid-defer-paint');
   return containedTile?.parentElement ?? element;

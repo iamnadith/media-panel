@@ -33,7 +33,8 @@ import {
 } from './useMediaScrollRestoration';
 import { getUntransformedLayoutTop } from './grid-mode-transition';
 import {
-  getDormantGridGroupLayout, getGridLayoutGroups, GRID_LAYOUT_GROUP_SIZE,
+  getDormantGridGroupLayout, getGridCardTile, getGridLayoutGroups,
+  GRID_LAYOUT_GROUP_SIZE,
 } from './grid-layout-groups';
 import {
   announceMediaNavigationStart, DETAIL_NAVIGATION_GRACE_MS, DETAIL_NAVIGATION_START_EVENT,
@@ -76,7 +77,7 @@ type SmartPreviewActivationDetail = {
 }
 
 const getPreviewPosition = (card: HTMLElement): PreviewPosition | undefined => {
-  const tile = card.parentElement;
+  const tile = getGridCardTile(card);
   const group = tile?.parentElement;
   const id = card.dataset.previewId;
   if (!tile || !group || !id) { return; }
@@ -91,10 +92,10 @@ const getCurrentPreviewIndex = (position: PreviewPosition, photos: Media[]) =>
     : photos.findLastIndex(photo => photo.id === position.id);
 
 const getDocumentLayoutTop = (card: HTMLElement) =>
-  getUntransformedLayoutTop(card.parentElement);
+  getUntransformedLayoutTop(getGridCardTile(card));
 
 const getNearbyRowCards = (card: HTMLElement, includeAdjacentRows: boolean) => {
-  const wrapper = card.parentElement;
+  const wrapper = getGridCardTile(card);
   const cards = [card];
   if (!wrapper) { return cards; }
   const activeTop = getDocumentLayoutTop(card);
@@ -107,7 +108,7 @@ const getNearbyRowCards = (card: HTMLElement, includeAdjacentRows: boolean) => {
     };
     let adjacentTop: number | undefined;
     for (let sibling = adjacentTile(wrapper); sibling; sibling = adjacentTile(sibling)) {
-      const item = sibling.firstElementChild;
+      const item = sibling.hasAttribute('data-preview-id') ? sibling : sibling.firstElementChild;
       if (!(item instanceof HTMLElement) || !item.dataset.previewId) { break; }
       const top = getDocumentLayoutTop(item);
       if (top !== activeTop) {
@@ -527,9 +528,10 @@ const MediaGridContent = memo(function MediaGridContent({
   }) {
   const entranceObserverRef = useRef<IntersectionObserver | undefined>(undefined);
   const entranceTargetsRef = useRef(new WeakSet<Element>());
-  const completedEntrancesRef = useRef(new WeakSet<Element>());
+  const completedEntrancesRef = useRef(new Set<string>());
   const finishEntrance = useCallback((tile: HTMLElement) => {
-    completedEntrancesRef.current.add(tile);
+    const id = tile.firstElementChild?.getAttribute('data-preview-id');
+    if (id) { completedEntrancesRef.current.add(id); }
     tile.removeAttribute('data-media-grid-enter');
     tile.style.removeProperty('--media-grid-enter-delay');
     if (entranceTargetsRef.current.delete(tile)) {
@@ -537,8 +539,9 @@ const MediaGridContent = memo(function MediaGridContent({
     }
   }, []);
   const observeEntrance = useCallback((element: HTMLDivElement | null) => {
+    const id = element?.firstElementChild?.getAttribute('data-preview-id');
     if (!shouldAnimate || !element ||
-      completedEntrancesRef.current.has(element) ||
+      (id && completedEntrancesRef.current.has(id)) ||
       element.hasAttribute('data-media-grid-enter') ||
       typeof IntersectionObserver === 'undefined') { return; }
     const targets = entranceTargetsRef.current;
@@ -889,6 +892,7 @@ const MediaGridContent = memo(function MediaGridContent({
     const isSelectedCard = photo.id === selectedMedia?.id;
     const showFavorite = !isSelectingMedia && favorites.has(photo.id);
     const bareLink = !renderMedia && !isSelectingMedia && !showFavorite;
+    const useLinkAsTile = groupFixedTiles && bareLink && !animateTile;
     const linkClassName = clsx(
       tileAspectRatio && 'media-grid-fixed-card',
       isSelectingMedia && 'pointer-events-none',
@@ -901,19 +905,21 @@ const MediaGridContent = memo(function MediaGridContent({
       'data-media-smart-preview-card': '',
     };
     const dormantLink = !renderMedia && <a
+      key={useLinkAsTile ? photo.id : undefined}
       {...(bareLink ? tileAttributes : undefined)}
       href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, shuffleSeed, query })}
       data-media-id={photo.id}
       data-media-dormant-link=""
       aria-label={altTextForMedia(photo)}
       className={clsx(
-        bareLink ? tileClassName : 'flex w-full h-full group relative',
+        bareLink ? clsx(tileClassName, useLinkAsTile && 'w-full') : 'flex w-full h-full group relative',
         'bg-dim active:brightness-75',
         isSelectedCard && 'brightness-50',
         linkClassName,
       )}
       style={bareLink ? tileStyle : undefined}
     />;
+    if (useLinkAsTile) { return dormantLink; }
     return <div
       key={photo.id}
       ref={renderMedia ? observeEntrance : undefined}
@@ -943,7 +949,7 @@ const MediaGridContent = memo(function MediaGridContent({
       </div>}
     </div>;
   }, [
-    classNameMedia, favorites, isSelectingMedia, linkSortBy, observeEntrance,
+    classNameMedia, favorites, groupFixedTiles, isSelectingMedia, linkSortBy, observeEntrance,
     query, selectedMedia?.id, selectedMediaIds, setSelectedMediaIds,
     shouldAnimate, shuffleSeed, tileAspectRatio, windowMedia,
   ]);

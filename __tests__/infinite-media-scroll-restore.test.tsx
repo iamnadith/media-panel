@@ -2021,20 +2021,21 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it('uses the reserved row position without laying out a dormant anchor tile', () => {
+  it.each([false, true])('uses the reserved dormant row (direct link: %s)', direct => {
     const key = scrollStorageKey();
+    const anchor = <a href="#dormant" data-media-id="dormant" data-media-dormant-link
+      data-preview-id="dormant">Dormant card</a>;
     const { getByText, getByTestId } = render(
       <div data-testid="dormant-group" data-media-grid-complete-group
-        className="media-grid-dormant-group">
+        data-media-grid-layout-group="0" className="media-grid-dormant-group">
         <div /><div /><div />
-        <div><a href="#dormant" data-media-id="dormant" data-media-dormant-link
-          data-preview-id="dormant">Dormant card</a></div>
+        {direct ? anchor : <div>{anchor}</div>}
       </div>,
     );
     const group = getByTestId('dormant-group');
     const link = getByText('Dormant card');
     const measureTile = jest.fn(() => 0);
-    Object.defineProperty(link.parentElement!, 'offsetTop', { get: measureTile });
+    Object.defineProperty(direct ? link : link.parentElement!, 'offsetTop', { get: measureTile });
     Object.defineProperty(group, 'offsetTop', { value: 840 });
     jest.spyOn(group, 'getBoundingClientRect')
       .mockReturnValue(new DOMRect(0, 840, 400, 6590));

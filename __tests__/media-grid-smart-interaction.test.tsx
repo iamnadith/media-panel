@@ -7,6 +7,7 @@ import {
 import type { Media } from '@/media';
 import type { SortBy } from '@/media/sort';
 import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
+import { getGridCardTile } from '@/media/grid-layout-groups';
 import { MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
 jest.mock('../src/app/config', () => ({ GRID_ASPECT_RATIO: 1 }));
@@ -365,7 +366,8 @@ it('activates the restored grid neighborhood without waiting for a scroll frame'
     const grid = feed.querySelector('[data-media-grid-layout-group]')!.parentElement!;
     grid.getBoundingClientRect = () => new DOMRect(0, -18_000, 600, 24_000);
     photos.forEach(({ id }, index) => {
-      const tile = feed.querySelector(`[data-preview-id="${id}"]`)!.parentElement!;
+      const card = feed.querySelector<HTMLElement>(`[data-preview-id="${id}"]`)!;
+      const tile = getGridCardTile(card)!;
       Object.defineProperties(tile, {
         offsetTop: { value: index * 100 },
         offsetHeight: { value: 100 },
@@ -658,24 +660,43 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
   const viewportScroll = jest.replaceProperty(window, 'scrollY', 0);
   const viewportHeight = jest.replaceProperty(window, 'innerHeight', window.innerHeight);
   const viewportWidth = jest.replaceProperty(window, 'innerWidth', window.innerWidth);
+  let restoreMeasurements: (() => void) | undefined;
   try {
     let scroll = 0;
     const animatedTile = 528;
-    const measureTile = ({ id }: Media, index: number) => {
-      const tile = view.container.querySelector<HTMLElement>(`[data-preview-id="${id}"]`)!.parentElement!;
-      const readTop = jest.fn(() => index * 200);
-      Object.defineProperties(tile, {
-        offsetTop: { get: readTop },
-        offsetHeight: { value: 200 },
-      });
-      // A 0.9 scale moves the top edge inward while the grid row stays put.
-      const inset = index === animatedTile ? 10 : 0;
-      tile.getBoundingClientRect = jest.fn(() =>
-        new DOMRect(inset, index * 200 - scroll + inset, 200 - 2 * inset, 200 - 2 * inset));
-      return { tile, readTop };
-    };
+    const measureTile = ({ id }: Media) => jest.fn(() => Number(id) * 200);
     const measurements = photos.map(measureTile);
-    const tiles = measurements.map(({ tile }) => tile);
+    const cardIndex = (element: HTMLElement) => {
+      const id = element.dataset.previewId ?? element.firstElementChild?.getAttribute('data-preview-id');
+      return id == null ? -1 : Number(id);
+    };
+    const renderedTile = (index: number) => getGridCardTile(
+      view.container.querySelector<HTMLElement>(`[data-preview-id="${index}"]`)!,
+    )!;
+    const offsetTop = jest.spyOn(HTMLElement.prototype, 'offsetTop', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return measurements[cardIndex(this)]?.() ?? 0;
+      });
+    const offsetHeight = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return cardIndex(this) >= 0 ? 200 : 0;
+      });
+    const getRect = HTMLElement.prototype.getBoundingClientRect;
+    const rect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        const index = cardIndex(this);
+        if (index < 0) { return getRect.call(this); }
+        // A 0.9 scale moves the top edge inward while the grid row stays put.
+        const inset = index === animatedTile ? 10 : 0;
+        return new DOMRect(inset, index * 200 - scroll + inset,
+          200 - 2 * inset, 200 - 2 * inset);
+      });
+    restoreMeasurements = () => {
+      offsetTop.mockRestore();
+      offsetHeight.mockRestore();
+      rect.mockRestore();
+    };
+    const tiles = photos.map((_, index) => renderedTile(index));
     const group = tiles[0].parentElement!;
     const grid = group.parentElement!;
     expect(group.classList.contains('grid-flow-row-dense')).toBe(false);
@@ -688,7 +709,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(group.classList.contains('media-grid-dormant-group')).toBe(false);
     expect(deepGroup.classList.contains('media-grid-dormant-group')).toBe(true);
     expect(deepGroup.classList.contains('relative')).toBe(true);
-    const measuredTiles = measurements.filter(({ readTop }) => readTop.mock.calls.length);
+    const measuredTiles = measurements.filter(readTop => readTop.mock.calls.length);
     expect(measuredTiles.length).toBeLessThan(20);
     expect(observed.size).toBe(12);
     for (const top of [24, 48, 72, 96, 120]) {
@@ -710,8 +731,9 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(measureGrid).toHaveBeenCalledTimes(3);
     expect(observed.has(tiles[500])).toBe(false);
     expect(view.queryByTestId('500')).toBeNull();
-    const coldLink = tiles[500].querySelector('a')!;
-    expect(tiles[500].firstElementChild).toBe(coldLink);
+    const coldLink = view.container.querySelector('a[data-media-id="500"]')!;
+    expect(tiles[500]).toBe(coldLink);
+    expect(coldLink.parentElement).toBe(deepGroup);
     expect(coldLink.getAttribute('href')).toContain('/500');
     expect(fireEvent.click(coldLink, { ctrlKey: true })).toBe(true);
     expect(mockPush).not.toHaveBeenCalled();
@@ -731,18 +753,20 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(deepGroup.classList.contains('media-grid-dormant-group')).toBe(false);
     expect(deepGroup.classList.contains('relative')).toBe(true);
     expect(observed.has(tiles[13])).toBe(false);
-    expect(observed.has(tiles[500])).toBe(true);
-    expect(observed.has(tiles[510])).toBe(true);
-    expect(observed.has(tiles[528])).toBe(false);
+    const enteringTile = renderedTile(500);
+    const adjacentTile = renderedTile(510);
+    expect(observed.has(enteringTile)).toBe(true);
+    expect(observed.has(adjacentTile)).toBe(true);
+    expect(observed.has(renderedTile(528))).toBe(false);
     expect(view.queryByTestId('0')).toBeNull();
     expect(tiles[0].querySelector('a[data-media-id="0"]')).not.toBeNull();
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
     expect(document.activeElement).toBe(view.getByTestId('500'));
-    expect(measurements[0].readTop).toHaveBeenCalledTimes(1);
+    expect(measurements[0]).toHaveBeenCalledTimes(1);
     // A scroll jump can queue both visibility changes before the observer
     // callback runs. The card that already left must wait for its next entry.
     const visibilityChanges = [
-      [tiles[13], true], [tiles[510], true], [tiles[500], true], [tiles[510], false],
+      [tiles[13], true], [adjacentTile, true], [enteringTile, true], [adjacentTile, false],
     ] as const;
     act(() => notify(visibilityChanges.map(([target, isIntersecting]) => {
       const bounds = target.getBoundingClientRect();
@@ -757,17 +781,17 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
       };
     }), observer));
     expect(tiles[13].hasAttribute('data-media-grid-enter')).toBe(false);
-    expect(tiles[510].hasAttribute('data-media-grid-enter')).toBe(false);
-    expect(observed.has(tiles[510])).toBe(true);
-    expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(true);
-    expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('0s');
-    expect(observed.has(tiles[500])).toBe(true);
-    fireEvent(tiles[500], Object.assign(new Event('animationend', { bubbles: true }), {
+    expect(adjacentTile.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(observed.has(adjacentTile)).toBe(true);
+    expect(enteringTile.hasAttribute('data-media-grid-enter')).toBe(true);
+    expect(enteringTile.style.getPropertyValue('--media-grid-enter-delay')).toBe('0s');
+    expect(observed.has(enteringTile)).toBe(true);
+    fireEvent(enteringTile, Object.assign(new Event('animationend', { bubbles: true }), {
       animationName: 'media-grid-enter',
     }));
-    expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
-    expect(tiles[500].style.getPropertyValue('--media-grid-enter-delay')).toBe('');
-    expect(observed.has(tiles[500])).toBe(false);
+    expect(enteringTile.hasAttribute('data-media-grid-enter')).toBe(false);
+    expect(enteringTile.style.getPropertyValue('--media-grid-enter-delay')).toBe('');
+    expect(observed.has(enteringTile)).toBe(false);
 
     scroll = animatedTile * 200 - window.innerHeight - 2600 + 4;
     viewportScroll.replaceValue(scroll);
@@ -785,29 +809,29 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     viewportHeight.replaceValue(window.innerHeight - 50);
     fireEvent.resize(window);
     nextFrame();
-    expect(measurements[0].readTop).toHaveBeenCalledTimes(1);
+    expect(measurements[0]).toHaveBeenCalledTimes(1);
 
     viewportWidth.replaceValue(window.innerWidth + 50);
     fireEvent.resize(window);
     nextFrame();
-    expect(measurements[0].readTop).toHaveBeenCalledTimes(2);
+    expect(measurements[0]).toHaveBeenCalledTimes(2);
 
     const appended = Array.from({ length: 23 }, (_, index) => ({ id: String(720 + index) }) as Media);
     view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended]} /></>);
-    appended.forEach((photo, index) => measureTile(photo, photos.length + index));
+    measurements.push(...appended.map(measureTile));
     const rendersAfterAppend = mockSelectMedia.mock.calls.length;
     const measurementsAfterAppend = measureGrid.mock.calls.length;
     gridHeight += appended.length * 200;
     nextFrame();
     expect(measureGrid).toHaveBeenCalledTimes(measurementsAfterAppend + 1);
-    expect(measurements[0].readTop).toHaveBeenCalledTimes(2);
+    expect(measurements[0]).toHaveBeenCalledTimes(2);
     expect(mockSelectMedia).toHaveBeenCalledTimes(rendersAfterAppend);
     expect(view.container.querySelector('a[data-media-id="742"]')).not.toBeNull();
 
     gridWidth = 240;
     fireEvent.scroll(view.container);
     nextFrame();
-    expect(measurements[0].readTop).toHaveBeenCalledTimes(3);
+    expect(measurements[0]).toHaveBeenCalledTimes(3);
 
     // Prime the partial tail's bounds, then append across its row boundary.
     scroll = 742 * 200;
@@ -816,7 +840,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     nextFrame();
     const tail = Array.from({ length: 25 }, (_, index) => ({ id: String(743 + index) }) as Media);
     view.rerender(<><div data-testid="sidebar" /><MediaGrid photos={[...photos, ...appended, ...tail]} /></>);
-    tail.forEach((photo, index) => measureTile(photo, photos.length + appended.length + index));
+    measurements.push(...tail.map(measureTile));
     gridHeight += tail.length * 200;
     scroll = 743 * 200 + 2600 + 100;
     viewportScroll.replaceValue(scroll);
@@ -829,8 +853,10 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     fireEvent.scroll(window);
     nextFrame();
     expect(view.getByTestId('500').dataset.observeMedia).toBe('true');
-    expect(observed.has(tiles[500])).toBe(false);
-    expect(tiles[500].hasAttribute('data-media-grid-enter')).toBe(false);
+    const returnedTile = renderedTile(500);
+    expect(returnedTile).not.toBe(enteringTile);
+    expect(observed.has(returnedTile)).toBe(false);
+    expect(returnedTile.hasAttribute('data-media-grid-enter')).toBe(false);
 
     // Keep both groups active while advancing the last batch of one group.
     scroll = 480 * 200 + 100;
@@ -850,6 +876,7 @@ it('observes entrances only in nearby batches and ignores a queued offscreen ent
     expect(mockCreateGridBatch).toHaveBeenCalledTimes(5);
   } finally {
     view.unmount();
+    restoreMeasurements?.();
     viewportScroll.restore();
     viewportHeight.restore();
     viewportWidth.restore();

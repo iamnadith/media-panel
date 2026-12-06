@@ -3,6 +3,13 @@ import type { Media } from '.';
 // Each group ends on a row boundary at every grid breakpoint (2–6 columns).
 export const GRID_LAYOUT_GROUP_SIZE = 120;
 
+// Offscreen links can fill a grid cell directly. Interactive cards keep
+// their outer tile so the entrance transform is separate from the card.
+export const getGridCardTile = (card: HTMLElement) => {
+  const parent = card.parentElement;
+  return parent?.hasAttribute('data-media-grid-layout-group') ? card : parent;
+};
+
 export const getDormantGridGroupLayout = (group: HTMLElement) => {
   if (!group.matches('.media-grid-dormant-group[data-media-grid-complete-group]')) {
     return undefined;
