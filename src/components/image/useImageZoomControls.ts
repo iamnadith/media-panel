@@ -11,7 +11,7 @@ import type ZoomControls from './ZoomControls';
 
 let viewerConstructor: typeof Viewer | undefined;
 let viewerImport: Promise<typeof Viewer> | undefined;
-const loadViewer = () => viewerImport ??= import('viewerjs').then(({ default: Viewer }) => {
+const loadViewer = () => viewerImport ??= import('./photo-viewer').then(({ default: Viewer }) => {
   viewerConstructor = Viewer;
   return Viewer;
 }).catch(error => {

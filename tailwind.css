@@ -1,7 +1,6 @@
 @import 'tailwindcss' source(none);
 
 @import './src/css/sonner.css';
-@import './src/css/viewerjs.css';
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
