@@ -17,6 +17,29 @@ function Card({ id, top, immediate = false, nearby = true, visible = false, paus
   </a>;
 }
 
+it('shares one set of poster queue listeners across a mounted batch', () => {
+  const add = jest.spyOn(window, 'addEventListener');
+  const remove = jest.spyOn(window, 'removeEventListener');
+  const cards = Array.from({ length: 24 }, (_, index) => (
+    <Card key={index} id={String(index)} top={window.innerHeight + index * 100} />
+  ));
+  const countScroll = (calls: Array<[string, ...unknown[]]>) =>
+    calls.filter(([type]) => type === 'scroll').length;
+  const view = render(<>{cards}</>);
+  try {
+    expect(countScroll(add.mock.calls)).toBe(1);
+    view.rerender(<></>);
+    expect(countScroll(remove.mock.calls)).toBe(1);
+
+    view.rerender(<>{cards}</>);
+    expect(countScroll(add.mock.calls)).toBe(2);
+  } finally {
+    view.unmount();
+    remove.mockRestore();
+    add.mockRestore();
+  }
+});
+
 it('releases an unfinished visible request after leaving the preload area and keeps settled posters', () => {
   const cards = (immediate: boolean, nearby: boolean) => <>
     <Card id="unfinished" top={10} {...{ immediate, nearby }} />

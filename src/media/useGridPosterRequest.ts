@@ -30,6 +30,7 @@ let nextBatchTimer: number | undefined;
 let previousScrollSample: { top: number, time: number } | undefined;
 let scrollDirection = 0;
 let lastScrollTime = -Infinity;
+let areQueueListenersAttached = false;
 
 const hasBackgroundCapacity = () => promotedViewport.size === 0 &&
   nextBatchTimer === undefined &&
@@ -261,6 +262,8 @@ const onScroll = (event: Event) => {
 const onResize = () => schedule(true);
 
 const addQueueListeners = () => {
+  if (areQueueListenersAttached) { return; }
+  areQueueListenersAttached = true;
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('pagehide', parkBackgroundRequests);
   window.addEventListener('pageshow', onVisibilityChange);
@@ -271,6 +274,8 @@ const addQueueListeners = () => {
 };
 
 const removeQueueListeners = () => {
+  if (!areQueueListenersAttached) { return; }
+  areQueueListenersAttached = false;
   document.removeEventListener('visibilitychange', onVisibilityChange);
   window.removeEventListener('pagehide', parkBackgroundRequests);
   window.removeEventListener('pageshow', onVisibilityChange);
