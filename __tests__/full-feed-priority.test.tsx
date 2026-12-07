@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { Media } from '@/media';
 import MediaFullPage from '@/media/MediaFullPage';
 import { INFINITE_SCROLL_FULL_INITIAL } from '@/media/loading-policy';
@@ -115,4 +115,58 @@ it('keeps the first Full-view card mounted when Back restoration settles', () =>
   view.rerender(<MediaFullPage {...props} />);
   expect(screen.getByTestId('retained')).toBe(initial);
   expect(initial.parentElement?.hasAttribute('data-media-full-enter')).toBe(false);
+});
+
+it('defers additional Full-feed entrances until they enter the viewport', () => {
+  const original = window.IntersectionObserver;
+  let onChange!: IntersectionObserverCallback;
+  const observe = jest.fn();
+  const unobserve = jest.fn();
+  const disconnect = jest.fn();
+  const observer = jest.fn<Partial<IntersectionObserver>, [IntersectionObserverCallback]>(
+    callback => {
+      onChange = callback;
+      return { observe, unobserve, disconnect };
+    },
+  );
+  window.IntersectionObserver = observer as unknown as typeof IntersectionObserver;
+  const props = {
+    photos: ['first', 'second', 'third', 'fourth', 'fifth'].map(id => ({ id }) as Media),
+    photosCount: 5,
+    sortBy: 'takenAt' as const,
+    sortWithPriority: false,
+  };
+  const restore = jest.mocked(useMediaScrollRestoration);
+  restore.mockReturnValueOnce(false);
+  const view = render(<MediaFullPage {...props} />);
+  try {
+    const fourth = screen.getByTestId('fourth');
+    const fifth = screen.getByTestId('fifth');
+    const fourthTile = fourth.parentElement!;
+    const fifthTile = fifth.parentElement!;
+    expect(observe.mock.calls).toEqual([[fourthTile], [fifthTile]]);
+    expect(view.container.querySelectorAll('[data-media-full-enter]')).toHaveLength(3);
+    const intersection = (target: HTMLElement, isIntersecting: boolean): IntersectionObserverEntry => ({
+      target, isIntersecting, time: 0, intersectionRatio: Number(isIntersecting),
+      boundingClientRect: target.getBoundingClientRect(),
+      intersectionRect: target.getBoundingClientRect(), rootBounds: null,
+    });
+    act(() => {
+      onChange([intersection(fourthTile, false), intersection(fifthTile, true)],
+        {} as IntersectionObserver);
+    });
+    expect(fourthTile.hasAttribute('data-media-full-enter')).toBe(false);
+    expect(fifthTile.hasAttribute('data-media-full-enter')).toBe(true);
+    expect(fifthTile.style.getPropertyValue('--media-full-enter-delay')).toBe('0s');
+    expect(unobserve).toHaveBeenCalledWith(fifthTile);
+
+    restore.mockReturnValueOnce(true);
+    view.rerender(<MediaFullPage {...props} />);
+    expect(screen.getByTestId('fifth')).toBe(fifth);
+    expect(view.container.querySelectorAll('[data-media-full-enter]')).toHaveLength(0);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    window.IntersectionObserver = original;
+  }
 });
