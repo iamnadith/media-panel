@@ -261,6 +261,23 @@ it('updates favorite badges as account data changes', () => {
   expect(view.queryByTestId('favorite-indicator')).toBeNull();
 });
 
+it('limits a deep grid favorite update to the affected group', () => {
+  const photos = Array.from({ length: 2400 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<MediaGrid photos={photos} />);
+  const anchor = (id: string) => view.container.querySelector(`a[data-media-id="${id}"]`);
+  const unrelatedLink = anchor('2399');
+  expect(mockCreateGridBatch.mock.calls.length).toBeGreaterThanOrEqual(100);
+  mockCreateGridBatch.mockClear();
+
+  mockFavoriteIds.mockReturnValueOnce({ data: ['1201'], isUserSignedIn: true });
+  view.rerender(<MediaGrid photos={photos} />);
+
+  expect(mockCreateGridBatch).toHaveBeenCalledTimes(5);
+  expect(anchor('1201')?.parentElement?.contains(view.getByTestId('favorite-indicator')))
+    .toBe(true);
+  expect(anchor('2399')).toBe(unrelatedLink);
+});
+
 it('boosts only the first four posters when the browsing grid opts in', () => {
   const view = render(<MediaGrid photos={media} />);
   const priorities = () => media.map(({ id }) => view.getByTestId(id).dataset.prioritizePoster);

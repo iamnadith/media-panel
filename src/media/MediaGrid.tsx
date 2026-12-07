@@ -140,6 +140,7 @@ type GridTileRenderer = (
   isSmartSelected: boolean,
   isTouchSelected: boolean,
   isFocused: boolean,
+  isFavorite: boolean,
   renderMedia?: GridTileMediaRenderer,
 ) => ReactNode;
 
@@ -148,6 +149,12 @@ const sameCategories = (previous: MediaSetCategory, next: MediaSetCategory) => {
   return keys.length === Object.keys(next).length &&
     keys.every(key => previous[key] === next[key]);
 };
+
+// A new account snapshot can leave the badges in an entire group unchanged.
+const sameFavoriteCards = (
+  photos: Media[], previous: ReadonlySet<string>, next: ReadonlySet<string>,
+) => previous === next ||
+  photos.every(({ id }) => previous.has(id) === next.has(id));
 
 const sliceTileBatches = (photos: Media[]) => Array.from(
   { length: Math.ceil(photos.length / GRID_RENDER_BATCH_SIZE) },
@@ -158,6 +165,7 @@ const GridTileBatch = memo(function GridTileBatch({
   photos,
   offset,
   categories,
+  favorites,
   renderTile,
   smartPreviewIds,
   isTouchSelection,
@@ -167,6 +175,7 @@ const GridTileBatch = memo(function GridTileBatch({
   photos: Media[]
   offset: number
   categories: MediaSetCategory
+  favorites: ReadonlySet<string>
   renderTile: GridTileRenderer
   smartPreviewIds: Set<string>
   isTouchSelection: boolean
@@ -178,6 +187,7 @@ const GridTileBatch = memo(function GridTileBatch({
     return renderTile(
       photo, offset + index, categories, isSelected,
       isTouchSelection && isSelected, focusedPreviewId === photo.id,
+      favorites.has(photo.id),
       renderMedia,
     );
   });
@@ -192,6 +202,7 @@ const GridTileBatch = memo(function GridTileBatch({
   return sameCategories(previous.categories, next.categories) &&
     (previous.photos === next.photos ||
       previous.photos.every((photo, index) => photo === next.photos[index])) &&
+    sameFavoriteCards(next.photos, previous.favorites, next.favorites) &&
     (previous.smartPreviewIds === next.smartPreviewIds ||
       [...previous.smartPreviewIds].every(id => next.smartPreviewIds.has(id)));
 });
@@ -203,6 +214,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   lastActiveBatch,
   className,
   categories,
+  favorites,
   renderBatch,
 }: {
   photos: Media[]
@@ -212,9 +224,11 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   className: string
   renderBatch: (
     batch: Media[], index: number, categories: MediaSetCategory, inMediaBand: boolean,
+    favorites: ReadonlySet<string>,
   ) => ReactNode
   renderTile: GridTileRenderer
   categories: MediaSetCategory
+  favorites: ReadonlySet<string>
 }) {
   const batches = useMemo(() => sliceTileBatches(photos), [photos]);
   const dormant = lastActiveBatch < firstActiveBatch;
@@ -223,6 +237,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
     {batches.map((batch, index) => renderBatch(
       batch, start + index, categories, index >= firstActiveBatch && index <= lastActiveBatch,
+      favorites,
     ))}
   </div>;
 }, (previous, next) => {
@@ -230,6 +245,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
       previous.lastActiveBatch !== next.lastActiveBatch || previous.start !== next.start ||
       previous.className !== next.className || previous.renderTile !== next.renderTile ||
       (next.lastActiveBatch >= next.firstActiveBatch && previous.renderBatch !== next.renderBatch) ||
+      !sameFavoriteCards(next.photos, previous.favorites, next.favorites) ||
       !sameCategories(previous.categories, next.categories)) { return false; }
   if (previous.photos === next.photos) { return true; }
 
@@ -949,13 +965,13 @@ const MediaGridContent = memo(function MediaGridContent({
   // Offscreen links have no preview state. Keep their renderer independent of
   // player and preview preferences so a deep feed can reuse its dormant groups.
   const renderTile = useCallback<GridTileRenderer>((
-    photo, index, categories, isSmartSelected, isTouchSelected, isFocused, renderMedia,
+    photo, index, categories, isSmartSelected, isTouchSelected, isFocused, isFavorite, renderMedia,
   ) => {
     // Keep the entrance stagger bounded when restoring or appending pages.
     const animateTile = shouldAnimate && index < INITIAL_FEED_IMAGE_COUNT;
     const isSelected = selectedMediaIds?.includes(photo.id) ?? false;
     const isSelectedCard = photo.id === selectedMedia?.id;
-    const showFavorite = !isSelectingMedia && favorites.has(photo.id);
+    const showFavorite = !isSelectingMedia && isFavorite;
     const bareLink = !renderMedia && !isSelectingMedia && !showFavorite;
     const useLinkAsTile = groupFixedTiles && bareLink && !animateTile;
     const linkClassName = clsx(
@@ -1014,19 +1030,21 @@ const MediaGridContent = memo(function MediaGridContent({
       </div>}
     </div>;
   }, [
-    classNameMedia, favorites, groupFixedTiles, isSelectingMedia, linkSortBy, observeEntrance,
+    classNameMedia, groupFixedTiles, isSelectingMedia, linkSortBy, observeEntrance,
     query, selectedMedia?.id, selectedMediaIds, setSelectedMediaIds,
     shouldAnimate, shuffleSeed, tileAspectRatio, windowMedia,
   ]);
   const focusedPreviewId = focusedPreview?.id;
   const renderBatch = useCallback((
     batch: Media[], index: number, categories: MediaSetCategory, inMediaBand: boolean,
+    favorites: ReadonlySet<string>,
   ) => (
     <GridTileBatch
       key={index}
       photos={batch}
       offset={index * GRID_RENDER_BATCH_SIZE}
       categories={categories}
+      favorites={favorites}
       renderTile={renderTile}
       smartPreviewIds={(inMediaBand && smartPreviewIdsByBatch?.get(index)) || EMPTY_PREVIEW_IDS}
       isTouchSelection={inMediaBand && isTouchSelection}
@@ -1119,12 +1137,13 @@ const MediaGridContent = memo(function MediaGridContent({
           const lastActiveBatch = first <= last ? last - start : -1;
           return <GridLayoutGroup key={group}
             photos={groupPhotos}
-            {...{ start, firstActiveBatch, lastActiveBatch, categories, renderTile, renderBatch }}
+            {...{ start, firstActiveBatch, lastActiveBatch, categories, favorites, renderTile, renderBatch }}
             className={tileGridClassName}
           />;
         }) : tileBatches?.map((batch, index) => renderBatch(
           batch, index, categories,
           !windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last),
+          favorites,
         ))}
         {additionalTile && <div key="more">{additionalTile}</div>}
       </div>
