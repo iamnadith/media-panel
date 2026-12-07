@@ -46,11 +46,11 @@ const LinkWithStatus = forwardRef<HTMLAnchorElement, LinkWithStatusProps>(functi
       isLoading && loadingClassName,
     )}
   >
-    {trackLoadingStatus || isLoading
-      ? <LinkWithStatusChild {...{ setIsLoading, flickerThreshold, onLoad }}>
-        {content}
-      </LinkWithStatusChild>
-      : content}
+    <>
+      {content}
+      {(trackLoadingStatus || isLoading) &&
+        <LinkWithStatusChild {...{ setIsLoading, flickerThreshold, onLoad }} />}
+    </>
   </Link>;
 });
 

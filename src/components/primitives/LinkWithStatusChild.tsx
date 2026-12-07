@@ -1,17 +1,15 @@
 'use client';
 
-import { ReactNode, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLinkStatus } from 'next/link';
 
 const DEFAULT_FLICKER_THRESHOLD = 400;
 
 export default function LinkWithStatusChild({
-  children,
   setIsLoading,
   onLoad,
   flickerThreshold = DEFAULT_FLICKER_THRESHOLD,
 }: {
-  children: ReactNode
   setIsLoading: (isLoading: boolean) => void
   onLoad?: () => void
   flickerThreshold?: number
@@ -44,8 +42,12 @@ export default function LinkWithStatusChild({
 
   useEffect(() => {
     return () => {
-      clearTimeout(startLoadingTimeout.current);
-      clearTimeout(stopLoadingTimeout.current);
+      if (startLoadingTimeout.current !== undefined) {
+        clearTimeout(startLoadingTimeout.current);
+      }
+      if (stopLoadingTimeout.current !== undefined) {
+        clearTimeout(stopLoadingTimeout.current);
+      }
     };
   }, []);
 
@@ -60,5 +62,5 @@ export default function LinkWithStatusChild({
     };
   }, [pending, onLoad]);
 
-  return <>{children}</>;
+  return null;
 }

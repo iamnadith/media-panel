@@ -5,6 +5,7 @@ import type { Media } from '@/media';
 
 const mockPrefetch = jest.fn();
 const mockRememberMediaScrollPosition = jest.fn();
+const mockUseLinkStatus = jest.fn(() => ({ pending: false }));
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ prefetch: mockPrefetch }) }));
 jest.mock('next/link', () => ({
@@ -13,7 +14,7 @@ jest.mock('next/link', () => ({
     prefetch?: boolean
     onNavigate?: () => void
   }) => <a {...props} onClick={event => { event.preventDefault(); onNavigate?.(); }} />,
-  useLinkStatus: () => ({ pending: false }),
+  useLinkStatus: () => mockUseLinkStatus(),
 }));
 jest.mock('../src/app/AppState', () => ({ useAppMediaState: () => ({}) }));
 jest.mock('../src/app/path', () => ({ pathForMedia: () => '/media/next' }));
@@ -29,6 +30,34 @@ const pointer = (element: HTMLElement, type: string, pointerType: string) => {
 };
 
 beforeEach(() => jest.clearAllMocks());
+
+it('starts tracking a navigation without remounting the link content', () => {
+  jest.useFakeTimers();
+  const link = (trackLoadingStatus: boolean) => <LinkWithStatus href="/grid"
+    trackLoadingStatus={trackLoadingStatus} flickerThreshold={0}>
+    {({ isLoading }) => <span data-loading={isLoading}>Grid poster</span>}
+  </LinkWithStatus>;
+  const view = render(link(false));
+  try {
+    const poster = screen.getByText('Grid poster');
+    expect(mockUseLinkStatus).not.toHaveBeenCalled();
+    mockUseLinkStatus.mockReturnValue({ pending: true });
+    view.rerender(link(true));
+    act(() => { jest.runOnlyPendingTimers(); });
+    expect(screen.getByText('Grid poster')).toBe(poster);
+    expect(poster.getAttribute('data-loading')).toBe('true');
+
+    mockUseLinkStatus.mockReturnValue({ pending: false });
+    view.rerender(link(true));
+    act(() => { jest.runOnlyPendingTimers(); });
+    expect(screen.getByText('Grid poster')).toBe(poster);
+    expect(poster.getAttribute('data-loading')).toBe('false');
+  } finally {
+    mockUseLinkStatus.mockReturnValue({ pending: false });
+    view.unmount();
+    jest.useRealTimers();
+  }
+});
 
 it('forwards a link pointer press without starting a second route prefetch', () => {
   const onPointerDown = jest.fn();

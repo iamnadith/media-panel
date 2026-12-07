@@ -443,7 +443,7 @@ function MediaMedium({
       prefetch={prefetch}
       scroll={false}
       flickerThreshold={0}
-      trackLoadingStatus={shouldRenderMedia || hasNavigationIntent}
+      trackLoadingStatus={hasNavigationIntent}
       onNavigate={() => {
         intentPrefetch.cancel();
         onNavigateStart?.();
@@ -456,12 +456,8 @@ function MediaMedium({
           intentPrefetch.onHover(event.currentTarget);
         }
       }}
-      onPointerDown={() => {
-        if (!shouldRenderMedia) { setHasNavigationIntent(true); }
-      }}
       onFocus={event => {
         if (event.currentTarget.matches(':focus-visible')) {
-          if (!shouldRenderMedia) { setHasNavigationIntent(true); }
           intentPrefetch.onFocusVisible();
         }
       }}

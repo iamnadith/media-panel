@@ -547,7 +547,7 @@ it('keeps a deep card lightweight and can start a newly selected preview immedia
     bounds.mockReturnValue(new DOMRect(0, 100, 100, 100));
     rerender(<MediaMedium photo={photo} deferOffscreenMedia smartPreviewSelected />);
     expect(container.querySelector('a')).toBe(link);
-    expect(link?.dataset.trackStatus).toBe('true');
+    expect(link?.dataset.trackStatus).toBe('false');
     expect(container.querySelector('video')).not.toBeNull();
     expect(play).toHaveBeenCalled();
   } finally {
