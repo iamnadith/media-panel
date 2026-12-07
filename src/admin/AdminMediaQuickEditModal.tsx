@@ -1,21 +1,29 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Modal from '@/components/Modal';
 import Spinner from '@/components/Spinner';
 import { useAppState } from '@/app/AppState';
-import { Media } from '@/media';
+import type { Media } from '@/media';
 import {
   getMediaQuickEditDataAction,
 } from '@/media/actions';
-import { convertMediaToFormData } from '@/media/form';
-import MediaForm from '@/media/form/MediaForm';
 import { toastSuccess } from '@/toast';
 
-type QuickEditData = Awaited<
-  ReturnType<typeof getMediaQuickEditDataAction>
->;
+const loadQuickEditor = async (mediaId: string) => {
+  const [data, { default: MediaForm }, { convertMediaToFormData }] =
+    await Promise.all([
+      getMediaQuickEditDataAction(mediaId),
+      import('@/media/form/MediaForm'),
+      import('@/media/form'),
+    ]);
+  return { data, MediaForm, convertMediaToFormData };
+};
+
+type QuickEditAttempt = { mediaId: string, attempt: number } & (
+  { editor: Awaited<ReturnType<typeof loadQuickEditor>> } | { failed: true }
+);
 
 export default function AdminMediaQuickEditModal({
   photo,
@@ -28,31 +36,26 @@ export default function AdminMediaQuickEditModal({
 }) {
   const router = useRouter();
   const { registerAdminUpdate } = useAppState();
-  const [data, setData] = useState<QuickEditData>();
+  const [result, setResult] = useState<QuickEditAttempt>();
+  const [attempt, setAttempt] = useState(0);
   const [isPending, setIsPending] = useState(false);
-  const [loadError, setLoadError] = useState<string>();
-
-  const loadData = useCallback(async () => {
-    try {
-      setData(await getMediaQuickEditDataAction(photo.id));
-    } catch (error) {
-      console.error(error);
-      setLoadError('Unable to load all media details.');
-    }
-  }, [photo.id]);
+  const current = result?.mediaId === photo.id && result.attempt === attempt
+    ? result : undefined;
 
   useEffect(() => {
     let cancelled = false;
-    void getMediaQuickEditDataAction(photo.id)
-      .then(result => {
-        if (!cancelled) { setData(result); }
+    void loadQuickEditor(photo.id)
+      .then(editor => {
+        if (!cancelled) { setResult({ mediaId: photo.id, attempt, editor }); }
       })
       .catch(error => {
         console.error(error);
-        if (!cancelled) { setLoadError('Unable to load media details.'); }
+        if (!cancelled) { setResult({ mediaId: photo.id, attempt, failed: true }); }
       });
     return () => { cancelled = true; };
-  }, [photo.id]);
+  }, [attempt, photo.id]);
+  const editor = current && 'editor' in current ? current.editor : undefined;
+  const { MediaForm, data, convertMediaToFormData } = editor ?? {};
 
   return (
     <Modal
@@ -71,29 +74,26 @@ export default function AdminMediaQuickEditModal({
             Update the media details without leaving this page.
           </p>
         </div>
-        {!data && !loadError && (
+        {!current && (
           <div className="flex min-h-48 items-center justify-center gap-2
             text-sm text-dim">
             <Spinner size={16} />
             Loading media details
           </div>
         )}
-        {loadError && (
+        {current && 'failed' in current && (
           <div className="space-y-3 py-8 text-center">
-            <p className="text-sm text-error">{loadError}</p>
+            <p className="text-sm text-error">Unable to load media details.</p>
             <button
               type="button"
               className="button"
-              onClick={() => {
-                setLoadError(undefined);
-                void loadData();
-              }}
+              onClick={() => setAttempt(value => value + 1)}
             >
               Retry
             </button>
           </div>
         )}
-        {data && (
+        {data && MediaForm && convertMediaToFormData && (
           <MediaForm
             type="edit"
             inlineEdit
