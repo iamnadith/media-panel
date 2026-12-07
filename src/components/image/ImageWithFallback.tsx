@@ -152,6 +152,7 @@ export default function ImageWithFallback({
   onError: onImageError,
   showLoadingIndicator = false,
   placeholderOnly = false,
+  cancelOnUnmount = false,
   ...props
 }: ImageProps & {
   ref?: RefObject<HTMLImageElement | null>
@@ -164,6 +165,7 @@ export default function ImageWithFallback({
   revealBeforeHydration?: boolean
   showLoadingIndicator?: boolean
   placeholderOnly?: boolean
+  cancelOnUnmount?: boolean
   onImageReady?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null);
@@ -364,6 +366,18 @@ export default function ImageWithFallback({
     // a valid bitmap until refresh. Track size only until the image is ready.
     if (observeImageResize) { return observeImageState(image, syncLoadedState); }
   }, [directRetry, isLoading, markImageReady, observeImageResize, placeholderOnly, refProp]);
+
+  useEffect(() => {
+    if (!cancelOnUnmount || placeholderOnly) { return; }
+    const image = refProp?.current ?? ref.current;
+    return () => {
+      if (!image || image.isConnected || image.complete) { return; }
+      // A detached image can keep its network request and occupy a slot.
+      // Switch sources after detach so the old request is released.
+      image.removeAttribute('srcset');
+      image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    };
+  }, [cancelOnUnmount, directRetry, placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {

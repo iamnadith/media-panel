@@ -52,6 +52,27 @@ describe('optimized image fallback', () => {
   });
   afterEach(() => { jest.restoreAllMocks(); });
 
+  it('releases only unfinished opt-in images after they leave the DOM', () => {
+    const images = (placeholderOnly = false) => <>
+      <ImageWithFallback src="/pending.jpg" alt="Pending" width={300} height={200}
+        {...{ cancelOnUnmount: true, placeholderOnly }} />
+      <ImageWithFallback src="/loaded.jpg" alt="Loaded" width={300} height={200}
+        {...{ cancelOnUnmount: true, placeholderOnly }} />
+    </>;
+    const view = render(images());
+    const pending = view.getByAltText('Pending');
+    const loaded = view.getByAltText('Loaded');
+    pending.setAttribute('srcset', '/pending-2x.jpg 2x');
+    Object.defineProperty(loaded, 'complete', { value: true });
+
+    view.rerender(images(true));
+
+    expect(pending.isConnected).toBe(false);
+    expect(pending.getAttribute('srcset')).toBeNull();
+    expect(pending.getAttribute('src')).toMatch(/^data:image\/gif/);
+    expect(loaded.getAttribute('src')).toContain('loaded.jpg');
+  });
+
   it('loads a versioned local thumbnail directly and still optimizes plain paths', () => {
     const view = render(<>
       <ImageWithFallback src="/thumb.jpg?v=2" alt="Versioned" width={320} height={200} />

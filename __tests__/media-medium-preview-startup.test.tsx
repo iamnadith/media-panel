@@ -195,10 +195,11 @@ it('reuses a successful Drive recovery URL and falls back to the original if it 
 
 it('shares the background budget across storage and optimized posters and prioritizes the viewport', () => {
   jest.useFakeTimers();
+  let firstVisible = false;
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
       const id = Number(this.dataset.position ?? this.parentElement?.dataset.position ?? 0);
-      const top = window.innerHeight + (9 - id) * 80;
+      const top = firstVisible && id === 0 ? 20 : window.innerHeight + (9 - id) * 80;
       return new DOMRect(0, top, 100, 60);
     });
   const photos = Array.from({ length: 9 }, (_, index) => ({
@@ -232,16 +233,18 @@ it('shares the background budget across storage and optimized posters and priori
     mockPreload.mockImplementation(({ ref }) => ({
       shouldLoad: true, isInRange: true, isVisible: ref.current?.parentElement?.dataset.position === '0',
     }));
+    firstVisible = true;
     view.rerender(grid(true, true));
-    expect(posterIds()).toEqual([0, 5, 6, 7, 8]);
+    expect(posterIds()).toEqual([0]);
     expect(view.container.querySelector('[data-position="0"] img')?.getAttribute('fetchpriority'))
       .toBe('high');
-    act(() => { jest.advanceTimersByTime(200); });
-    expect(posterIds()).toEqual([0, 5, 6, 7, 8]);
-    act(() => { jest.advanceTimersByTime(60); });
+    act(() => { jest.advanceTimersByTime(260); });
+    expect(posterIds()).toEqual([0]);
+    fireEvent.load(view.container.querySelector('[data-position="0"] img')!);
+    act(() => { jest.advanceTimersByTime(20); });
     expect(posterIds()).toEqual([0, 5, 6, 7, 8]);
     fireEvent.load(view.container.querySelector('[data-position="5"] img')!);
-    act(() => { jest.advanceTimersByTime(20); });
+    act(() => { jest.advanceTimersByTime(270); });
     expect(posterIds()).toEqual([0, 4, 5, 6, 7, 8]);
   } finally {
     view.unmount();

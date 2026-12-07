@@ -248,6 +248,7 @@ function VideoCard({
         sizes={imageSizes}
         unoptimized={preferDirectPoster}
         placeholderOnly={showPosterPlaceholderOnly}
+        cancelOnUnmount
         fallbackToUnoptimized={!generatedDrivePoster}
         recoverVisibleImage={visible && !pausePosterRecovery}
         revealBeforeHydration
@@ -389,19 +390,22 @@ function MediaMedium({
   const posterSource = isVideo ? getMediaPosterUrl(photo) : photo.url;
   const isWarmPoster = Boolean(!pauseBackgroundPosters && isVideo && isInRange && posterSource &&
     wasGridPosterRecentlyLoaded(posterSource));
-  const shouldLoadPosterImmediately = requestedPriority === 'high' || smartPreviewSelected || isHovered;
+  const shouldLoadPosterImmediately = Boolean(priority || isVisible || previewStartupPriority ||
+    smartPreviewSelected || isHovered);
   // A warm hint can miss the browser cache. Keep native lazy loading for
   // these offscreen images so they do not compete with visible downloads.
   const eagerVideoPoster = eagerPreviewImage &&
     (!isWarmPoster || initiallyLoadPreviewImage || shouldLoadPosterImmediately);
   // Share one speculative request budget across all poster delivery paths.
-  // Visible and recently loaded posters can bypass pending background work.
   const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled, onPosterError } = useGridPosterRequest({
     source: posterSource,
     tileRef: ref,
-    limited: (pacePosterRequests || deferOffscreenMedia) && !initiallyLoadPreviewImage,
+    limited: pacePosterRequests || deferOffscreenMedia,
     nearby: isInRange,
-    immediate: shouldLoadPosterImmediately || isWarmPoster,
+    immediate: shouldLoadPosterImmediately,
+    visible: isVisible,
+    initiallyRequested: initiallyLoadPreviewImage,
+    warm: isWarmPoster,
     pauseBackground: pauseBackgroundPosters,
   });
   const fetchPriority = visibleInQueue ? 'high' : requestedPriority;
@@ -508,6 +512,7 @@ function MediaMedium({
                 blurCompatibilityMode={doesMediaNeedBlurCompatibility(photo)}
                 revealBeforeHydration
                 placeholderOnly={!canRequestPoster}
+                cancelOnUnmount
                 recoverVisibleImage={isVisible && !pauseBackgroundPosters}
                 className="flex object-cover w-full h-full"
                 classNameImage="object-cover w-full h-full"

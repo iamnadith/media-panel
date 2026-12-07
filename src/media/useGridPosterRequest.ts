@@ -31,7 +31,8 @@ let previousScrollSample: { top: number, time: number } | undefined;
 let scrollDirection = 0;
 let lastScrollTime = -Infinity;
 
-const hasBackgroundCapacity = () => nextBatchTimer === undefined &&
+const hasBackgroundCapacity = () => promotedViewport.size === 0 &&
+  nextBatchTimer === undefined &&
   activeBackground.size < MAX_BACKGROUND_POSTERS;
 
 const getPosterBounds = (request: PosterRequest, viewportWidth: number) => {
@@ -66,12 +67,13 @@ const reserveBackgroundSlot = (request: PosterRequest) => {
       }
     }
     releaseBackground(request);
+    if (promotedViewport.has(request)) { schedule(true); }
   }, BACKGROUND_SLOT_TIMEOUT_MS);
   activeBackground.set(request, timeout);
 };
 
 const returnToBackground = (request: PosterRequest) => {
-  if (activeBackground.size < MAX_BACKGROUND_POSTERS) {
+  if (promotedViewport.size === 0 && activeBackground.size < MAX_BACKGROUND_POSTERS) {
     reserveBackgroundSlot(request);
     request.demote();
   } else {
@@ -133,7 +135,7 @@ const schedule = (checkViewport = false) => {
         }
       }
     }
-    const available = hasBackgroundCapacity() ? MAX_BACKGROUND_POSTERS - activeBackground.size : 0;
+    const mayRankBackground = hasBackgroundCapacity();
     const candidates: { request: PosterRequest, distance: number }[] = [];
     // Prefer nearby cards the user is approaching while keeping a bounded
     // distance penalty so cards on the other side can still warm up.
@@ -159,10 +161,17 @@ const schedule = (checkViewport = false) => {
       }
       // The viewport can still promote posters while all speculative slots
       // are full. Rank offscreen work only when a new request can start.
-      if (available === 0) { continue; }
+      if (!mayRankBackground) { continue; }
       const penalty = side === -direction ? behindPenalty : 0;
       candidates.push({ request, distance: distance + penalty });
     }
+    if (promotedViewport.size > 0) {
+      // Fetch priority alone cannot put a new image ahead of an existing
+      // transfer. Give the current viewport the speculative slots too.
+      parkBackgroundRequests();
+      return;
+    }
+    const available = hasBackgroundCapacity() ? MAX_BACKGROUND_POSTERS - activeBackground.size : 0;
     if (candidates.length > 1) { candidates.sort((a, b) => a.distance - b.distance); }
     const startCount = Math.min(available, candidates.length);
     for (let index = 0; index < startCount; index++) {
@@ -196,6 +205,12 @@ const releaseBackground = (request: PosterRequest) => {
   schedule();
 };
 
+const releasePromotion = (request: PosterRequest) => {
+  if (!promotedViewport.delete(request)) { return; }
+  settleEmptyQueue();
+  schedule();
+};
+
 const cancelScheduledBatch = () => {
   checkViewportOnNextFrame = false;
   if (frame !== undefined) {
@@ -210,8 +225,8 @@ const cancelScheduledBatch = () => {
 
 const parkBackgroundRequests = () => {
   cancelScheduledBatch();
-  // Only speculative downloads use these slots. Park them while the page is
-  // hidden or offline so the queue can resume when it becomes available.
+  // Keep speculative work queued while visible posters need the bandwidth,
+  // or while the page is hidden or offline.
   for (const request of activeBackground.keys()) {
     removeBackgroundSlot(request);
     request.cancel();
@@ -281,6 +296,9 @@ export default function useGridPosterRequest({
   limited,
   nearby,
   immediate,
+  visible = false,
+  initiallyRequested = false,
+  warm = false,
   pauseBackground = false,
 }: {
   source?: string
@@ -288,20 +306,27 @@ export default function useGridPosterRequest({
   limited: boolean
   nearby: boolean
   immediate: boolean
+  visible?: boolean
+  initiallyRequested?: boolean
+  warm?: boolean
   pauseBackground?: boolean
 }) {
   const requestRef = useRef<PosterRequest | undefined>(undefined);
   const settledSourceRef = useRef<string | undefined>(undefined);
-  const [startedPoster, setStartedPoster] = useState<{ source: string, visible: boolean }>();
+  const initialSource = useRef(initiallyRequested ? source : undefined);
+  const [startedPoster, setStartedPoster] = useState<{ source: string, visible: boolean } | undefined>(
+    () => initiallyRequested && source ? { source, visible: false } : undefined,
+  );
 
   useEffect(() => {
     const anchor = tileRef.current;
     if (!limited || !source || !anchor) { return; }
     const tile = anchor.closest<HTMLElement>('[data-media-smart-preview-card]')?.parentElement ?? anchor;
+    const adopted = initiallyRequested && initialSource.current === source;
     const request: PosterRequest = {
       source,
       tile,
-      started: false,
+      started: adopted,
       start: (visible = false) => {
         request.started = true;
         setStartedPoster({ source, visible });
@@ -314,21 +339,50 @@ export default function useGridPosterRequest({
       },
     };
     requestRef.current = request;
+    if (adopted && settledSourceRef.current !== source) {
+      // Images in the server HTML can already be transferring when the
+      // scheduler starts. Adopt them so a scroll can release their slots too.
+      const bounds = getPosterBounds(request, window.innerWidth);
+      const height = window.innerHeight;
+      if (bounds && bounds.bottom > 0 && bounds.top < height) {
+        addQueueListeners();
+        promote(request);
+        parkBackgroundRequests();
+      } else if (bounds && isWithinPreloadRange(bounds, height) &&
+          !document.hidden && navigator.onLine && promotedViewport.size === 0) {
+        addQueueListeners();
+        returnToBackground(request);
+      } else if (bounds) {
+        request.cancel();
+      }
+    }
     return () => {
-      if (promotedViewport.delete(request)) { settleEmptyQueue(); }
+      releasePromotion(request);
       remove(request);
       releaseBackground(request);
       requestRef.current = undefined;
     };
-  }, [limited, source, tileRef]);
+  }, [initiallyRequested, limited, source, tileRef]);
 
   useEffect(() => {
     const request = requestRef.current;
     if (!request) { return; }
-    if (immediate) {
+    if (visible && settledSourceRef.current !== request.source) {
+      if (!promotedViewport.has(request)) {
+        addQueueListeners();
+        queued.delete(request);
+        removeBackgroundSlot(request);
+        promote(request);
+        parkBackgroundRequests();
+      }
+      schedule(true);
+    } else if (immediate) {
       if (!request.started) { request.start(); }
       remove(request);
       releaseBackground(request);
+      if (promotedViewport.has(request)) { schedule(true); }
+    } else if (promotedViewport.has(request)) {
+      schedule(true);
     } else if (!nearby || pauseBackground) {
       remove(request);
       request.retryDistance = undefined;
@@ -336,17 +390,20 @@ export default function useGridPosterRequest({
       // but it can still be downloading when a fling takes it out of range.
       if (request.started && settledSourceRef.current !== request.source) {
         request.cancel();
-        if (promotedViewport.delete(request)) { settleEmptyQueue(); }
+        releasePromotion(request);
         releaseBackground(request);
       }
     } else if (!request.started) {
-      if (queued.size === 0 && activeBackground.size === 0) {
-        addQueueListeners();
+      addQueueListeners();
+      if (warm && hasBackgroundCapacity() && !document.hidden && navigator.onLine) {
+        queued.delete(request);
+        reserveBackgroundSlot(request);
+        request.start();
+      } else {
+        queued.add(request);
+        schedule();
       }
-      queued.add(request);
-      schedule();
-    } else if (settledSourceRef.current !== request.source &&
-        !promotedViewport.has(request) && !activeBackground.has(request)) {
+    } else if (settledSourceRef.current !== request.source && !activeBackground.has(request)) {
       // The viewport observer can start an image directly. It joins the
       // bounded background work once it leaves view.
       addQueueListeners();
@@ -357,7 +414,7 @@ export default function useGridPosterRequest({
         queued.add(request);
       }
     }
-  }, [immediate, limited, nearby, pauseBackground, source]);
+  }, [immediate, limited, nearby, pauseBackground, source, visible, warm]);
 
   const onPosterSettled = useCallback((failed = false) => {
     const request = requestRef.current;
@@ -368,20 +425,21 @@ export default function useGridPosterRequest({
         request.cancel();
         queued.add(request);
       }
+      if (request) { releasePromotion(request); }
       return;
     }
     // A cached image can report readiness before the queue effect registers.
     settledSourceRef.current = source;
     if (!request) { return; }
     releaseBackground(request);
-    if (promotedViewport.delete(request)) { settleEmptyQueue(); }
+    releasePromotion(request);
     request.demote();
   }, [source]);
   const onPosterReady = useCallback(() => onPosterSettled(), [onPosterSettled]);
   const onPosterError = useCallback(() => onPosterSettled(true), [onPosterSettled]);
   const hasStarted = startedPoster?.source === source;
   return {
-    canRequestPoster: !limited || immediate || hasStarted,
+    canRequestPoster: !limited || immediate || visible || hasStarted,
     prioritizePoster: hasStarted && Boolean(startedPoster?.visible),
     onPosterSettled: onPosterReady,
     onPosterError,
