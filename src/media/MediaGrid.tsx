@@ -280,9 +280,17 @@ function useRestoredGridLinks(
   const [renderedPrefix, setRenderedPrefix] = useState(() => (
     initialViewportCardIndex !== undefined && groupCount >= GRID_LINK_GROUPS_PER_FRAME * 2 &&
     typeof CSS !== 'undefined' && CSS.supports?.('content-visibility', 'auto') &&
-    CSS.supports('width', '1cqi') ? 1 : Infinity
+    CSS.supports('width', '1cqi') ? 0 : Infinity
   ));
-  const [visitedGroups, setVisitedGroups] = useState(() => new Set<number>());
+  const [visitedGroups, setVisitedGroups] = useState(() => {
+    const groups = new Set<number>();
+    // The active group is rendered by default. Record it from the first
+    // render so mounting a deep return doesn't need a second render pass.
+    for (let group = Math.max(firstActiveGroup, renderedPrefix); group <= lastActiveGroup; group++) {
+      groups.add(group);
+    }
+    return groups;
+  });
   const isRevealing = renderedPrefix < groupCount;
 
   if (isRevealing) {

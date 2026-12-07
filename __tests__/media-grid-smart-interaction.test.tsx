@@ -363,11 +363,14 @@ it('restores the deep viewport first and makes all links available before keyboa
   const view = render(<MediaGrid photos={photos} initialViewportCardIndex={1800} />);
   try {
     const links = () => view.container.querySelectorAll('a[data-media-id]');
-    expect(links()).toHaveLength(240);
+    expect(links()).toHaveLength(120);
+    expect(view.container.querySelector('[data-media-grid-layout-group="0"]')
+      ?.childElementCount).toBe(0);
     expect(view.container.querySelector('[data-media-id="1800"]')?.getAttribute('data-observe-media'))
       .toBe('true');
     act(() => { jest.advanceTimersByTime(20); });
-    expect(links().length).toBeGreaterThan(240);
+    expect(links().length).toBeGreaterThan(120);
+    expect(view.container.querySelector('[data-media-id="0"]')).not.toBeNull();
     expect(links().length).toBeLessThan(2400);
     fireEvent.keyDown(window, { key: 'Tab' });
     expect(links()).toHaveLength(2400);
