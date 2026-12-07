@@ -9,6 +9,11 @@ const FEED_BASE_QUERY_OPTIONS: MediaQueryOptions = {
   excludeFromFeeds: true,
 };
 
+// Give the Grid more rows before hydration starts pagination. Its card
+// window still limits the initial interactive tiles and image requests.
+const GRID_FEED_INITIAL = process.env.NODE_ENV === 'development'
+  ? INFINITE_SCROLL_GRID_INITIAL : 96;
+
 // PAGE FEED QUERY OPTIONS
 
 export const getFeedQueryOptions = ({
@@ -27,7 +32,7 @@ export const getFeedQueryOptions = ({
   sortWithPriority,
   ...(shuffleSeed && { shuffleSeed }),
   limit: isGrid
-    ? INFINITE_SCROLL_GRID_INITIAL
+    ? GRID_FEED_INITIAL
     : INFINITE_SCROLL_FULL_INITIAL,
 });
 
