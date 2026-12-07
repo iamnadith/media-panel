@@ -7,8 +7,8 @@ import { clsx } from 'clsx/lite';
 import { GRID_ASPECT_RATIO } from '@/app/config';
 import { useAppMediaState, type AppStateContextType } from '@/app/AppState';
 import SelectTileOverlay from '@/components/SelectTileOverlay';
-import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { preconnect } from 'react-dom';
+import { CSSProperties, memo, ReactNode, startTransition, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync, preconnect } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
 import { getMediaPathParts, formatMediaPath, type MediaPathParts } from '@/app/path';
 import { GRID_GAP_CLASSNAME } from '@/components';
@@ -50,6 +50,7 @@ const GRID_WINDOW_THRESHOLD = 72;
 // activation margin leaves room for poster and preview observers farther down.
 const GRID_RENDER_BATCH_SIZE = 24;
 const GRID_BATCHES_PER_LAYOUT_GROUP = GRID_LAYOUT_GROUP_SIZE / GRID_RENDER_BATCH_SIZE;
+const GRID_LINK_GROUPS_PER_FRAME = 4;
 const GRID_MEDIA_BAND_MARGIN = 2600;
 // Leave at least 2400px for the preview observers even between layout checks.
 const GRID_SCROLL_MEASUREMENT_STEP_PX = 192;
@@ -222,6 +223,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   start,
   firstActiveBatch,
   lastActiveBatch,
+  showLinks,
   className,
   categories,
   favorites,
@@ -232,6 +234,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   start: number
   firstActiveBatch: number
   lastActiveBatch: number
+  showLinks: boolean
   className: string
   renderBatch: (
     batch: Media[], index: number, categories: MediaSetCategory, inMediaBand: boolean,
@@ -248,7 +251,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   return <div data-media-grid-layout-group={start / GRID_BATCHES_PER_LAYOUT_GROUP}
     data-media-grid-complete-group={photos.length === GRID_LAYOUT_GROUP_SIZE || undefined}
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
-    {batches.map((batch, index) => renderBatch(
+    {showLinks && batches.map((batch, index) => renderBatch(
       batch, start + index, categories, index >= firstActiveBatch && index <= lastActiveBatch,
       favorites, pathParts,
     ))}
@@ -256,6 +259,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
 }, (previous, next) => {
   if (previous.firstActiveBatch !== next.firstActiveBatch ||
       previous.lastActiveBatch !== next.lastActiveBatch || previous.start !== next.start ||
+      previous.showLinks !== next.showLinks ||
       previous.className !== next.className || previous.renderTile !== next.renderTile ||
       (next.lastActiveBatch >= next.firstActiveBatch && previous.renderBatch !== next.renderBatch) ||
       !sameFavoriteCards(next.photos, previous.favorites, next.favorites) ||
@@ -268,6 +272,60 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   return previous.photos.length === next.photos.length &&
     previous.photos.every((photo, index) => photo === next.photos[index]);
 });
+
+function useRestoredGridLinks(
+  groupCount: number, initialViewportCardIndex: number | undefined,
+  firstActiveGroup: number, lastActiveGroup: number,
+) {
+  const [renderedPrefix, setRenderedPrefix] = useState(() => (
+    initialViewportCardIndex !== undefined && groupCount >= GRID_LINK_GROUPS_PER_FRAME * 2 &&
+    typeof CSS !== 'undefined' && CSS.supports?.('content-visibility', 'auto') &&
+    CSS.supports('width', '1cqi') ? 1 : Infinity
+  ));
+  const [visitedGroups, setVisitedGroups] = useState(() => new Set<number>());
+  const isRevealing = renderedPrefix < groupCount;
+
+  if (isRevealing) {
+    // Keep links that were already usable when the user moves the viewport.
+    let next = visitedGroups;
+    for (let group = Math.max(firstActiveGroup, renderedPrefix); group <= lastActiveGroup; group++) {
+      if (next.has(group)) { continue; }
+      if (next === visitedGroups) { next = new Set(visitedGroups); }
+      next.add(group);
+    }
+    if (next !== visitedGroups) { setVisitedGroups(next); }
+  }
+
+  useEffect(() => {
+    if (!isRevealing) { return; }
+    let timer: number | undefined;
+    // Let the browser paint the restored viewport before rendering more links.
+    const frame = window.requestAnimationFrame(() => {
+      timer = window.setTimeout(() => startTransition(() => {
+        setRenderedPrefix(current => current + GRID_LINK_GROUPS_PER_FRAME >= groupCount
+          ? Infinity : current + GRID_LINK_GROUPS_PER_FRAME);
+      }), 0);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [groupCount, isRevealing, renderedPrefix]);
+
+  useLayoutEffect(() => {
+    if (!isRevealing) { return; }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' ||
+          ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f')) {
+        flushSync(() => setRenderedPrefix(Infinity));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isRevealing]);
+
+  return { renderedPrefix, visitedGroups };
+}
 
 // The fixed-size outer tiles keep their DOM geometry and links. Only the
 // batches near the viewport need to observe individual posters/decoders.
@@ -321,6 +379,7 @@ function useNearbyGridBatches(
       const batchCount = Math.ceil(tileCount / GRID_RENDER_BATCH_SIZE);
       const viewportWidth = window.innerWidth;
       const { top: gridTop, width, height } = grid.getBoundingClientRect();
+      if (width <= 0 && grid.querySelector('[data-media-grid-complete-group]:empty')) { return; }
       if (width !== measuredWidth || viewportWidth !== measuredViewportWidth || tileCount < measuredTileCount ||
           (tileCount === measuredTileCount && height !== measuredHeight) ||
           (!groupFixedTiles && tileCount !== measuredTileCount)) {
@@ -370,6 +429,10 @@ function useNearbyGridBatches(
         const tiles = group?.children ?? grid.children;
         const firstTile = tiles[start - groupOffset] as HTMLElement;
         const lastTile = tiles[end - groupOffset] as HTMLElement;
+        if (group && (!firstTile || !lastTile)) {
+          const rect = group.getBoundingClientRect();
+          return { top: rect.top - gridTop, bottom: rect.bottom - gridTop };
+        }
         // Tile transforms can change without resizing the grid. Cache layout
         // offsets so the preload band stays valid after an entrance settles.
         gridLayoutTop ??= getUntransformedLayoutTop(grid);
@@ -746,6 +809,12 @@ const MediaGridContent = memo(function MediaGridContent({
   const layoutGroups = useMemo(() => groupFixedTiles
     ? photoLayoutGroups ?? getGridLayoutGroups(photos)
     : undefined, [groupFixedTiles, photoLayoutGroups, photos]);
+  const { renderedPrefix, visitedGroups } = useRestoredGridLinks(
+    layoutGroups?.length ?? 0,
+    initialViewportCardIndex,
+    Math.floor(nearbyBatches.first / GRID_BATCHES_PER_LAYOUT_GROUP),
+    Math.floor(nearbyBatches.last / GRID_BATCHES_PER_LAYOUT_GROUP),
+  );
   const [smartSelection, setSmartSelection] = useState({
     positions: [] as PreviewPosition[],
     isTouchSelection: false,
@@ -1155,9 +1224,11 @@ const MediaGridContent = memo(function MediaGridContent({
           // scrolling only updates the groups whose mounted batches change.
           const firstActiveBatch = first <= last ? first - start : 0;
           const lastActiveBatch = first <= last ? last - start : -1;
+          const showLinks = group < renderedPrefix || visitedGroups.has(group) ||
+            first <= last || groupPhotos.length !== GRID_LAYOUT_GROUP_SIZE;
           return <GridLayoutGroup key={group}
             photos={groupPhotos}
-            {...{ start, firstActiveBatch, lastActiveBatch, categories, favorites,
+            {...{ start, firstActiveBatch, lastActiveBatch, showLinks, categories, favorites,
               pathParts, renderTile, renderBatch }}
             className={tileGridClassName}
           />;

@@ -349,6 +349,32 @@ it('mounts the saved card batch before the first scroll frame on a cached Back n
     ?.hasAttribute('data-media-dormant-link')).toBe(true);
 });
 
+it('restores the deep viewport first and makes all links available before keyboard navigation', () => {
+  jest.useFakeTimers();
+  const originalCSS = Object.getOwnPropertyDescriptor(window, 'CSS');
+  Object.defineProperty(window, 'CSS', {
+    configurable: true, value: { ...window.CSS, supports: () => true },
+  });
+  const photos = Array.from({ length: 2400 }, (_, index) => ({ id: String(index) }) as Media);
+  const view = render(<MediaGrid photos={photos} initialViewportCardIndex={1800} />);
+  try {
+    const links = () => view.container.querySelectorAll('a[data-media-id]');
+    expect(links()).toHaveLength(240);
+    expect(view.container.querySelector('[data-media-id="1800"]')?.getAttribute('data-observe-media'))
+      .toBe('true');
+    act(() => { jest.advanceTimersByTime(20); });
+    expect(links().length).toBeGreaterThan(240);
+    expect(links().length).toBeLessThan(2400);
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(links()).toHaveLength(2400);
+  } finally {
+    view.unmount();
+    if (originalCSS) { Object.defineProperty(window, 'CSS', originalCSS); }
+    else { Reflect.deleteProperty(window, 'CSS'); }
+    jest.useRealTimers();
+  }
+});
+
 it('marks complete groups for reserved height in a windowed grid', () => {
   const photos = Array.from({ length: 245 }, (_, index) => ({ id: String(index) }) as Media);
   const view = render(<MediaGrid photos={photos} />);
