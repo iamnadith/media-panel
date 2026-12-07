@@ -234,6 +234,24 @@ function FullVideoLoadingStatus({ buffering }: { buffering: boolean }) {
   );
 }
 
+function MediaPictureInPictureButton({ onClick }: { onClick: () => Promise<void> }) {
+  const [canUsePiP, setCanUsePiP] = useState(false);
+  useEffect(() => {
+    // Probe browser capabilities after hydration without updating the media card.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCanUsePiP(VideoPlaybackManager.isPiPEnabled());
+  }, []);
+  if (!canUsePiP) { return null; }
+  return <LoaderButton
+    aria-label="Picture in Picture"
+    tooltip="Picture in Picture"
+    icon={<LuPictureInPicture size={15} />}
+    onClick={onClick}
+    styleAs="link"
+    className="text-medium translate-y-[0.25px]"
+  />;
+}
+
 type MediaLargeAppState = Pick<AppStateContextType,
   'videoPreviewMode' | 'areZoomControlsShown' | 'areMediaMatted' |
   'shouldDebugRecipeOverlays' | 'isUserSignedIn' | 'setNextMediaAnimation' |
@@ -464,7 +482,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
     source: string
     stage: 'recent' | 'direct' | 'final'
   }>();
-  const [canUsePiP, setCanUsePiP] = useState(false);
   const [isPiPLocked, setIsPiPLocked] = useState(false);
   const [pipLockedSrc, setPipLockedSrc] = useState<string | undefined>(undefined);
   const [captionsOn, setCaptionsOn] = useState(false);
@@ -670,14 +687,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
       video?.removeEventListener('webkitendfullscreen', updateFullscreen);
     };
   }, [isFullVideoPlaying, isVideo]);
-
-  useEffect(() => {
-    if (!isVideo) { return; }
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setCanUsePiP(VideoPlaybackManager.isPiPEnabled());
-  }, [isVideo]);
-
-  
 
   const appText = useAppText();
 
@@ -2535,11 +2544,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
                           styleAs="link"
                           className="text-medium translate-y-[0.25px]"
                         />}
-                      {isVideo && canUsePiP && (
-                        <LoaderButton
-                          aria-label="Picture in Picture"
-                          tooltip={'Picture in Picture'}
-                          icon={<LuPictureInPicture size={15} />}
+                      {isVideo && (
+                        <MediaPictureInPictureButton
                           onClick={async () => {
                             const video = isFullVideoPlaying
                               ? fullVideoRef.current
@@ -2562,8 +2568,6 @@ const MediaLargeContent = memo(function MediaLargeContent({
                               );
                             }
                           }}
-                          styleAs="link"
-                          className="text-medium translate-y-[0.25px]"
                         />
                       )}
                       {shouldShare &&

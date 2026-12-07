@@ -5,6 +5,7 @@ import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/med
 import useRecipeOverlay from '@/recipe/useRecipeOverlay';
 import { getRecentGridPoster, rememberGridPoster } from '@/media/recent-grid-posters';
 import { useDetailPreviewSuspended } from '@/media/detail-video-playback';
+import { VideoPlaybackManager } from '@/utility/VideoPlaybackManager';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 let mockIsCommandKOpen = false;
@@ -371,6 +372,31 @@ it('waits for the selected video to start before warming a swipe destination', a
   } finally {
     view.unmount();
     jest.useRealTimers();
+  }
+});
+
+it('shows the PiP control without rerendering the Full media card', () => {
+  const isPiPEnabled = jest.spyOn(VideoPlaybackManager, 'isPiPEnabled').mockReturnValue(false);
+  const readAspect = jest.fn(() => photo.aspectRatio);
+  const item = { ...photo, get aspectRatio() { return readAspect(); } };
+  const renderCard = () => render(<MediaLarge
+    photo={item} showTitle={false} preloadFullVideoDownload={false}
+  />);
+  try {
+    const unsupported = renderCard();
+    expect(screen.queryByRole('button', { name: 'Picture in Picture' })).toBeNull();
+    const unsupportedReads = readAspect.mock.calls.length;
+    expect(unsupportedReads).toBeGreaterThan(0);
+    unsupported.unmount();
+
+    isPiPEnabled.mockReturnValue(true);
+    readAspect.mockClear();
+    const supported = renderCard();
+    expect(screen.getByRole('button', { name: 'Picture in Picture' })).toBeTruthy();
+    expect(readAspect).toHaveBeenCalledTimes(unsupportedReads);
+    supported.unmount();
+  } finally {
+    isPiPEnabled.mockRestore();
   }
 });
 
