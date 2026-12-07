@@ -39,12 +39,19 @@ import { cn } from "@/lib/utils";
 
 // Most browsing pages use IBM Plex Mono. Load Geist when a visible element
 // uses it so the root preload does not compete with the shared stylesheet.
-const geist = Geist({ subsets: ['latin'], variable: '--font-sans', preload: false });
+const geist = Geist({
+  subsets: ['latin'],
+  display: 'block',
+  variable: '--font-sans',
+  preload: false,
+});
 const plexMono = IBM_Plex_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '700'],
-  display: 'swap',
-  preload: false,
+  display: 'block',
+  // Request the browsing font with the document so the first text paint can
+  // use IBM Plex Mono instead of briefly showing the system monospace face.
+  preload: true,
   adjustFontFallback: false,
   variable: '--font-plex-mono',
 });
