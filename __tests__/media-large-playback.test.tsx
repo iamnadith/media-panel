@@ -29,7 +29,12 @@ jest.mock('../src/app/AppState', () => ({
     areMediaMatted: mockAreMediaMatted,
   }),
 }));
-jest.mock('../src/admin/AdminMediaMenu', () => () => null);
+jest.mock('../src/admin/AdminMediaMenu', () =>
+  function MockAdminMediaMenu({ enableQuickEditShortcut }: {
+    enableQuickEditShortcut?: boolean
+  }) {
+    return enableQuickEditShortcut ? <span data-testid="quick-edit-shortcut-owner" /> : null;
+  });
 jest.mock('../src/media/actions', () => ({}));
 jest.mock('../src/media/media-poster-delivery', () => ({
   isGeneratedDrivePoster: (src?: string) => Boolean(src?.endsWith('-poster.jpg')),
@@ -480,6 +485,14 @@ const renderWithDecodedPreview = () => {
 };
 
 afterEach(() => { mockVideoPreviewMode = 'off'; });
+
+it('gives only one responsive detail menu ownership of the Quick Edit shortcut', () => {
+  const view = render(<>
+    <MediaLarge photo={photo} showAdminKeyCommands preloadFullVideoDownload={false} />
+    <MediaLarge photo={{ ...photo, id: 'feed-video' }} preloadFullVideoDownload={false} />
+  </>);
+  expect(view.getAllByTestId('quick-edit-shortcut-owner')).toHaveLength(1);
+});
 
 it('registers full-player listeners only after opening the full video', async () => {
   const add = jest.spyOn(HTMLMediaElement.prototype, 'addEventListener');

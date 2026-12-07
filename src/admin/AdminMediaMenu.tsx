@@ -47,6 +47,7 @@ type AdminMediaMenuProps = Omit<ComponentProps<typeof MoreMenu>, 'sections'> & {
   revalidateMedia?: RevalidateMedia
   includeFavorite?: boolean
   showKeyCommands?: boolean
+  enableQuickEditShortcut?: boolean
 };
 
 export default function AdminMediaMenu(props: AdminMediaMenuProps) {
@@ -65,6 +66,7 @@ function AdminMediaMenuActions({
   revalidateMedia,
   includeFavorite = true,
   showKeyCommands,
+  enableQuickEditShortcut,
   ...props
 }: AdminMediaMenuProps) {
   const {
@@ -76,9 +78,11 @@ function AdminMediaMenuActions({
   const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
 
   useKeydownHandler({
+    enabled: Boolean(enableQuickEditShortcut && canEdit),
     keys: [KEY_COMMANDS.quickEdit],
     onKeyDown: event => {
-      if (event.metaKey || !canEdit) { return; }
+      if (!canEdit || event.metaKey || event.defaultPrevented || event.repeat ||
+          document.querySelector('[aria-modal="true"]')) { return; }
       setIsQuickEditOpen(true);
     },
   });

@@ -1,20 +1,22 @@
 import { useAppState } from '@/app/AppState';
-import { useCallback, useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 
 const LISTENER_KEYDOWN = 'keydown';
 
 export default function useKeydownHandler({
   onKeyDown: onKeyDownArg,
   keys,
+  enabled = true,
   ignoreShouldRespondToKeyboardCommands = false,
 }: {
   onKeyDown?: (e: KeyboardEvent) => void
   keys?: string[]
+  enabled?: boolean
   ignoreShouldRespondToKeyboardCommands?: boolean
 }) {
   const { shouldRespondToKeyboardCommands } = useAppState();
 
-  const onKeyDown = useCallback((e: KeyboardEvent) => {
+  const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
     const isKeyValid = (
       !keys ||
       keys.some(key => key.toUpperCase() === e.key?.toUpperCase())
@@ -26,19 +28,20 @@ export default function useKeydownHandler({
     if (isKeyValid && !isTextEntry) {
       onKeyDownArg?.(e);
     }
-  }, [onKeyDownArg, keys]);
+  });
 
   useEffect(() => {
-    if (
+    if (enabled && (
       shouldRespondToKeyboardCommands ||
       ignoreShouldRespondToKeyboardCommands
-    ) {
-      window.addEventListener(LISTENER_KEYDOWN, onKeyDown);
-      return () => window.removeEventListener(LISTENER_KEYDOWN, onKeyDown);
+    )) {
+      const listener = (event: KeyboardEvent) => onKeyDown(event);
+      window.addEventListener(LISTENER_KEYDOWN, listener);
+      return () => window.removeEventListener(LISTENER_KEYDOWN, listener);
     }
   }, [
+    enabled,
     shouldRespondToKeyboardCommands,
     ignoreShouldRespondToKeyboardCommands,
-    onKeyDown,
   ]);
 }

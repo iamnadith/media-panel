@@ -2182,13 +2182,14 @@ const MediaLargeContent = memo(function MediaLargeContent({
       </div>
     </div>;
 
-  const renderAdminMenu =
+  const renderAdminMenu = (handlesQuickEditShortcut = false) =>
     <AdminMediaMenu {...{
       photo,
       revalidateMedia,
       includeFavorite: includeFavoriteInAdminMenu,
       ariaLabel: `Admin menu for '${titleForMedia(photo)}' photo`,
       showKeyCommands: showAdminKeyCommands,
+      enableQuickEditShortcut: showAdminKeyCommands && handlesQuickEditShortcut,
       classNameButton: 'md:[&>svg]:-translate-y-px',
     }} />;
 
@@ -2227,7 +2228,8 @@ const MediaLargeContent = memo(function MediaLargeContent({
       className,
     )}>
       {renderMetadataFavorite}
-      {renderAdminMenu}
+      {/* The detail page renders two responsive menus. Only one owns Q. */}
+      {renderAdminMenu(true)}
     </div>;
 
   return (
@@ -2397,7 +2399,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                   )}>
                   <div className="float-end flex flex-col items-center gap-1 md:hidden">
                     {renderMetadataFavorite}
-                    {renderAdminMenu}
+                    {renderAdminMenu()}
                   </div>
                   {showVideoMeta &&
                   <ul className="text-medium space-y-1">
