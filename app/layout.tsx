@@ -155,8 +155,10 @@ export default async function RootLayout({
                     </div>
                   </SharedHoverProvider>
                 </SwrConfigClient>
-                <Analytics debug={false} />
-                <SpeedInsights debug={false} />
+                {process.env.VERCEL === '1' && <>
+                  <Analytics debug={false} />
+                  <SpeedInsights debug={false} />
+                </>}
                 <MediaEscapeHandler />
                 <PageResumeRecovery />
                 <ToasterWithThemes />
