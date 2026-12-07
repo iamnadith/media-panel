@@ -443,6 +443,28 @@ export default function InfiniteMediaScroll({
   const backgroundPageKey = useRef<string | undefined>(undefined);
   const usesPublicFeedPages = Boolean(publicPageView) && useCachedMedia &&
     !includeHiddenMedia && !includeMissingStorageStatus;
+  const pageOptions = useMemo(() => ({
+    sortBy,
+    sortWithPriority,
+    ...(shuffleSeed && { shuffleSeed }),
+    excludeFromFeeds,
+    query,
+    excludeIds,
+    hidden: includeHiddenMedia ? 'include' as const : 'exclude' as const,
+    includeMissingStorageStatus,
+    album, category, contentType, performer, recent, studio, year,
+    camera, lens, tag, recipe, film, focal,
+  }), [
+    sortBy, sortWithPriority, shuffleSeed, excludeFromFeeds, query, excludeIds,
+    includeHiddenMedia, includeMissingStorageStatus, album, category,
+    contentType, performer, recent, studio, year, camera, lens, tag, recipe, film, focal,
+  ]);
+  const firstPageOptions = useMemo(() => ({
+    ...pageOptions,
+    offset: shuffleSeed && initialShuffleAfterId ? 0 : initialOffset,
+    ...(shuffleSeed && initialShuffleAfterId && { shuffleAfterId: initialShuffleAfterId }),
+    limit: initialItemsPerPage,
+  }), [initialItemsPerPage, initialOffset, initialShuffleAfterId, pageOptions, shuffleSeed]);
   const [pausedFeed, setPausedFeed] = useState<string>();
   const navigationPause = useRef<{ key: string, timer: number } | undefined>(undefined);
   const isNavigationPaused = pausedFeed === feedKey;
@@ -510,10 +532,9 @@ export default function InfiniteMediaScroll({
     }
     // SWR writes each page before fetching the next one. Use the raw SQL
     // boundary even if some rows did not survive parsing or deduplication.
-    const shuffleAfterId = shuffleSeed && (pageIndex === 0
-      ? initialShuffleAfterId
-      : (cache.get(getFeedPageKey(feedKey, pageIndex - 1))?.data as MediaPage | undefined)
-        ?.shuffleAfterId);
+    const shuffleAfterId = shuffleSeed && pageIndex > 0 &&
+      (cache.get(getFeedPageKey(feedKey, pageIndex - 1))?.data as MediaPage | undefined)
+        ?.shuffleAfterId;
     const gridRequest = usesPublicFeedPages
       ? {
         pageKey: keyWithSize,
@@ -549,27 +570,12 @@ export default function InfiniteMediaScroll({
       if (gridRequest && navigationPause.current?.key === feedKey) {
         throw new CancelledGridPage(keyWithSize, gridRequest.background);
       }
-      const options = {
-        offset: shuffleAfterId ? 0 : initialOffset + (pageIndex === 0
-          ? 0
-          : initialItemsPerPage + (pageIndex - 1) * itemsPerPage),
-        sortBy,
-        sortWithPriority,
-        ...(shuffleSeed && { shuffleSeed }),
+      const options = pageIndex === 0 ? firstPageOptions : {
+        ...pageOptions,
+        offset: shuffleAfterId ? 0 : initialOffset + initialItemsPerPage +
+          (pageIndex - 1) * itemsPerPage,
         ...(shuffleAfterId && { shuffleAfterId }),
-        excludeFromFeeds,
-        query,
-        excludeIds,
-        limit: pageIndex === 0 ? initialItemsPerPage : itemsPerPage,
-        hidden: includeHiddenMedia ? 'include' as const : 'exclude' as const,
-        includeMissingStorageStatus,
-        album, category, contentType, performer, recent, studio, year,
-        camera,
-        lens,
-        tag,
-        recipe,
-        film,
-        focal,
+        limit: itemsPerPage,
       };
       const page = gridRequest
         ? await fetchPublicFeedPage(options, gridRequest, publicPageView)
@@ -596,25 +602,12 @@ export default function InfiniteMediaScroll({
     feedKey,
     restoreCachedPagesOnRemount,
     useCachedMedia,
-    sortBy,
-    sortWithPriority,
+    pageOptions,
+    firstPageOptions,
     shuffleSeed,
-    initialShuffleAfterId,
-    excludeFromFeeds,
-    query,
-    excludeIds,
     initialOffset,
     initialItemsPerPage,
     itemsPerPage,
-    includeHiddenMedia,
-    includeMissingStorageStatus,
-    album, category, contentType, performer, recent, studio, year,
-    camera,
-    lens,
-    tag,
-    recipe,
-    film,
-    focal,
   ]);
 
   const finishRememberedFeedRequest = (didLoadPages: boolean) => {
@@ -835,6 +828,17 @@ export default function InfiniteMediaScroll({
     const schedule = () => {
       cancel();
       if (document.hidden || !navigator.onLine) { return; }
+      const preloadUrl = shouldStartInitialPage && usesPublicFeedPages
+        ? getPublicFeedPageUrl(firstPageOptions, publicPageView)
+        : undefined;
+      if (preloadUrl &&
+          Array.from(document.querySelectorAll<HTMLLinkElement>(
+            'link[rel="preload"][as="fetch"][crossorigin="anonymous"]',
+          )).some(link => link.getAttribute('href') === preloadUrl)) {
+        // Join the browser's existing preload as soon as the grid hydrates.
+        load();
+        return;
+      }
       // Keep one sequential request and yield between batches. The viewport
       // sentinel can still start that same page immediately on a fast scroll.
       if (window.requestIdleCallback) {
@@ -855,8 +859,9 @@ export default function InfiniteMediaScroll({
       window.removeEventListener('online', schedule);
       window.removeEventListener('offline', cancel);
     };
-  }, [advancePage, autoLoadRemaining, canWarmInitialGridPage, error, hasStartedLoading,
-    isFinished, isPageRequestBlocked, pages.length, startInitialPage, waitingForShuffleReload]);
+  }, [advancePage, autoLoadRemaining, canWarmInitialGridPage, error, firstPageOptions,
+    hasStartedLoading, isFinished, isPageRequestBlocked, pages.length, publicPageView,
+    startInitialPage, usesPublicFeedPages, waitingForShuffleReload]);
 
   const retryFailedPage = useCallback((background = false) => {
     if (navigationPause.current?.key === feedKey || loadingPageRef.current) { return; }

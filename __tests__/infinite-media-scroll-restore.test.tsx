@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Suspense, useRef } from 'react';
 import { SWRConfig } from 'swr';
 import InfiniteMediaScroll from '@/media/InfiniteMediaScroll';
+import { getPublicFeedPageUrl } from '@/media/public-feed-page-url';
 import MediaGridContainer from '@/media/MediaGridContainer';
 import MediaDetailScrollReset from '@/media/MediaDetailScrollReset';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
@@ -690,6 +691,45 @@ describe('infinite media scroll restoration', () => {
       expect(fetchGrid.mock.calls[0][1]).toMatchObject({ priority: urgent ? 'auto' : 'low' });
     } finally {
       view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
+    }
+  });
+
+  it.each([true, false])('consumes only the matching grid preload immediately (%s)', async matches => {
+    jest.useFakeTimers();
+    const originalFetch = globalThis.fetch;
+    const fetchGrid = jest.fn().mockResolvedValue({
+      ok: true, json: async () => ({ photos: [media('preloaded-card')], hasMore: false }),
+    });
+    globalThis.fetch = fetchGrid;
+    const requestUrl = getPublicFeedPageUrl({
+      offset: 0, excludeIds: ['server-card'], limit: 2, hidden: 'exclude',
+    });
+    const hint = document.createElement('link');
+    hint.rel = 'preload';
+    hint.setAttribute('as', 'fetch');
+    hint.crossOrigin = 'anonymous';
+    hint.href = matches ? requestUrl : requestUrl + '&view=full';
+    document.head.appendChild(hint);
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey="hydrate-grid-preload" initialOffset={0}
+        itemsPerPage={2} excludeIds={['server-card']} initialGridPhotos={[media('server-card')]}
+        startImmediately publicPageView="grid" autoLoadRemaining>
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await act(async () => {});
+      expect(fetchGrid).toHaveBeenCalledTimes(matches ? 1 : 0);
+      await act(async () => { await jest.advanceTimersByTimeAsync(600); });
+      expect(fetchGrid).toHaveBeenCalledTimes(1);
+      expect(fetchGrid).toHaveBeenCalledWith(requestUrl,
+        expect.objectContaining({ priority: 'low' }));
+      expect(screen.getByText('preloaded-card')).toBeInTheDocument();
+    } finally {
+      view.unmount();
+      hint.remove();
       globalThis.fetch = originalFetch;
       jest.useRealTimers();
     }
