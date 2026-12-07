@@ -34,10 +34,18 @@ import DeferredAdminBatchEditPanel from '@/admin/select/DeferredAdminBatchEditPa
 import { SHUFFLE_RELOAD_BEFORE_PAINT } from '@/media/sort/reload';
 
 import '../tailwind.css';
-import { Geist } from "next/font/google";
+import { Geist, IBM_Plex_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+const plexMono = IBM_Plex_Mono({
+  subsets: ['latin'],
+  weight: ['400', '500', '700'],
+  display: 'swap',
+  preload: false,
+  adjustFontFallback: false,
+  variable: '--font-plex-mono',
+});
 
 // Keep server rendering next to the Neon database in AWS Singapore. Without
 // this, Vercel was executing dynamic routes in iad1 and adding a trans-Pacific
@@ -98,7 +106,8 @@ export default async function RootLayout({
     <html
       lang={HTML_LANG}
       // Suppress hydration errors due to next-themes behavior
-      suppressHydrationWarning className={cn("font-sans", geist.variable)}
+      suppressHydrationWarning
+      className={cn("font-sans", geist.variable, plexMono.variable)}
     >
       <body className={clsx(
         // Center on large screens
