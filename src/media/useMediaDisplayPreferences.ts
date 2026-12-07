@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   getMediaDisplayPreferencesAction,
   setVideoPreviewPreferenceAction,
@@ -10,6 +10,9 @@ import type { MediaDisplayPreferences, VideoPreviewMode } from '@/auth/users';
 
 const WIDE_GRID_STORAGE_KEY = 'app:wide-grid';
 const VIDEO_PREVIEW_MODE_STORAGE_KEY = 'app:video-preview-mode';
+const subscribeToHydration = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 const getStoredPreference = (key: string) => {
   if (typeof window === 'undefined') { return null; }
@@ -26,6 +29,9 @@ export default function useMediaDisplayPreferences(
     const value = getStoredPreference(VIDEO_PREVIEW_MODE_STORAGE_KEY);
     return value === 'off' || value === 'all' ? value : 'smart';
   });
+  const hasHydrated = useSyncExternalStore(
+    subscribeToHydration, getClientSnapshot, getServerSnapshot,
+  );
   const localGrid = useRef(isWideGrid);
   const localPreview = useRef(videoPreviewMode);
   const saved = useRef<{
@@ -96,5 +102,12 @@ export default function useMediaDisplayPreferences(
     return () => { active = false; };
   }, [sessionPreferences, userId]);
 
-  return { isWideGrid, setIsWideGrid, videoPreviewMode, setVideoPreviewMode };
+  // Storage is unavailable to the server. Match its first markup before
+  // exposing stored choices to icons, card layouts, and preview components.
+  return {
+    isWideGrid: hasHydrated && isWideGrid,
+    setIsWideGrid,
+    videoPreviewMode: hasHydrated ? videoPreviewMode : 'smart' as const,
+    setVideoPreviewMode,
+  };
 }

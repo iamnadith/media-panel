@@ -1,4 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import {
   getMediaDisplayPreferencesAction,
   setVideoPreviewPreferenceAction,
@@ -78,6 +80,31 @@ it('carries the local grid preference into an account with no saved width', asyn
   expect(saveGrid).toHaveBeenCalledWith(true);
   expect(result.current.isWideGrid).toBe(true);
   expect(savePreview).not.toHaveBeenCalled();
+});
+
+it('hydrates the original layout before applying stored display preferences', async () => {
+  function Layout() {
+    const { isWideGrid, videoPreviewMode } = useMediaDisplayPreferences();
+    return <output>{isWideGrid ? 'wide' : 'square'} {videoPreviewMode}</output>;
+  }
+  const container = document.createElement('div');
+  container.innerHTML = renderToString(<Layout />);
+  const serverOutput = container.firstChild;
+  expect(container.textContent).toBe('square smart');
+  window.localStorage.setItem('app:wide-grid', '1');
+  window.localStorage.setItem('app:video-preview-mode', 'off');
+  const onRecoverableError = jest.fn();
+  let root!: ReturnType<typeof hydrateRoot>;
+  try {
+    await act(async () => {
+      root = hydrateRoot(container, <Layout />, { onRecoverableError });
+    });
+    expect(onRecoverableError).not.toHaveBeenCalled();
+    expect(container.firstChild).toBe(serverOutput);
+    expect(container.textContent).toBe('wide off');
+  } finally {
+    await act(async () => { root?.unmount(); });
+  }
 });
 
 it('ignores a response for the previous account after a session switch', async () => {
