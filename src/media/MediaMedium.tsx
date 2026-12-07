@@ -372,10 +372,6 @@ function MediaMedium({
     measureInitialViewport: deferOffscreenMedia,
     getObservationTarget: getGridMediaObservationTarget,
   });
-  // Deep grid cards retain their sized link and scroll anchor. Only nearby
-  // cards and a small recently seen set hold image and video elements.
-  const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage || isVisible ||
-    smartPreviewSelected || isHovered;
   const limitPosterRequests = pacePosterRequests || deferOffscreenMedia;
   // React turns server-rendered eager images into document preloads. Keep
   // these initial Grid images element-owned so a scroll can cancel them.
@@ -410,6 +406,10 @@ function MediaMedium({
     warm: isWarmPoster,
     pauseBackground: pauseBackgroundPosters,
   });
+  // A viewport promotion can precede the observer's state update after a
+  // fling. Mount the image in the same render as its high-priority request.
+  const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage ||
+    isVisible || visibleInQueue || smartPreviewSelected || isHovered;
   const eagerVideoPoster = visibleInQueue || (eagerPreviewImage &&
     (!isWarmPoster || initiallyLoadPreviewImage || isVisible || shouldLoadPosterImmediately));
   const fetchPriority = visibleInQueue ? 'high' : requestedPriority;

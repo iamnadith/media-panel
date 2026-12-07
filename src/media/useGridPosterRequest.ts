@@ -372,10 +372,11 @@ export default function useGridPosterRequest({
   useEffect(() => {
     const request = requestRef.current;
     if (!request) { return; }
-    if (visible && settledSourceRef.current !== request.source &&
+    if ((visible || (!request.started && !nearby)) && settledSourceRef.current !== request.source &&
         !promotedViewport.has(request)) {
-      // An observer notification can describe the view before the user
-      // scrolled. Only a card that is still on screen can interrupt warmup.
+      // A newly mounted batch can already be on screen before either
+      // observer reports its position. Always confirm the live viewport
+      // before letting it interrupt warmup.
       const bounds = getPosterBounds(request, window.innerWidth);
       if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
         addQueueListeners();

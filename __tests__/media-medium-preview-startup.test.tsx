@@ -140,7 +140,7 @@ it.each(['photo', 'video'] as const)('keeps early Grid %s requests controlled by
 it('shows an inline video poster while queued and promotes its sharp source on visibility', () => {
   jest.useFakeTimers();
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-    .mockReturnValue(new DOMRect(10, 10, 160, 90));
+    .mockReturnValue(new DOMRect(10, window.innerHeight + 100, 160, 90));
   const posterUrl = 'https://drive.example/storage/media/related-poster.jpg';
   const blurData = 'data:image/webp;base64,cG9zdGVy';
   const photo = { id: 'queued-related', posterUrl, blurData } as Media;
@@ -153,6 +153,7 @@ it('shows an inline video poster while queued and promotes its sharp source on v
     expect(view.getByRole('img').getAttribute('src')).toBe(blurData);
     expect(view.container.querySelector(`img[src="${posterUrl}"]`)).toBeNull();
 
+    bounds.mockReturnValue(new DOMRect(10, 10, 160, 90));
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
     view.rerender(tile(true));
     const poster = view.getByRole('img');
@@ -320,6 +321,35 @@ it.each([false, true])('raises the priority of a pending poster after fast scrol
     bounds.mockRestore();
     scrollY.restore();
     jest.useRealTimers();
+  }
+});
+
+it('mounts the visible poster in a newly activated band before either observer reports it', () => {
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this.parentElement?.dataset.location === 'visible'
+        ? 80 : window.innerHeight + 100, 100, 60);
+    });
+  mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
+  const photo = (id: string) => ({ id, mediaType: 'photo', url: `/${id}.jpg` } as Media);
+  const view = render(<>
+    <div data-location="visible">
+      <MediaMedium photo={photo('on-screen')} deferOffscreenMedia enableVideoPreview={false} />
+    </div>
+    <div data-location="ahead">
+      <MediaMedium photo={photo('ahead')} deferOffscreenMedia enableVideoPreview={false} />
+    </div>
+  </>);
+  try {
+    const poster = view.getByAltText('Poster');
+    expect(poster.getAttribute('src')).toBe('/on-screen.jpg');
+    expect(poster.getAttribute('fetchpriority')).toBe('high');
+    expect(poster.getAttribute('loading')).toBe('eager');
+    expect(view.container.querySelector('img[src="/ahead.jpg"]')).toBeNull();
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
   }
 });
 
@@ -502,7 +532,7 @@ it('waits for the tab to return before retrying an already failed visible poster
 it('keeps a deep card lightweight and can start a newly selected preview immediately', () => {
   mockPreload.mockReturnValue({ shouldLoad: false, isInRange: false, isVisible: false });
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-    .mockReturnValue({ top: 100, bottom: 200, left: 0, right: 100, width: 100, height: 100 } as DOMRect);
+    .mockReturnValue(new DOMRect(0, window.innerHeight + 100, 100, 100));
   const play = jest.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   const photo = { id: 'deep-video' } as Media;
   try {
@@ -514,6 +544,7 @@ it('keeps a deep card lightweight and can start a newly selected preview immedia
     expect(link?.dataset.trackStatus).toBe('false');
     expect(play).not.toHaveBeenCalled();
 
+    bounds.mockReturnValue(new DOMRect(0, 100, 100, 100));
     rerender(<MediaMedium photo={photo} deferOffscreenMedia smartPreviewSelected />);
     expect(container.querySelector('a')).toBe(link);
     expect(link?.dataset.trackStatus).toBe('true');
