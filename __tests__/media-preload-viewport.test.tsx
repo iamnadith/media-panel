@@ -355,10 +355,11 @@ it('measures a grouped viewport once and skips tile rectangles in offscreen grou
 
   function Card({ id, top }: { id: string, top: number }) {
     const ref = useRef<HTMLDivElement>(null);
-    const { isVisible } = useMediaPreload({
+    const { isVisible, isInRange } = useMediaPreload({
       ref, trackViewport: true, deferInitialMeasurement: true, measureInitialViewport: true,
     });
-    return <div ref={ref} data-testid={id} data-top={top} data-visible={isVisible} />;
+    return <div ref={ref} data-testid={id} data-top={top}
+      data-visible={isVisible} data-in-range={isInRange} />;
   }
 
   const view = render(<>
@@ -374,6 +375,7 @@ it('measures a grouped viewport once and skips tile rectangles in offscreen grou
   try {
     expect(reads).toEqual(['onscreen', 'visible-a', 'visible-b', 'offscreen']);
     expect(view.getByTestId('visible-a').dataset.visible).toBe('true');
+    expect(view.getByTestId('visible-a').dataset.inRange).toBe('true');
     expect(view.getByTestId('waiting-a').dataset.visible).toBe('false');
     expect(observe).toHaveBeenCalledWith(view.getByTestId('waiting-a'));
     expect(observe).toHaveBeenCalledWith(view.getByTestId('waiting-b'));

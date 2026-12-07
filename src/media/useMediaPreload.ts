@@ -258,7 +258,14 @@ export default function useMediaPreload({
     if (trackViewport && (measureInitialViewport || !viewport)) {
       // A scroll jump can enable an entirely new batch. Give cards already
       // on screen their image immediately while the observer starts tracking.
-      setIsVisible(canIntersectViewport(element) && isInPreloadRange(element, 0, 0));
+      const visible = canIntersectViewport(element) && isInPreloadRange(element, 0, 0);
+      if (visible && deferInitialMeasurement && rangeObserver && !document.hidden &&
+          preloadAheadPx >= 0 && releaseBehindPx >= 0) {
+        // The viewport is inside the preload band. Publish both together
+        // so the first range notification does not rerender visible cards.
+        setEntryRange(entry, true);
+      }
+      setIsVisible(visible);
     }
     viewport?.observe(element);
 
