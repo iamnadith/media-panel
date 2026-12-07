@@ -10,7 +10,7 @@ import SelectTileOverlay from '@/components/SelectTileOverlay';
 import { CSSProperties, memo, ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { preconnect } from 'react-dom';
 import { usePathname, useRouter } from 'next/navigation';
-import { pathForMedia } from '@/app/path';
+import { getMediaPathParts, formatMediaPath, type MediaPathParts } from '@/app/path';
 import { GRID_GAP_CLASSNAME } from '@/components';
 import { useSelectMediaState } from '@/admin/select/SelectMediaState';
 import { DATA_KEY_MEDIA_GRID } from '@/admin/select/SelectMediaProvider';
@@ -57,6 +57,7 @@ const INITIAL_MEDIA_BAND = {
   first: 0,
   last: Math.ceil(FIRST_GRID_BATCH_SIZE / GRID_RENDER_BATCH_SIZE) - 1,
 };
+const TILE_CLASS_NAME = 'flex relative overflow-hidden group';
 const SMART_PREVIEW_ACTIVATION_EVENT = 'media-grid-smart-preview-activation';
 const EMPTY_PREVIEW_IDS = new Set<string>();
 type PreviewPoint = { x: number, y: number };
@@ -141,6 +142,7 @@ type GridTileRenderer = (
   isTouchSelected: boolean,
   isFocused: boolean,
   isFavorite: boolean,
+  pathParts: MediaPathParts,
   renderMedia?: GridTileMediaRenderer,
 ) => ReactNode;
 
@@ -156,6 +158,10 @@ const sameFavoriteCards = (
 ) => previous === next ||
   photos.every(({ id }) => previous.has(id) === next.has(id));
 
+const samePathParts = (previous: MediaPathParts, next: MediaPathParts) =>
+  previous.prefix === next.prefix && previous.suffix === next.suffix &&
+  previous.privateSuffix === next.privateSuffix;
+
 const sliceTileBatches = (photos: Media[]) => Array.from(
   { length: Math.ceil(photos.length / GRID_RENDER_BATCH_SIZE) },
   (_, index) => photos.slice(index * GRID_RENDER_BATCH_SIZE, (index + 1) * GRID_RENDER_BATCH_SIZE),
@@ -166,6 +172,7 @@ const GridTileBatch = memo(function GridTileBatch({
   offset,
   categories,
   favorites,
+  pathParts,
   renderTile,
   smartPreviewIds,
   isTouchSelection,
@@ -176,6 +183,7 @@ const GridTileBatch = memo(function GridTileBatch({
   offset: number
   categories: MediaSetCategory
   favorites: ReadonlySet<string>
+  pathParts: MediaPathParts
   renderTile: GridTileRenderer
   smartPreviewIds: Set<string>
   isTouchSelection: boolean
@@ -188,6 +196,7 @@ const GridTileBatch = memo(function GridTileBatch({
       photo, offset + index, categories, isSelected,
       isTouchSelection && isSelected, focusedPreviewId === photo.id,
       favorites.has(photo.id),
+      pathParts,
       renderMedia,
     );
   });
@@ -200,6 +209,7 @@ const GridTileBatch = memo(function GridTileBatch({
       (previous.smartPreviewIds.size > 0 &&
         previous.isTouchSelection !== next.isTouchSelection)) { return false; }
   return sameCategories(previous.categories, next.categories) &&
+    samePathParts(previous.pathParts, next.pathParts) &&
     (previous.photos === next.photos ||
       previous.photos.every((photo, index) => photo === next.photos[index])) &&
     sameFavoriteCards(next.photos, previous.favorites, next.favorites) &&
@@ -215,6 +225,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   className,
   categories,
   favorites,
+  pathParts,
   renderBatch,
 }: {
   photos: Media[]
@@ -225,10 +236,12 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
   renderBatch: (
     batch: Media[], index: number, categories: MediaSetCategory, inMediaBand: boolean,
     favorites: ReadonlySet<string>,
+    pathParts: MediaPathParts,
   ) => ReactNode
   renderTile: GridTileRenderer
   categories: MediaSetCategory
   favorites: ReadonlySet<string>
+  pathParts: MediaPathParts
 }) {
   const batches = useMemo(() => sliceTileBatches(photos), [photos]);
   const dormant = lastActiveBatch < firstActiveBatch;
@@ -237,7 +250,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
     className={clsx(className, 'relative', dormant && 'media-grid-dormant-group')}>
     {batches.map((batch, index) => renderBatch(
       batch, start + index, categories, index >= firstActiveBatch && index <= lastActiveBatch,
-      favorites,
+      favorites, pathParts,
     ))}
   </div>;
 }, (previous, next) => {
@@ -246,6 +259,7 @@ const GridLayoutGroup = memo(function GridLayoutGroup({
       previous.className !== next.className || previous.renderTile !== next.renderTile ||
       (next.lastActiveBatch >= next.firstActiveBatch && previous.renderBatch !== next.renderBatch) ||
       !sameFavoriteCards(next.photos, previous.favorites, next.favorites) ||
+      !samePathParts(previous.pathParts, next.pathParts) ||
       !sameCategories(previous.categories, next.categories)) { return false; }
   if (previous.photos === next.photos) { return true; }
 
@@ -964,8 +978,19 @@ const MediaGridContent = memo(function MediaGridContent({
 
   // Offscreen links have no preview state. Keep their renderer independent of
   // player and preview preferences so a deep feed can reuse its dormant groups.
+  const pathParts = getMediaPathParts({
+    ...categories, sortBy: linkSortBy, shuffleSeed, query,
+  });
+  const tileStyle = useMemo(() => tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined,
+    [tileAspectRatio]);
+  const linkClassName = clsx(
+    tileAspectRatio && 'media-grid-fixed-card',
+    isSelectingMedia && 'pointer-events-none',
+    classNameMedia,
+  );
   const renderTile = useCallback<GridTileRenderer>((
-    photo, index, categories, isSmartSelected, isTouchSelected, isFocused, isFavorite, renderMedia,
+    photo, index, categories, isSmartSelected, isTouchSelected, isFocused,
+    isFavorite, pathParts, renderMedia,
   ) => {
     // Keep the entrance stagger bounded when restoring or appending pages.
     const animateTile = shouldAnimate && index < INITIAL_FEED_IMAGE_COUNT;
@@ -974,13 +999,6 @@ const MediaGridContent = memo(function MediaGridContent({
     const showFavorite = !isSelectingMedia && isFavorite;
     const bareLink = !renderMedia && !isSelectingMedia && !showFavorite;
     const useLinkAsTile = groupFixedTiles && bareLink && !animateTile;
-    const linkClassName = clsx(
-      tileAspectRatio && 'media-grid-fixed-card',
-      isSelectingMedia && 'pointer-events-none',
-      classNameMedia,
-    );
-    const tileClassName = 'flex relative overflow-hidden group';
-    const tileStyle = tileAspectRatio ? { aspectRatio: tileAspectRatio } : undefined;
     const tileAttributes = {
       'data-preview-id': photo.id,
       'data-media-smart-preview-card': '',
@@ -988,12 +1006,12 @@ const MediaGridContent = memo(function MediaGridContent({
     const dormantLink = !renderMedia && <a
       key={useLinkAsTile ? photo.id : undefined}
       {...(bareLink ? tileAttributes : undefined)}
-      href={pathForMedia({ ...categories, photo, sortBy: linkSortBy, shuffleSeed, query })}
+      href={formatMediaPath(photo, pathParts)}
       data-media-id={photo.id}
       data-media-dormant-link=""
       aria-label={altTextForMedia(photo)}
       className={clsx(
-        bareLink ? clsx(tileClassName, useLinkAsTile && 'w-full') : 'flex w-full h-full group relative',
+        bareLink ? clsx(TILE_CLASS_NAME, useLinkAsTile && 'w-full') : 'flex w-full h-full group relative',
         'bg-dim active:brightness-75',
         isSelectedCard && 'brightness-50',
         linkClassName,
@@ -1011,7 +1029,7 @@ const MediaGridContent = memo(function MediaGridContent({
     >
       {bareLink ? dormantLink : <div
         {...tileAttributes}
-        className={clsx(tileClassName, windowMedia && 'media-grid-defer-paint')}
+        className={clsx(TILE_CLASS_NAME, windowMedia && 'media-grid-defer-paint')}
         style={tileStyle}
       >
         {renderMedia
@@ -1030,14 +1048,15 @@ const MediaGridContent = memo(function MediaGridContent({
       </div>}
     </div>;
   }, [
-    classNameMedia, groupFixedTiles, isSelectingMedia, linkSortBy, observeEntrance,
-    query, selectedMedia?.id, selectedMediaIds, setSelectedMediaIds,
-    shouldAnimate, shuffleSeed, tileAspectRatio, windowMedia,
+    groupFixedTiles, isSelectingMedia, linkClassName, observeEntrance,
+    selectedMedia?.id, selectedMediaIds, setSelectedMediaIds,
+    shouldAnimate, tileStyle, windowMedia,
   ]);
   const focusedPreviewId = focusedPreview?.id;
   const renderBatch = useCallback((
     batch: Media[], index: number, categories: MediaSetCategory, inMediaBand: boolean,
     favorites: ReadonlySet<string>,
+    pathParts: MediaPathParts,
   ) => (
     <GridTileBatch
       key={index}
@@ -1045,6 +1064,7 @@ const MediaGridContent = memo(function MediaGridContent({
       offset={index * GRID_RENDER_BATCH_SIZE}
       categories={categories}
       favorites={favorites}
+      pathParts={pathParts}
       renderTile={renderTile}
       smartPreviewIds={(inMediaBand && smartPreviewIdsByBatch?.get(index)) || EMPTY_PREVIEW_IDS}
       isTouchSelection={inMediaBand && isTouchSelection}
@@ -1137,13 +1157,14 @@ const MediaGridContent = memo(function MediaGridContent({
           const lastActiveBatch = first <= last ? last - start : -1;
           return <GridLayoutGroup key={group}
             photos={groupPhotos}
-            {...{ start, firstActiveBatch, lastActiveBatch, categories, favorites, renderTile, renderBatch }}
+            {...{ start, firstActiveBatch, lastActiveBatch, categories, favorites,
+              pathParts, renderTile, renderBatch }}
             className={tileGridClassName}
           />;
         }) : tileBatches?.map((batch, index) => renderBatch(
           batch, index, categories,
           !windowMedia || (index >= nearbyBatches.first && index <= nearbyBatches.last),
-          favorites,
+          favorites, pathParts,
         ))}
         {additionalTile && <div key="more">{additionalTile}</div>}
       </div>

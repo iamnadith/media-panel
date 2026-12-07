@@ -223,8 +223,7 @@ export const pathForAdminRecipeEdit = (recipe: string) =>
 
 type MediaOrMediaId = Media | string;
 
-export const pathForMedia = ({
-  photo,
+const getMediaPathPrefix = ({
   recent,
   year,
   camera,
@@ -238,16 +237,11 @@ export const pathForMedia = ({
   film,
   focal,
   recipe,
-  sortBy,
-  shuffleSeed,
-  query,
-}: MediaPathParams) => {
+}: MediaSetCategory) => {
   // Default to root (no trailing slash) to avoid generating //{id}
   let prefix = '';
 
-  if (typeof photo !== 'string' && photo.hidden) {
-    prefix = pathForTag(TAG_PRIVATE);
-  } else if (recent) {
+  if (recent) {
     prefix = PREFIX_RECENTS;
   } else if (year) {
     prefix = pathForYear(year);
@@ -275,14 +269,45 @@ export const pathForMedia = ({
     prefix = pathForFocalLength(focal);
   }
 
-  const path = `${prefix}/${getMediaId(photo)}`;
+  return prefix;
+};
+
+type MediaPathOptions = Omit<MediaPathParams, 'photo'>;
+
+const getMediaPathSuffix = (prefix: string, { sortBy, shuffleSeed, query }: MediaPathOptions) => {
+  if (!sortBy && (prefix || !query)) { return ''; }
   const params = new URLSearchParams();
   if (sortBy) { params.set('sort', sortBy); }
   if (sortBy === 'shuffle' && shuffleSeed && !prefix) { params.set('shuffle', shuffleSeed); }
   if (query && !prefix) { params.set('query', query); }
   const search = params.toString();
-  return search ? `${path}?${search}` : path;
+  return search ? `?${search}` : '';
 };
+
+const isHiddenMedia = (photo: MediaOrMediaId) => typeof photo !== 'string' && photo.hidden;
+
+export const pathForMedia = (options: MediaPathParams) => {
+  const { photo } = options;
+  const prefix = isHiddenMedia(photo) ? pathForTag(TAG_PRIVATE) : getMediaPathPrefix(options);
+  return `${prefix}/${getMediaId(photo)}${getMediaPathSuffix(prefix, options)}`;
+};
+
+// All cards in a Grid share the category and search parameters.
+export const getMediaPathParts = (options: MediaPathOptions) => {
+  const prefix = getMediaPathPrefix(options);
+  const suffix = getMediaPathSuffix(prefix, options);
+  const privateSuffix = prefix ? suffix : getMediaPathSuffix(pathForTag(TAG_PRIVATE), options);
+  return { prefix, suffix, privateSuffix };
+};
+
+export type MediaPathParts = ReturnType<typeof getMediaPathParts>;
+
+export const formatMediaPath = (
+  photo: MediaOrMediaId, { prefix, suffix, privateSuffix }: MediaPathParts,
+) =>
+  isHiddenMedia(photo)
+    ? `${pathForTag(TAG_PRIVATE)}/${getMediaId(photo)}${privateSuffix}`
+    : `${prefix}/${getMediaId(photo)}${suffix}`;
 
 export const pathForYear = (year: string) =>
   `${PREFIX_YEAR}/${year}`;

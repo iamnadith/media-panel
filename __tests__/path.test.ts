@@ -20,6 +20,8 @@ import {
   pathForCategory,
   pathForContentType,
   pathForMedia,
+  getMediaPathParts,
+  formatMediaPath,
   pathForPerformer,
   pathForStudio,
 } from '@/app/path';
@@ -114,6 +116,18 @@ describe('Paths', () => {
     expect(url.hash).toBe('');
     expect(pathForMedia({ photo: PHOTO_ID, tag: TAG, query })).toBe(PATH_TAG_PHOTO);
     expect(getMediaSearchQuery('   ')).toBeUndefined();
+  });
+
+  it('builds Grid links with the correct search state and private path', () => {
+    const options = { sortBy: 'shuffle', shuffleSeed: 'seed', query: 'R&D / rain' } as const;
+    const publicParts = getMediaPathParts(options);
+    const categoryParts = getMediaPathParts({ ...options, tag: TAG });
+    const hidden = { id: PHOTO_ID, hidden: true } as Exclude<Parameters<typeof formatMediaPath>[0], string>;
+    expect(formatMediaPath(PHOTO_ID, publicParts))
+      .toBe(`${PATH_PHOTO}?sort=shuffle&shuffle=seed&query=R%26D+%2F+rain`);
+    expect(formatMediaPath(PHOTO_ID, categoryParts)).toBe(`${PATH_TAG_PHOTO}?sort=shuffle`);
+    expect(formatMediaPath(hidden, publicParts)).toBe(`/tag/private/${PHOTO_ID}?sort=shuffle`);
+    expect(formatMediaPath(hidden, categoryParts)).toBe(formatMediaPath(hidden, publicParts));
   });
 
   it.each([

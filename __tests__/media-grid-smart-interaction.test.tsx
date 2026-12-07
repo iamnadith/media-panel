@@ -40,7 +40,10 @@ jest.mock('../src/media/PersonalFavoriteButton', () => ({
 const mockFavoriteIds = jest.fn<{ data?: string[], isUserSignedIn?: boolean }, []>(() => ({}));
 jest.mock('../src/auth/usePersonalFavorite', () => ({ usePersonalFavoriteIds: () => mockFavoriteIds() }));
 jest.mock('../src/media', () => ({ altTextForMedia: (photo: Media) => photo.id }));
-jest.mock('../src/app/path', () => ({ pathForMedia: ({ photo }: { photo: Media }) => `/${photo.id}` }));
+jest.mock('../src/app/path', () => ({
+  getMediaPathParts: () => ({ prefix: '', suffix: '', privateSuffix: '' }),
+  formatMediaPath: (photo: Media) => `/${photo.id}`,
+}));
 const mockPathSort = jest.fn<SortBy | undefined, [string]>(() => undefined);
 jest.mock('../src/media/sort/path', () => ({ getFeedSortByFromPath: (path: string) => mockPathSort(path) }));
 const mockPush = jest.fn();
