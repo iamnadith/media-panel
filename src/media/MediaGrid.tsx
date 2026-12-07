@@ -366,13 +366,14 @@ function useNearbyGridBatches(
     const grid = ref.current;
     if (!windowMedia || !grid) { return; }
     let frame: number | undefined;
+    let restorePaintFrame: number | undefined;
     let measuredScrollTop: number | undefined;
     let measuredTileCount = 0;
     let measuredWidth = -1;
     let measuredViewportWidth = -1;
     let measuredHeight = -1;
     const bounds = new Map<number, { top: number, bottom: number }>();
-    const update = () => {
+    const update = (margin = GRID_MEDIA_BAND_MARGIN) => {
       frame = undefined;
       measuredScrollTop = window.scrollY;
       const tileCount = committedTileCount.current;
@@ -454,10 +455,10 @@ function useNearbyGridBatches(
         return low;
       };
       const first = findBoundary(batch =>
-        getBounds(batch).bottom + gridTop >= -GRID_MEDIA_BAND_MARGIN,
+        getBounds(batch).bottom + gridTop >= -margin,
       );
       const last = findBoundary(batch => (
-        getBounds(batch).top + gridTop > window.innerHeight + GRID_MEDIA_BAND_MARGIN
+        getBounds(batch).top + gridTop > window.innerHeight + margin
       )) - 1;
       const previous = lastMeasuredRange.current;
       if (previous.first !== first || previous.last !== last) {
@@ -466,7 +467,11 @@ function useNearbyGridBatches(
         setRange(next);
       }
     };
-    const schedule = () => { frame ??= window.requestAnimationFrame(update); };
+    const schedule = () => {
+      if (restorePaintFrame === undefined) {
+        frame ??= window.requestAnimationFrame(() => update());
+      }
+    };
     const onScroll = (event: Event) => {
       if (event.target instanceof Element) {
         // The grid can live inside a scrolling container. Its position can
@@ -483,9 +488,14 @@ function useNearbyGridBatches(
       if (!(event.target instanceof Element) || !event.target.contains(grid)) { return; }
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
       // Back restores the saved tile from a layout effect when it already
-      // exists. Bring its posters into the same commit instead of showing a
-      // dormant row until the next scroll measurement.
-      update();
+      // exists. Bring visible rows into the same commit, then warm the larger
+      // band after the browser has an opportunity to paint the viewport.
+      update(0);
+      if (restorePaintFrame !== undefined) { window.cancelAnimationFrame(restorePaintFrame); }
+      restorePaintFrame = window.requestAnimationFrame(() => {
+        restorePaintFrame = undefined;
+        schedule();
+      });
       if (committedRange.current === lastMeasuredRange.current) {
         onViewportRestored?.();
       } else {
@@ -503,6 +513,7 @@ function useNearbyGridBatches(
     return () => {
       scheduleMeasurement.current = undefined;
       if (frame !== undefined) { window.cancelAnimationFrame(frame); }
+      if (restorePaintFrame !== undefined) { window.cancelAnimationFrame(restorePaintFrame); }
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', schedule);
       window.removeEventListener(MEDIA_FEED_SCROLL_RESTORED_EVENT, onRestoredScroll);

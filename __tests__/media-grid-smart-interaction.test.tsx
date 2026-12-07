@@ -422,7 +422,7 @@ it('wakes a distant fixed-height group without measuring its skipped tiles', () 
   }
 });
 
-it('activates the restored grid neighborhood without waiting for a scroll frame', () => {
+it('activates the restored Grid viewport before warming nearby rows', () => {
   const originalObserver = globalThis.IntersectionObserver;
   const observer = { observe: jest.fn(), unobserve: jest.fn() } as unknown as IntersectionObserver;
   let notify!: IntersectionObserverCallback;
@@ -460,6 +460,7 @@ it('activates the restored grid neighborhood without waiting for a scroll frame'
     expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(true);
     fireEvent(view.getByTestId('other-feed'), new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
     expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(true);
+    const restoredAt = performance.now();
     fireEvent(feed, new Event(MEDIA_FEED_SCROLL_RESTORED_EVENT, { bubbles: true }));
     expect(anchor()?.hasAttribute('data-media-dormant-link')).toBe(false);
     expect((anchor() as HTMLElement).dataset.observeMedia).toBe('true');
@@ -472,6 +473,14 @@ it('activates the restored grid neighborhood without waiting for a scroll frame'
     expect(firstVisible.style.getPropertyValue('--media-grid-enter-delay')).toBe('0s');
     expect(tileAt(181).style.getPropertyValue('--media-grid-enter-delay')).toBe('0.04s');
 
+    const nearby = () => feed.querySelector('[data-media-id="192"]');
+    expect(nearby()?.hasAttribute('data-media-dormant-link')).toBe(true);
+    fireEvent.resize(window);
+    act(() => jest.advanceTimersToNextFrame());
+    expect(nearby()?.hasAttribute('data-media-dormant-link')).toBe(true);
+    act(() => jest.advanceTimersToNextFrame());
+    expect(nearby()?.getAttribute('data-observe-media')).toBe('true');
+
     const exitAt = (time: number) => {
       act(() => notify([{
         target: firstVisible,
@@ -483,7 +492,7 @@ it('activates the restored grid neighborhood without waiting for a scroll frame'
         time,
       }], observer));
     };
-    exitAt(performance.now() - 1);
+    exitAt(restoredAt - 1);
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(true);
     exitAt(performance.now() + 1);
     expect(firstVisible.hasAttribute('data-media-grid-enter')).toBe(false);
