@@ -394,6 +394,12 @@ export default function useGridPosterRequest({
       if (promotedViewport.has(request)) { schedule(true); }
     } else if (promotedViewport.has(request)) {
       schedule(true);
+    } else if (visible && !request.started) {
+      // A card can enter view before its layout is available to this effect.
+      // Check again with the other cards before opening any background slots.
+      addQueueListeners();
+      queued.add(request);
+      schedule(true);
     } else if (!nearby || pauseBackground) {
       remove(request);
       request.retryDistance = undefined;
@@ -412,7 +418,9 @@ export default function useGridPosterRequest({
         request.start();
       } else {
         queued.add(request);
-        schedule();
+        // Another image may still be pending. New cards must be checked
+        // against the current viewport even while warmup is blocked.
+        schedule(true);
       }
     } else if (settledSourceRef.current !== request.source && !activeBackground.has(request)) {
       // The viewport observer can start an image directly. It joins the
@@ -420,6 +428,7 @@ export default function useGridPosterRequest({
       addQueueListeners();
       if (!document.hidden && navigator.onLine) {
         returnToBackground(request);
+        if (queued.has(request)) { schedule(true); }
       } else {
         request.cancel();
         queued.add(request);

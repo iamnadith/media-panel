@@ -30,6 +30,7 @@ const OPTIMIZER_COOLDOWN_MS = 30_000;
 const VISIBLE_IMAGE_FALLBACK_MS = 4_000;
 const FAILED_DIRECT_IMAGE_RETRY_MS = 1_000;
 const VISIBLE_IMAGE_PROBE_RETRY_MS = 1_800;
+const GRID_IMAGE_STALL_MS = 8_000;
 let optimizerUnavailableUntil: number | undefined;
 let lastConfirmedOptimizerFailure: { source: string; at: number } | undefined;
 const IMAGE_OPTIMIZER_UNAVAILABLE_SESSION_KEY =
@@ -153,6 +154,7 @@ export default function ImageWithFallback({
   showLoadingIndicator = false,
   placeholderOnly = false,
   cancelOnUnmount = false,
+  onImageUnavailable,
   ...props
 }: ImageProps & {
   ref?: RefObject<HTMLImageElement | null>
@@ -166,20 +168,25 @@ export default function ImageWithFallback({
   showLoadingIndicator?: boolean
   placeholderOnly?: boolean
   cancelOnUnmount?: boolean
+  onImageUnavailable?: () => void
   onImageReady?: () => void
 }) {
   const ref = useRef<HTMLImageElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const loadedSourceRef = useRef<ImageProps['src']>(undefined);
   const readySource = useRef<ImageProps['src'] | undefined>(undefined);
   const failedTransformSource = useRef<string | undefined>(undefined);
+  const retriedStalledSource = useRef<ImageProps['src'] | undefined>(undefined);
 
   const shouldDebugImageFallbacks = useContext(ImageFallbackDebugContext);
 
   const [loadedSource, setLoadedSource] = useState<ImageProps['src']>();
   const [failedSource, setFailedSource] = useState<ImageProps['src']>();
+  const [stalledSource, setStalledSource] = useState<ImageProps['src']>();
   const [directRetry, setDirectRetry] = useState(0);
   const isLoading = loadedSource !== props.src;
   const didError = failedSource === props.src;
+  const didStall = stalledSource === props.src;
   // Next's default local image policy rejects query strings at render time.
   // Keep the browser URL intact without widening the optimizer's allowlist.
   const hasLocalQuery = typeof props.src === 'string' &&
@@ -213,15 +220,19 @@ export default function ImageWithFallback({
 
   const onLoad = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
+      // Next can finish decoding an abandoned image after its replacement
+      // mounts. A detached element must not settle the new request.
+      if (!event.currentTarget.isConnected ||
+        event.currentTarget !== (refProp?.current ?? ref.current)) { return; }
       markImageReady();
       onImageLoad?.(event);
     },
-    [markImageReady, onImageLoad],
+    [markImageReady, onImageLoad, refProp],
   );
 
   useLayoutEffect(() => {
     if (placeholderOnly || !fallbackToUnoptimized || !directFallbackSrc ||
-      unoptimized || isDirectFallback) {
+    unoptimized || isDirectFallback) {
       return;
     }
     let fallbackFrame: number | undefined;
@@ -255,17 +266,74 @@ export default function ImageWithFallback({
     props.src, refProp, unoptimized]);
 
   useEffect(() => {
+    // The replacement can outlive its original viewport priority. Check its
+    // current geometry before retrying or retiring it.
+    const wasRetriedInViewport = retriedStalledSource.current === props.src;
+    if (!onImageUnavailable || (!recoverVisibleImage && !wasRetriedInViewport) || placeholderOnly ||
+      (!isLoading && !wasRetriedInViewport) || didError || didStall || !directFallbackSrc ||
+      !isRecoverableImageSource(directFallbackSrc)) { return; }
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (document.hidden || !navigator.onLine) { return; }
+      timer = window.setTimeout(() => {
+        const image = refProp?.current ?? ref.current;
+        if (!image?.isConnected || isImageLoaded(image) || document.hidden || !navigator.onLine) { return; }
+        const { top, bottom, left, right } = (containerRef.current ?? image).getBoundingClientRect();
+        if (bottom <= Math.max(top, 0) || right <= Math.max(left, 0) ||
+            top >= window.innerHeight || left >= window.innerWidth) { return; }
+
+        if (!unoptimized && !isDirectFallback) {
+          setIsDirectFallback(true);
+          return;
+        }
+        setStalledSource(props.src);
+        if (retriedStalledSource.current !== props.src) {
+          retriedStalledSource.current = props.src;
+        } else {
+          loadedSourceRef.current = undefined;
+          setLoadedSource(undefined);
+          setFailedSource(props.src);
+          onImageUnavailable();
+        }
+      }, GRID_IMAGE_STALL_MS);
+    };
+    schedule();
+    const unsubscribe = subscribeToImageRecovery(schedule);
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [didError, didStall, directFallbackSrc, directRetry, isDirectFallback, isLoading, onImageUnavailable,
+    placeholderOnly, props.src, recoverVisibleImage, refProp, unoptimized]);
+
+  useEffect(() => {
+    if (!didStall || didError) { return; }
+    // Let the abandoned element release its transfer before requesting the
+    // same URL again. Signed storage URLs must stay intact.
+    const frame = window.requestAnimationFrame(() => {
+      loadedSourceRef.current = undefined;
+      readySource.current = undefined;
+      setLoadedSource(undefined);
+      setStalledSource(undefined);
+      setDirectRetry(attempt => attempt + 1);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [didError, didStall]);
+
+  useEffect(() => {
     const isDirect = unoptimized || isDirectFallback;
-    if (!recoverVisibleImage || !isLoading || placeholderOnly ||
+    const wasRetriedInViewport = retriedStalledSource.current === props.src;
+    if ((!recoverVisibleImage && !wasRetriedInViewport) || !isLoading || placeholderOnly ||
       (isDirect && !didError) || !directFallbackSrc ||
       !isRecoverableImageSource(directFallbackSrc)) { return; }
     const canRecover = () => !document.hidden && navigator.onLine &&
       loadedSourceRef.current !== props.src && !isImageLoaded(refProp?.current ?? ref.current);
     const isStillVisible = () => {
       if (!canRecover()) { return false; }
-      const image = refProp?.current ?? ref.current;
-      if (!image?.isConnected) { return false; }
-      const { top, bottom, left, right } = image.getBoundingClientRect();
+      const target = didStall ? containerRef.current : refProp?.current ?? ref.current;
+      if (!target?.isConnected) { return false; }
+      const { top, bottom, left, right } = target.getBoundingClientRect();
       return right > left && bottom > top && top < window.innerHeight &&
         bottom > 0 && left < window.innerWidth && right > 0;
     };
@@ -284,7 +352,10 @@ export default function ImageWithFallback({
         // Keep an unfinished optimized request alive. Only swap it, or retry
         // a failed direct image, when storage has returned a usable response.
         cancelProbe = queueVisibleImageProbe(directFallbackSrc, isStillVisible, () => {
-          if (isDirect) { setDirectRetry(attempt => attempt + 1); }
+          if (isDirect) {
+            setStalledSource(undefined);
+            setDirectRetry(attempt => attempt + 1);
+          }
           else { setIsDirectFallback(true); }
         }, {
           retry,
@@ -309,11 +380,13 @@ export default function ImageWithFallback({
       cancel();
       unsubscribe();
     };
-  }, [didError, directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, props.src,
+  }, [didError, didStall, directFallbackSrc, isDirectFallback, isLoading, placeholderOnly, props.src,
     recoverVisibleImage, refProp, unoptimized]);
 
   const onError = useCallback(
     (event: SyntheticEvent<HTMLImageElement, Event>) => {
+      if (!event.currentTarget.isConnected ||
+        event.currentTarget !== (refProp?.current ?? ref.current)) { return; }
       loadedSourceRef.current = undefined;
       setLoadedSource(undefined);
       if (fallbackToUnoptimized && !unoptimized && !isDirectFallback) {
@@ -340,6 +413,7 @@ export default function ImageWithFallback({
       isDirectFallback,
       onImageError,
       props.src,
+      refProp,
       setFailedSource,
       setLoadedSource,
       unoptimized,
@@ -351,7 +425,8 @@ export default function ImageWithFallback({
     const image = refProp?.current ?? ref.current;
     if (!image) { return; }
     const syncLoadedState = () => {
-      if (isImageLoaded(image)) { markImageReady(); }
+      if (image.isConnected && image === (refProp?.current ?? ref.current) &&
+        isImageLoaded(image)) { markImageReady(); }
     };
     if (isImageLoaded(image)) {
       // Eager offscreen images can finish before React attaches onLoad. Sync
@@ -368,7 +443,7 @@ export default function ImageWithFallback({
   }, [directRetry, isLoading, markImageReady, observeImageResize, placeholderOnly, refProp]);
 
   useEffect(() => {
-    if (!cancelOnUnmount || placeholderOnly) { return; }
+    if (!cancelOnUnmount || placeholderOnly || didStall) { return; }
     const image = refProp?.current ?? ref.current;
     return () => {
       if (!image || image.isConnected || image.complete) { return; }
@@ -377,7 +452,7 @@ export default function ImageWithFallback({
       image.removeAttribute('srcset');
       image.src = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     };
-  }, [cancelOnUnmount, directRetry, placeholderOnly, refProp]);
+  }, [cancelOnUnmount, didStall, directRetry, placeholderOnly, refProp]);
 
   const getBlurClass = () => {
     switch (blurCompatibilityLevel) {
@@ -391,13 +466,14 @@ export default function ImageWithFallback({
 
   return (
     <div
+      ref={containerRef}
       className={clsx(
         'flex relative',
         revealBeforeHydration && 'z-0',
         className,
       )}
     >
-      {!placeholderOnly && <Image key={directRetry} ref={refProp ?? ref} {...{
+      {!placeholderOnly && !didStall && <Image key={directRetry} ref={refProp ?? ref} {...{
         ...props,
         priority,
         unoptimized: unoptimized || isDirectFallback,

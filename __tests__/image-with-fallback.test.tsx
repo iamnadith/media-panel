@@ -584,6 +584,49 @@ describe('optimized image fallback', () => {
     }
   });
 
+  it('restarts a stalled direct Grid image and releases the visible queue if it remains stalled', () => {
+    jest.useFakeTimers();
+    const onImageUnavailable = jest.fn();
+    const probe = document.createElement('img');
+    jest.spyOn(window, 'Image').mockImplementation(() => probe);
+    jest.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 100, 300, 200));
+    const src = '/posters/stalled-card.jpg?v=2';
+    const poster = (visible: boolean) => <ImageWithFallback src={src} width={300} height={200}
+      alt="Poster" fallbackToUnoptimized recoverVisibleImage={visible} cancelOnUnmount
+      showLoadingIndicator onImageUnavailable={onImageUnavailable} />;
+    const view = render(poster(true));
+    try {
+      const first = view.getByAltText('Poster');
+      act(() => { jest.advanceTimersByTime(8_000); });
+      expect(view.queryByAltText('Poster')).toBeNull();
+      expect(first.getAttribute('src')).toMatch(/^data:image\/gif/);
+      act(() => jest.advanceTimersToNextFrame());
+      const retried = view.getByAltText('Poster');
+      expect(retried).not.toBe(first);
+      expect(retried.getAttribute('src')).toBe(src);
+      expect(onImageUnavailable).not.toHaveBeenCalled();
+
+      view.rerender(poster(false));
+      act(() => { jest.advanceTimersByTime(8_000); });
+      expect(retried.isConnected).toBe(false);
+      expect(retried.getAttribute('src')).toMatch(/^data:image\/gif/);
+      expect(view.queryByAltText('Poster')).toBeNull();
+      expect(onImageUnavailable).toHaveBeenCalledTimes(1);
+
+      act(() => { jest.advanceTimersByTime(1_000); });
+      expect(probe.getAttribute('src')).toBe(src);
+      fireEvent.load(probe);
+      const recovered = view.getByAltText('Poster');
+      expect(recovered.getAttribute('src')).toBe(src);
+      fireEvent.load(recovered);
+      expect(recovered.className).not.toContain('opacity-0');
+    } finally {
+      view.unmount();
+      jest.useRealTimers();
+    }
+  });
+
   it('recovers a visible direct image that fails after an earlier load', () => {
     jest.useFakeTimers();
     const probe = document.createElement('img');

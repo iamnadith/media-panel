@@ -180,6 +180,31 @@ it('parks active background transfers while a viewport poster waits, then resume
   }
 });
 
+it('starts a newly mounted visible row while another on-screen poster is still stalled', () => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top), 100, 80);
+    });
+  const cards = (showRow: boolean) => <>
+    <Card id="stalled" top={10} visible />
+    {showRow && <Card id="new-row" top={100} />}
+    {showRow && <Card id="upcoming-row" top={window.innerHeight + 100} />}
+  </>;
+  const view = render(cards(false));
+  try {
+    act(() => jest.advanceTimersToNextFrame());
+    view.rerender(cards(true));
+    act(() => jest.advanceTimersToNextFrame());
+    expect(view.getByTestId('new-row').dataset.priority).toBe('high');
+    expect(view.getByTestId('upcoming-row').dataset.requested).toBe('false');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('hands transfers to the new row on a short scroll before visibility callbacks arrive', () => {
   jest.useFakeTimers();
   const scroll = jest.replaceProperty(window, 'scrollY', 0);

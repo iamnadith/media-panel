@@ -251,6 +251,7 @@ function VideoCard({
         cancelOnUnmount
         fallbackToUnoptimized={!generatedDrivePoster}
         recoverVisibleImage={visible && !pausePosterRecovery}
+        onImageUnavailable={generatedDrivePoster ? undefined : onPosterError}
         revealBeforeHydration
         aspectRatio={aspectRatio}
         alt={altTextForMedia(photo)}
@@ -491,7 +492,7 @@ function MediaMedium({
               eager={eagerVideoPoster}
               fetchPriority={fetchPriority}
               hovered={hoverPreviewEnabled && isHovered}
-              visible={Boolean(isVisible)}
+              visible={Boolean(isVisible || visibleInQueue)}
               canRequestPoster={canRequestPoster}
               onPosterSettled={onPosterSettled}
               onPosterError={onPosterError}
@@ -516,7 +517,8 @@ function MediaMedium({
                 revealBeforeHydration
                 placeholderOnly={!canRequestPoster}
                 cancelOnUnmount
-                recoverVisibleImage={isVisible && !pauseBackgroundPosters}
+                recoverVisibleImage={(isVisible || visibleInQueue) && !pauseBackgroundPosters}
+                onImageUnavailable={onPosterError}
                 className="flex object-cover w-full h-full"
                 classNameImage="object-cover w-full h-full"
                 alt={altTextForMedia(photo)}
