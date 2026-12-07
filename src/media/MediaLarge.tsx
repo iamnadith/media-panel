@@ -105,7 +105,7 @@ import {
   selectInitialVideoPlaybackUrl,
   selectRetryVideoPlaybackUrl,
 } from './compatibility-playback';
-import { registerDetailMainVideoPlayback } from './detail-video-playback';
+import { suspendDetailPreviews } from './detail-video-playback';
 import PersonalFavoriteButton from './PersonalFavoriteButton';
 import PersonalFavoriteBadge from './PersonalFavoriteBadge';
 import {
@@ -441,6 +441,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
   const [needsManualFullVideoPlay, setNeedsManualFullVideoPlay] = useState(false);
   const [needsManualPiP, setNeedsManualPiP] = useState(false);
   const [isFullVideoBuffering, setIsFullVideoBuffering] = useState(false);
+  const [isWaitingForMainVideo, setIsWaitingForMainVideo] = useState(false);
   const preparedFullVideoDownloads = useRef(new Map<string, {
     url: string
     expiresAt: number
@@ -531,6 +532,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
     setNeedsManualFullVideoPlay(false);
     setNeedsManualPiP(false);
     setIsFullVideoBuffering(false);
+    setIsWaitingForMainVideo(false);
     retriedPlaybackUrls.current.clear();
     fullVideoResumeTime.current = 0;
     fullVideoAttemptRef.current += 1;
@@ -629,13 +631,13 @@ const MediaLargeContent = memo(function MediaLargeContent({
     return () => setFullVideoPlaybackActive(false);
   }, [isMainVideoActuallyPlaying, isVideoFullscreen]);
 
-  const shouldSuspendRelatedPreviews =
-    isFullVideoPlaying || isMainVideoActuallyPlaying || isVideoZoomOpen;
+  const shouldSuspendRelatedPreviews = isVideoZoomOpen ||
+    (isFullVideoPlaying && isWaitingForMainVideo && !needsManualFullVideoPlay);
   useEffect(() => {
     if (!broadcastDetailVideoPlayback || !isVideo || !shouldSuspendRelatedPreviews) { return; }
-    // Stop related-card preview downloads as soon as full playback starts
-    // buffering, so the main video gets the available media connection.
-    return registerDetailMainVideoPlayback(photo.id);
+    // Prioritize a starting or buffering main video. Once it is playing
+    // or paused, the related grid can use its normal viewport preview budget.
+    return suspendDetailPreviews(photo.id);
   }, [
     broadcastDetailVideoPlayback,
     isVideo,
@@ -780,6 +782,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       setIsFullVideoPlaying(false);
       setIsPreparingFullVideo(false);
       setIsMainVideoActuallyPlaying(false);
+      setIsWaitingForMainVideo(false);
       setHasFullVideoPlaybackError(true);
       return;
     }
@@ -806,6 +809,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       setNeedsManualFullVideoPlay(false);
       setIsFullVideoFrameReady(false);
       setIsMainVideoActuallyPlaying(false);
+      setIsWaitingForMainVideo(true);
       setHasStartedMainVideoPlayback(false);
       setShouldUseCompatibilityPlayback(usingCompatibility);
       setFullVideoDeliveryUrl(deliveryUrl);
@@ -1062,6 +1066,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
       setFullVideoDeliveryUrl(source.url);
       setFullVideoDeliveryExpiresAt(source.expiresAt);
       setIsFullVideoPlaying(true);
+      setIsWaitingForMainVideo(true);
       setIsPiPLocked(false);
     });
     return { video: fullVideoRef.current, useCompatibility: source.useCompatibility };
@@ -1888,15 +1893,25 @@ const MediaLargeContent = memo(function MediaLargeContent({
                     controlsList="nodownload noplaybackrate"
                     onContextMenu={(e) => e.preventDefault()}
                     onPlay={() => {
-                      if (isFullVideoElement) { setNeedsManualFullVideoPlay(false); }
+                      if (isFullVideoElement) {
+                        setIsWaitingForMainVideo(true);
+                        setNeedsManualFullVideoPlay(false);
+                      }
                     }}
                     onPause={() => {
                       if (isFullVideoElement) {
+                        setIsWaitingForMainVideo(false);
                         setIsMainVideoActuallyPlaying(false);
                       }
                     }}
                     onEnded={() => {
+                      if (isFullVideoElement) { setIsWaitingForMainVideo(false); }
                       setIsMainVideoActuallyPlaying(false);
+                    }}
+                    onWaiting={event => {
+                      if (isFullVideoElement && !event.currentTarget.paused) {
+                        setIsWaitingForMainVideo(true);
+                      }
                     }}
                     preload="auto"
                     onLoadStart={() => {
@@ -1938,6 +1953,7 @@ const MediaLargeContent = memo(function MediaLargeContent({
                         setIsFullVideoFrameReady(true);
                         setHasStartedMainVideoPlayback(true);
                         setIsMainVideoActuallyPlaying(true);
+                        setIsWaitingForMainVideo(false);
                         setNeedsManualFullVideoPlay(false);
                         previewVideoRef.current?.pause();
                       }

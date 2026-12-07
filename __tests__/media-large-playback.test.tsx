@@ -4,6 +4,7 @@ import MediaLarge from '@/media/MediaLarge';
 import { announceDetailNavigationStart, DETAIL_NAVIGATION_GRACE_MS } from '@/media/detail-navigation-status';
 import useRecipeOverlay from '@/recipe/useRecipeOverlay';
 import { getRecentGridPoster, rememberGridPoster } from '@/media/recent-grid-posters';
+import { useDetailPreviewSuspended } from '@/media/detail-video-playback';
 
 let mockVideoPreviewMode: 'smart' | 'off' = 'off';
 let mockIsCommandKOpen = false;
@@ -493,6 +494,37 @@ it('registers full-player listeners only after opening the full video', async ()
   } finally {
     add.mockRestore();
   }
+});
+
+it('gives the main player priority while waiting and restores related previews on pause and playback', async () => {
+  function RelatedPreviewGate() {
+    const waiting = useDetailPreviewSuspended(photo.id);
+    return <output data-testid="related-previews">{waiting ? 'hold' : 'autoplay'}</output>;
+  }
+  const view = render(<>
+    <MediaLarge photo={photo} broadcastDetailVideoPlayback
+      preloadFullVideoDownload={false} resolveOptimizedPlaybackUrl={false} />
+    <RelatedPreviewGate />
+  </>);
+  const state = () => screen.getByTestId('related-previews').textContent;
+  expect(state()).toBe('autoplay');
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Play video' })); });
+  const main = view.container.querySelector<HTMLVideoElement>('video[controls]')!;
+  expect(state()).toBe('hold');
+
+  fireEvent.pause(main);
+  expect(state()).toBe('autoplay');
+  Object.defineProperty(main, 'paused', { value: false });
+  fireEvent.play(main);
+  expect(state()).toBe('hold');
+  fireEvent.playing(main);
+  expect(state()).toBe('autoplay');
+
+  fireEvent.waiting(main);
+  expect(state()).toBe('hold');
+  fireEvent.ended(main);
+  expect(state()).toBe('autoplay');
+  expect(view.container.contains(main)).toBe(true);
 });
 
 it('keeps a warm preview moving under the centered spinner until the full video has a frame', async () => {

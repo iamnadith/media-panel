@@ -19,10 +19,10 @@ export const shouldPreloadGridPreview = (
 export const shouldSuspendDetailSmartPreviews = (
   videoPreviewMode: 'off' | 'smart' | 'all',
   suspendOnMainPlayback: boolean,
-  isMainVideoPlaying: boolean,
+  mainPlayerSuspendsPreviews: boolean,
 ) => videoPreviewMode === 'smart' &&
   suspendOnMainPlayback &&
-  isMainVideoPlaying;
+  mainPlayerSuspendsPreviews;
 
 export const getSmartPreviewIds = (
   cards: SmartPreviewCard[],

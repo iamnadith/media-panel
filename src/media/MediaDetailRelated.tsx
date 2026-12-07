@@ -36,6 +36,7 @@ export default function MediaDetailRelated({
     initialPosterCount={EAGER_RELATED_POSTERS}
     nativeLazyPosters
     autoplaySmartPreviews
+    fixedSquareLayout
     mainPlaybackMediaId={mainPlaybackMediaId}
     // Give the nearest row a short head start. The shared queue limits
     // offscreen preparation and keeps those previews paused.

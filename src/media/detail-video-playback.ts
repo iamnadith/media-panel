@@ -11,14 +11,14 @@ const subscribe = (listener: () => void) => {
 
 const getServerSnapshot = () => false;
 
-export const useDetailMainVideoPlayback = (mediaId?: string) =>
+export const useDetailPreviewSuspended = (mediaId?: string) =>
   useSyncExternalStore(
     subscribe,
     () => mediaId !== undefined && activePlayers.has(mediaId),
     getServerSnapshot,
   );
 
-export const registerDetailMainVideoPlayback = (mediaId: string) => {
+export const suspendDetailPreviews = (mediaId: string) => {
   const current = activePlayers.get(mediaId) ?? 0;
   activePlayers.set(mediaId, current + 1);
   if (current === 0) { notify(); }

@@ -20,7 +20,7 @@ import {
   shouldPreloadGridPreview,
   shouldSuspendDetailSmartPreviews,
 } from './smart-preview-rows';
-import { useDetailMainVideoPlayback } from './detail-video-playback';
+import { useDetailPreviewSuspended } from './detail-video-playback';
 import { useIdleGridPreviewsAllowed } from './video-preview-lifecycle';
 import { GridFavoriteIndicator } from './PersonalFavoriteButton';
 import { usePersonalFavoriteIds } from '@/auth/usePersonalFavorite';
@@ -439,6 +439,7 @@ type MediaGridProps = {
   animate?: boolean
   additionalTile?: ReactNode
   small?: boolean
+  fixedSquareLayout?: boolean
   selectable?: boolean
   autoplaySmartPreviews?: boolean
   mainPlaybackMediaId?: string
@@ -454,7 +455,7 @@ type MediaGridProps = {
 
 export default function MediaGrid({
   animate = true, animateOnFirstLoadOnly, navigationScope, onMediaNavigate,
-  enableVideoPreviews = true, ...props
+  enableVideoPreviews = true, fixedSquareLayout = false, ...props
 }: MediaGridProps) {
   const {
     hasLoadedWithAnimations,
@@ -492,8 +493,9 @@ export default function MediaGrid({
     enableVideoPreviews={enableVideoPreviews && !isLeaving}
     pauseBackgroundPosters={isLeaving}
     shouldAnimate={animate && !(animateOnFirstLoadOnly && hasLoadedWithAnimations)}
-    isGridHighDensity={isGridHighDensity}
-    isWideGrid={isWideGrid}
+    fixedSquareLayout={fixedSquareLayout}
+    isGridHighDensity={!fixedSquareLayout && isGridHighDensity}
+    isWideGrid={!fixedSquareLayout && isWideGrid}
     videoPreviewMode={videoPreviewMode}
     favoriteIds={isUserSignedIn ? favoriteIds : undefined}
   />;
@@ -519,6 +521,7 @@ const MediaGridContent = memo(function MediaGridContent({
   classNameMedia,
   additionalTile,
   small,
+  fixedSquareLayout,
   selectable = true,
   autoplaySmartPreviews = false,
   mainPlaybackMediaId,
@@ -638,7 +641,8 @@ const MediaGridContent = memo(function MediaGridContent({
       if (targets.delete(element)) { observer.unobserve(element); }
     };
   }, [finishEntrance, shouldAnimate, updateEntrances]);
-  const tileAspectRatio = isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
+  const tileAspectRatio = fixedSquareLayout
+    ? 1 : isWideGrid ? WIDE_GRID_ASPECT_RATIO : GRID_ASPECT_RATIO;
   // AppGrid's main column uses the full width on mobile and up to 956px
   // on desktop. Match the column breakpoints so Next selects a source that
   // fills the card on high-DPR screens without oversizing dense rows.
@@ -717,7 +721,7 @@ const MediaGridContent = memo(function MediaGridContent({
     isTouchSelection: false,
   });
   const { positions: smartPreviewPositions, isTouchSelection } = smartSelection;
-  const isMainVideoPlaying = useDetailMainVideoPlayback(mainPlaybackMediaId);
+  const mainPlayerSuspendsPreviews = useDetailPreviewSuspended(mainPlaybackMediaId);
   const [focusedPreview, setFocusedPreview] = useState<PreviewPosition>();
   const previewGroupId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
@@ -750,7 +754,7 @@ const MediaGridContent = memo(function MediaGridContent({
   const areSmartPreviewsSuspended = !enableVideoPreviews || shouldSuspendDetailSmartPreviews(
     videoPreviewMode,
     mainPlaybackMediaId !== undefined,
-    isMainVideoPlaying,
+    mainPlayerSuspendsPreviews,
   );
   const {
     isSelectingMedia,
@@ -905,7 +909,7 @@ const MediaGridContent = memo(function MediaGridContent({
         pacePosterRequests,
         nativeLazyPosters,
         pauseBackgroundPosters,
-        pausePosterProbe: isMainVideoPlaying,
+        pausePosterProbe: mainPlayerSuspendsPreviews,
         // Keep the first rows in the initial HTML. Once the user scrolls
         // far enough, release their media like any other offscreen batch.
         deferOffscreenMedia: Boolean(tileAspectRatio) &&
@@ -935,7 +939,7 @@ const MediaGridContent = memo(function MediaGridContent({
       }}
     />, [
     allowIdlePreviewWarmup, areSmartPreviewsSuspended, autoplaySmartPreviews,
-    eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes, isMainVideoPlaying,
+    eagerImageCount, enableVideoPreviews, followsSmartInput, imageSizes, mainPlayerSuspendsPreviews,
     linkSortBy, manualSmartPreviews, mountPreviewsOnlyWhenVisible, nativeLazyPosters, onMediaNavigate,
     pacePosterRequests, pauseBackgroundPosters, prefetchInitialMediaLinks, preloadVideoAfterPoster,
     previewGroupId, previewPreloadAheadPx, prioritizeInitialPosters, query,

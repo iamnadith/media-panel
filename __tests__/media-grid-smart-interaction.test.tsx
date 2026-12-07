@@ -6,7 +6,7 @@ import {
 } from '@/media/detail-navigation-status';
 import type { Media } from '@/media';
 import type { SortBy } from '@/media/sort';
-import { registerDetailMainVideoPlayback } from '@/media/detail-video-playback';
+import { suspendDetailPreviews } from '@/media/detail-video-playback';
 import { getGridCardTile } from '@/media/grid-layout-groups';
 import { MEDIA_FEED_SCROLL_RESTORED_EVENT, rememberMediaScrollPosition } from '@/media/useMediaScrollRestoration';
 
@@ -177,8 +177,8 @@ it('pauses only the current grid and resumes it if navigation stalls', () => {
 });
 
 it('pauses late-arriving related previews while their main video is buffering', () => {
-  let stopMain = registerDetailMainVideoPlayback('main-video');
-  const stopOther = registerDetailMainVideoPlayback('another-video');
+  let stopMain = suspendDetailPreviews('main-video');
+  const stopOther = suspendDetailPreviews('another-video');
   const view = render(<MediaGrid
     photos={media}
     autoplaySmartPreviews
@@ -216,6 +216,24 @@ it('reuses the grid after unrelated app updates and reflects grid preference cha
   expect(mockSelectMedia).toHaveBeenCalledTimes(renderCount + 1);
   expect(firstTile.style.aspectRatio).toBe(String(16 / 9));
   expect(view.getByTestId('a').dataset.imageSizes).toContain('(min-width: 40rem) 33.34vw, 50vw');
+});
+
+it('keeps detail cards square and at the same density across grid preferences', () => {
+  const related = () => <MediaDetailRelated photos={media} mainPlaybackMediaId="main" />;
+  const view = render(related());
+  const card = view.getByTestId('a');
+  const sizes = card.dataset.imageSizes;
+  expect(card.parentElement?.style.aspectRatio).toBe('1');
+
+  for (const isWideGrid of [true, false]) {
+    mockAppState.mockReturnValueOnce({
+      videoPreviewMode: 'smart', isWideGrid, isGridHighDensity: true, isCommandKOpen: false,
+    });
+    view.rerender(related());
+    expect(view.getByTestId('a')).toBe(card);
+    expect(card.parentElement?.style.aspectRatio).toBe('1');
+    expect(card.dataset.imageSizes).toBe(sizes);
+  }
 });
 
 it.each([
