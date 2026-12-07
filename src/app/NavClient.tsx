@@ -44,6 +44,7 @@ import { announceMediaNavigationStart } from '@/media/detail-navigation-status';
 const NAV_HEIGHT_CLASS = NAV_CAPTION
   ? 'min-h-[4rem] sm:min-h-[5rem]'
   : 'min-h-[4rem]';
+const BACK_TAP_MOVE_TOLERANCE_PX = 8;
 
 export default function NavClient({
   navTitle,
@@ -61,6 +62,7 @@ export default function NavClient({
   }
 }) {
   const ref = useRef<HTMLElement>(null);
+  const backPress = useRef<{ id: number, x: number, y: number } | undefined>(undefined);
   const [activeAvatarAction, setActiveAvatarAction] = useState<string>();
   const isSigningOut = activeAvatarAction === 'sign-out';
 
@@ -331,6 +333,31 @@ export default function NavClient({
                 <div className="flex min-w-0 overflow-hidden">
                   <Link
                     href={backHref ?? PATH_ROOT}
+                    onPointerDown={event => {
+                      if (!showBack || !event.isPrimary || event.button !== 0 ||
+                          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+                      // The nav can move between press and release while its
+                      // sticky and Back transitions settle. Keep a tap aimed
+                      // at the link and let the browser dispatch the click.
+                      const { clientX, clientY, currentTarget, pointerId } = event;
+                      currentTarget.setPointerCapture?.(pointerId);
+                      backPress.current = { id: pointerId, x: clientX, y: clientY };
+                    }}
+                    onPointerMove={event => {
+                      const press = backPress.current;
+                      if (press?.id !== event.pointerId ||
+                          Math.hypot(event.clientX - press.x, event.clientY - press.y) <=
+                            BACK_TAP_MOVE_TOLERANCE_PX) { return; }
+                      backPress.current = undefined;
+                      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+                        event.currentTarget.releasePointerCapture(event.pointerId);
+                      }
+                    }}
+                    onLostPointerCapture={event => {
+                      if (backPress.current?.id === event.pointerId) {
+                        backPress.current = undefined;
+                      }
+                    }}
                     onNavigate={event => {
                       event.preventDefault();
                       if (showBack && getHeaderBackHref()) {
