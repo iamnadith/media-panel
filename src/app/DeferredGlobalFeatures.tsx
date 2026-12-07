@@ -1,8 +1,10 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useAppState } from '@/app/AppState';
 import DeferredCommandK from '@/cmdk/DeferredCommandK';
+import useOnPathChange from '@/utility/useOnPathChange';
 
 const GlobalMediaUpload = dynamic(() => import('@/media/GlobalMediaUpload'));
 const ShareModals = dynamic(() => import('@/share/ShareModals'));
@@ -13,7 +15,10 @@ export default function DeferredGlobalFeatures({
 }: {
   onLastUpload: () => Promise<void>
 }) {
+  const { shareModalProps, setShareModalProps, recipeModalProps } = useAppState();
   const [isReady, setIsReady] = useState(false);
+  // Clear a share request even when navigation happens before its code loads.
+  useOnPathChange(useCallback(() => setShareModalProps?.(undefined), [setShareModalProps]));
 
   useEffect(() => {
     const windowWithIdle = window as typeof window & {
@@ -40,10 +45,8 @@ export default function DeferredGlobalFeatures({
 
   return <>
     <DeferredCommandK />
-    {isReady && <>
-      <GlobalMediaUpload shouldResize={false} onLastUpload={onLastUpload} />
-      <ShareModals />
-      <RecipeModal />
-    </>}
+    {isReady && <GlobalMediaUpload shouldResize={false} onLastUpload={onLastUpload} />}
+    {shareModalProps && <ShareModals />}
+    {recipeModalProps && <RecipeModal />}
   </>;
 }

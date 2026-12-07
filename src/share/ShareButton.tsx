@@ -37,6 +37,7 @@ export default function ShareButton({
 
   return (
     <LoaderButton
+      aria-label={tooltip}
       tooltip={tooltip}
       onClick={() => setShareModalProps?.({ ...rest })}
       className={clsx(
