@@ -9,6 +9,9 @@ const mockPush = jest.fn();
 const mockSignOutAndRefresh = jest.fn(async () => true);
 let mockPathname = '/';
 let mockSignedIn = false;
+let mockCommandOpen = true;
+const mockSetCommandOpen = jest.fn();
+const mockUseViewportHeight = jest.fn(() => 0);
 const mediaResult = {
   id: 'media-123',
   title: 'R&D street-food',
@@ -28,7 +31,8 @@ jest.mock('camelcase-keys', () => ({
 }));
 jest.mock('../src/app/AppState', () => ({
   useAppState: () => ({
-    isCommandKOpen: true,
+    isCommandKOpen: mockCommandOpen,
+    setIsCommandKOpen: mockSetCommandOpen,
     isUserSignedIn: mockSignedIn,
     signOutAndRefresh: mockSignOutAndRefresh,
   }),
@@ -42,14 +46,15 @@ jest.mock('../src/auth/actions', () => ({
 jest.mock('../src/media/actions', () => ({ searchMediaAction: jest.fn() }));
 jest.mock('../src/media/sort/shuffle-actions', () => ({ selectShuffleAction: jest.fn(async () => {}) }));
 jest.mock('../src/media/MediaDate', () => () => null);
+jest.mock('../src/utility/useViewportHeight', () => () => mockUseViewportHeight());
 jest.mock('../src/media/MediaStringEntity', () => ({
   formatMediaStringEntity: (value: string) => value,
 }));
 jest.mock('../src/components/Modal', () =>
   ({ children }: { children: ReactNode }) => children);
 
-function renderCommandMenu() {
-  render(<CommandKClient
+function commandMenu() {
+  return <CommandKClient
     recents={[]}
     years={[]}
     cameras={[]}
@@ -63,10 +68,38 @@ function renderCommandMenu() {
     studios={[]}
     performers={[]}
     contentTypes={[]}
-  />);
+  />;
+}
+
+function renderCommandMenu() {
+  render(commandMenu());
 
   return screen.getByRole('combobox');
 }
+
+it('keeps the shortcut active without mounting search work while closed', () => {
+  mockUseViewportHeight.mockClear();
+  mockSetCommandOpen.mockClear();
+  mockCommandOpen = false;
+  const view = render(commandMenu());
+  try {
+    expect(mockUseViewportHeight).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
+    expect(mockSetCommandOpen).toHaveBeenCalledTimes(1);
+
+    mockCommandOpen = true;
+    view.rerender(commandMenu());
+    expect(view.getByRole('combobox')).toBeTruthy();
+    expect(mockUseViewportHeight).toHaveBeenCalled();
+
+    mockCommandOpen = false;
+    view.rerender(commandMenu());
+    expect(view.queryByRole('combobox')).toBeNull();
+  } finally {
+    mockCommandOpen = true;
+    view.unmount();
+  }
+});
 
 const settleDebounce = () => act(async () => {
   jest.advanceTimersByTime(250);

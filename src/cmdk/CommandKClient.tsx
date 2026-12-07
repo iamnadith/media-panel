@@ -154,7 +154,45 @@ const renderToggle = (
   annotation: renderCheck(isEnabled),
 });
 
-export default function CommandKClient({
+type CommandKClientProps = {
+  footer?: string
+  categories: { category: string, count: number }[]
+  studios: { studio: string, count: number }[]
+  performers: { performer: string, count: number }[]
+  contentTypes: { contentType: string, count: number }[]
+} & MediaSetCategories;
+
+export default function CommandKClient(props: CommandKClientProps) {
+  const { isCommandKOpen: isOpen, setIsCommandKOpen: setIsOpen } = useAppState();
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.key === 'k' && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setIsOpen?.(open => !open);
+      }
+    };
+    document.addEventListener(LISTENER_KEYDOWN, down);
+    return () => document.removeEventListener(LISTENER_KEYDOWN, down);
+  }, [setIsOpen]);
+
+  return <Command.Dialog
+    open={isOpen}
+    onOpenChange={setIsOpen}
+    filter={(value, search, keywords) => {
+      const searchFormatted = search.trim().toLocaleLowerCase();
+      const searchableText = [value, ...(keywords ?? [])].join(' ').toLocaleLowerCase();
+      return searchFormatted.split(/\s+/).filter(Boolean)
+        .every(term => searchableText.includes(term)) ? 1 : 0;
+    }}
+    loop
+  >
+    <CommandKContents {...props} />
+  </Command.Dialog>;
+}
+
+// Radix mounts the contents only while the dialog is present. A closed panel
+// has no search queries, viewport listeners or category rows to maintain.
+function CommandKContents({
   recents,
   years: _years,
   cameras,
@@ -169,13 +207,7 @@ export default function CommandKClient({
   performers,
   contentTypes,
   footer,
-}: {
-  footer?: string
-  categories: { category: string, count: number }[]
-  studios: { studio: string, count: number }[]
-  performers: { performer: string, count: number }[]
-  contentTypes: { contentType: string, count: number }[]
-} & MediaSetCategories) {
+}: CommandKClientProps) {
   const pathname = usePathname();
   const sortQuery = useMediaSortQuery();
 
@@ -327,16 +359,9 @@ export default function CommandKClient({
     }
   }, [isOpen, updateMask]);
 
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      if (e.key === 'k' && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        setIsOpen?.((open) => !open);
-      }
-    };
-    document.addEventListener(LISTENER_KEYDOWN, down);
-    return () => document.removeEventListener(LISTENER_KEYDOWN, down);
-  }, [setIsOpen]);
+  useEffect(() => () => {
+    searchRequestIdRef.current += 1;
+  }, []);
 
   // Invalidate the prior response before the debounced search runs. Returning
   // to the prior query within the debounce still starts a fresh request.
@@ -1159,23 +1184,6 @@ export default function CommandKClient({
   }
 
   return (
-    <Command.Dialog
-      open={isOpen}
-      onOpenChange={setIsOpen}
-      filter={(value, search, keywords) => {
-        const searchFormatted = search.trim().toLocaleLowerCase();
-        const searchableText = [value, ...(keywords ?? [])]
-          .join(' ')
-          .toLocaleLowerCase();
-        return searchFormatted
-          .split(/\s+/)
-          .filter(Boolean)
-          .every(term => searchableText.includes(term))
-          ? 1
-          : 0;
-      }}
-      loop
-    >
       <Modal
         anchor='top'
         className="rounded-[12px]!"
@@ -1398,6 +1406,5 @@ export default function CommandKClient({
           </button>}
         </Command.List>
       </Modal>
-    </Command.Dialog>
   );
 }
