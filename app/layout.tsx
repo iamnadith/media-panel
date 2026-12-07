@@ -37,7 +37,9 @@ import '../tailwind.css';
 import { Geist, IBM_Plex_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
 
-const geist = Geist({subsets:['latin'],variable:'--font-sans'});
+// Most browsing pages use IBM Plex Mono. Load Geist when a visible element
+// uses it so the root preload does not compete with the shared stylesheet.
+const geist = Geist({ subsets: ['latin'], variable: '--font-sans', preload: false });
 const plexMono = IBM_Plex_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '700'],
