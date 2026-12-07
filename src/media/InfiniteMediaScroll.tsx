@@ -45,10 +45,13 @@ const GRID_PAGE_TIMEOUT_MS = 25_000;
 const GRID_BACKGROUND_RETRY_DELAY_MS = 500;
 const GRID_PAGE_RECOVERY_DELAYS_MS = [2_000, 8_000];
 const GRID_PAGE_RECOVERY_MAX_DELAY_MS = 30_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const getSizeFromKey = (key: string) =>
   Number(key.slice(key.lastIndexOf(SIZE_KEY_SEPARATOR) + SIZE_KEY_SEPARATOR.length));
 
-class TransientGridResponseError extends Error {}
+class TransientGridResponseError extends Error {
+  constructor(message: string, readonly retryAt = 0) { super(message); }
+}
 class CancelledGridPage extends Error {
   constructor(readonly pageKey: string, readonly background: boolean) {
     super('Grid loading stopped before the page finished');
@@ -61,6 +64,17 @@ type GridPageRequest = {
   foreground: AbortController
   background: boolean
 };
+
+function getGridRetryAt(response: Response) {
+  const retryAfter = response.headers?.get('retry-after')?.trim();
+  if (retryAfter) {
+    const retryAt = /^\d+$/.test(retryAfter)
+      ? Date.now() + Number(retryAfter) * 1_000
+      : Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) { return retryAt; }
+  }
+  return response.status === 429 ? Date.now() + GRID_PAGE_RECOVERY_DELAYS_MS[0] : 0;
+}
 
 const waitForGridRetry = (signal: AbortSignal, foreground: AbortSignal) => new Promise<void>((resolve, reject) => {
   if (signal.aborted) { reject(signal.reason); return; }
@@ -98,9 +112,12 @@ async function fetchPublicFeedPage(
       await response.body?.cancel().catch(() => undefined);
       throw new Error('Grid page request unexpectedly redirected');
     }
-    if ([500, 502, 503, 504].includes(response.status)) {
+    if ([408, 429, 500, 502, 503, 504].includes(response.status)) {
+      const retryAt = getGridRetryAt(response);
       await response.body?.cancel().catch(() => undefined);
-      throw new TransientGridResponseError(`Temporary grid page failure (${response.status})`);
+      throw new TransientGridResponseError(
+        `Temporary grid page failure (${response.status})`, retryAt,
+      );
     }
     if (!response.ok) { throw new Error(`Grid page request failed (${response.status})`); }
     const page: Partial<MediaPage> | null = await response.json().catch(error => {
@@ -120,7 +137,8 @@ async function fetchPublicFeedPage(
     return { photos: page.photos, hasMore: page.hasMore, shuffleAfterId: page.shuffleAfterId };
   };
   const canRetry = (error: unknown) =>
-    (error instanceof TypeError || error instanceof TransientGridResponseError) &&
+    (error instanceof TypeError ||
+      (error instanceof TransientGridResponseError && error.retryAt <= Date.now())) &&
     !controller.signal.aborted && navigator.onLine;
   try {
     const page = await request().catch(error => {
@@ -865,6 +883,7 @@ export default function InfiniteMediaScroll({
 
   const retryFailedPage = useCallback((background = false) => {
     if (navigationPause.current?.key === feedKey || loadingPageRef.current) { return; }
+    if (error instanceof TransientGridResponseError && error.retryAt > Date.now()) { return; }
     backgroundPageKey.current = background && error instanceof CancelledGridPage
       ? error.pageKey
       : undefined;
@@ -911,20 +930,25 @@ export default function InfiniteMediaScroll({
     const isUrgent = !recovery.usedUrgentRetry && needsPageNow;
     const delay = isUrgent ? 0 : (GRID_PAGE_RECOVERY_DELAYS_MS[recovery.attempts] ??
       GRID_PAGE_RECOVERY_MAX_DELAY_MS);
+    const retryAt = error instanceof TransientGridResponseError ? error.retryAt : 0;
+    const serverDeadline = retryAt > Date.now() ? Math.max(retryAt, Date.now() + delay) : 0;
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
       if (!shouldRetry || document.hidden || !navigator.onLine) {
         return;
       }
+      const scheduledRetryAt = serverDeadline || Date.now() + delay;
       timer = window.setTimeout(() => {
         if (document.hidden || !navigator.onLine || loadingPageRef.current) { return; }
+        if (scheduledRetryAt > Date.now()) { schedule(); return; }
         if (isUrgent) { recovery.usedUrgentRetry = true; }
         else { recovery.attempts++; }
         retryFailedPage();
-      }, delay);
+      }, Math.min(MAX_TIMER_DELAY_MS, Math.max(0, scheduledRetryAt - Date.now())));
     };
     const onOnline = () => {
+      if (retryAt > Date.now()) { schedule(); return; }
       window.clearTimeout(timer);
       if (shouldRetry && !document.hidden) { retryFailedPage(); }
     };

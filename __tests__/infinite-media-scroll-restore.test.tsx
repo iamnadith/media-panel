@@ -944,7 +944,7 @@ describe('infinite media scroll restoration', () => {
     }
   });
 
-  it.each([[2, 503], [3, 500]])('recovers after %i HTTP %i responses', async (failures, status) => {
+  it.each([[2, 503], [3, 500], [1, 408]])('recovers after %i HTTP %i responses', async (failures, status) => {
     const originalFetch = globalThis.fetch;
     const succeeded = (body: MediaPage) => ({ ok: true, json: async () => body });
     const unavailable = { ok: false, status };
@@ -975,6 +975,54 @@ describe('infinite media scroll restoration', () => {
       )).toEqual([0, ...Array(failures + 1).fill(2), 4]);
     } finally {
       globalThis.fetch = originalFetch;
+    }
+  });
+
+  it.each([
+    [429, '5', 5_000],
+    [503, 'Wed, 09 Dec 2026 12:00:05 GMT', 5_000],
+    [429, null, 2_000],
+  ] as const)('resumes the same batch after HTTP %i and Retry-After %s', async (status, retryAfter, wait) => {
+    jest.useFakeTimers({ now: new Date('2026-12-09T12:00:00Z') });
+    const originalFetch = globalThis.fetch;
+    const success = (body: MediaPage) => ({ ok: true, json: async () => body });
+    const fetchGrid = jest.fn()
+      .mockResolvedValueOnce(success(page(['before-cooldown'], true)))
+      .mockResolvedValueOnce({
+        ok: false, status,
+        headers: new Headers(retryAfter ? { 'Retry-After': retryAfter } : {}),
+      })
+      .mockResolvedValueOnce(success(page(['after-cooldown'], true)))
+      .mockResolvedValueOnce(success(page(['last-after-cooldown'])));
+    globalThis.fetch = fetchGrid;
+    const tick = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    const view = render(<SWRConfig value={{ provider: () => new Map() }}>
+      <InfiniteMediaScroll cacheKey={`grid-retry-after-${status}-${retryAfter}`}
+        initialOffset={0} itemsPerPage={2} autoLoadRemaining publicPageView="grid" startImmediately>
+        {({ photos }) => photos.map(photo => <span key={photo.id}>{photo.id}</span>)}
+      </InfiniteMediaScroll>
+    </SWRConfig>);
+    try {
+      await tick(0);
+      expect(screen.getByText('before-cooldown')).toBeTruthy();
+      await tick(200);
+      expect(fetchGrid).toHaveBeenCalledTimes(2);
+      await act(async () => { mockVisibility.mock.lastCall![0].onVisible?.(); });
+      fireEvent(window, new Event('online'));
+      fireEvent.click(screen.getByRole('button'));
+      await tick(wait - 201);
+      expect(fetchGrid).toHaveBeenCalledTimes(2);
+
+      await tick(400);
+      expect(screen.getByText('last-after-cooldown')).toBeTruthy();
+      expect(screen.getByText('before-cooldown')).toBeTruthy();
+      expect(fetchGrid.mock.calls.map(([url]) =>
+        JSON.parse(new URLSearchParams(url.split('?')[1]).get('page')!).offset,
+      )).toEqual([0, 2, 2, 4]);
+    } finally {
+      view.unmount();
+      globalThis.fetch = originalFetch;
+      jest.useRealTimers();
     }
   });
 
