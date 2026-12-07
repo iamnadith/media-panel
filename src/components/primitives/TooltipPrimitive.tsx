@@ -53,13 +53,12 @@ export default function TooltipPrimitive({
 
   const { supportsHover } = useAppState();
 
-  const includeButton = supportMobile && supportsHover === false;
+  const includeButton = supportMobile === true && supportsHover === false;
 
   useClickInsideOutside({
     htmlElements: [refTrigger, refContent],
-    onClickOutside: () => {
-      if (!supportsHover) { setIsOpen(false); }
-    },
+    onClickOutside: () => setIsOpen(false),
+    shouldListenToClicks: includeButton && isOpen && !debug,
   });
 
   const classNameTrigger = clsx(
@@ -80,7 +79,7 @@ export default function TooltipPrimitive({
   return (
     <Tooltip.Provider {...{ delayDuration, skipDelayDuration }}>
       <Tooltip.Root
-        open={(includeButton ? isOpen : undefined) || debug}
+        open={debug ? true : includeButton ? isOpen : undefined}
         disableHoverableContent={disableHoverableContent}
       >
         <Tooltip.Trigger asChild>
