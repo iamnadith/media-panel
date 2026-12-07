@@ -67,11 +67,9 @@ import { generateColorDataFromString } from '../color/client';
 import { capitalize, parameterize } from '@/utility/string';
 import AnchorSections from '@/components/AnchorSections';
 import useIsVisible from '@/utility/useIsVisible';
-import { getOptimizedMediaUrlForManipulation } from '../storage';
-import {
-  getFileNamePartsFromStorageUrl,
-  StorageListResponse,
-} from '@/platforms/storage';
+import { getOptimizedMediaUrlForManipulation } from '../storage/image-url';
+import { getFileNamePartsFromStorageUrl } from '@/platforms/storage/file-name';
+import type { StorageListResponse } from '@/platforms/storage';
 import SmallDisclosure from '@/components/SmallDisclosure';
 import { TbFile, TbFileText, TbJson, TbPhoto } from 'react-icons/tb';
 import { Albums } from '@/album';

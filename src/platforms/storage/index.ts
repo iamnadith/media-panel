@@ -32,6 +32,9 @@ import {
 import { mapWithConcurrency } from '@/utility/concurrency';
 import { PATH_API_PRESIGNED_URL } from '@/app/path';
 import type { OnUploadProgressCallback } from './types';
+import { getFileNamePartsFromStorageUrl } from './file-name';
+
+export { getFileNamePartsFromStorageUrl } from './file-name';
 
 const CLIENT_UPLOAD_STALL_TIMEOUT_MS = 30 * 1000;
 const CLIENT_UPLOAD_REQUEST_TIMEOUT_MS = 10 * 60 * 1000;
@@ -88,32 +91,6 @@ export const generateMediaStorageId = () => generateMediaNanoid();
 
 export const generateFileNameWithId = (prefix: string) =>
   `${prefix}-${generateStorageId()}`;
-
-export const getFileNamePartsFromStorageUrl = (url: string) => {
-  const [urlWithoutQuery] = url.split('?');
-  const lastSlashIndex = urlWithoutQuery.lastIndexOf('/');
-  const urlBase = lastSlashIndex >= 0
-    ? urlWithoutQuery.slice(0, lastSlashIndex)
-    : '';
-  const fileName = lastSlashIndex >= 0
-    ? urlWithoutQuery.slice(lastSlashIndex + 1)
-    : urlWithoutQuery;
-  const lastDotIndex = fileName.lastIndexOf('.');
-  const fileNameBase = lastDotIndex >= 0
-    ? fileName.slice(0, lastDotIndex)
-    : fileName;
-  const fileExtension = lastDotIndex >= 0
-    ? fileName.slice(lastDotIndex + 1)
-    : '';
-  const fileId = fileNameBase.split('-').pop() ?? '';
-  return {
-    urlBase,
-    fileName,
-    fileNameBase,
-    fileId,
-    fileExtension,
-  };
-};
 
 export const sanitizeStorageFileNameBase = (
   base?: string,
