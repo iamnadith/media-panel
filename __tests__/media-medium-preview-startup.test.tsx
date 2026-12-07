@@ -663,6 +663,53 @@ it('keeps the original visible poster until an early probe loads and skips probi
   }
 });
 
+it.each([false, true])('holds viewport priority until a Drive poster enters cooldown (stall: %s)', stalls => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      const y = this.parentElement?.dataset.location === 'visible' ? 80 : window.innerHeight + 100;
+      return new DOMRect(0, y, 140, 90);
+    });
+  const visibleUrl = 'https://drive.example/storage/media/visible-recovery-poster.jpg';
+  const backgroundUrl = 'https://drive.example/storage/media/background-recovery-poster.jpg';
+  const view = render(<>
+    <div data-location="visible">
+      <MediaMedium photo={{ id: 'visible-recovery', posterUrl: visibleUrl } as Media}
+        pacePosterRequests enableVideoPreview={false} />
+    </div>
+    <div data-location="ahead">
+      <MediaMedium photo={{ id: 'background-recovery', posterUrl: backgroundUrl } as Media}
+        pacePosterRequests enableVideoPreview={false} />
+    </div>
+  </>);
+  try {
+    act(() => jest.advanceTimersToNextFrame());
+    const visible = () => view.container.querySelector('[data-location="visible"] img')!;
+    const background = () => view.container.querySelector('[data-location="ahead"] img');
+    const failAttempt = () => {
+      if (stalls) { act(() => jest.advanceTimersByTime(15_000)); }
+      else { fireEvent.error(visible()); }
+      act(() => jest.advanceTimersToNextFrame());
+    };
+    expect(visible().getAttribute('fetchpriority')).toBe('high');
+    failAttempt();
+    expect(visible().getAttribute('src')).toContain('posterRetry=');
+    expect(visible().getAttribute('fetchpriority')).toBe('high');
+    expect(background()).toBeNull();
+    failAttempt();
+    expect(visible().getAttribute('src')).toBe(visibleUrl);
+    expect(visible().getAttribute('fetchpriority')).toBe('high');
+    expect(background()).toBeNull();
+    failAttempt();
+    expect(visible()).toBeNull();
+    expect(background()?.getAttribute('src')).toBe(backgroundUrl);
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('cancels poster recovery during navigation and retries if the page stays mounted', () => {
   jest.useFakeTimers();
   mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });

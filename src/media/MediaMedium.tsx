@@ -126,11 +126,14 @@ function VideoCard({
     if (preferDirectPoster && delayedRetries === 0) {
       setPosterRecovery({ source: posterSrc, attempt: 'optimized' });
     } else {
+      // A poster in cooldown has no live transfer. Release its viewport
+      // slot here even if the last attempt stalled without an error event.
+      onPosterError();
       setPosterRecovery({ source: posterSrc, attempt: 'failed',
         retryAfter: Date.now() + (POSTER_RECOVERY_DELAYS_MS[delayedRetries] ?? 0),
         delayedRetries });
     }
-  }, [posterSrc, preferDirectPoster, recovery, stableDrivePoster]);
+  }, [onPosterError, posterSrc, preferDirectPoster, recovery, stableDrivePoster]);
   useEffect(() => {
     // Keep the displayed poster while navigation is pending. Its retries
     // can resume if the current route stays mounted after a failed navigation.
@@ -263,12 +266,14 @@ function VideoCard({
         onImageReady={onPosterLoad}
         onError={event => {
           if (generatedDrivePoster && posterSrc) { forgetGridPoster(posterSrc, activePosterSrc); }
-          onPosterError();
           failedPosterImage.current = event.currentTarget;
-          // An offscreen error should not immediately start another download.
-          if (!pausePosterRecovery && navigator.onLine &&
-              ((visible && !document.hidden) || !generatedDrivePoster)) {
+          if (generatedDrivePoster && visible && !pausePosterRecovery &&
+              !document.hidden && navigator.onLine) {
+            // Keep priority across immediate retries so speculative work
+            // can't jump ahead of a poster the user is still looking at.
             retryPoster();
+          } else {
+            onPosterError();
           }
         }}
         showLoadingIndicator
