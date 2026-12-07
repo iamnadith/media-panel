@@ -227,6 +227,10 @@ it('keeps detail cards square and at the same density across grid preferences', 
   const card = view.getByTestId('a');
   const sizes = card.dataset.imageSizes;
   expect(card.parentElement?.style.aspectRatio).toBe('1');
+  expect(Array.from(card.closest('[data-media-grid-layout-group]')!.classList)).toEqual(expect.arrayContaining([
+    '[--media-grid-columns:2]', 'xs:[--media-grid-columns:4]', 'lg:[--media-grid-columns:6]',
+  ]));
+  expect(sizes).toContain('(min-width: 24.5rem) 25vw, 50vw');
 
   for (const isWideGrid of [true, false]) {
     mockAppState.mockReturnValueOnce({

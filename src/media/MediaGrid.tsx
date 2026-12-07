@@ -587,7 +587,7 @@ export default function MediaGrid({
     pauseBackgroundPosters={isLeaving}
     shouldAnimate={animate && !(animateOnFirstLoadOnly && hasLoadedWithAnimations)}
     fixedSquareLayout={fixedSquareLayout}
-    isGridHighDensity={!fixedSquareLayout && isGridHighDensity}
+    isGridHighDensity={fixedSquareLayout || isGridHighDensity}
     isWideGrid={!fixedSquareLayout && isWideGrid}
     videoPreviewMode={videoPreviewMode}
     favoriteIds={isUserSignedIn ? favoriteIds : undefined}
