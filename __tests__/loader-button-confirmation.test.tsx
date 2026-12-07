@@ -1,12 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { FormEvent } from 'react';
+import { AppControlStateContext } from '@/app/AppControlState';
 import LoaderButton from '../src/components/primitives/LoaderButton';
 
 const mockConfirmDialog = jest.fn();
 
-jest.mock('../src/app/AppState', () => ({
-  useAppState: () => ({ confirmDialog: mockConfirmDialog }),
-}));
 jest.mock('../src/components/Tooltip', () => ({
   __esModule: true,
   default: ({ children }: React.PropsWithChildren) => children,
@@ -19,16 +17,18 @@ const renderSubmit = (confirmText?: string) => {
     event.preventDefault();
   });
   render(
-    <form onSubmit={onSubmit}>
-      <LoaderButton
-        type="submit"
-        name="intent"
-        value="remove"
-        confirmText={confirmText}
-      >
-        Remove
-      </LoaderButton>
-    </form>,
+    <AppControlStateContext value={{ confirmDialog: mockConfirmDialog }}>
+      <form onSubmit={onSubmit}>
+        <LoaderButton
+          type="submit"
+          name="intent"
+          value="remove"
+          confirmText={confirmText}
+        >
+          Remove
+        </LoaderButton>
+      </form>
+    </AppControlStateContext>,
   );
   return { button: screen.getByRole('button', { name: 'Remove' }), onSubmit };
 };

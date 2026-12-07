@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import AdminUsersClient from '@/admin/AdminUsersClient';
+import { AppControlStateContext } from '@/app/AppControlState';
 import {
   createUser,
   deleteUser,
@@ -56,16 +57,19 @@ const user: AppUser = {
   updatedAt: new Date(0),
 };
 
-const editorFor = (editorUser?: AppUser) => <AdminUsersClient
-  users={[]}
-  totalUsers={0}
-  pageNumber={1}
-  pageSize={20}
-  currentUserId="admin"
-  currentUserRole="superadmin"
-  editorUser={editorUser}
-  creatingUser={!editorUser}
-/>;
+const editorFor = (editorUser?: AppUser) =>
+  <AppControlStateContext value={{ confirmDialog: mockConfirmDialog }}>
+    <AdminUsersClient
+      users={[]}
+      totalUsers={0}
+      pageNumber={1}
+      pageSize={20}
+      currentUserId="admin"
+      currentUserRole="superadmin"
+      editorUser={editorUser}
+      creatingUser={!editorUser}
+    />
+  </AppControlStateContext>;
 
 beforeEach(() => {
   jest.resetAllMocks();

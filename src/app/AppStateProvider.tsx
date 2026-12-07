@@ -9,6 +9,7 @@ import {
   useRef,
 } from 'react';
 import { AppMediaStateContext, AppStateContext, type AppMediaState } from '../app/AppState';
+import { AppControlStateContext, type AppControlState } from './AppControlState';
 import { createMediaNavigationAnimation } from './media-navigation-animation';
 import useMediaDisplayPreferences from '@/media/useMediaDisplayPreferences';
 import { hasCapability, isUserRole } from '@/auth/permissions';
@@ -375,6 +376,10 @@ export default function AppStateProvider({
     userEmail, favoritesPreloadEmail, mediaNavigationAnimation,
     setShouldRespondToKeyboardCommands, setShareModalProps,
   ]);
+  const appControlState = useMemo<AppControlState>(() => ({
+    supportsHover,
+    confirmDialog,
+  }), [supportsHover, confirmDialog]);
 
   return (
     <AppStateContext.Provider
@@ -454,17 +459,19 @@ export default function AppStateProvider({
         setShouldDebugRecipeOverlays,
       }}
     >
-      <ImageFallbackDebugContext value={shouldDebugImageFallbacks}>
-        <AppMediaStateContext value={appMediaState}>
-          {children}
-        </AppMediaStateContext>
-        {confirmDialogState &&
-          <ConfirmModal
-            options={confirmDialogState.options}
-            onCancel={() => closeConfirmDialog(false)}
-            onConfirm={() => closeConfirmDialog(true)}
-          />}
-      </ImageFallbackDebugContext>
+      <AppControlStateContext value={appControlState}>
+        <ImageFallbackDebugContext value={shouldDebugImageFallbacks}>
+          <AppMediaStateContext value={appMediaState}>
+            {children}
+          </AppMediaStateContext>
+          {confirmDialogState &&
+            <ConfirmModal
+              options={confirmDialogState.options}
+              onCancel={() => closeConfirmDialog(false)}
+              onConfirm={() => closeConfirmDialog(true)}
+            />}
+        </ImageFallbackDebugContext>
+      </AppControlStateContext>
     </AppStateContext.Provider>
   );
 };

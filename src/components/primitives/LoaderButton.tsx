@@ -1,6 +1,6 @@
 'use client';
 
-import { useAppState } from '@/app/AppState';
+import { useAppControlState } from '@/app/AppControlState';
 import Spinner, { SpinnerColor } from '@/components/Spinner';
 import { clsx } from 'clsx/lite';
 import {
@@ -50,7 +50,7 @@ export default function LoaderButton({
   tooltipColor?: ComponentProps<typeof Tooltip>['color']
   tooltipSide?: ComponentProps<typeof Tooltip>['side']
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  const { confirmDialog } = useAppState();
+  const { confirmDialog } = useAppControlState();
 
   const button =
     <button

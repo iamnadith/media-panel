@@ -7,7 +7,7 @@ import clsx from 'clsx/lite';
 import useClickInsideOutside from '@/utility/useClickInsideOutside';
 import KeyCommand from './KeyCommand';
 import { clearGlobalFocus } from '@/utility/dom';
-import { useAppState } from '@/app/AppState';
+import { useAppControlState } from '@/app/AppControlState';
 
 export default function TooltipPrimitive({
   content: contentProp,
@@ -51,7 +51,7 @@ export default function TooltipPrimitive({
 
   const [isOpen, setIsOpen] = useState(false);
 
-  const { supportsHover } = useAppState();
+  const { supportsHover } = useAppControlState();
 
   const includeButton = supportMobile === true && supportsHover === false;
 
