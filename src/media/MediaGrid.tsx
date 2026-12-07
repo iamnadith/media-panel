@@ -796,9 +796,12 @@ const MediaGridContent = memo(function MediaGridContent({
     if (!replacement) { return; }
     replacement.focus({ preventScroll: true });
   });
+  // Leave room for hydration and feed requests on HTTP/1.1. The viewport
+  // scheduler picks up the other posters as soon as Grid becomes interactive.
+  const eagerImageCount = initialPosterCount ?? (pacePosterRequests
+    ? CRITICAL_GRID_POSTER_COUNT
+    : prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT);
   // Only warm the configured Drive origin when the eager image set uses it.
-  const eagerImageCount = initialPosterCount ??
-    (prioritizeInitialMedia ? INITIAL_FEED_IMAGE_COUNT : INITIAL_GRID_IMAGE_COUNT);
   const hasEagerDrivePoster = useMemo(() => photos.slice(0, eagerImageCount).some(photo =>
     photo.mediaType === 'video' && isGeneratedDrivePoster(photo.posterUrl),
   ), [eagerImageCount, photos]);

@@ -109,8 +109,38 @@ it('waits for scrolling to stop before prefetching the card under a stationary p
   }
 });
 
+it.each(['photo', 'video'] as const)('keeps early Grid %s requests controlled by their image elements', mediaType => {
+  jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, window.innerHeight + 40, 160, 90));
+  const view = render(<MediaMedium
+    photo={{ id: 'early-grid-card', mediaType, posterUrl: '/early.jpg', url: '/early.jpg' } as Media}
+    initiallyLoadPreviewImage
+    prioritizePoster
+    pacePosterRequests
+    enableVideoPreview={false}
+  />);
+  try {
+    const poster = view.getByAltText('Poster');
+    expect(poster.getAttribute('loading')).toBe('lazy');
+
+    bounds.mockReturnValue(new DOMRect(10, 10, 160, 90));
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersToNextFrame());
+    expect(view.getByAltText('Poster')).toBe(poster);
+    expect(poster.getAttribute('loading')).toBe('eager');
+    expect(poster.getAttribute('fetchpriority')).toBe('high');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    jest.useRealTimers();
+  }
+});
+
 it('shows an inline video poster while queued and promotes its sharp source on visibility', () => {
   jest.useFakeTimers();
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 10, 160, 90));
   const posterUrl = 'https://drive.example/storage/media/related-poster.jpg';
   const blurData = 'data:image/webp;base64,cG9zdGVy';
   const photo = { id: 'queued-related', posterUrl, blurData } as Media;
@@ -131,6 +161,7 @@ it('shows an inline video poster while queued and promotes its sharp source on v
     expect(poster.getAttribute('loading')).toBe('eager');
   } finally {
     view.unmount();
+    bounds.mockRestore();
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
     jest.useRealTimers();
   }
@@ -168,6 +199,8 @@ it('reuses a recently loaded Drive poster across cards without warming cold post
 
 it('reuses a successful Drive recovery URL and falls back to the original if it stops working', () => {
   const posterUrl = 'https://drive.example/storage/media/reusable-recovery-poster.jpg';
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(10, 10, 160, 90));
   mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: true });
   const card = (id: string) => <MediaMedium
     key={id} photo={{ id, posterUrl } as Media} enableVideoPreview={false} pacePosterRequests
@@ -189,6 +222,7 @@ it('reuses a successful Drive recovery URL and falls back to the original if it 
     expect(view.getByRole('img').getAttribute('src')).toBe(posterUrl);
   } finally {
     view.unmount();
+    bounds.mockRestore();
     mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
   }
 });

@@ -180,6 +180,36 @@ it('parks active background transfers while a viewport poster waits, then resume
   }
 });
 
+it('hands transfers to the new row on a short scroll before visibility callbacks arrive', () => {
+  jest.useFakeTimers();
+  const scroll = jest.replaceProperty(window, 'scrollY', 0);
+  const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, Number(this.dataset.top) - window.scrollY, 100, 80);
+    });
+  const view = render(<>
+    <Card id="leaving" top={10} visible />
+    <Card id="entering" top={window.innerHeight + 10} />
+    <Card id="speculative" top={window.innerHeight + 220} />
+  </>);
+  try {
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('leaving').dataset.priority).toBe('high');
+
+    scroll.replaceValue(120);
+    fireEvent.scroll(window);
+    act(() => jest.advanceTimersByTime(20));
+    expect(view.getByTestId('leaving').dataset.requested).toBe('false');
+    expect(view.getByTestId('entering').dataset.priority).toBe('high');
+    expect(view.getByTestId('speculative').dataset.requested).toBe('false');
+  } finally {
+    view.unmount();
+    bounds.mockRestore();
+    scroll.restore();
+    jest.useRealTimers();
+  }
+});
+
 it('keeps server-rendered viewport posters until a different row becomes visible', () => {
   jest.useFakeTimers();
   const scroll = jest.replaceProperty(window, 'scrollY', 0);

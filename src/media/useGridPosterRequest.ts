@@ -250,7 +250,12 @@ const onScroll = (event: Event) => {
   // intersection tracking handles small moves and nested scrollers.
   if (event.target instanceof Element) { return; }
   const moved = Math.abs(window.scrollY - (previousScrollSample?.top ?? -Infinity));
-  if (moved >= VIEWPORT_RECHECK_DISTANCE_PX) { schedule(true); }
+  // While transfers are active, even a small scroll can expose a new row.
+  // Once idle, let the observer handle short moves and keep the queue asleep.
+  if (moved >= VIEWPORT_RECHECK_DISTANCE_PX ||
+      activeBackground.size > 0 || promotedViewport.size > 0) {
+    schedule(true);
+  }
 };
 
 const onResize = () => schedule(true);
@@ -367,16 +372,22 @@ export default function useGridPosterRequest({
   useEffect(() => {
     const request = requestRef.current;
     if (!request) { return; }
-    if (visible && settledSourceRef.current !== request.source) {
-      if (!promotedViewport.has(request)) {
+    if (visible && settledSourceRef.current !== request.source &&
+        !promotedViewport.has(request)) {
+      // An observer notification can describe the view before the user
+      // scrolled. Only a card that is still on screen can interrupt warmup.
+      const bounds = getPosterBounds(request, window.innerWidth);
+      if (bounds && bounds.bottom > 0 && bounds.top < window.innerHeight) {
         addQueueListeners();
         queued.delete(request);
         removeBackgroundSlot(request);
         promote(request);
         parkBackgroundRequests();
+        schedule(true);
+        return;
       }
-      schedule(true);
-    } else if (immediate) {
+    }
+    if (immediate) {
       if (!request.started) { request.start(); }
       remove(request);
       releaseBackground(request);
@@ -439,7 +450,7 @@ export default function useGridPosterRequest({
   const onPosterError = useCallback(() => onPosterSettled(true), [onPosterSettled]);
   const hasStarted = startedPoster?.source === source;
   return {
-    canRequestPoster: !limited || immediate || visible || hasStarted,
+    canRequestPoster: !limited || immediate || hasStarted,
     prioritizePoster: hasStarted && Boolean(startedPoster?.visible),
     onPosterSettled: onPosterReady,
     onPosterError,

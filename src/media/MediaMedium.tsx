@@ -375,32 +375,33 @@ function MediaMedium({
   // cards and a small recently seen set hold image and video elements.
   const shouldRenderMedia = !deferOffscreenMedia || shouldLoadMediaImage || isVisible ||
     smartPreviewSelected || isHovered;
+  const limitPosterRequests = pacePosterRequests || deferOffscreenMedia;
+  // React turns server-rendered eager images into document preloads. Keep
+  // these initial Grid images element-owned so a scroll can cancel them.
+  const useNativeInitialPoster = limitPosterRequests && initiallyLoadPreviewImage;
   // The grid limits which batches have observers. Start nearby posters here
   // rather than asking the browser to defer them again after they mount.
-  const eagerPreviewImage = Boolean(priority) || initiallyLoadPreviewImage ||
-    (!nativeLazyPosters && shouldLoadMediaImage) || isVisible ||
-    Boolean(smartPreviewSelected) || isHovered;
+  const eagerPreviewImage = Boolean(priority || smartPreviewSelected || isHovered ||
+    (!useNativeInitialPoster && (initiallyLoadPreviewImage || isVisible ||
+      (!nativeLazyPosters && shouldLoadMediaImage))));
   // Keep preparing upcoming rows, but let the browser service the visible
   // cards first when a scroll jump or Back exposes a new set of posters.
   const requestedPriority = priority || (prioritizePoster && !deferOffscreenMedia) ||
-    isVisible || previewStartupPriority
+    (isVisible && !limitPosterRequests) || previewStartupPriority
     ? 'high'
     : initiallyLoadPreviewImage ? 'auto' : 'low';
   const isVideo = isVideoMedia(photo);
   const posterSource = isVideo ? getMediaPosterUrl(photo) : photo.url;
   const isWarmPoster = Boolean(!pauseBackgroundPosters && isVideo && isInRange && posterSource &&
     wasGridPosterRecentlyLoaded(posterSource));
-  const shouldLoadPosterImmediately = Boolean(priority || isVisible || previewStartupPriority ||
+  const shouldLoadPosterImmediately = Boolean(priority || previewStartupPriority ||
     smartPreviewSelected || isHovered);
   // A warm hint can miss the browser cache. Keep native lazy loading for
   // these offscreen images so they do not compete with visible downloads.
-  const eagerVideoPoster = eagerPreviewImage &&
-    (!isWarmPoster || initiallyLoadPreviewImage || shouldLoadPosterImmediately);
-  // Share one speculative request budget across all poster delivery paths.
   const { canRequestPoster, prioritizePoster: visibleInQueue, onPosterSettled, onPosterError } = useGridPosterRequest({
     source: posterSource,
     tileRef: ref,
-    limited: pacePosterRequests || deferOffscreenMedia,
+    limited: limitPosterRequests,
     nearby: isInRange,
     immediate: shouldLoadPosterImmediately,
     visible: isVisible,
@@ -408,6 +409,8 @@ function MediaMedium({
     warm: isWarmPoster,
     pauseBackground: pauseBackgroundPosters,
   });
+  const eagerVideoPoster = visibleInQueue || (eagerPreviewImage &&
+    (!isWarmPoster || initiallyLoadPreviewImage || isVisible || shouldLoadPosterImmediately));
   const fetchPriority = visibleInQueue ? 'high' : requestedPriority;
 
   useVisibility({
@@ -518,7 +521,7 @@ function MediaMedium({
                 classNameImage="object-cover w-full h-full"
                 alt={altTextForMedia(photo)}
                 priority={priority}
-                loading={eagerPreviewImage ? 'eager' : 'lazy'}
+                loading={visibleInQueue || eagerPreviewImage ? 'eager' : 'lazy'}
                 fetchPriority={fetchPriority}
                 onImageReady={onPosterSettled}
                 onError={onPosterError}
