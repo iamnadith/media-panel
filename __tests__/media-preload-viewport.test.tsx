@@ -67,6 +67,46 @@ it('releases empty ranges and ignores stale preload updates after resize', () =>
   }
 });
 
+it('tracks viewport priority without starting a preload range for native lazy posters', () => {
+  const originalObserver = globalThis.IntersectionObserver;
+  const observe = jest.fn();
+  const disconnect = jest.fn();
+  let notify!: IntersectionObserverCallback;
+  const createObserver = jest.fn(callback => {
+    notify = callback;
+    return { observe, disconnect, unobserve: jest.fn() };
+  });
+  globalThis.IntersectionObserver = createObserver as unknown as typeof IntersectionObserver;
+
+  function Card() {
+    const ref = useRef<HTMLDivElement>(null);
+    const { isVisible, shouldLoad } = useMediaPreload({
+      ref, trackViewport: true, trackPreloadRange: false, deferInitialMeasurement: true,
+    });
+    return <div ref={ref} data-testid="poster" data-visible={isVisible} data-load={shouldLoad} />;
+  }
+
+  const view = render(<Card />);
+  try {
+    const target = view.getByTestId('poster');
+    expect(createObserver).toHaveBeenCalledTimes(1);
+    expect(observe).toHaveBeenCalledWith(target);
+    const bounds = new DOMRect(0, 0, 120, 80);
+    act(() => notify([{
+      target, isIntersecting: true, time: performance.now(),
+      boundingClientRect: bounds, intersectionRect: bounds,
+      intersectionRatio: 1, rootBounds: null,
+    }], createObserver.mock.results[0].value));
+    expect(target.dataset.visible).toBe('true');
+    expect(target.dataset.load).toBe('false');
+    view.unmount();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    globalThis.IntersectionObserver = originalObserver;
+  }
+});
+
 it('marks an on-screen card visible as its batch enables observation', () => {
   const bounds = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {

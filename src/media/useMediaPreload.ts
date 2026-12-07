@@ -205,6 +205,7 @@ export default function useMediaPreload({
   preloadAheadPx = PRELOAD_AHEAD_PX,
   releaseBehindPx = RELEASE_BEHIND_PX,
   deferInitialMeasurement = false,
+  trackPreloadRange = true,
   trackViewport = false,
   measureInitialViewport = false,
   retainAfterLeavingRange = true,
@@ -215,6 +216,7 @@ export default function useMediaPreload({
   preloadAheadPx?: number
   releaseBehindPx?: number
   deferInitialMeasurement?: boolean
+  trackPreloadRange?: boolean
   trackViewport?: boolean
   measureInitialViewport?: boolean
   retainAfterLeavingRange?: boolean
@@ -226,19 +228,27 @@ export default function useMediaPreload({
 
   useEffect(() => {
     const anchor = ref.current;
-    if (!enabled || !anchor) {
+    if (!enabled || !anchor || (!trackPreloadRange && !trackViewport)) {
       setIsInRange(false);
       setHasBeenInRange(false);
       setIsVisible(false);
       return;
     }
     const element = getObservationTarget?.(anchor) ?? anchor;
-    const rangeObserver = getObserver(preloadAheadPx, releaseBehindPx);
+    const rangeObserver = trackPreloadRange
+      ? getObserver(preloadAheadPx, releaseBehindPx)
+      : undefined;
+    if (!trackPreloadRange) {
+      // Disabling the range disconnects the observer that would clear it.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsInRange(false);
+      setHasBeenInRange(false);
+    }
     const entry: Entry = {
       rangeObserver,
       viewportTime: -Infinity,
       setInRange: setIsInRange,
-      setRetained: retainAfterLeavingRange ? setHasBeenInRange : undefined,
+      setRetained: trackPreloadRange && retainAfterLeavingRange ? setHasBeenInRange : undefined,
       setVisible: trackViewport ? setIsVisible : undefined,
     };
     entriesByElement.set(element, entry);
@@ -246,7 +256,7 @@ export default function useMediaPreload({
     attachPageListeners();
     // Grid posters already use native lazy loading. Let the browser measure
     // a newly mounted batch together instead of reading layout for every card.
-    if ((!deferInitialMeasurement || !rangeObserver) && !document.hidden) {
+    if (trackPreloadRange && (!deferInitialMeasurement || !rangeObserver) && !document.hidden) {
       setEntryRange(entry, isInPreloadRange(element, preloadAheadPx, releaseBehindPx));
       pruneRetainedEntries();
     }
@@ -289,12 +299,13 @@ export default function useMediaPreload({
     };
   }, [
     deferInitialMeasurement, enabled, getObservationTarget, measureInitialViewport, preloadAheadPx,
-    ref, releaseBehindPx, retainAfterLeavingRange, trackViewport,
+    ref, releaseBehindPx, retainAfterLeavingRange, trackPreloadRange, trackViewport,
   ]);
 
   return {
-    isInRange: enabled && isInRange,
+    isInRange: enabled && trackPreloadRange && isInRange,
     isVisible: enabled && isVisible,
-    shouldLoad: enabled && (isInRange || (retainAfterLeavingRange && hasBeenInRange)),
+    shouldLoad: enabled && trackPreloadRange &&
+      (isInRange || (retainAfterLeavingRange && hasBeenInRange)),
   };
 }

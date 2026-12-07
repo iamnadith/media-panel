@@ -365,6 +365,7 @@ function MediaMedium({
   const intentPrefetch = useMediaRoutePrefetch(href);
   const [isHovered, setIsHovered] = useState(false);
   const [hasNavigationIntent, setHasNavigationIntent] = useState(false);
+  const limitPosterRequests = pacePosterRequests || deferOffscreenMedia;
   const { shouldLoad: shouldLoadMediaImage, isInRange, isVisible } = useMediaPreload({
     ref,
     enabled: observeMediaPreload,
@@ -373,11 +374,13 @@ function MediaMedium({
     preloadAheadPx: deferOffscreenMedia ? GRID_POSTER_PRELOAD_AHEAD_PX : 2400,
     releaseBehindPx: deferOffscreenMedia ? GRID_POSTER_RELEASE_BEHIND_PX : 800,
     deferInitialMeasurement: true,
+    // Related posters are already in the HTML with native lazy loading.
+    // Only their viewport priority needs a client-side update.
+    trackPreloadRange: !nativeLazyPosters || limitPosterRequests,
     trackViewport: true,
     measureInitialViewport: deferOffscreenMedia,
     getObservationTarget: getGridMediaObservationTarget,
   });
-  const limitPosterRequests = pacePosterRequests || deferOffscreenMedia;
   // React turns server-rendered eager images into document preloads. Keep
   // these initial Grid images element-owned so a scroll can cancel them.
   const useNativeInitialPoster = limitPosterRequests && initiallyLoadPreviewImage;

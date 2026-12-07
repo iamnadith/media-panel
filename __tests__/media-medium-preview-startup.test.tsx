@@ -578,6 +578,10 @@ it.each(['photo', 'video'] as const)('lets the browser load a related %s poster 
   mockPreload.mockReturnValue({ shouldLoad: true, isInRange: true, isVisible: false });
   const view = render(card);
   try {
+    expect(mockPreload).toHaveBeenLastCalledWith(expect.objectContaining({
+      trackPreloadRange: false,
+      trackViewport: true,
+    }));
     const image = view.getByRole('img');
     expect(image.getAttribute('loading')).toBe('lazy');
     expect(image.getAttribute('fetchpriority')).toBe('low');
